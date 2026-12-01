@@ -20,7 +20,7 @@ Baca tabel dari sisi komponen, dengan USB di kanan. Diagram menunjukkan koneksi 
 | GND | GND RS485, DS3231 dan buzzer | V10 → A27, M14, M23 |
 | Catu DC 5 V terisolasi opsional | 5V dan GND Heltec | U1 dan V1 |
 
-Gunakan transceiver RS485 yang kompatibel dengan 3,3 V dan modul buzzer pasif tiga pin dengan rangkaian input bawaan. Biarkan SQW dan 32K pada DS3231 terbuka. RTC bekerja pada alamat 0x68 dan menyimpan UTC.
+Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan modul buzzer pasif tiga pin dengan rangkaian inputnya sendiri. GPIO5 memainkan melodi singkat saat mulai dan alarm dua nada yang berselang. Buzzer aktif dapat berbunyi putus-putus dengan frekuensinya sendiri. Firmware tidak dapat mendeteksi jenis modul. DS3231 bekerja pada alamat 0x68 dan menyimpan UTC. SQW dan 32K tidak perlu disambungkan. Gunakan catu DC terisolasi atau USB. Area HLK yang belum dirutekan harus tetap tanpa tegangan.
 
 Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Jangan sambungkan **70/COM** ke jalur RS485 karena terminal itu merupakan common input sakelar. Gunakan [referensi terminal](METER_PROFILES.md) untuk meter lain.
 

@@ -1,7 +1,7 @@
 {
-  "version": "4.1.0-rc.1",
+  "version": "4.2.0-rc.1",
   "transport": "gzip",
-  "compressed_total": 155114,
+  "compressed_total": 156063,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 475377,
-      "gzip": 142971,
-      "sha256": "9fd4c3eacf600c9e99427b89a5d535dc3de68972df75e7c661f003ef12d7a2d2"
+      "raw": 478884,
+      "gzip": 143920,
+      "sha256": "a53927efb00b79839f6e796ee3bc38ecbe3a3d6e567a5a77040b4bc3ceb0b90e"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -41,15 +41,15 @@
     }
   },
   "inputs": {
-    "package-lock.json": "a62eb55ed559b44d05f78dbfc78e8722d503f2a4f150056e0b16745081c86df2",
-    "package.json": "cf53274bdd4013e537c2ddd86bd18225c15587c904c4430042b9d76abfce6051",
+    "package-lock.json": "b72ede1dfaf18c23311031827fb0ecdedcec4642fd748a61b103e86147432ff4",
+    "package.json": "f1d0a315cdb7b23968c93635c69efd6ff73012b29eff38dd8fb70e13c0daa4f1",
     "tools/build-web.cjs": "187088120261e22b7d9081bce47943673bf53c079de1ea9db0dbd29f73429071",
     "web/Application.jsx": "d10bc38b73c72132c129fc05cbd30e73b46a1a53bbef726c7544d66d307730c5",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
     "web/components/CheckpointRecords.jsx": "e8a5f12322cd75f7ba5a538e29e34fec7afd0f53ce4bd9206b065cafc1db314b",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
     "web/components/DiagnosticConsole.jsx": "89e1f6321527ffc9672c80ed4b5007ff01f90344a4f40953db3c8a26ebad4b05",
-    "web/components/DisplayControls.jsx": "1507330d983f1944d2a216c1821d9fc45f5aa49c22181ec7a33919d23eb76f48",
+    "web/components/DisplayControls.jsx": "a3f3e6b901a1a25e40e361274a7821e94b36bab75725f9bc8af4bb9540061f58",
     "web/components/EnergyCounter.jsx": "1381966d55dc466b0bb65463f384f0b489e64d5837d00c57ea15a91d7cb27a58",
     "web/components/FlowPlayback.jsx": "f33ba001207024f3b9dc6d380222f54f841305b12c985ceb37223496a5fb6896",
     "web/components/Icon.jsx": "9f03c3cd339347b694d3da4622cf52c1b6ec594b023d16ca4ad97454108f4311",
@@ -60,7 +60,7 @@
     "web/components/MeterSource.jsx": "493a15fad3b9c8ea9e0a7889a677f8e47fbdbf34b3e8e88c84ad0dc0b238cfac",
     "web/components/MideaLogo.jsx": "ce5000e3469bc47aaa00ac8a52c256bea915138785cf88fc8b56cb8bec9eda9a",
     "web/components/NavTabs.jsx": "1d34298b634cd2ffd8a5e11d92524b09e9534b34ed922fe59323344f0a6d67c1",
-    "web/components/NetworkControls.jsx": "e4f42fe69e0efa2e608f86341432bf02aac455c0d6c15bd08a8de89b880815a0",
+    "web/components/NetworkControls.jsx": "66135260f6486384f69b107fa68f9dcc7a8ec6f4aea0433d719687050d8c9a5a",
     "web/components/NetworkResult.jsx": "37ecceee3e277773359742aaa98cf6032fbcc210690559af3e38af60c7dcdf94",
     "web/components/ProcessMonitor.jsx": "abd4df0ff92040ce82283cd0098f867d3fbd8df71bcb54e662563a457a96fe3d",
     "web/components/RawTrace.jsx": "52bc5b6267bc7f414fbbe33611d56ff80b8cd711d8d3116d369c553021eba050",
@@ -71,7 +71,7 @@
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "12d5cd4b1d4ce37a63b76bce2a59a7fa65cc8cf2f70e3e7183b3bd01fc15c9ff",
+    "web/i18n.js": "1746e618f9700c10dd067e99482eb6144af69380ba6de89eb9cc41935bfa8a49",
     "web/index.html": "205fba25173a10b9f0376644ed54b9f94dae5c0567a0c13e1a47136a47ce9f40",
     "web/lora-i18n.js": "e119d7d544e84f8d4f4fd081774d2a6b2591e18069ff4af739e02e7690fd5af0",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
@@ -99,5 +99,5 @@
     "web/views/MeterSetup.jsx": "5e98d24e073153522e908d8287c622ba3e68e4106cac511d927c22bcbce9dae6",
     "web/views/Overview.jsx": "962902a589bf5e952b6b3703edeb0a9577c83537676e66c961d5afb7d3b1bc00"
   },
-  "header_sha256": "cde0f357578bce095f5dce5d79822de91b184f4eb7d7e5b9a908acfc1ad924d0"
+  "header_sha256": "675221820854afeb6d7f0111b626419d987402793c54f5ae9ea3ce406fed45de"
 }

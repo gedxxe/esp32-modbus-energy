@@ -68,8 +68,9 @@ Gunakan **Senyapkan alarm** di **Perangkat & arsip** untuk membisukan suara. Sta
 | Capture dan ekspor transaksi mentah | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Salinan trace terbatas tanpa melewati validasi CRC |
 | Core/task/heap | `/api/system` | Sampling tick dan metrik task milik aplikasi/idle |
 | Mode jaringan, IP AP khusus dan kredensial | `/api/network` | Persistensi core 1 lalu pesan satu slot ke state machine Wi-Fi core 0 |
+| Persetujuan sidik jari sertifikat PEAP pengganti | `/api/network/approve-peer` | AP yang dilindungi, sidik jari yang sama persis dan penulisan terverifikasi di core 1 sebelum mencoba lagi |
 | Scan SSID terdekat | `/api/network/scan` GET/POST | Scan radio asinkron core 0 dan cache jaringan terlihat terbatas |
-| Setting animasi idle OLED | `/api/display` | Preferensi layar ber-CRC di core 1 dan playback/bangun di core 0 |
+| Pengaturan animasi idle OLED dan bunyi saat menyala | `/api/display` | Preferensi layar ber-CRC di core 1 dan pemutaran di core 0 |
 | Sinkronisasi RTC | `/api/time` | Aksi eksplisit operator |
 | Mute alarm | `/api/mute` | Ubah mute alarm perangkat |
 | Mode meter, pengaturan serial flow, skala gauge, dan ambang alarm | `/api/meter-source` | Bank terverifikasi dan perpindahan UART melalui antrean |
@@ -83,6 +84,8 @@ HTTP 202 menandai perintah masuk antrean. Tunggu hasil dengan ID yang sama untuk
 ## Memeriksa instalasi terpadu
 
 Periksa versi firmware di footer. Cocokkan pembacaan yang diterima dengan meter fisik, uji Hentikan dan Lanjutkan saat terjadi timeout, lalu periksa ekspor dan mode Wi-Fi yang dipilih. Untuk mode client, uji pemulihan AP saat router terputus. Catat hasil lapangan terpisah dari uji perangkat lunak. [Hasil verifikasi](VALIDATION.md)
+
+**Bunyi saat perangkat menyala** di panel yang sama mengatur melodi singkat pada boot berikutnya dan aktif secara bawaan. Alarm memakai dua nada yang berselang. Kontrol mute di dashboard dan tekan lama USER tetap dapat membisukan alarm.
 
 ### Progres scan dan pemulihan
 

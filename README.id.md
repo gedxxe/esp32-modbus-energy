@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
 Heltec WiFi LoRa 32 V3.4 membaca satu meter RS485 melalui Modbus RTU. Mode listrik mencatat sepuluh angka kWh kumulatif setiap hari. Mode gas menampilkan debit, tekanan, dan suhu, mengaktifkan alarm yang dipilih, serta mencatat angka totalizer setiap pergantian jam. Pencatatan lokal tetap berjalan saat router atau browser terputus.
 

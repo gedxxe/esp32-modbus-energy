@@ -3,6 +3,16 @@ import { enterpriseText } from "./enterprise-i18n.js";
 import { meterLabText } from "./meter-lab-i18n.js";
 export const catalog = {
   en: {
+    // W1 clock/enterprise/buzzer
+    display_startup_sound: "Startup sound",
+    enterprise_peer_enable: "Trust the first server certificate",
+    enterprise_peer_initial: "On first use, the device trusts the server at this SSID. Use a known network. The server name is optional.",
+    enterprise_peer_changed: "Server certificate changed. Connection blocked.",
+    enterprise_peer_confirm: "I verified the replacement fingerprint with IT.",
+    enterprise_peer_approve: "Approve replacement certificate",
+    enterprise_peer_storage: "The server fingerprint could not be verified in storage.",
+    enterprise_peer_no_leaf: "The server did not present a verified leaf certificate.",
+    enterprise_peer_retry: "Refresh Wi-Fi status and verify the current fingerprint.",
     reader_mode: "Meter mode",
     reader_power: "Power meter",
     reader_flow: "Gas turbine flow meter",
@@ -550,6 +560,16 @@ export const catalog = {
     acquisition_ok: "Reading valid",
   },
   id: {
+    // W1 clock/enterprise/buzzer
+    display_startup_sound: "Bunyi saat perangkat menyala",
+    enterprise_peer_enable: "Percayai sertifikat server pertama",
+    enterprise_peer_initial: "Saat pertama dipakai, perangkat mempercayai server pada SSID ini. Gunakan jaringan yang dikenal. Nama server opsional.",
+    enterprise_peer_changed: "Sertifikat server berubah. Koneksi diblokir.",
+    enterprise_peer_confirm: "Saya sudah mencocokkan sidik jari pengganti dengan IT.",
+    enterprise_peer_approve: "Setujui sertifikat pengganti",
+    enterprise_peer_storage: "Sidik jari server gagal diverifikasi di penyimpanan.",
+    enterprise_peer_no_leaf: "Server tidak menyajikan sertifikat akhir yang terverifikasi.",
+    enterprise_peer_retry: "Muat ulang status Wi-Fi dan periksa sidik jari saat ini.",
     reader_mode: "Mode meter",
     reader_power: "Meter listrik",
     reader_flow: "Flow meter turbin gas",

@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "clock_guard.h"
+
+namespace fort {
+constexpr const char *NTP_SERVERS[]={"pool.ntp.org","time.google.com","time.cloudflare.com"};
+constexpr uint64_t NTP_MAX_AGE_MS=6ULL*60*60*1000;
+constexpr uint32_t SYSTEM_CLOCK_REFRESH_MS=5UL*60*1000;
+constexpr uint32_t CLOCK_SNAPSHOT_MAX_AGE_MS=5000;
+
+enum class ClockSource : uint8_t { NONE, RTC, NTP };
+inline const char *clockSourceName(ClockSource source){
+  return source==ClockSource::RTC?"rtc":source==ClockSource::NTP?"ntp":"none";
+}
+struct NtpSync {
+  uint64_t receivedMs=0;
+  uint32_t utc=0;
+
+  bool read(uint64_t now,uint32_t offset,uint32_t retainedDay,uint32_t &result)const{
+    if(!validClockEpoch(utc,offset)||now<receivedMs||now-receivedMs>=NTP_MAX_AGE_MS)return false;
+    const uint32_t extrapolated=utc+uint32_t((now-receivedMs)/1000);
+    if(!protectsRecordedDay(extrapolated,offset,retainedDay))return false;
+    result=extrapolated;
+    return true;
+  }
+};
+inline ClockSource selectClock(bool rtcAccepted,bool ntpAccepted){
+  return rtcAccepted?ClockSource::RTC:ntpAccepted?ClockSource::NTP:ClockSource::NONE;
+}
+inline bool canRepairRtc(bool present,bool rtcReadable,bool attempted,
+                         uint32_t ntpUTC,uint32_t offset,uint32_t retainedDay){
+  return present&&!rtcReadable&&!attempted&&protectsRecordedDay(ntpUTC,offset,retainedDay);
+}
+inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision){
+  if(current==next)return false;
+  current=next;
+  ++revision;
+  return true;
+}
+} // namespace fort

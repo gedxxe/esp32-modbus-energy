@@ -10,6 +10,8 @@
 #include "led.h"
 #include "trace.h"
 #include "clock_guard.h"
+#include "clock_source.h"
+#include "buzzer.h"
 #include "rtc_repair.h"
 #include "archive_retention.h"
 #include "command_policy.h"
@@ -237,6 +239,71 @@ void testMeterCheckpoints(){
 }
 
 int main(){
+  {
+    constexpr uint32_t start=UINT32_MAX-100;
+    static_assert(buzzerPeriod(STARTUP_NOTES)>=800&&buzzerPeriod(STARTUP_NOTES)<=1200,"startup melody duration");
+    BuzzerSequence tones;
+    assert(tones.poll(start-20,false,true,false,false)==0);
+    assert(tones.poll(start,true,true,false,false)==523);
+    assert(tones.poll(start+139,true,true,false,false)==523);
+    assert(tones.poll(start+140,true,true,false,false)==0);
+    assert(tones.poll(start+185,true,true,false,false)==659);
+    assert(tones.poll(start+buzzerPeriod(STARTUP_NOTES),true,true,false,false)==0);
+    assert(tones.poll(start+buzzerPeriod(STARTUP_NOTES)+1,true,true,false,false)==0);
+    BuzzerSequence muted;
+    assert(muted.poll(0,true,true,true,false)==0);
+    assert(muted.poll(10,true,true,false,false)==0);
+    BuzzerSequence disabled;
+    assert(disabled.poll(0,true,false,false,false)==0);
+    assert(disabled.poll(30,true,true,false,false)==0);
+    assert(disabled.poll(40,true,true,false,true)==880);
+    assert(disabled.poll(220,true,true,false,true)==0);
+    assert(disabled.poll(330,true,true,false,true)==1320);
+    assert(disabled.poll(540,true,true,false,true)==0);
+    assert(disabled.poll(10040,true,true,false,true)==880);
+    assert(disabled.poll(10050,true,true,true,true)==0);
+    assert(disabled.poll(10060,true,true,false,true)==880);
+    assert(disabled.poll(10070,true,true,false,false)==0);
+
+    uint8_t legacy[DISPLAY_RECORD_SIZE]={'O','S',1,0,60,0,0,0};
+    const uint16_t crc=displayCRC(legacy,6);legacy[6]=uint8_t(crc);legacy[7]=uint8_t(crc>>8);
+    DisplaySettings display;
+    assert(decodeDisplay(legacy,sizeof(legacy),display)&&display.startupSound&&display.idleSeconds==60);
+    display.startupSound=false;
+    uint8_t record[DISPLAY_RECORD_SIZE];encodeDisplay(display,record);
+    display.startupSound=true;
+    assert(decodeDisplay(record,sizeof(record),display)&&!display.startupSound&&display.idleSeconds==60);
+    std::cout<<"PASS: nonblocking startup melody and two-tone alarm, mute, rollover and legacy display setting migration\n";
+  }
+  {
+    constexpr uint32_t offset=7*3600,day=20763;
+    constexpr uint64_t syncMs=0x100000000ULL+500;
+    const uint32_t midnight=day*86400-offset;
+    NtpSync sync;
+    uint32_t utc=0;
+    assert(!sync.read(syncMs,offset,day,utc));
+    sync.utc=midnight;sync.receivedMs=syncMs;
+    assert(!sync.read(syncMs-1,offset,day,utc));
+    assert(sync.read(syncMs+3999,offset,day,utc)&&utc==midnight+3);
+    assert(sync.read(syncMs+NTP_MAX_AGE_MS-1,offset,day,utc));
+    assert(!sync.read(syncMs+NTP_MAX_AGE_MS,offset,day,utc));
+    assert(!sync.read(syncMs,offset,day+1,utc));
+    assert(selectClock(true,true)==ClockSource::RTC);
+    assert(selectClock(false,true)==ClockSource::NTP);
+    assert(selectClock(false,false)==ClockSource::NONE);
+    uint32_t revision=0;
+    ClockSource source=ClockSource::RTC;
+    assert(updateClockSource(source,ClockSource::NTP,revision)&&source==ClockSource::NTP&&revision==1);
+    assert(!updateClockSource(source,ClockSource::NTP,revision)&&revision==1);
+    assert(updateClockSource(source,ClockSource::RTC,revision)&&revision==2);
+    assert(updateClockSource(source,ClockSource::NONE,revision)&&revision==3);
+    assert(canRepairRtc(true,false,false,midnight,offset,day));
+    assert(!canRepairRtc(false,false,false,midnight,offset,day));
+    assert(!canRepairRtc(true,true,false,midnight,offset,day));
+    assert(!canRepairRtc(true,false,true,midnight,offset,day));
+    assert(!canRepairRtc(true,false,false,midnight-1,offset,day));
+    std::cout<<"PASS: clock selection, NTP holdover and staleness, protected one-shot RTC repair, source revisions\n";
+  }
   testStrictArchiveRetention();
   for(uint8_t profile: {uint8_t(profiles::ACREL_ACR),uint8_t(profiles::ACREL_APM),uint8_t(profiles::SCHNEIDER_PM5100),uint8_t(profiles::SCHNEIDER_PM5100_DR)}){
     CaptureSource source;source.profile=profile;source.meterId=42;source.slave=1;source.baud=9600;source.parity='N';source.ptNum=source.ptDen=source.ct=1;

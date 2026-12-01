@@ -137,7 +137,7 @@ s.save('diagnostic-flow.svg')
 
 s=SVG(1400,650,'Tasks, queues and peripheral ownership')
 s.heading('Task ownership and data flow','Commands and snapshots are copied through queues. I2C and filesystem operations use mutexes.')
-for x,title,lines in [(55,'CORE 0 / UI · PRIORITY 1',['HTTP + browser API','USER / 35 ms debounce','OLED / passive buzzer PWM','Wi-Fi modes / connection recovery']),(835,'CORE 1 / ACQUISITION · PRIORITY 2',['ModbusMaster / direction / scan','RTC + CT/PT + kWh counter','10 raw kWh checkpoints / WIB','CRC records / NVS + LittleFS'])]:
+for x,title,lines in [(55,'CORE 0 / UI · PRIORITY 1',['HTTP + browser API','USER / 35 ms debounce','OLED / passive buzzer PWM','Wi-Fi, SNTP and system clock']),(835,'CORE 1 / ACQUISITION · PRIORITY 2',['ModbusMaster / direction / scan','DS3231 / NTP + CT/PT + kWh','10 raw kWh checkpoints / WIB','CRC records / NVS + LittleFS'])]:
     s.rect(x,160,510,300);s.text(x+25,204,title,22,BLUE,700)
     for i,line in enumerate(lines):s.text(x+25,260+i*43,line,20)
 s.wire([(565,250),(835,250)],PURPLE,4);s.text(700,228,'Command →',18,PURPLE,anchor='middle');s.text(700,277,'queue: 6 values',15,MUTED,anchor='middle')
@@ -148,7 +148,7 @@ s.save('architecture.svg')
 
 s=SVG(1400,650,'OLED screen and button reference')
 s.heading('OLED 128 × 64 · five pages + boot','Representative firmware screens, not hardware photographs. All sample values are simulated.')
-screens=[('BOOT',['MIDEA ENGINEERING','ENERGY','[============      ]']),('MAIN',['MIDEA | ENERGY','128432.73','kWh | Fort','08:42:16 WIB       OK','IP 192.168.4.1']),('MORNING',['MORNING CAPTURES','2026-10-28 07:00','128400.000','07:00:01 saved']),('EVENING',['EVENING CAPTURES','2026-10-28 18:00','128480.000','18:00:01 saved']),('CONNECTIONS',['WI-FI / LORA','STA --','AP 192.168.4.1','LoRa OFF','Setup via dashboard']),('DIAGNOSTICS',['DIAGNOSTICS','CRC:0 T/O:2','RTC:OK FS:OK','ID:1 9600N','ALARM ENABLED'])]
+screens=[('BOOT',['MIDEA ENGINEERING','ENERGY','[============      ]']),('MAIN',['MIDEA | ENERGY','128432.73','kWh | Fort','08:42:16 WIB       OK','IP 192.168.4.1']),('MORNING',['MORNING CAPTURES','2026-10-28 07:00','128400.000','07:00:01 saved']),('EVENING',['EVENING CAPTURES','2026-10-28 18:00','128480.000','18:00:01 saved']),('CONNECTIONS',['WI-FI / LORA','STA --','AP 192.168.4.1','LoRa OFF','Setup via dashboard']),('DIAGNOSTICS',['DIAGNOSTICS','CRC:0 T/O:2','Time:NTP FS:OK','ID:1 9600N','ALARM ENABLED'])]
 for i,(title,lines) in enumerate(screens):
     x=45+i%3*450;y=145+i//3*230;s.rect(x,y,410,205);s.text(x+20,y+30,title,14,BLUE,700);s.rect(x+20,y+45,370,140,'#030b13',LINE,7)
     for j,line in enumerate(lines):s.text(x+35,y+70+j*23,line,16,color='#e2f4f0',mono=True)
@@ -203,7 +203,7 @@ s.save('rtu-timing.svg')
 
 s=SVG(1400,650,'Firmware startup sequence','After the ESP32-S3 ROM and bootloader transfer control to Arduino setup().')
 s.heading('Startup sequence','After ROM / bootloader → setup() → core-0 UI loop + core-1 acquisition task')
-steps=[('00','First OLED frame',['DE LOW + button pull-ups','I2C init + 180° rotation','Midea bitmap held 3 s']),('01','RTOS + loading',['Queues, I2C / FS mutexes','RGB init behind logo hold','Loading + startup sound 1.5 s']),('02','LittleFS mount',['begin(false): no auto-format','Hold OK 5 s if mount failed','Manual format erases CSV']),('03','AP + HTTP + watchdog',['AP first, then saved Wi-Fi mode','Per-boot POST token','Start 8 s watchdog']),('04','Core 1 acquisition',['Load checked NVS records','Start UART1','RTC / ratio / energy / scan']),('05','Core 0 UI loop',['HTTP + queued commands','Buttons / OLED / buzzer / RGB','Publish/read copied state'])]
+steps=[('00','First OLED frame',['DE LOW + button pull-ups','I2C init + 180° rotation','Midea bitmap held 3 s']),('01','RTOS + loading',['Queues, I2C / FS mutexes','Boot artwork and loading screen','Configure buzzer PWM']),('02','LittleFS mount',['begin(false): no auto-format','Hold OK 5 s if mount failed','Manual format erases CSV']),('03','AP + HTTP + watchdog',['AP first, then saved Wi-Fi mode','Per-boot POST token','Start 8 s watchdog']),('04','Core 1 acquisition',['Load checked NVS records','Start UART1','Clock / ratio / energy / scan']),('05','Core 0 UI loop',['HTTP + queued commands','Buttons / OLED / startup tones','Publish/read copied state'])]
 for i,(num,title,lines) in enumerate(steps):
  x=45+(i%3)*450;y=145+(i//3)*235;s.rect(x,y,410,205);s.text(x+22,y+34,num,15,BLUE,700);s.text(x+64,y+34,title,19,weight=600)
  for j,line in enumerate(lines):s.text(x+22,y+83+j*33,line,17,MUTED)
@@ -305,13 +305,13 @@ s.save('meter-discovery.svg')
 
 s=SVG(1400,720,'WPA2-Enterprise trust and task ownership','Implementation diagram for PEAP with EAP-MSCHAPv2. Radio and RADIUS acceptance require authorized hardware tests.')
 s.heading('WPA2-Enterprise · trust before credentials','Core 0 owns Wi-Fi/EAP. Core 1 persists configuration and continues RS485 acquisition.')
-for x,title,lines in [(40,'Network login',['Public bundle or private PEM CA','Username + password','Valid UTC from the RTC']),(510,'ESP32-S3 station',['CA/time + optional name check','PEAP tunnel / EAP-MSCHAPv2','No weaker authentication fallback']),(980,'Corporate access point',['2.4 GHz + WPA2-Enterprise','802.1X exchange to RADIUS','DHCP after authentication'])]:
+for x,title,lines in [(40,'Network login',['Public bundle, private CA or leaf pin','Username + password','Valid UTC from RTC or fresh NTP']),(510,'ESP32-S3 station',['Certificate and time check','PEAP tunnel / EAP-MSCHAPv2','Exact leaf match when pinned']),(980,'Corporate access point',['2.4 GHz + WPA2-Enterprise','802.1X exchange to RADIUS','DHCP after authentication'])]:
  s.rect(x,155,380,175);s.text(x+20,192,title,23,weight=700)
  for i,line in enumerate(lines):s.text(x+20,230+i*29,line,17,MUTED)
 s.wire([(420,245),(510,245)]);s.wire([(890,245),(980,245)])
 s.rect(980,420,380,160);s.text(1000,455,'RADIUS / identity service',23,weight=700);s.text(1000,495,'Certificate + account + device policy',17,MUTED);s.text(1000,530,'Network access is not guaranteed',17,MUTED)
 s.wire([(1170,330),(1170,420)])
-s.rect(40,420,850,160);s.text(60,455,'Independent local operation',23,weight=700);s.text(60,495,'Core 1: UART, Modbus validation, checkpoints, NVS and CA writes',18,MUTED);s.text(60,530,'Recovery AP remains available during authentication failure',18,MUTED)
+s.rect(40,420,850,160);s.text(60,455,'Independent local operation',23,weight=700);s.text(60,495,'Core 1: UART, Modbus validation, checkpoints and verified trust records',18,MUTED);s.text(60,530,'Recovery AP remains available during authentication failure',18,MUTED)
 s.text(45,665,'Scan security labels do not identify the EAP method. Credentials are provisioned through the protected device AP.',18,BLUE)
 s.save('enterprise-wifi.svg')
 
@@ -353,7 +353,7 @@ s.rect(40,760,1520,95);s.text(65,797,'A node ID identifies a station, while its 
 s.save('lora-ptmp.svg')
 s=SVG(1400,720,'Checkpoint persistence and restart recovery','Software recovery flow. Hardware power-cut validation and supply hold-up measurements are still required.')
 s.heading('Power interruption · retain valid records','A completed checkpoint is immutable. No last-moment flash write is attempted after power has already failed.')
-for x,title,lines in [(45,'Core 1 sample',['RTC request/response timestamps','FC03 response + CRC acceptance','Explicit 446-byte schema-3 record']),(505,'Verified persistence',['NVS write + byte-for-byte readback','LittleFS staged write + readback','Validate before backup promotion']),(965,'Restart recovery',['Reject truncated or bad-CRC data','Compare NVS / final / backup / stage','Select valid day / revision / generation'])]:
+for x,title,lines in [(45,'Core 1 sample',['Active-clock request/response times','FC03 response + CRC acceptance','Explicit 446-byte schema-3 record']),(505,'Verified persistence',['NVS write + byte-for-byte readback','LittleFS staged write + readback','Validate before backup promotion']),(965,'Restart recovery',['Reject truncated or bad-CRC data','Compare NVS / final / backup / stage','Select valid day / revision / generation'])]:
  s.rect(x,170,390,225);s.text(x+20,215,title,25,weight=700)
  for i,line in enumerate(lines):s.text(x+20,263+i*40,line,17,MUTED)
 s.wire([(435,275),(505,275)]);s.wire([(895,275),(965,275)])

@@ -68,8 +68,9 @@ Use **Mute alarm** in **Device & records** to silence the sound. Alarm states re
 | Passive raw transaction capture and export | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Bounded copied trace, without changing CRC acceptance |
 | Core/task/heap observations | `/api/system` | Tick sampling and owned/idle task metrics |
 | Network modes, custom AP IP and credentials | `/api/network` | Core 1 persistence, one-entry message to core 0 Wi-Fi state machine |
+| Approve a changed PEAP leaf fingerprint | `/api/network/approve-peer` | Protected AP, exact fingerprint and verified core 1 write before reconnect |
 | Nearby SSID scan and picker | `/api/network/scan` GET/POST | Core 0 asynchronous radio scan and bounded visible-network cache |
-| OLED idle animation settings | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback/wake policy |
+| OLED idle animation and startup sound | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback |
 | RTC synchronization | `/api/time` | Explicit operator action |
 | Alarm mute | `/api/mute` | Toggle alarm on the device |
 | Active meter mode, flow serial settings, gauge scale and alarm thresholds | `/api/meter-source` | Verified settings bank and queued UART handoff |
@@ -83,6 +84,8 @@ HTTP 202 means the command was queued. Wait for the matching execution result to
 ## Verify the integrated installation
 
 Check the firmware in the footer. Compare the accepted reading with the physical meter, exercise Stop/Resume during a timeout, then verify exports and the desired Wi-Fi mode. For client mode, test AP recovery after the router drops. Record field results alongside the separate software evidence. [Verification record](VALIDATION.md)
+
+**Startup sound** in the same panel controls the brief melody at the next boot and defaults to on. The alarm uses two intermittent tones. The dashboard mute control and the existing USER long press still silence that alarm.
 
 ### Scan progress and recovery
 

@@ -6,7 +6,6 @@
 #include <esp_idf_version.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/sha256.h>
-#include <sys/time.h>
 #if !defined(CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC) || defined(CONFIG_SPIRAM)
 #error "Heltec requires the internal Mbed TLS allocator and has no PSRAM"
 #endif
@@ -52,8 +51,5 @@ bool storeNetworkCA(fs::FS &fs,const char *pem,const uint8_t hash[32]){
   size_t size=strlen(pem);bool ok=file.write(reinterpret_cast<const uint8_t*>(pem),size)==size;file.flush();file.close();
   if(!ok)return false; // Preserve partial and valid records for investigation.
   return fs.rename(temporary,path);
-}
-bool setEnterpriseSystemClock(uint32_t utc){
-  timeval value{};value.tv_sec=utc;return settimeofday(&value,nullptr)==0;
 }
 } // namespace fort

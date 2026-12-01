@@ -38,11 +38,11 @@ Baris Tercatat tidak ditimpa lagi pada hari itu, dan menyimpan waktu aktual sert
 
 Akuisisi normal menargetkan dua detik. Dari dua detik sebelum checkpoint yang belum terisi sampai lima detik setelahnya, task akuisisi memprioritaskan kWh dibanding pembacaan daya serta nilai pembanding, dan menunda refresh rasio jika rasio yang ada masih valid. Retry checkpoint menargetkan 250 ms dengan tetap mengikuti jarak request dan timeout terbatas pada transport bersama. Backoff handshake tidak menghalangi pembacaan energi langsung pada periode prioritas tersebut.
 
-Checkpoint menerima pembacaan sah pertama dengan bracket RTC yang dimulai pada atau setelah jadwal, lalu selesai paling lambat lima detik sesudah jadwal. Urutan waktu harus benar, rentang bracket maksimal dua detik RTC serta durasi monotonic maksimal 2500 ms. Nilai berasal dari counter sekunder UINT32 yang dikonversi memakai PT numerator/denominator dan CT tervalidasi sekali. Input tersebut ikut disimpan bersama nilai kumulatif `double`.
+Checkpoint menerima pembacaan sah pertama dengan bracket dari sumber waktu aktif (DS3231 atau NTP) yang dimulai pada atau setelah jadwal, lalu selesai paling lambat lima detik sesudah jadwal. Urutan waktu harus benar, rentang bracket maksimal dua detik serta durasi monotonic maksimal 2500 ms. Nilai berasal dari counter sekunder UINT32 yang dikonversi memakai PT numerator/denominator dan CT tervalidasi sekali. Input tersebut ikut disimpan bersama nilai kumulatif `double`.
 
 Pembacaan DS3231 beresolusi satu detik dan meter memperbarui counternya secara internal. Label 07.00 tidak mengklaim sampling atomik tepat 07:00:00.000. Kedua timestamp bracket serta keterlambatan respons disimpan agar observasi aktual terlihat. Checkpoint mentah tidak diinterpolasi, tidak diisi nol ketika gagal, dan tidak diisi belakangan memakai angka di luar jendelanya.
 
-RTC invalid, daya terputus, pembacaan tidak tersedia atau maintenance aktif dapat membuat checkpoint terlewat. Data uji diagnostik tidak masuk rekaman produksi. Koreksi jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman tersimpan ditolak.
+Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif dapat membuat checkpoint terlewat. Data uji diagnostik tidak masuk rekaman produksi. Koreksi jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman tersimpan ditolak.
 
 ## Selisih merupakan data turunan
 

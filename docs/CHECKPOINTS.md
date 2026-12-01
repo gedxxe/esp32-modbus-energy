@@ -6,7 +6,7 @@
 
 Checkpoints store the cumulative kWh shown by the selected meter profile at specific times. If 07:00 records 128,400.000 kWh and 07:30 records 128,408.000 kWh, the two original readings remain available at 09:20. The optional difference is 8.000 kWh.
 
-The logger must be powered and have a valid time and accepted reading at the checkpoint. It writes the records to Heltec flash. Recording continues with the router, phone and browser disconnected.
+The ESP32 stores these records. It does not add memory to the Fort or write registers in the meter. The logger must remain powered, with a valid DS3231 clock or a fresh NTP sync and accepted meter readings, when the checkpoint occurs. Router coverage, a connected phone and an open web page are not required for recording.
 
 ## Daily schedule
 
@@ -38,11 +38,11 @@ A Recorded row is immutable for that day. Its observed time and delay remain att
 
 Normal acquisition targets a two-second cycle. From two seconds before an unfilled checkpoint through five seconds after it, the acquisition task gives kWh priority over optional power/electrical refreshes and defers ratio refresh when existing ratios are valid. An eligible checkpoint can retry at a 250 ms target, still subject to the shared transport's spacing and bounded response timeout. Handshake backoff does not prevent a direct energy read during this priority period.
 
-A checkpoint accepts the first validated energy read whose RTC bracket begins at or after the target and ends no later than target + 5 seconds. The bracket must be ordered, span at most two RTC seconds and complete within 2500 monotonic milliseconds. The saved value is the accepted secondary UINT32 counter converted with its validated PT numerator, denominator and CT once. The record keeps those inputs as well as the cumulative `double` value.
+A checkpoint accepts the first validated energy read whose active-clock bracket begins at or after the target and ends no later than target + 5 seconds. The bracket must be ordered, span at most two seconds and complete within 2500 monotonic milliseconds. The saved value is the accepted secondary UINT32 counter converted with its validated PT numerator, denominator and CT once. The record keeps those inputs as well as the cumulative `double` value.
 
 DS3231 reads have whole-second resolution, and the meter updates its own counter internally. The scheduled label therefore does not assert an atomic sample at precisely 07:00:00.000. Both software bracket timestamps and the response delay are retained so that the actual observation is visible. Raw checkpoints are never interpolated, filled with zero on failure, or populated later with a value taken outside the window.
 
-Invalid RTC, absent power, unavailable readings or active maintenance can leave a checkpoint missed. Diagnostic test values never enter production records. A clock correction cannot overwrite an already recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
+Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a checkpoint missed. Diagnostic test values never enter production records. A clock correction cannot overwrite an already recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
 
 ## Differences are derived data
 

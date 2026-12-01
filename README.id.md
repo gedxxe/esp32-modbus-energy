@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
 Energy Station berjalan di **Heltec WiFi LoRa 32 V3.4**. Pilih meter listrik RS485 untuk sepuluh checkpoint kWh per hari, atau Flow meter turbin gas untuk debit langsung, alarm, dan catatan totalizer per jam. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan listrik ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
 

@@ -1,5 +1,5 @@
 {
-  "version": "4.1.0-rc.1",
+  "version": "4.2.0-rc.1",
   "transport": "gzip",
   "compressed_total": 163530,
   "libraries": {
@@ -41,8 +41,8 @@
     }
   },
   "inputs": {
-    "package-lock.json": "a62eb55ed559b44d05f78dbfc78e8722d503f2a4f150056e0b16745081c86df2",
-    "package.json": "cf53274bdd4013e537c2ddd86bd18225c15587c904c4430042b9d76abfce6051",
+    "package-lock.json": "b72ede1dfaf18c23311031827fb0ecdedcec4642fd748a61b103e86147432ff4",
+    "package.json": "f1d0a315cdb7b23968c93635c69efd6ff73012b29eff38dd8fb70e13c0daa4f1",
     "tools/build-web.cjs": "187088120261e22b7d9081bce47943673bf53c079de1ea9db0dbd29f73429071",
     "web/Application.jsx": "b2ccb93e97532d4e61fd5318abde72b46261dcc36f15db156699e19c46543266",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",

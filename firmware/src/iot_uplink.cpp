@@ -119,7 +119,7 @@ Cursor ack{};
 uint32_t fingerprint=0;
 uint32_t bootId=0,liveSequence=0,lastSend=0,lastLive=0;
 // 64-bit monotonic deadlines must not revive after millis() wraps or a long
-// offline outage; DS3231 UTC remains authoritative only for captures/TLS time.
+// offline outage. The selected UTC source supplies capture and TLS time.
 uint64_t notBefore=0,serverRateLimitUntil=0,heartbeatNotBefore=0;
 uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0;
 uint64_t outstandingCreatedAt=0;

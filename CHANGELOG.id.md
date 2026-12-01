@@ -2,6 +2,12 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.1
+
+- Gunakan waktu SNTP yang masih berlaku saat DS3231 tidak dapat menyediakan waktu pencatatan yang lolos pemeriksaan hari rekaman. RTC yang valid tetap menjadi pilihan utama. API status dan OLED menampilkan sumber aktif. NTP dapat memperbaiki RTC yang terdeteksi tetapi tidak valid sekali per boot jika hari rekaman tetap terlindungi. [Desain jam](docs/id/DESIGN.md)
+- Tambahkan pilihan untuk menyimpan sidik jari sertifikat server pertama pada Enterprise PEAP. Perangkat menyimpan sertifikat RADIUS pertama yang dipakai saat autentikasi untuk tiap SSID yang didaftarkan. Sertifikat pengganti diblokir hingga sidik jarinya disetujui lewat AP pemulihan. Bundle publik tetap menjadi pilihan bawaan. [Wi-Fi Enterprise](docs/id/ENTERPRISE_WIFI.md)
+- Mainkan melodi singkat saat boot yang dapat dimatikan dan alarm dua nada yang berselang. Kontrol mute yang sudah ada tetap membisukan alarm. [Wiring buzzer](docs/id/WIRING.md)
+
 ## 4.1.0-rc.1
 
 Menambah pemilihan Meter listrik atau Flow meter turbin gas yang tersimpan. Mode flow memakai peta CDAB yang diidentifikasi di lapangan melalui transport FC03 bersama, dengan pengaturan serial, gauge langsung, dan alarm yang dapat diatur. Mode ini mencatat volume kumulatif pada pergantian jam RTC, menampilkan konsumsi WIB di dashboard dan OLED, serta mengirim catatan per jam dan pembacaan langsung sesuai permintaan pengguna melalui worker HTTPS. [Panduan flow meter](docs/id/FLOW_METER.md)

@@ -3,7 +3,7 @@
 <text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">A completed checkpoint is immutable. No last-moment flash write is attempted after power has already failed.</text>
 <rect x="45" y="170" width="390" height="225" rx="16" fill="#ffffff" stroke="#cbdada"/>
 <text x="65" y="215" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">Core 1 sample</text>
-<text x="65" y="263" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">RTC request/response timestamps</text>
+<text x="65" y="263" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Active-clock request/response times</text>
 <text x="65" y="303" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">FC03 response + CRC acceptance</text>
 <text x="65" y="343" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Explicit 446-byte schema-3 record</text>
 <rect x="505" y="170" width="390" height="225" rx="16" fill="#ffffff" stroke="#cbdada"/>

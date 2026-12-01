@@ -4,11 +4,13 @@
 
 ## Kandidat flow meter 4.1.0-rc.1
 
-Suite native lulus pada 1 Desember 2026. Jalur ModbusMaster memutar ulang respons UNILAND 29 byte dan menghasilkan 18,212661743164 Nm³/h serta 16.094,288414001465 Nm³. Regresi mencakup CRC, panjang yang salah, buffer tujuan terlalu kecil, nilai non-finite, high pecahan, low mencapai atau melebihi 100, nol, aritmetika rollover, jeda retry, serta rollover milidetik. Bank mode memulihkan pilihan terverifikasi setelah gagal simpan dan menolak konfigurasi rusak ketika kedua salinan tidak valid.
+Jalur ModbusMaster memutar ulang 14 respons meter turbin gas dan menghasilkan debit standar serta volume total yang sesuai dengan nilai referensi. Uji native mencakup isi heartbeat, telemetri, dan checkpoint listrik yang identik dengan hasil terdahulu, field gas yang terpisah, waktu dan celah catatan per jam, CRC arsip serta catatan tetap, rollover dan penurunan totalizer, histeresis serta debounce alarm, dan pemulihan pengaturan versi 1 serta pembacaan ulang versi 2.
 
-Kedua image Heltec berhasil dikompilasi. PlatformIO melaporkan 1.912.137 byte aplikasi dan 158.732 byte RAM statis untuk image utama. Bundle dashboard offline memakai 160.631 dari batas 163.840 byte gzip. Edge menguji simpan mode, pemulihan pengaturan listrik, kembali ke checkpoint, sampel stale, nol, skala dan pembacaan di luar batas, EN/ID, serta reduced motion dengan gzip firmware dan API simulasi. Preview desktop, ponsel, dan animasi memakai data simulasi.
+Chromium menguji gzip firmware melalui API simulasi. Uji mencakup penyimpanan pengaturan serial dan alarm, gauge langsung, sampel nol, hilang, dan kedaluwarsa, grafik WIB 24/48 jam dengan celah, indikator alarm, pesan profil situs yang tidak sesuai, kembali ke checkpoint listrik, bahasa Inggris dan Indonesia, reduced motion, serta tampilan ponsel. Bundle gzip memakai 162.538 dari batas 163.840 byte.
 
-Frame referensi berasal dari proyek flow mandiri sebelumnya. Pada integrasi ini masih perlu perbandingan dengan meter, uji restart untuk memastikan mode tersimpan di board, dan uji putus/sambung RS485 fisik. Lihat [panduan flow meter](FLOW_METER.md).
+Uji kontrak situs mengompilasi header sintetis keluaran situs tanpa modifikasi. Validator situs menerima isi heartbeat, catatan per jam, dan pembacaan live dari firmware serta menolak data campuran dan catatan yang terlambat. Parser firmware menerima respons saat kartu dilihat atau tidak dilihat dari handler situs dengan database simulasi, dan menolak respons pembatasan laju sebagai konfirmasi.
+
+Peta meter sudah diidentifikasi pada reader terpisah dan dibandingkan dengan tampilan meter. Firmware gabungan Rev.3, waktu per jam DS3231 pada board, pengiriman dan tampilan live melalui HTTPS situs, keluaran alarm lokal, dan rollover fisik totalizer masih perlu diuji di lapangan. Board dan bus meter tidak disentuh selama uji software ini. [Panduan flow meter](FLOW_METER.md)
 
 ## Audit software 1 Desember 2026
 

@@ -74,7 +74,7 @@ For any other supported command, type one line into **Command input** and choose
 | OLED idle animation settings | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback/wake policy |
 | RTC synchronization | `/api/time` | Explicit operator action |
 | Alarm mute | `/api/mute` | Toggle alarm on the device |
-| Active meter mode and flow gauge scale | `/api/meter-source` | Verified settings bank and queued UART handoff |
+| Active meter mode, flow serial settings, gauge scale and alarm thresholds | `/api/meter-source` | Verified settings bank and queued UART handoff |
 | Legacy RGB API | `/api/led` | Reports unavailable on Heltec V3.4 |
 | Scheduled cumulative readings and checkpoint CSV | `/api/checkpoints` | Copied current/recovery day or CRC-checked bounded archive |
 | Completed records and CSV | `/api/history`, `/api/export` | Bounded filesystem access with existing recovery rules |

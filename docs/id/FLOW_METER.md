@@ -1,18 +1,26 @@
-# Flow meter gas UNILAND
+# Flow meter turbin gas
 
 [Bahasa Inggris](../FLOW_METER.md) · **Bahasa Indonesia**
 
 ## Pilih dan baca meter
 
-Buka **Koneksi meter → Mode meter**, pilih **Flow meter gas**, atur batas skala dalam Nm³/h, lalu simpan. Dashboard menunjukkan mode aktif setelah penyimpanan terverifikasi. Mode dan skala dipulihkan saat restart. Unit yang belum memiliki record mode memulai dalam mode Meter listrik.
+Buka **Koneksi meter → Mode meter**, pilih **Flow meter turbin gas**, lalu simpan. Dashboard menunjukkan mode aktif setelah penyimpanan terverifikasi. Unit tanpa pilihan mode tersimpan memulai dalam mode Meter listrik. Record mode versi 1 mempertahankan mode dan skala lama serta memakai nilai awal di bawah ini untuk pengaturan baru.
 
-Gunakan rangkaian RS485 Energy Station yang sama dan terminal komunikasi meter yang ditetapkan untuk instalasi. Ikuti [wiring board Rev.3](WIRING.md) untuk GPIO47 TX, GPIO48 RX, dan GPIO4 ke DE serta /RE yang disatukan. Profil flow memakai slave 1, 9600 baud, 8N1, dan arah manual. Verifikasi profil dan pembacaan di titik uji yang disetujui sesuai [panduan upstream](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/docs/OPERATING_GUIDE.md).
+Sambungkan meter ke rangkaian RS485 Rev.3. Kendali arah manual memakai GPIO47 ke DI, GPIO48 dari RO, dan GPIO4 ke DE serta /RE yang disatukan. DS3231 memakai GPIO6/7 dan buzzer pasif memakai GPIO5. Gunakan terminal A/B meter dan pengaturan pada menu komunikasi meter. [Wiring Rev.3](WIRING.md)
 
-Ikhtisar menampilkan speedometer debit standar, total volume standar, debit aktual, tekanan, dan suhu. Skala awal 50 Nm³/h. Jika debit melewati skala, jarum berhenti di ujung dan angka tetap menunjukkan pembacaan. Angka dan jarum hilang ketika sampel gagal atau kedaluwarsa. Nol adalah pembacaan yang sah. Pengaturan reduced motion mematikan animasi. Halaman utama OLED menunjukkan debit standar. Panel UART dapat memeriksa byte yang tertangkap sambil pembacaan berlanjut.
+| Pengaturan | Nilai awal | Nilai yang diterima |
+| --- | --- | --- |
+| ID slave Modbus | 1 | 1 sampai 247 |
+| Baud | 9600 | 1200, 2400, 4800, atau 9600 dengan 8N1 |
+| Interval polling | 1.000 ms | 1.000 sampai 60.000 ms |
+| Skala penuh gauge | 50 Nm³/h | 1 sampai 10.000.000 Nm³/h |
+| Rollover totalizer | 100.000.000 Nm³ | 1 sampai 1.000.000.000 Nm³ |
+
+Ikhtisar menunjukkan debit standar, total volume standar, debit aktual, tekanan, dan suhu. Angka tetap terlihat saat debit melewati skala gauge. Angka dan jarum hilang saat sampel gagal atau kedaluwarsa. Nol adalah pembacaan yang sah. Pengaturan reduced motion menonaktifkan animasi jarum. Pilih jenis tekanan pada menu meter dan baca hasilnya dalam kPa. Pada jalur suplai LPG, atur parameter gas, termasuk densitas dan koreksi kompresibilitas, sesuai LPG. Firmware membaca meter dengan FC03.
 
 ## Profil Modbus
 
-Reader memakai transport FC03 bersama untuk membaca 12 word sekaligus mulai PDU 0. Request slave 1 adalah `01 03 00 00 00 0C 45 CF`. Panjang, fungsi, slave, dan CRC diperiksa sebelum nilai Float32 CDAB didekode. Peta dan frame lapangan berasal dari [kontrak data UNILAND](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/docs/DATA_CONTRACT.md) serta [fixture tangkapan respons](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/tests/field_frames.hpp).
+Peta register diidentifikasi dari tangkapan respons di lapangan dan dibandingkan dengan tampilan meter. Transport FC03 bersama membaca 12 word dari alamat PDU 0. Panjang, fungsi, slave, dan CRC diperiksa sebelum mendekode nilai Float32 CDAB. [Kontrak data lapangan](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/docs/DATA_CONTRACT.md) · [Fixture tangkapan respons](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/tests/field_frames.hpp)
 
 | PDU berbasis nol | Field | Satuan |
 | --- | --- | --- |
@@ -22,12 +30,31 @@ Reader memakai transport FC03 bersama untuk membaca 12 word sekaligus mulai PDU 
 | 6 | Debit standar | Nm³/h |
 | 8 dan 10 | Komponen high dan low total | Direkonstruksi menjadi Nm³ |
 
-Kondisi standar ialah 20 °C dan 101,325 kPa. Total dihitung sebagai `double(high) × 100 + double(low)`. Decoder menolak nilai non-finite, high pecahan atau di luar batas, serta low di luar [0, 100). Sampel diperbarui hanya setelah semua field valid. Jeda polling normal satu detik setelah transaksi, timeout 450 ms, dan jeda naik menjadi lima detik setelah tiga kegagalan. Sampel kedaluwarsa setelah 3,5 detik.
+Kondisi standar ialah 293,15 K (20 °C) dan 101,325 kPa. Total dihitung sebagai `double(high) × 100 + double(low)`. Decoder menolak komponen total non-finite, high pecahan atau di luar batas, dan low di luar [0, 100). Frame dengan total valid tetap menyediakan total jika pembacaan opsional tidak tersedia. Nilai yang hilang dibiarkan kosong di dashboard dan tidak dikirim melalui HTTPS. Timeout respons adalah 450 ms. Setelah tiga kegagalan, jeda antarpercobaan menjadi sekurang-kurangnya lima detik. Sampel kedaluwarsa pada umur 3,5 detik.
 
-## Batas data
+## Catatan per jam dan alarm
 
-Hanya satu mode produksi yang memakai UART1. Pergantian menunggu transaksi aktif selesai, memverifikasi penyimpanan mode baru, lalu membersihkan sampel live sebelum membaca peta yang baru. Interval listrik terputus saat pergantian. Checkpoint yang sudah selesai tetap bisa dibuka. Saat kembali ke Meter listrik, profil dan koneksi yang tersimpan dipakai lagi. Jika kedua record mode gagal diverifikasi, perangkat menunggu penyimpanan eksplisit sebelum mulai polling.
+DS3231 menyimpan waktu UTC. Mode flow memulai request baru pada setiap pergantian jam dan mencatat hasil jika diterima dalam dua detik sejak request dan lima detik sejak pergantian jam. Pembacaan yang gagal tepat di pergantian jam dicoba ulang setelah 500 ms selama jendela lima detik masih terbuka. Jam yang tidak valid, jendela pembacaan yang terputus, atau tidak adanya pembacaan valid di dalam jendela akan menghasilkan celah. LittleFS mempertahankan arsip bergilir 62 hari berisi catatan tetap dengan CRC dan pemulihan staging setelah listrik padam. Dashboard menampilkan konsumsi 24 atau 48 jam dan OLED menampilkan 24 batang per jam, dengan label waktu WIB.
 
-Pada rilis ini pembacaan gas tersedia sebagai data live. Arsip listrik tetap tersedia dari **Perangkat & arsip**. Payload Energy Station v1 untuk LoRa dan HTTPS memuat data dan arsip listrik. Pembacaan gas tidak dikirim melalui jalur tersebut. Scan dan konsol maintenance khusus listrik memerlukan mode Meter listrik. Pengamatan byte UART tersedia di kedua mode.
+Konsumsi satu jam adalah selisih antara total saat jam dimulai dan total saat jam berikutnya dimulai. Jika total dalam rentang yang dikonfigurasi turun dari lebih dari 90% modulus ke kurang dari 10%, volume yang tersisa sebelum rollover dijumlahkan dengan total baru. Jam dibiarkan kosong jika salah satu catatan hilang atau terjadi penurunan lain.
 
-`/api/status` memberi `meterSource` dengan `mode`, `ready`, `degraded`, dan `gaugeMax`. Dalam mode flow aktif, `gas.sample` bernilai null sampai ada data valid yang masih segar. Field sampel ialah `standard`, `actual`, `total`, `temperature`, `pressure`, dan `ageMs` dalam satuan di atas. POST terautentikasi `/api/meter-source` menerima `mode=power|flow` dan `gaugeMax` bilangan bulat 1–10.000.000. HTTP 202 berarti permintaan masuk antrean. Hasil eksekusi memastikan penyimpanan terverifikasi.
+Jika modulus diubah, gunakan nilai yang sama di dashboard dan pada pengaturan deployment situs `IOT_GAS_ROLLOVER_NM3` agar hasil konsumsi per jam sama. Pengaturan situs berlaku untuk seluruh deployment.
+
+Alarm tekanan rendah, tekanan tinggi, debit standar tinggi, dan kehilangan koneksi awalnya nonaktif. Aktifkan dan atur alarm melalui **Alarm flow** pada **Mode meter**. Alarm ambang memakai histeresis yang dapat diatur dan secara bawaan memerlukan tiga sampel berturut-turut untuk aktif atau pulih. Alarm koneksi aktif setelah tidak ada pembacaan valid selama batas waktu yang ditentukan dan pulih setelah jumlah sampel baru yang diatur tercapai. Batas waktu awalnya sepuluh detik. Perubahan alarm dicatat ke log serial. Alarm aktif muncul di OLED dan dashboard. Tahan USER saat mode Flow atau gunakan kontrol mute pada dashboard untuk membisukan buzzer tanpa menghilangkan indikator visual.
+
+## HTTPS dan perubahan mode
+
+Worker HTTPS yang sama memerlukan sumber terdaftar sebagai `gas-turbine` untuk mode Flow. Profil yang berbeda memblokir pengiriman dan ditampilkan pada status IoT. Catatan per jam masuk antrean setelah penyimpanan flash terverifikasi dan dikonfirmasi lewat ID UTC, misalnya `gas_20261201T05Z`. Salinan lokal tetap tersedia. Pengiriman catatan per jam, yang menyimpan kursor konfirmasi ke flash, ditahan mulai 15 detik sebelum setiap pergantian jam sampai 20 detik sesudahnya. Pengiriman live tetap berjalan pada periode itu. Worker mengirim heartbeat setiap 15 detik secara bawaan dan mengikuti interval server antara 10 sampai 60 detik. Pengguna yang sedang melihat data di situs membuka jendela pengiriman singkat. Selama jendela itu worker mengirim pembacaan segar pada interval yang diminta, 1 sampai 10 detik dengan nilai umum dua detik. Respons pembatasan laju menghentikan pengiriman live hingga ada konfirmasi terautentikasi berikutnya. Pengiriman live menyertakan alarm aktif jika ada sampel segar.
+
+### Daftarkan node ke situs
+
+1. Pastikan penerimaan IoT aktif pada deployment situs, `IOT_GAS_ENABLED=1`, dan migrasi 013 (`013_iot_gas_live.sql`) sudah diterapkan.
+2. Di halaman Perangkat IoT admin, buka **Tambah meter**, pilih **Flow meter turbin gas** (`gas-turbine`), lalu daftarkan sumber ini.
+3. Unduh header sekali unduh `iot_credentials.local.h` yang ditampilkan bersama kunci. Letakkan di `firmware/include/` tanpa perubahan. Simpan header dan hasil build perangkat secara privat.
+4. Build firmware `heltec_v3` dan pasang image khusus perangkat sesuai panduan Heltec. [Panduan flashing](FLASHING.md)
+5. Buka dashboard lokal. Pilih dan simpan **Flow meter turbin gas** di **Mode meter**, sambungkan perangkat ke Wi-Fi, dan atur RTC jika diperlukan. Jika dashboard menampilkan profil yang berbeda, pilih meter yang sesuai dengan header atau build dengan header untuk meter yang diinginkan.
+6. Di situs, pastikan kartu menunjukkan **Terhubung**. Buka kartu dan biarkan halaman terlihat untuk memulai pembacaan live. Catatan per jam pertama dapat muncul setelah pergantian jam berikutnya jika pembacaannya valid.
+
+Setelah transaksi aktif selesai, penyimpanan perubahan mode memindahkan UART1 ke reader yang dipilih dan menghapus pembacaan langsung sebelumnya. Checkpoint, arsip, dan frame LoRa listrik tetap memakai satuan dan format listrik. Arsip listrik yang selesai tetap tersedia di **Perangkat & arsip**. Jika record mode tersimpan tidak dapat dipulihkan, simpan mode secara eksplisit untuk melanjutkan pembacaan.
+
+`/api/status` mempertahankan field `meterSource` dan `gas.sample` yang sudah ada. Status menambah `meterSource.flow` untuk pengaturan tersimpan dan memberi `gas.alarms`, `gas.archiveReady`, serta `gas.hourly` dalam mode Flow. Objek riwayat memuat waktu akhir UTC dan 48 nilai konsumsi berurutan dalam Nm³. Nilai yang hilang dikirim sebagai null. POST terautentikasi ke `/api/meter-source` mengantrekan penyimpanan. HTTP 202 mengonfirmasi penerimaan perintah, dan hasil perintah mengonfirmasi penyimpanan terverifikasi.

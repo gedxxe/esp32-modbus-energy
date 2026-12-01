@@ -4,7 +4,7 @@
 
 ![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
-Energy Station berjalan di **Heltec WiFi LoRa 32 V3.4**. Pilih meter listrik RS485 untuk sepuluh checkpoint kWh per hari, atau meter turbin gas UNILAND untuk debit dan volume live. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
+Energy Station berjalan di **Heltec WiFi LoRa 32 V3.4**. Pilih meter listrik RS485 untuk sepuluh checkpoint kWh per hari, atau Flow meter turbin gas untuk debit langsung, alarm, dan catatan totalizer per jam. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan listrik ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
 
 ## 1. Sambungan hardware
 
@@ -21,7 +21,7 @@ Ikuti [panduan flashing Heltec](docs/id/FLASHING.md) untuk layout flash 8 MB dan
 3. Atur DS3231 secara eksplisit dari **Perangkat & arsip** dan periksa jam WIB. Untuk partisi arsip yang dipastikan kosong, ikuti [prosedur inisialisasi fisik](docs/id/POWER_LOSS.md). Ekspor data yang masih dapat dipulihkan sebelum perawatan.
 4. Atur **Wi-Fi** dan **LoRa uplink** secara terpisah dari **Perangkat & arsip**. Tekan singkat tombol USER untuk berpindah halaman OLED. Halaman **WI-FI / LORA** menampilkan IP station, IP AP, dan status radio.
 
-Pilih Meter listrik atau profil turbin gas UNILAND dari **Koneksi meter → Mode meter**. Lihat [panduan flow meter](docs/id/FLOW_METER.md) untuk gauge, data live, dan peta register.
+Pilih Meter listrik atau Flow meter turbin gas dari **Koneksi meter → Mode meter**. Panduan ini mencakup gauge, alarm, riwayat per jam, pengiriman HTTPS, dan peta register. [Panduan flow meter](docs/id/FLOW_METER.md)
 
 ## Operasi dan perawatan
 

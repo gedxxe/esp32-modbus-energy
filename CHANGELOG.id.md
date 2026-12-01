@@ -4,7 +4,9 @@
 
 ## 4.1.0-rc.1
 
-Menambah pemilihan Meter listrik atau Flow meter gas UNILAND yang tersimpan, serta speedometer flow dengan skala yang dapat diubah. Peta CDAB lapangan dibaca melalui transport FC03 bersama. Browser menampilkan data gas live dan format arsip serta kontrak gateway listrik memakai satuan aslinya. Kompresi Zopfli saat build menjaga bundle gzip dalam batas. Lihat [panduan flow](docs/id/FLOW_METER.md).
+Menambah pemilihan Meter listrik atau Flow meter turbin gas yang tersimpan. Mode flow memakai peta CDAB yang diidentifikasi di lapangan melalui transport FC03 bersama, dengan pengaturan serial, gauge langsung, dan alarm yang dapat diatur. Mode ini mencatat volume kumulatif pada pergantian jam RTC, menampilkan konsumsi WIB di dashboard dan OLED, serta mengirim catatan per jam dan pembacaan langsung sesuai permintaan pengguna melalui worker HTTPS. [Panduan flow meter](docs/id/FLOW_METER.md)
+
+Mode listrik mempertahankan format checkpoint dan pengiriman kWh yang sudah ada. Untuk node flow, daftarkan `gas-turbine` di situs, letakkan header unduhan di `firmware/include/` tanpa perubahan, lalu build image Heltec untuk node tersebut. Aktifkan fitur gas di situs dan terapkan migrasi 013 sebelum menyambungkan node. [Pendaftaran ke situs](docs/id/FLOW_METER.md#daftarkan-node-ke-situs)
 
 ## 4.0.0-rc.1
 

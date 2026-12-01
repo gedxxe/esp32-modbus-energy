@@ -4,7 +4,7 @@
 
 ![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
-Energy Station runs on a **Heltec WiFi LoRa 32 V3.4**. Select an RS485 power meter for ten daily kWh checkpoints or the UNILAND gas turbine meter for live flow and volume. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward readings to an Energy Station v1 gateway at 915.000 MHz by default. Checkpoint recording continues offline.
+Energy Station runs on a **Heltec WiFi LoRa 32 V3.4**. Select an RS485 power meter for ten daily kWh checkpoints or the Gas turbine flow meter for live flow, alarms and hourly totalizer records. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward power readings to an Energy Station v1 gateway at 915.000 MHz by default. Recording continues offline.
 
 ## 1. Connect the hardware
 
@@ -31,7 +31,7 @@ Use the [Heltec flashing guide](docs/FLASHING.md) for the 8 MB partition map and
 3. Set the DS3231 explicitly from **Device & records** and check the displayed WIB time. Initialize a confirmed empty archive partition via the [physical storage procedure](docs/POWER_LOSS.md). Export recoverable records before maintenance.
 4. Configure **Wi-Fi** and **LoRa uplink** independently from **Device & records**. A tap of the onboard USER button cycles the OLED pages. The **WI-FI / LORA** page lists the station and AP IPs plus the radio state.
 
-Choose Power meter or the UNILAND gas turbine profile from **Meter setup → Meter mode**. See the [flow meter guide](docs/FLOW_METER.md) for the gauge, live data and register map.
+Choose Power meter or Gas turbine flow meter from **Meter setup → Meter mode**. The flow guide covers the gauge, alarms, hourly history, HTTPS delivery and the register map. [Flow meter guide](docs/FLOW_METER.md)
 
 ## Operation and maintenance
 

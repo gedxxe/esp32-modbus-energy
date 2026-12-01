@@ -18,7 +18,7 @@ Tabel mengikuti gambar perfboard Rev.3 dari sisi komponen dengan USB di kanan. P
 | GND | GND RS485, DS3231 dan buzzer | V10 → A27, M14, M23 |
 | Catu DC 5 V terisolasi opsional | 5V dan GND Heltec | U1 dan V1 |
 
-Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan modul buzzer pasif tiga pin dengan rangkaian inputnya sendiri. Alarm memakai gelombang kotak 2,4 kHz. DS3231 bekerja pada alamat 0x68 dan menyimpan UTC. SQW dan 32K tidak perlu disambungkan. Gunakan catu DC terisolasi atau USB. Area HLK yang belum dirutekan harus tetap tanpa tegangan.
+Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan modul buzzer pasif tiga pin dengan rangkaian inputnya sendiri. GPIO5 memainkan melodi singkat saat mulai dan alarm dua nada yang berselang. Buzzer aktif dapat berbunyi putus-putus dengan frekuensinya sendiri. Firmware tidak dapat mendeteksi jenis modul. DS3231 bekerja pada alamat 0x68 dan menyimpan UTC. SQW dan 32K tidak perlu disambungkan. Gunakan catu DC terisolasi atau USB. Area HLK yang belum dirutekan harus tetap tanpa tegangan.
 
 Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Terminal **70/COM** adalah common input sakelar. Meter lain mengikuti [referensi profil dan terminal](METER_PROFILES.md). Logger merupakan satu-satunya master Modbus pada jalur Fort. Driver menunggu 100 µs setelah GPIO4 aktif sebelum TX, menunggu UART selesai, lalu memberi waktu 100 µs setelah kembali ke RX. Untuk [modul otomatis](../assets/rs485-auto.svg), pilih Automatic dan biarkan GPIO4 terbuka.
 

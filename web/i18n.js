@@ -3,6 +3,8 @@ import { enterpriseText } from "./enterprise-i18n.js";
 import { meterLabText } from "./meter-lab-i18n.js";
 export const catalog = {
   en: {
+    // W1 clock/enterprise/buzzer
+    display_startup_sound: "Startup sound",
     reader_mode: "Meter mode",
     reader_power: "Power meter",
     reader_flow: "Gas turbine flow meter",
@@ -536,6 +538,8 @@ export const catalog = {
     acquisition_ok: "Reading valid",
   },
   id: {
+    // W1 clock/enterprise/buzzer
+    display_startup_sound: "Bunyi saat perangkat menyala",
     reader_mode: "Mode meter",
     reader_power: "Meter listrik",
     reader_flow: "Flow meter turbin gas",

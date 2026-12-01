@@ -1,7 +1,7 @@
 {
   "version": "4.1.0-rc.1",
   "transport": "gzip",
-  "compressed_total": 162725,
+  "compressed_total": 162791,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 491952,
-      "gzip": 149439,
-      "sha256": "884929bc175533e342778b8ec149aa061a7d9427ec21476f06debaaab0fe2883"
+      "raw": 492403,
+      "gzip": 149505,
+      "sha256": "96c7217a86d7bd94529de2927143028edd108775d40345ea1c3b7cc0cd035ee3"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -49,7 +49,7 @@
     "web/components/CheckpointRecords.jsx": "d25664891b3e2a303a291ff73ec80b1c6275033fb2820d71fbd83bb8b7387df2",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
     "web/components/DiagnosticConsole.jsx": "89e1f6321527ffc9672c80ed4b5007ff01f90344a4f40953db3c8a26ebad4b05",
-    "web/components/DisplayControls.jsx": "1507330d983f1944d2a216c1821d9fc45f5aa49c22181ec7a33919d23eb76f48",
+    "web/components/DisplayControls.jsx": "a3f3e6b901a1a25e40e361274a7821e94b36bab75725f9bc8af4bb9540061f58",
     "web/components/EnergyCounter.jsx": "1381966d55dc466b0bb65463f384f0b489e64d5837d00c57ea15a91d7cb27a58",
     "web/components/FlowPlayback.jsx": "f33ba001207024f3b9dc6d380222f54f841305b12c985ceb37223496a5fb6896",
     "web/components/Icon.jsx": "9f03c3cd339347b694d3da4622cf52c1b6ec594b023d16ca4ad97454108f4311",
@@ -70,7 +70,7 @@
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "a1b92cf4322f47e26d08890cb141e4d221b9ed5f1c9f9366ba7ae38d73eea631",
+    "web/i18n.js": "d0d5eefdb91532dccd8c31ae6c959e698a4ab3318f8aa477fec51e8f6e821722",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
     "web/lora-i18n.js": "e119d7d544e84f8d4f4fd081774d2a6b2591e18069ff4af739e02e7690fd5af0",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
@@ -98,5 +98,5 @@
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "2c5cc2b07d6ea509583d9d50fd7aa79e9d3d41c6b1c59ffb0a06da4d9a6cc728"
+  "header_sha256": "b3f03ed00bf5372252cc6e90edc47025fe67b76f46ccb624e2e36213daa0e612"
 }

@@ -90,6 +90,8 @@ Endpoint komunikasi mengirim maksimal delapan event per halaman dengan penanda b
 
 Kontrol Screensaver OLED pada Perangkat & arsip memilih waktu idle 10–3600 detik atau mematikan animasi, dengan default 60 detik. Tekanan fisik pertama membangunkan dashboard tanpa menjalankan aksi tombolnya. [OLED](OLED.md) menjelaskan playback dan perilaku bangun.
 
+**Bunyi saat perangkat menyala** di panel yang sama mengatur melodi singkat pada boot berikutnya dan aktif secara bawaan. Alarm memakai dua nada yang berselang. Kontrol mute di dashboard dan tekan lama USER tetap dapat membisukan alarm.
+
 ### Progres scan dan pemulihan
 
 Saat scan diminta, firmware mengaktifkan antarmuka station lalu menunggu 300 ms sebelum memulai scan driver. Association client yang belum selesai ditunda sampai discovery berakhir, sedangkan koneksi client yang sudah aktif dipertahankan. Scanner mengizinkan tiga percobaan start/kegagalan dengan jeda retry 750 ms, batas radio 12 detik serta batas keseluruhan 20 detik. Radio memakai 100–200 ms per kanal dan kembali ke kanal utama selama 50 ms di antara kanal. Akuisisi tetap berjalan pada core 1.

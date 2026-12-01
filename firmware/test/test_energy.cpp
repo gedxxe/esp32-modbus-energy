@@ -11,6 +11,7 @@
 #include "trace.h"
 #include "clock_guard.h"
 #include "clock_source.h"
+#include "buzzer.h"
 #include "rtc_repair.h"
 #include "archive_retention.h"
 #include "command_policy.h"
@@ -238,6 +239,42 @@ void testMeterCheckpoints(){
 }
 
 int main(){
+  {
+    constexpr uint32_t start=UINT32_MAX-100;
+    static_assert(buzzerPeriod(STARTUP_NOTES)>=800&&buzzerPeriod(STARTUP_NOTES)<=1200,"startup melody duration");
+    BuzzerSequence tones;
+    assert(tones.poll(start-20,false,true,false,false)==0);
+    assert(tones.poll(start,true,true,false,false)==523);
+    assert(tones.poll(start+139,true,true,false,false)==523);
+    assert(tones.poll(start+140,true,true,false,false)==0);
+    assert(tones.poll(start+185,true,true,false,false)==659);
+    assert(tones.poll(start+buzzerPeriod(STARTUP_NOTES),true,true,false,false)==0);
+    assert(tones.poll(start+buzzerPeriod(STARTUP_NOTES)+1,true,true,false,false)==0);
+    BuzzerSequence muted;
+    assert(muted.poll(0,true,true,true,false)==0);
+    assert(muted.poll(10,true,true,false,false)==0);
+    BuzzerSequence disabled;
+    assert(disabled.poll(0,true,false,false,false)==0);
+    assert(disabled.poll(30,true,true,false,false)==0);
+    assert(disabled.poll(40,true,true,false,true)==880);
+    assert(disabled.poll(220,true,true,false,true)==0);
+    assert(disabled.poll(330,true,true,false,true)==1320);
+    assert(disabled.poll(540,true,true,false,true)==0);
+    assert(disabled.poll(10040,true,true,false,true)==880);
+    assert(disabled.poll(10050,true,true,true,true)==0);
+    assert(disabled.poll(10060,true,true,false,true)==880);
+    assert(disabled.poll(10070,true,true,false,false)==0);
+
+    uint8_t legacy[DISPLAY_RECORD_SIZE]={'O','S',1,0,60,0,0,0};
+    const uint16_t crc=displayCRC(legacy,6);legacy[6]=uint8_t(crc);legacy[7]=uint8_t(crc>>8);
+    DisplaySettings display;
+    assert(decodeDisplay(legacy,sizeof(legacy),display)&&display.startupSound&&display.idleSeconds==60);
+    display.startupSound=false;
+    uint8_t record[DISPLAY_RECORD_SIZE];encodeDisplay(display,record);
+    display.startupSound=true;
+    assert(decodeDisplay(record,sizeof(record),display)&&!display.startupSound&&display.idleSeconds==60);
+    std::cout<<"PASS: nonblocking startup melody and two-tone alarm, mute, rollover and legacy display setting migration\n";
+  }
   {
     constexpr uint32_t offset=7*3600,day=20763;
     constexpr uint64_t syncMs=0x100000000ULL+500;

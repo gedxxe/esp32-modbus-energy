@@ -36,6 +36,7 @@ The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, int
 - `firmware/lib/FortMeter/src/MeterReadings.h`: shared required-reading policy, typed validation and atomic snapshot acceptance. Preserve Habuer starting addresses 0x0030/0x0032/0x0034/0x0035 as separate requests, and never manufacture unsupported current, voltage, power or CT/PT registers.
 - `firmware/include/energy.h`: retained legacy interval schedule, continuity/quality logic and CRC/frame validation.
 - `firmware/include/debounce.h`: button event timing.
+- `firmware/include/buzzer.h` defines the core-0 startup melody and intermittent alarm. The display record stores the startup sound preference and defaults it to on for older records.
 - `firmware/lib/FortMeter/src/FortTransport.h` and `FortDiagnostics.h`: source-shared ModbusMaster transport and diagnostic console for main firmware and the standalone INO. The old diagnostic_engine.h and build-diagnostic.py paths are compatibility/provenance entry points. Do not create a second parser there.
 - `firmware/lib/FortMeter/third_party/ModbusMaster/`: pinned v2.0.1 source provenance, service-hook patch and upstream license. Keep actual-library native tests and the source hashes in sync.
 - `firmware/include/flow.h`: bounded timestamped UART-event ring. Preserve sequence gaps and distinguish observed events from schematic animation.

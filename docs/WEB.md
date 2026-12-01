@@ -90,6 +90,8 @@ The communication endpoint now sends at most eight events per page, with a backl
 
 OLED screensaver controls in Device & records select a 10–3600-second idle delay or disable playback. The default is 60 seconds. Any first physical button press wakes the dashboard without executing its ordinary action. See [OLED](OLED.md) for playback and wake details.
 
+**Startup sound** in the same panel controls the brief melody at the next boot and defaults to on. The alarm uses two intermittent tones. The dashboard mute control and the existing USER long press still silence that alarm.
+
 ### Scan progress and recovery
 
 A requested scan first enables the station interface and waits 300 ms before asking the driver to scan. If a client association is still pending, firmware pauses that association until discovery ends. An established client link is retained. The scanner allows three start/failure attempts, 750 ms between retries, 12 seconds for an accepted radio scan and 20 seconds for the whole operation. The radio spends 100–200 ms per scanned channel and returns to its home channel for 50 ms between channels. Acquisition remains on core 1 throughout.

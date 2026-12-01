@@ -63,6 +63,7 @@
 #include "network_attempt.h"
 #include "enterprise_wifi.h"
 #include "screen_saver.h"
+#include "buzzer.h"
 #include "oled_frames.h"
 
 SET_LOOP_TASK_STACK_SIZE(16384);
@@ -277,7 +278,7 @@ void tickWiFiScan(){
 }
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
-struct Command { uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false; };
+struct Command { uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
@@ -297,7 +298,7 @@ struct Snapshot {
   char captureRecovery[16]="none";bool captureNVSVerified=false;
   CaptureDay captures{},capturePending{};bool captureDurable=false,captureArchiveOK=false,captureBacklog=false;
   Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; TraceCapture trace{}; UartFlow flow{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
-  bool ledStored=false,ledStorageOK=false;DisplaySettings display{};bool displayStored=false,displayStorageOK=false;
+  bool ledStored=false,ledStorageOK=false;DisplaySettings display{};bool displayStored=false,displayStorageOK=false,displaySettingsLoaded=false;
   uint32_t acquisitionCycleMs=0,utc=0,lastGoodMs=0,lastEnergyUTC=0,crcErrors=0,timeouts=0,rejected=0,busBusy=0;
   double energy=0,power=NAN,ratio=0,meterEnergy=NAN,currentA=NAN,voltageA=NAN,frequency=NAN,powerFactor=NAN,reactiveEnergy=NAN;
   ReadingQuality readingQuality{};bool profileReady=true;
@@ -314,14 +315,14 @@ struct Snapshot {
 LedSettings defaultLed() {
   LedSettings s{};s.brightness=RGB_LED_DEFAULT_BRIGHTNESS;s.periodMs=RGB_LED_DEFAULT_PERIOD_MS;return s;
 }
-// The Rev.3 three-pin passive buzzer needs an AC tone while the alarm is active.
+// Core 0 owns playback and the Rev.3 passive module's PWM output.
 bool buzzerReady=false;
-void setBuzzer(bool active){
-  static bool playing=false;
-  if(!buzzerReady||active==playing)return;
-  if(active)ledcWriteTone(PIN_BUZZER,2400);
+void setBuzzerTone(uint16_t hz){
+  static uint16_t playing=0;
+  if(!buzzerReady||hz==playing)return;
+  if(hz)ledcWriteTone(PIN_BUZZER,hz);
   else ledcWrite(PIN_BUZZER,0);
-  playing=active;
+  playing=hz;
 }
 void serviceHTTP(){esp_task_wdt_reset();vTaskDelay(1);}
 constexpr size_t DIAGNOSTIC_LOG_SIZE=8192;
@@ -1227,10 +1228,12 @@ void processCommands(){
         if(!state.ledStored)error="LED changed in RAM. Saving settings failed";break;
       }
       case SET_DISPLAY:{
-        if(!validDisplay(cmd.display)){error="invalid_display";break;}
-        uint8_t bytes[DISPLAY_RECORD_SIZE];encodeDisplay(cmd.display,bytes);
+        DisplaySettings display=cmd.display;
+        if(!cmd.startupSoundSupplied)display.startupSound=state.display.startupSound;
+        if(!validDisplay(display)){error="invalid_display";break;}
+        uint8_t bytes[DISPLAY_RECORD_SIZE];encodeDisplay(display,bytes);
         uint8_t verify[DISPLAY_RECORD_SIZE];if(!nvsOK||!verifiedPut(prefs,"display",bytes,verify,sizeof(bytes))){error="display_storage_failed";break;}
-        state.display=cmd.display;state.displayStored=true;state.displayStorageOK=true;break;
+        state.display=display;state.displayStored=true;state.displayStorageOK=true;break;
       }
       case SET_LORA:{
         if(cmd.radioRevision!=radioSettingsStore.generation){error="lora_settings_changed";break;}
@@ -1402,6 +1405,7 @@ void acquisition(void *) {
     state.displayStored=prefs.getBytesLength("display")==sizeof(bytes)&&prefs.getBytes("display",bytes,sizeof(bytes))==sizeof(bytes)&&decodeDisplay(bytes,sizeof(bytes),state.display);
     state.displayStorageOK=state.displayStored;
   }
+  state.displaySettingsLoaded=true;
   state.config=config;state.scanAddress=profiles::get(config.profile).probe.address;state.scanWords=profiles::get(config.profile).probe.words;state.led=defaultLed();state.ledStorageOK=nvsOK;
   if(nvsOK&&prefs.isKey("led")) {
     uint8_t bytes[LED_RECORD_SIZE]={};
@@ -1862,7 +1866,7 @@ void webSetup() {
     storageDiagnostic["formatOverNetwork"]=false;
     storageDiagnostic["page"]="/storage-recovery";
     JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;
-    JsonObject display=d["display"].to<JsonObject>();display["available"]=oledOK;display["idleSeconds"]=s.display.idleSeconds;display["stored"]=s.displayStored;display["storageOK"]=s.displayStorageOK;display["sleeping"]=idleScreen.active();
+    JsonObject display=d["display"].to<JsonObject>();display["available"]=oledOK;display["idleSeconds"]=s.display.idleSeconds;display["stored"]=s.displayStored;display["storageOK"]=s.displayStorageOK;display["sleeping"]=idleScreen.active();display["startupSound"]=s.display.startupSound;
     d["savedMeterId"]=s.savedMeterId;d["meterName"]=s.meterName;d["discoveryRunning"]=s.discoveryRunning;d["profile"]=profiles::get(s.config.profile).key;
     auto describeProfile=[](JsonObject info,const profiles::Profile &profile){
       info["commissioningRequired"]=profile.commissioningRequired;info["profileDiscovery"]=profiles::profileDiscovery(profile);info["validationStatus"]=profile.commissioningRequired?"lcd-verification-required":"existing-profile";
@@ -2049,7 +2053,13 @@ void webSetup() {
   server.on("/api/display",HTTP_POST,[]{
     if(!authorizePost())return;uint32_t seconds=0;
     if(!parseNumber(server.arg("idleSeconds"),seconds)||seconds>3600||(seconds>0&&seconds<10)){jsonReply(400,"Choose 0 or 10 to 3600 idle seconds","invalid_display");return;}
-    Command c{};c.type=SET_DISPLAY;c.display.idleSeconds=uint16_t(seconds);enqueueCommand(c);
+    Command c{};c.type=SET_DISPLAY;c.display.idleSeconds=uint16_t(seconds);
+    if(server.hasArg("startupSound")){
+      const String sound=server.arg("startupSound");
+      if(sound!="0"&&sound!="1"){jsonReply(400,"Choose whether to play the startup sound","invalid_display");return;}
+      c.startupSoundSupplied=true;c.display.startupSound=sound=="1";
+    }
+    enqueueCommand(c);
   });
   server.on("/api/network/scan",HTTP_GET,[]{
     JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=wifiScan.error;d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
@@ -2309,12 +2319,11 @@ void holdBootArtwork(uint32_t started){
 void bootAnimation() {
   uint32_t start=millis();
   while(millis()-start<1500){
-    uint32_t t=millis()-start;setBuzzer(t<140||(t>=250&&t<390)||(t>=500&&t<700)||(t>=850&&t<1120));
+    uint32_t t=millis()-start;
     if(oledOK){oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(15,7);oled.print("MIDEA ENGINEERING");oled.setTextSize(2);oled.setCursor(18,24);oled.print("ENERGY");
       int x=105;oled.drawLine(x,19,x-10,33,SSD1306_WHITE);oled.drawLine(x-10,33,x+1,33,SSD1306_WHITE);oled.drawLine(x+1,33,x-9,46,SSD1306_WHITE);oled.drawRect(10,53,108,6,SSD1306_WHITE);oled.fillRect(12,55,(t*104)/1500,2,SSD1306_WHITE);oled.display();}
     delay(35);
   }
-  setBuzzer(false);
 }
 void setup() {
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
@@ -2325,7 +2334,7 @@ void setup() {
   if(identityResult!=ESP_OK||!unitIdentity.valid)Serial.println("[Boot] Factory identity unavailable. Verify unit identity before deployment");
   pinMode(PIN_RS485_DE,OUTPUT);digitalWrite(PIN_RS485_DE,LOW);
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,LOW);
-  buzzerReady=ledcAttach(PIN_BUZZER,2400,8);
+  buzzerReady=ledcAttach(PIN_BUZZER,STARTUP_NOTES[0].hz,BUZZER_PWM_BITS);
   if(!buzzerReady)Serial.println("[Boot] Buzzer PWM allocation failed");
   pinMode(PIN_USER,INPUT_PULLUP);
   pinMode(PIN_LED,OUTPUT);digitalWrite(PIN_LED,LOW);
@@ -2456,8 +2465,8 @@ void loop() {
   const bool gasAlarm=gas&&s.gasAlarms&&!s.diagnosticActive;
   const bool powerAlarm=!gas&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&
     esp_timer_get_time()>20000000&&(!s.online||(powerReader(s)&&(!s.rtc||!s.storage)));
-  const bool alarm=!s.muted&&(gasAlarm||powerAlarm);
-  setBuzzer(alarm&&now%10000<120);
+  static BuzzerSequence buzzer;
+  setBuzzerTone(buzzer.poll(now,s.displaySettingsLoaded,s.display.startupSound,s.muted,gasAlarm||powerAlarm));
   if(idle.sleeping&&!gasAlarm)drawIdleFrame(now);
   else if(now-lastPaint>=300){lastPaint=now;drawOLED(s);}
   delay(5); // Both idle tasks must run; Wi-Fi needs scheduler headroom.

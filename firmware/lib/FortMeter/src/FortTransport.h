@@ -16,6 +16,7 @@ inline double signed32(uint32_t raw){return (raw&0x80000000UL)?double(int64_t(ra
 inline float float32(uint16_t hi,uint16_t lo){uint32_t raw=u32(hi,lo);float value;static_assert(sizeof(value)==4,"IEEE754 float32 required");memcpy(&value,&raw,4);return value;}
 }
 inline uint16_t meterCRC(const uint8_t *data,size_t size){uint16_t crc=0xFFFF;while(size--)crc=crc16_update(crc,*data++);return crc;}
+constexpr uint8_t MAX_FC03_WORDS = 12;
 struct MeterLink {uint32_t baud=9600;uint8_t id=1;char parity='N';uint8_t stops=1;};
 struct TransportOptions {
   int rx=18,tx=17,dir=16;
@@ -57,7 +58,7 @@ class FortTransport {
   }
   uint8_t read(const MeterLink &link,uint16_t address,uint8_t words,uint16_t *out){
     last=Transaction{};current=link;currentAddress=address;currentWords=words;
-    if(link.id<1||link.id>247||words<1||words>3||uint32_t(address)+words>65536UL){last.status=0xE6;return last.status;}
+    if(link.id<1||link.id>247||words<1||words>MAX_FC03_WORDS||uint32_t(address)+words>65536UL){last.status=0xE6;return last.status;}
     // Preserve the 200 ms spacing used by the field-proven reference. Buffered
     // RX is drained before TX, and noise cannot prevent a bounded probe.
     while(haveFinish&&uint32_t(millis()-lastFinish)<options.gapMs){

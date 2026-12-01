@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Install the supplied FortMeter 4.0.0-rc.1 library ZIP in Arduino IDE before compiling.
+// Install the supplied FortMeter 4.1.0-rc.1 library ZIP in Arduino IDE before compiling.
 #include <Arduino.h>
 #include <FortDiagnostics.h>
 #include <HeltecBoardPins.h>

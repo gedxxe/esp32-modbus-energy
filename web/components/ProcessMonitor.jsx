@@ -41,7 +41,7 @@ function ProcessData() {
     };
   }, []);
   const kb = (value) =>
-    Number.isFinite(value) ? `${(value / 1024).toFixed(1)} KiB` : "â€”";
+    Number.isFinite(value) ? `${(value / 1024).toFixed(1)} KiB` : "—";
   return (
     <>
       <p>{t("process_intro")}</p>
@@ -55,7 +55,7 @@ function ProcessData() {
           <article key={core.id}>
             <span className="eyebrow">CORE {core.id}</span>
             <strong>
-              {Number.isFinite(core.load) ? `${core.load.toFixed(1)}%` : "â€”"}
+              {Number.isFinite(core.load) ? `${core.load.toFixed(1)}%` : "—"}
             </strong>
             <progress
               aria-label={`Core ${core.id}`}
@@ -111,12 +111,12 @@ function ProcessData() {
       </div>
       <p className="small muted">
         {t("process_runtime", {
-          tasks: data?.taskCount ?? "â€”",
-          mhz: data?.cpuMHz ?? "â€”",
-          ui: data?.uiCycleMs ?? "â€”",
-          uart: data?.acquisitionCycleMs ?? "â€”",
-          queue: data?.commandQueue ?? "â€”",
-          debug: data?.diagnosticQueue ?? "â€”",
+          tasks: data?.taskCount ?? "—",
+          mhz: data?.cpuMHz ?? "—",
+          ui: data?.uiCycleMs ?? "—",
+          uart: data?.acquisitionCycleMs ?? "—",
+          queue: data?.commandQueue ?? "—",
+          debug: data?.diagnosticQueue ?? "—",
         })}
       </p>
       <div className="hint">{t("process_limits")}</div>

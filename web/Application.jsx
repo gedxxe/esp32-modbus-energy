@@ -5,6 +5,9 @@ import Icon from "./components/Icon.jsx";
 import MideaLogo from "./components/MideaLogo.jsx";
 import Overview from "./views/Overview.jsx";
 import MeterSetup from "./views/MeterSetup.jsx";
+import FlowOverview from "./views/FlowOverview.jsx";
+import MeterSource from "./components/MeterSource.jsx";
+import RawTrace from "./components/RawTrace.jsx";
 import DeviceRecords from "./views/DeviceRecords.jsx";
 import useDevice from "./device.js";
 import { catalog } from "./i18n.js";
@@ -14,7 +17,11 @@ function Health({ device }) {
   const { t } = useText();
   const s = device.data;
   let key = "connecting";
-  if (s)
+  if (s && device.fresh && s.meterSource && !s.meterSource.ready) {
+    key = "meter_source_storage_failed";
+  } else if (s && device.fresh && s.meterSource?.mode === "flow") {
+    key = s.gas?.sample ? "gas_live" : "gas_waiting";
+  } else if (s)
     key = !device.fresh
       ? "health_stale"
       : s.diagnosticActive
@@ -34,7 +41,7 @@ function Health({ device }) {
     <div
       id="health"
       role="status"
-      className={`health ${key !== "health_ok" && key !== "connecting" ? "warning" : ""}`}
+      className={`health ${!["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
     >
       <span className="dot" />
       <span>{t(key)}</span>
@@ -102,11 +109,18 @@ export default function Application() {
         : s.online
           ? "connected"
           : "offline";
+  const flow = s?.meterSource?.ready && s.meterSource.mode === "flow";
+  const sourceReady = !s?.meterSource || s.meterSource.ready;
   const content =
     view === "setup" ? (
-      <MeterSetup device={device} />
+      <>
+        {s?.meterSource && <MeterSource device={device} />}
+        {sourceReady && (flow ? <RawTrace device={device} /> : <MeterSetup device={device} />)}
+      </>
     ) : view === "device" ? (
       <DeviceRecords device={device} />
+    ) : flow ? (
+      <FlowOverview device={device} />
     ) : (
       <Overview device={device} />
     );
@@ -159,12 +173,12 @@ export default function Application() {
       <main className="shell">
         <div className="page-heading">
           <div>
-            <div className="eyebrow">MIDEA / ENERGY</div>
-            <h1>{t("title")}</h1>
-            <p>{t("subtitle")}</p>
+            <div className="eyebrow">MIDEA / {flow ? "FLOW" : "ENERGY"}</div>
+            <h1>{t(flow ? "reader_flow" : "title")}</h1>
+            <p>{t(flow ? "flow_subtitle" : "subtitle")}</p>
           </div>
           <div className="device-id mono">
-            ESP32-S3 N16R8
+            {s?.hardwareTarget === "heltec-v3.4" ? "Heltec V3.4" : "ESP32-S3"}
             <br />
             {typeof s?.network?.address === "string" && s.network.address ? s.network.address : location.hostname}
           </div>

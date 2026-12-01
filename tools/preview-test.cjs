@@ -101,6 +101,7 @@ const state = {
   hardwareTarget: "heltec-v3.4",
   version,profile:"fort",meter:meterCatalog[0],meterProfiles:meterCatalog,
   token: "test-session",
+  meterSource: { mode: "power", ready: true, degraded: false, gaugeMax: 50 },
   display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false},
   lora:{revision:0,ready:true,enabled:false,stored:false,available:false,paired:false,phase:0,code:0,frequencyHz:915000000,bandwidthKHz:125,sf:7,cr:5,powerDbm:14,preamble:8,syncWord:18,nodeId:2,gatewayId:1,networkId:1,intervalMs:60000,ackMs:10000,retries:2,hasKey:false,authErrors:0,addressErrors:0,replayErrors:0,lastTxSequence:0,lastRxSequence:0,tx:0,rx:0,acks:0,timeouts:0,rejected:0,crcErrors:0,drops:0,lastRxAgeMs:0,rssi:0,snr:0,waitMs:0,airtimeMs:0},
   recovery:{resetCode:9,source:"staging",nvsVerified:true,fsVerified:true,durable:true,backlog:false},
@@ -185,10 +186,12 @@ const diagnostic = {
   log: "",
 };
 function appendFlow(outcome="valid") {
-  const profile=state.meter,reg=profile.secondaryEnergy,slave=state.slave;
+  const gas = state.meterSource.mode === "flow";
+  const profile = state.meter, reg = gas ? {address:0,words:12} : profile.secondaryEnergy, slave = gas ? 1 : state.slave;
+  if (gas && !state.gas?.sample) outcome="timeout";
   const tx=rtuHex([slave,3,reg.address>>8,reg.address&255,0,reg.words]);
   const data=profile.key==="habuer"?[0,1,226,64]:profile.key==="acrel-adl400"?[0,0,0x26,0x46]:[0,0,3,232];
-  const rx=rtuHex([slave,3,data.length,...data]);
+  const rx=gas?"01 03 18 4D F0 42 09 69 1D 43 91 FA 75 40 D4 B3 88 41 91 00 00 43 20 93 AB 42 BC 56 01":rtuHex([slave,3,data.length,...data]);
   const now = Math.floor((Date.now() % 1000000) * 1000);
   for (const [kind, offset, result] of [
     [1, 80000, "invalid"],
@@ -204,6 +207,7 @@ function appendFlow(outcome="valid") {
       baud: 9600,
       parity: "N",
       slave,
+      profile: gas ? "uniland-gas" : profile.key,
       address: reg.address,
       words: reg.words,
       diagnostic: diagnostic.active,
@@ -347,10 +351,11 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         ...state,
+        ...(state.meterSource.mode === "flow" ? { energy: null, power: null, age: null } : {}),
         display:malformedDisplay?{idleSeconds:"bad"}:state.display,
         network: malformedNetwork ? {...state.network,address:{bad:true}} : state.network,
         slots: malformedStatus ? Array(9).fill(null) : state.slots,
-        online: online && state.scan.phase !== "running" && !diagnostic.active,
+        online: state.meterSource.mode === "flow" ? Boolean(state.gas?.sample) : online && state.scan.phase !== "running" && !diagnostic.active,
         checkpoints:malformedCheckpoints?{...state.checkpoints,rows:[]} : state.checkpoints,
         diagnosticActive: diagnostic.active,
       }),
@@ -428,6 +433,13 @@ const server = http.createServer((req, res) => {
           state.control.rejected = commandId;
           state.control.lastError = "scan_busy";
         } else {
+      if (req.url === "/api/meter-source") {
+        state.meterSource.mode = data.get("mode");
+        state.meterSource.gaugeMax = Number(data.get("gaugeMax"));
+        state.meterSource.ready = true;
+        if (state.meterSource.mode === "flow") state.gas = { sample: null };
+        else delete state.gas;
+      }
       if(req.url==="/api/meter-lab/stop"){lab.discovery.phase="cancelled";state.discoveryRunning=false;}
       if(req.url==="/api/meter-lab"){
         const action=data.get("action");
@@ -647,6 +659,10 @@ async function checkVectors(browser, out) {
       headless: true,
       ...(process.argv[3] ? { channel: process.argv[3] } : {}),
     });
+    if(process.argv.includes("--flow-meter-only")){
+      const page=await browser.newPage({viewport:{width:1440,height:1000}});
+      await require("./test-flow-meter.cjs")({page,origin,state,calls,out});return;
+    }
     if(process.argv.includes("--lora-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-lora.cjs")({page,origin,state,calls,root});return;}
     if(process.argv.includes("--adl400-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-adl400.cjs")({page,origin,state,calls,root});return;}
     if(process.argv.includes("--acrel-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-acrel.cjs")({page,origin,state,calls,root});return;}

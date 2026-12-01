@@ -23,9 +23,23 @@ const profileInfo=value=>object(value)&&(value.profileDiscovery===undefined||typ
 export const validUnitView=v=>object(v)&&[v.identityValid,v.uniqueAP,v.meterConfigured,v.meterSettingsDegraded,v.networkSettingsDegraded].every(x=>typeof x==="boolean")&&
   typeof v.id==="string"&&(v.identityValid?/^[0-9A-F]{12}$/.test(v.id):v.id==="")&&
   typeof v.hostname==="string"&&/^[a-z0-9-]{1,23}$/.test(v.hostname)&&[v.meterConfigGeneration,v.networkConfigGeneration].every(x=>uint(x));
+function validMeterSource(status) {
+  const source = status.meterSource;
+  if (source === undefined) return status.gas === undefined;
+  if (!object(source) || !["power", "flow"].includes(source.mode) ||
+      typeof source.ready !== "boolean" || typeof source.degraded !== "boolean" ||
+      !uint(source.gaugeMax, 10000000) || source.gaugeMax === 0) return false;
+  if (!source.ready || source.mode === "power") return status.gas === undefined;
+  if (!object(status.gas)) return false;
+  const sample = status.gas.sample;
+  if (sample === null) return status.online === false;
+  return status.online === true && object(sample) && uint(sample.ageMs, 3500) &&
+    [sample.standard, sample.actual, sample.total, sample.temperature, sample.pressure].every(Number.isFinite) &&
+    sample.total >= 0 && sample.total <= 1000000100;
+}
 export function validStatus(value) {
   return (
-    serial(value) && (value.unit===undefined||validUnitView(value.unit)) && (value.profileReady===undefined||typeof value.profileReady==="boolean") && ["manual", "auto"].includes(value.direction) && (value.discoveryRunning===undefined||typeof value.discoveryRunning==="boolean") &&
+    serial(value) && validMeterSource(value) && (value.unit===undefined||validUnitView(value.unit)) && (value.profileReady===undefined||typeof value.profileReady==="boolean") && ["manual", "auto"].includes(value.direction) && (value.discoveryRunning===undefined||typeof value.discoveryRunning==="boolean") &&
     (value.profile===undefined||(profileKey(value.profile)&&profileInfo(value.meter)&&value.meter.key===value.profile&&Array.isArray(value.meterProfiles)&&value.meterProfiles.length>=1&&value.meterProfiles.length<=16&&new Set(value.meterProfiles.map(p=>p?.key)).size===value.meterProfiles.length&&value.meterProfiles.every(profileInfo))) &&
     (value.readingQuality===undefined||(object(value.readingQuality)&&[value.readingQuality.required,value.readingQuality.transportFailed,value.readingQuality.invalid].every(v=>uint(v,255))&&typeof value.readingQuality.complete==="boolean"&&!(value.readingQuality.transportFailed&~value.readingQuality.required)&&!(value.readingQuality.invalid&~value.readingQuality.required))) &&
     typeof value.token === "string" && value.token.length > 0 &&

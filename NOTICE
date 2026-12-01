@@ -77,3 +77,7 @@ Its original notice is retained in docs/licenses/RadioLib-MIT.txt and the
 pinned dependency source. This does not relicense RadioLib as GPL.
 
 The owner-supplied Schneider PM51xx/PM53xx register workbook remains Schneider Electric reference material and is not relicensed under the project GPL. The register facts and source fingerprint are documented in docs/SCHNEIDER_PM5100.md and docs/references/pm5100-registers.json.
+
+The dashboard build uses @gfx/zopfli 1.0.15 (Apache-2.0), including Google
+Zopfli (Apache-2.0), to generate standard gzip. The compressor is a build
+dependency and is not included in the firmware or browser payload.

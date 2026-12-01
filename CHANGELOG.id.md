@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.1.0-rc.1
+
+Menambah pemilihan Meter listrik atau Flow meter gas UNILAND yang tersimpan, serta speedometer flow dengan skala yang dapat diubah. Peta CDAB lapangan dibaca melalui transport FC03 bersama. Browser menampilkan data gas live dan format arsip serta kontrak gateway listrik memakai satuan aslinya. Kompresi Zopfli saat build menjaga bundle gzip dalam batas. Lihat [panduan flow](docs/id/FLOW_METER.md).
+
 ## 4.0.0-rc.1
 
 Release candidate pertama untuk Heltec WiFi LoRa 32 V3.4 menggantikan deployment ESP32-S3 DevKit. Build memakai flash 8 MB, RAM internal, dan USB-UART bawaan. Modbus, RTC, serta buzzer pasif dengan PWM mengikuti perfboard Rev.3. OLED bawaan memakai pengontrol I²C sendiri dan tombol USER tunggal. LED monokrom menunjukkan ketersediaan akses Wi-Fi lokal.

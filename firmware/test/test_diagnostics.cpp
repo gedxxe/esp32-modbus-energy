@@ -5,6 +5,8 @@
 #define assert(x) do { if(!(x)){std::cerr<<"FAIL line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);} } while(0)
 #include "FortDiagnostics.h"
 #include "../include/meter_registry_store.h"
+#include "flow_meter.h"
+#include "settings_bank.h"
 #include <map>
 using namespace fort;
 static FortDiagnostics *stopTarget=nullptr;static int cooperateCount=0,lastObservedKind=0;static bool resumed=false;
@@ -32,6 +34,47 @@ int main(){
   const uint8_t tx[]={1,3,0,0x58,0,2,0x45,0xD8};assert(port.transmitted[0]==std::vector<uint8_t>(tx,tx+8));
   assert(pinEvents.size()>=4);bool high=false,lowAfter=false;for(const auto &e:pinEvents){if(e.pin==16&&e.value==HIGH)high=true;if(high&&e.pin==16&&e.value==LOW)lowAfter=true;}assert(high&&lowAfter);
  }
+ // UNILAND field fixture 57 from the owner's FlowMeter repository.
+ {HardwareSerial port(1);FortDiagnostics engine(port);uint8_t bytes[flow_meter::WORD_COUNT*2]={};
+  const uint8_t frame[]={1,3,24,0x4D,0xF0,0x42,0x09,0x69,0x1D,0x43,0x91,0xFA,0x75,0x40,0xD4,
+    0xB3,0x88,0x41,0x91,0,0,0x43,0x20,0x93,0xAB,0x42,0xBC,0x56,0x01};
+  const uint8_t request[]={1,3,0,0,0,12,0x45,0xCF};
+  assert(!engine.readRegisters(engine.current,0,12,out)&&port.transmitted.empty());
+  port.replies.emplace_back(frame,frame+sizeof(frame));
+  assert(engine.readRegisters(engine.current,0,12,bytes,sizeof(bytes)));
+  assert(port.transmitted.back()==std::vector<uint8_t>(request,request+sizeof(request)));
+  flow_meter::Sample sample;assert(flow_meter::decodeSample(bytes,sample));
+  assert(fabs(sample.standard-18.212661743164)<1e-6&&fabs(sample.total-16094.288414001465)<1e-8);
+  auto corrupt=std::vector<uint8_t>(frame,frame+sizeof(frame));corrupt.back()^=1;port.replies.push_back(corrupt);
+  assert(!engine.readRegisters(engine.current,0,12,bytes,sizeof(bytes))&&engine.lastStatus==0xE3);
+  assert(sample.standard>18); // A rejected block cannot mutate the accepted sample.
+  port.replies.push_back(response({1,3,4,0,0,0,0}));
+  assert(!engine.readRegisters(engine.current,0,12,bytes,sizeof(bytes))&&engine.lastStatus==0xE6);
+  bytes[18]=0x7f;bytes[19]=0x80;assert(!flow_meter::decodeSample(bytes,sample)&&sample.standard>18);
+  memcpy(bytes,frame+3,sizeof(bytes));bytes[16]=0x80;
+  assert(!flow_meter::decodeSample(bytes,sample)); // Cumulative high must be an integer.
+  memcpy(bytes,frame+3,sizeof(bytes));bytes[22]=0x42;bytes[23]=0xC8;
+  assert(!flow_meter::decodeSample(bytes,sample)); // Low component has reached 100.
+  memset(bytes,0,sizeof(bytes));bytes[18]=0x3F;bytes[19]=0x80;
+  assert(flow_meter::decodeSample(bytes,sample)&&sample.total==100);
+  memset(bytes,0,sizeof(bytes));assert(flow_meter::decodeSample(bytes,sample)&&sample.standard==0&&sample.total==0);
+  flow_meter::Live live;assert(live.due(0)&&!live.fresh(0));
+  live.accept(sample,UINT32_MAX-400);assert(!live.due(400)&&live.due(600)&&live.fresh(600));
+  assert(!live.fresh(4000));
+  for(uint32_t t=600;t<=2600;t+=1000){live.reject(t);assert(!live.fresh(t));}
+  assert(!live.due(7599)&&live.due(7600));live.accept(sample,7600);assert(live.fresh(7600)&&live.due(8600));
+ }
+ {RegistryBackend disk;using Bank=SettingsBank<flow_meter::SETTINGS_BYTES>;Bank active;
+  auto validator=[](const uint8_t *bytes,size_t size){flow_meter::Settings decoded;return flow_meter::decodeSettings(bytes,size,decoded);};
+  flow_meter::Settings source;assert(active.load(disk,"a","b",validator)&&!active.present&&source.source==flow_meter::POWER);
+  source.source=flow_meter::FLOW;source.gaugeMax=100;uint8_t bytes[flow_meter::SETTINGS_BYTES];flow_meter::encode(source,bytes);
+  assert(active.save(disk,"a","b",bytes));assert(active.load(disk,"a","b",validator)&&active.present);
+  flow_meter::Settings decoded;assert(flow_meter::decodeSettings(active.payload(),sizeof(bytes),decoded)&&decoded.source==flow_meter::FLOW&&decoded.gaugeMax==100);
+  source.source=flow_meter::POWER;flow_meter::encode(source,bytes);disk.failWrite=true;assert(!active.save(disk,"a","b",bytes));disk.failWrite=false;
+  Bank reboot;assert(reboot.load(disk,"a","b",validator)&&flow_meter::decodeSettings(reboot.payload(),sizeof(bytes),decoded)&&decoded.source==flow_meter::FLOW);
+  disk.values["a"][0]^=1;assert(!reboot.load(disk,"a","b",validator)&&reboot.present);
+ }
+ std::cout<<"PASS: captured UNILAND FC03 block, CDAB sample, length/CRC/value rejection, freshness/backoff and persisted mode recovery\n";
  // A complete length-delimited response must not wait for a t3.5 software gap.
  {HardwareSerial port(1);FortDiagnostics engine(port);engine.options.responseMs=50;
   port.onWrite=[&](){auto bytes=response({1,3,4,0,0,0xC3,0x17});for(size_t i=0;i<bytes.size();++i)port.scheduled.push_back({testMicros+200+uint64_t(i)*1100,{bytes[i]}});};

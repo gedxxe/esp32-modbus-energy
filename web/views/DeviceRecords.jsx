@@ -13,6 +13,7 @@ import { validHistory, validRecoveryView, validUnitView } from "../validation.js
 export default function DeviceRecords({ device }) {
   const { t, number } = useText();
   const s = device.data;
+  const flow = s?.meterSource?.ready && s.meterSource.mode === "flow";
   const [history, setHistory] = useState([]);
   const [selected, setSelected] = useState("");
   const [historyError, setHistoryError] = useState(false);
@@ -57,7 +58,7 @@ export default function DeviceRecords({ device }) {
     ["timeouts", s?.timeouts],
     ["rejected", s?.rejected],
     ["heap", s ? `${number(s.heap / 1024, 0)} KB` : null],
-    ["ratio_label", s?.ratios ? number(s.ratio) : null],
+    ...(flow ? [] : [["ratio_label", s?.ratios ? number(s.ratio) : null]]),
     [
       "uptime",
       s
@@ -72,7 +73,7 @@ export default function DeviceRecords({ device }) {
         {validUnitView(s?.unit)&&<div id="unit-info" className="hint"><h3 className="panel-title"><Icon name="device" size={20}/>{t("unit_title")}</h3>
           <dl className="metrics"><div><dt>{t("unit_id")}</dt><dd className="mono">{s.unit.id||t("unit_unavailable")}</dd></div><div><dt>{t("unit_hostname")}</dt><dd>{s.unit.hostname}</dd></div></dl>
           {(s.unit.meterSettingsDegraded||s.unit.networkSettingsDegraded)&&<p id="unit-settings-warning">{t("unit_settings_degraded")}</p>}
-          <p>{t(s.unit.meterConfigured?"unit_config_saved":"config_required")}</p><p className="small mono">{t("unit_generations",{meter:s.unit.meterConfigGeneration,network:s.unit.networkConfigGeneration})}</p>
+          <p>{flow ? t("reader_active", { mode: t("reader_flow") }) : t(s.unit.meterConfigured?"unit_config_saved":"config_required")}</p><p className="small mono">{t("unit_generations",{meter:s.unit.meterConfigGeneration,network:s.unit.networkConfigGeneration})}</p>
         </div>}
         <dl className="metrics">
           {stats.map(([key, value]) => (

@@ -2,6 +2,14 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Kandidat flow meter 4.1.0-rc.1
+
+Suite native lulus pada 1 Desember 2026. Jalur ModbusMaster memutar ulang respons UNILAND 29 byte dan menghasilkan 18,212661743164 Nm³/h serta 16.094,288414001465 Nm³. Regresi mencakup CRC, panjang yang salah, buffer tujuan terlalu kecil, nilai non-finite, high pecahan, low mencapai atau melebihi 100, nol, aritmetika rollover, jeda retry, serta rollover milidetik. Bank mode memulihkan pilihan terverifikasi setelah gagal simpan dan menolak konfigurasi rusak ketika kedua salinan tidak valid.
+
+Kedua image Heltec berhasil dikompilasi. PlatformIO melaporkan 1.912.137 byte aplikasi dan 158.732 byte RAM statis untuk image utama. Bundle dashboard offline memakai 160.631 dari batas 163.840 byte gzip. Edge menguji simpan mode, pemulihan pengaturan listrik, kembali ke checkpoint, sampel stale, nol, skala dan pembacaan di luar batas, EN/ID, serta reduced motion dengan gzip firmware dan API simulasi. Preview desktop, ponsel, dan animasi memakai data simulasi.
+
+Frame referensi berasal dari proyek flow mandiri sebelumnya. Pada integrasi ini masih perlu perbandingan dengan meter, uji restart untuk memastikan mode tersimpan di board, dan uji putus/sambung RS485 fisik. Lihat [panduan flow meter](FLOW_METER.md).
+
 ## Audit software 1 Desember 2026
 
 | Pemeriksaan | Bukti |

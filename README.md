@@ -2,9 +2,9 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.0.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
+![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
-Energy Station reads an RS485 power meter and records ten daily cumulative kWh checkpoints on a **Heltec WiFi LoRa 32 V3.4**. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward readings to an Energy Station v1 gateway at 915.000 MHz by default. Checkpoint recording continues offline.
+Energy Station runs on a **Heltec WiFi LoRa 32 V3.4**. Select an RS485 power meter for ten daily kWh checkpoints or the UNILAND gas turbine meter for live flow and volume. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward readings to an Energy Station v1 gateway at 915.000 MHz by default. Checkpoint recording continues offline.
 
 ## 1. Connect the hardware
 
@@ -27,9 +27,11 @@ Use the [Heltec flashing guide](docs/FLASHING.md) for the 8 MB partition map and
 ## 3. First startup and meter scan
 
 1. Join **Midea Engineering-XXXXXXXXXXXX** using **betahdijre12345**, then open **http://192.168.4.1**. The suffix is the board's factory Device ID. The dashboard footer identifies the firmware and Heltec target.
-2. In **Meter setup**, select the installed [meter profile](docs/METER_PROFILES.md), enter its Modbus address and serial format, choose **Manual direction**, then save. A new unit requires an explicit save before production polling. A valid FC03 response confirms contact. A saved-device binding and an accepted energy reading are separate checks.
+2. For power, choose **Power meter** under **Meter setup → Meter mode**, then select the installed [power profile](docs/METER_PROFILES.md), enter its Modbus address and serial format, choose **Manual direction**, then save. A new unit requires an explicit save before production polling. A valid FC03 response confirms contact. A saved-device binding and an accepted energy reading are separate checks.
 3. Set the DS3231 explicitly from **Device & records** and check the displayed WIB time. Initialize a confirmed empty archive partition via the [physical storage procedure](docs/POWER_LOSS.md). Export recoverable records before maintenance.
 4. Configure **Wi-Fi** and **LoRa uplink** independently from **Device & records**. A tap of the onboard USER button cycles the OLED pages. The **WI-FI / LORA** page lists the station and AP IPs plus the radio state.
+
+Choose Power meter or the UNILAND gas turbine profile from **Meter setup → Meter mode**. See the [flow meter guide](docs/FLOW_METER.md) for the gauge, live data and register map.
 
 ## Operation and maintenance
 

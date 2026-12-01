@@ -16,6 +16,7 @@ The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, int
 - `firmware/include/board.h`: OLED address, AP credentials and timezone offset. The shared pin map lives in firmware/lib/FortMeter/src/HeltecBoardPins.h.
 - `firmware/include/device_identity.h`: full factory-MAC Device ID, unique AP/hostname defaults and explicit legacy AP switch. Never derive a LoRa Node ID automatically or publish real unit identities in fixtures.
 - `firmware/include/settings_bank.h`: core-1-only meter/Wi-Fi generation banks with exact readback, legacy import only before any bank exists, degraded-copy reporting and fail-closed recovery. Fresh units require an explicit meter-settings save.
+- `firmware/include/flow_meter.h` and [FLOW_METER.md](docs/FLOW_METER.md) define the UNILAND gas profile and stored measurement mode. Core 1 switches the single UART owner after a verified mode save. Keep Nm³ and Nm³/h out of power checkpoints and energy-only uplink payloads. The shared transport supports the 12-word block while power diagnostic commands keep their existing bound.
 - `firmware/include/capture_archive.h`: version-aware staging promotion that preserves newer archives and conflicting immutable points. Call with the filesystem lock held.
 - `firmware/include/version.h`: firmware release version.
 - `web/Application.jsx`, `web/views/`, `web/device.js`, `web/i18n.js`: browser views, transport and language catalog.

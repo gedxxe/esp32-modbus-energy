@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.1.0-rc.1
+
+Adds a stored Power meter or UNILAND Gas flow meter selection and an animated, configurable flow dial. The flow profile replays the field-identified CDAB map through the shared FC03 transport. The browser shows live gas data while the existing power archives and gateway data contract retain their original units. Build-time Zopfli compression keeps the expanded dashboard inside the gzip budget. See the [flow guide](docs/FLOW_METER.md).
+
 ## 4.0.0-rc.1
 
 The first Heltec WiFi LoRa 32 V3.4 release candidate replaces the ESP32-S3 DevKit deployment. The Heltec build uses 8 MB flash, internal RAM and the onboard USB-UART bridge. Modbus, RTC and the PWM-driven passive buzzer follow the Rev.3 perfboard. The onboard OLED has a dedicated I²C controller and uses the single USER button. The onboard monochrome LED indicates local Wi-Fi availability.

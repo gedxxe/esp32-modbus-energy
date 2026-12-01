@@ -47,6 +47,7 @@
 #include "led.h"
 #include "trace.h"
 #include "flow.h"
+#include "flow_meter.h"
 #include "process_monitor.h"
 #include <FortDiagnostics.h>
 #include <MeterReadings.h>
@@ -268,11 +269,14 @@ void tickWiFiScan(){
 }
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
-struct Command { uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false; };
+struct Command { uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false; };
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
 struct Snapshot {
+  flow_meter::Settings source{};
+  flow_meter::Live gas{};
+  bool sourceReady=false,sourceDegraded=false;
   bool meterConfigured=false,meterSettingsDegraded=false,networkSettingsDegraded=false;uint32_t meterConfigGeneration=0,networkConfigGeneration=0;
   uint32_t modeRevision=0,completedCommand=0,rejectedCommand=0;
   char commandError[80]={};
@@ -349,6 +353,7 @@ ScanController scanner;
 Preferences prefs;
 lora::SettingsStore radioSettingsStore;
 SettingsBank<METER_CONFIG_BYTES> meterSettingsBank;
+SettingsBank<flow_meter::SETTINGS_BYTES> sourceBank;
 SettingsBank<NETWORK_RECORD_SIZE> networkSettingsBank;
 bool configMissing=true;
 bool fsOK=false,nvsOK=false,archiveOK=true,checkpointOK=true,configOK=false;
@@ -372,10 +377,33 @@ void syncNetworkCommandResult(){
 
 DiagnosticEngine::Link diagnosticLink(const Settings &settings){DiagnosticEngine::Link link;link.id=settings.slave;link.baud=settings.baud;link.parity=settings.parity;return link;}
 void startBusFor(const Settings &config){normalReader.options.rx=PIN_RX;normalReader.options.tx=PIN_TX;normalReader.options.dir=PIN_RS485_DE;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;normalReader.openLink(diagnosticLink(config));}
-void startBus(){normalReader.selectProfile(state.config.profile);startBusFor(state.config);}
+bool powerReader(const Snapshot &status){
+  return status.sourceReady&&status.source.source==flow_meter::POWER;
+}
+bool flowReader(const Snapshot &status){
+  return status.sourceReady&&status.source.source==flow_meter::FLOW;
+}
+Settings flowSerial(){
+  Settings settings{};
+  settings.slave=flow_meter::SLAVE;settings.baud=flow_meter::BAUD;
+  settings.parity='N';settings.direction=DIRECTION_MANUAL;
+  return settings;
+}
+void startBus(){
+  if(!state.sourceReady)return;
+  const bool flow=flowReader(state);
+  const Settings settings=flow?flowSerial():state.config;
+  normalReader.selectProfile(settings.profile);
+  normalReader.options.responseMs=flow?flow_meter::RESPONSE_MS:DiagnosticEngine::DebugOptions{}.responseMs;
+  startBusFor(settings);
+}
 uint8_t currentAttempt=1;bool readingNormally=true;
+const char *observedProfileKey(uint8_t profile){
+  if(profile==flow_meter::TRACE_PROFILE)return "uniland-gas";
+  return profiles::valid(profile)?profiles::get(profile).key:"unknown";
+}
 void uartEvent(uint8_t kind,const DiagnosticEngine::Link &link,uint16_t address,uint8_t words,const uint8_t *tx,const uint8_t *rx,size_t size,bool overflow){
-  uint8_t observedProfile=(meterLabActive||(diagnosticActive&&(diagnostic.discovery.running()||diagnostic.discovery.inFlight)))?UNKNOWN_PROFILE:diagnosticActive?diagnostic.options.profile:state.config.profile;
+  uint8_t observedProfile=flowReader(state)?flow_meter::TRACE_PROFILE:(meterLabActive||(diagnosticActive&&(diagnostic.discovery.running()||diagnostic.discovery.inFlight)))?UNKNOWN_PROFILE:diagnosticActive?diagnostic.options.profile:state.config.profile;
   TraceResult result=kind==6?TRACE_TIMEOUT:TRACE_INVALID;
   if(kind==4&&tx)result=inspectTrace(tx,rx,size,overflow,link.id,words);
   if(kind==4||kind==5||kind==6){
@@ -385,14 +413,14 @@ void uartEvent(uint8_t kind,const DiagnosticEngine::Link &link,uint16_t address,
 }
 // Production polling and diagnostics use the identical strict FC03 transport.
 // Echoes and extra bytes remain visible and are rejected within a transaction.
-bool readWordsFor(const Settings &config,uint16_t address,uint8_t count,uint8_t *out,uint8_t attempts=1,bool normal=true){
-  if(count<1||count>3||uint32_t(address)+count>65536UL)return false;
+bool readWordsFor(const Settings &config,uint16_t address,uint8_t count,uint8_t *out,uint8_t attempts=1,bool normal=true,size_t capacity=6){
+  if(count<1||count>MAX_FC03_WORDS||size_t(count)*2>capacity||uint32_t(address)+count>65536UL)return false;
   readingNormally=normal;
   for(uint8_t attempt=0;attempt<attempts;++attempt){
     currentAttempt=attempt+1;normalReader.abortRequested=false;
     const auto before=normalReader.evidence;
     normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
-    bool ok=normalReader.readRegisters(diagnosticLink(config),address,count,out);state.modbusStatus=normalReader.lastStatus;
+    bool ok=normalReader.readRegisters(diagnosticLink(config),address,count,out,capacity);state.modbusStatus=normalReader.lastStatus;
     uint32_t badCRC=normalReader.evidence.crcBad-before.crcBad;
     uint32_t busy=normalReader.evidence.busBusy-before.busBusy;
     uint32_t rejected=(normalReader.evidence.echoes-before.echoes)+(normalReader.evidence.wrongFrames-before.wrongFrames)+(normalReader.evidence.overflows-before.overflows)+busy;
@@ -416,6 +444,20 @@ bool readWordsFor(const Settings &config,uint16_t address,uint8_t count,uint8_t 
   return false;
 }
 bool readWords(uint16_t address,uint8_t count,uint8_t *out){return readWordsFor(state.config,address,count,out);}
+void pollFlowMeter(){
+  if(!state.gas.due(millis()))return;
+  uint8_t bytes[flow_meter::WORD_COUNT*2];
+  if(!readWordsFor(flowSerial(),flow_meter::ADDRESS,flow_meter::WORD_COUNT,bytes,1,true,sizeof(bytes))){
+    state.gas.reject(millis());return;
+  }
+  flow_meter::Sample sample;
+  if(!flow_meter::decodeSample(bytes,sample)){
+    state.gas.reject(millis());++state.rejected;
+    setError("Flow register block failed value validation","invalid_flow_sample");
+    return;
+  }
+  state.gas.accept(sample,millis());setError("Reading valid","acquisition_ok");
+}
 void restoreAfterScan() {
   ++state.modeRevision;startBus();state.ratios=false;haveSample=false;rawKnown=false;state.power=NAN;
   lastRatio=0;lastPoll=millis();
@@ -856,12 +898,24 @@ void publish() {
   state.discoveryRunning=meterLabActive;state.savedMeterId=selectedMeterId;const auto *saved=meterRegistry.registry.find(selectedMeterId);strlcpy(state.meterName,saved?saved->name:"",sizeof(state.meterName));
   normalReader.discovery.refresh(millis());publishMeterLab();
   strlcpy(state.captureRecovery,captureRecoverySource,sizeof(state.captureRecovery));state.captureNVSVerified=captureNVSOK;
-  state.lastGoodMs=lastGood;state.haveEnergy=haveSample;state.online=state.lastContactMs&&uint32_t(millis()-state.lastContactMs)<=15000;
-  static uint32_t lastRadioSample=0;if(uint32_t(millis()-lastRadioSample)>=1000){lastRadioSample=millis();LoRaTelemetry packet;packet.utc=state.rtc?state.utc:0;packet.ageMs=haveSample?uint32_t(millis()-lastGood):UINT32_MAX;packet.kwh=state.energy;packet.meterId=selectedMeterId;packet.profile=state.config.profile;packet.day=captureLog.day.number;packet.revision=captureLog.day.revision;packet.flags=(haveSample&&isfinite(state.energy)&&packet.ageMs<=15000?1:0)|(state.rtc?2:0)|((captureNVSOK||captureFSOK)?4:0)|(state.online?8:0)|((diagnosticActive||meterLabActive||scanner.progress.phase==SCAN_RUNNING)?16:0);publishLoRaTelemetry(packet);}
+  const uint32_t now=millis();const bool power=powerReader(state);
+  state.sourceDegraded=sourceBank.degraded;
+  state.lastGoodMs=lastGood;state.haveEnergy=power&&haveSample;
+  state.online=flowReader(state)?state.gas.fresh(now):power&&state.lastContactMs&&uint32_t(now-state.lastContactMs)<=15000;
+  static uint32_t lastRadioSample=0;
+  static bool radioWasPower=false;
+  if(radioWasPower!=power||uint32_t(now-lastRadioSample)>=1000){
+    lastRadioSample=now;radioWasPower=power;LoRaTelemetry packet;
+    packet.utc=state.rtc?state.utc:0;packet.ageMs=state.haveEnergy?uint32_t(now-lastGood):UINT32_MAX;
+    packet.kwh=power?state.energy:0;packet.meterId=selectedMeterId;packet.profile=state.config.profile;
+    packet.day=captureLog.day.number;packet.revision=captureLog.day.revision;
+    packet.flags=(state.haveEnergy&&isfinite(state.energy)&&packet.ageMs<=15000?1:0)|
+      (state.rtc?2:0)|((captureNVSOK||captureFSOK)?4:0)|(power&&state.online?8:0)|
+      ((diagnosticActive||meterLabActive||scanner.running())?16:0);
+    publishLoRaTelemetry(packet);
+  }
   state.captures=captureLog.day;state.capturePending=capturePending;state.captureDurable=captureNVSOK||captureFSOK;state.captureArchiveOK=captureFSOK;state.captureBacklog=captureBacklog;
-  state.diagnosticManual=diagnostic.options.manualDirection;state.day=tracker.day;state.muted=muted;state.storage=fsOK&&nvsOK&&archiveOK&&checkpointOK&&configOK&&(!captureLog.day.number||(state.captureDurable&&!captureBacklog));
-  state.lastGoodMs=lastGood;state.haveEnergy=haveSample;
-  state.online=state.lastContactMs&&uint32_t(millis()-state.lastContactMs)<=15000;
+  state.diagnosticManual=diagnostic.options.manualDirection;state.day=tracker.day;state.muted=muted;state.storage=fsOK&&nvsOK&&state.sourceReady&&archiveOK&&checkpointOK&&(flowReader(state)||configOK)&&(!captureLog.day.number||(state.captureDurable&&!captureBacklog));
   xQueueOverwrite(snapshotQueue,&state);
 }
 
@@ -890,7 +944,7 @@ void serviceDiagnostic(){
   }
 }
 void enterDiagnostic(){
-  if(diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
+  if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
   ++state.modeRevision;diagnosticActive=true;state.diagnosticActive=true;publish();
   interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
@@ -916,7 +970,10 @@ char serialControl[16]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
-    if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){entryRequested=true;serialControlUsed=0;break;}else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
+    if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
+        if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
+        Serial.println("Select Power meter before entering UART maintenance.");
+      }else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
     else if(serialControlUsed<sizeof(serialControl)-1)serialControl[serialControlUsed++]=ch;
   }
 }
@@ -933,9 +990,26 @@ void completeCommand(const Command &cmd,const char *error=""){
   state.commandResultNext=(state.commandResultNext+1)%COMMAND_RESULTS;publish();
 }
 void resetMeterMeasurements(){
-  state.lastEnergyUTC=0;
+  state.lastEnergyUTC=0;lastGood=0;
   haveSample=false;rawKnown=false;state.lastContactMs=0;state.lastMeterMs=0;state.lastCurrentMs=0;state.ratios=false;state.energy=0;state.meterEnergy=NAN;state.currentA=NAN;state.voltageA=NAN;state.frequency=NAN;state.power=NAN;state.powerFactor=NAN;state.reactiveEnergy=NAN;state.readingQuality=ReadingQuality{};state.ratio=0;
   ct=ptNum=ptDen=0;lastRatio=lastPoll=lastRatioTry=0;lastContactTry=millis()-3000;normalReader.activeBaud=0;
+}
+bool saveMeterSource(const flow_meter::Settings &settings){
+  if(!flow_meter::valid(settings)||!nvsOK)return false;
+  const bool switched=!state.sourceReady||state.source.source!=settings.source;
+  if(!switched&&state.source.gaugeMax==settings.gaugeMax&&!sourceBank.degraded)return true;
+  uint8_t bytes[flow_meter::SETTINGS_BYTES];flow_meter::encode(settings,bytes);
+  if(!sourceBank.save(prefs,"source_a","source_b",bytes))return false;
+  state.source=settings;state.sourceReady=true;
+  if(switched){
+    ++state.modeRevision;
+    interruptRecording();resetMeterMeasurements();state.gas=flow_meter::Live{};
+    entryRequested=resumeRequested=false;serialControlUsed=0;
+    scanner.reset();state.modbusStatus=0xE2;
+    setError("Waiting for a response","waiting_for_meter");
+    startBus();
+  }
+  return true;
 }
 bool applyMeterSettings(const Settings &settings,uint16_t id,bool clearScan){
   uint8_t bytes[METER_CONFIG_BYTES];encodeMeterConfig(settings,id,bytes);
@@ -980,11 +1054,15 @@ void processCommands(){
   Command cmd;
   for(uint8_t handled=0;handled<6&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
     esp_task_wdt_reset();
+    if(needsPowerReader(cmd.type)&&!powerReader(state)){completeCommand(cmd,"power_reader_required");continue;}
     if(!commandContextValid(cmd.type,cmd.modeRevision,state.modeRevision,cmd.queuedAt,millis(),diagnosticActive,scanner.running()||meterLabActive,scanner.progress.phase==SCAN_FOUND)){
       completeCommand(cmd,"Device mode changed or command expired. Refresh status and retry");continue;
     }
     const char *error="";
     switch(cmd.type){
+      case SET_METER_SOURCE:
+        if(!saveMeterSource(cmd.source))error="meter_source_storage_failed";
+        break;
       case METER_LAB:error=processMeterLab(cmd.lab,cmd.id);strlcpy(labOwnerView.error,error,sizeof(labOwnerView.error));break;
       case RETRY_STORAGE:{
         // Probe on the core-1 owner only. Never format or mutate an archive.
@@ -1212,6 +1290,13 @@ void acquisition(void *) {
     else checkpointOK=false;
   }
   loadCaptures();
+  if(nvsOK){
+    state.sourceReady=sourceBank.load(prefs,"source_a","source_b",[](const uint8_t *bytes,size_t size){
+      flow_meter::Settings settings;return flow_meter::decodeSettings(bytes,size,settings);
+    });
+    if(state.sourceReady&&sourceBank.present)
+      state.sourceReady=flow_meter::decodeSettings(sourceBank.payload(),flow_meter::SETTINGS_BYTES,state.source);
+  }
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;bool previousRTC=false;
@@ -1301,6 +1386,13 @@ void acquisition(void *) {
       if(normalReader.discovery.running()){normalReader.abortRequested=false;normalReader.discovery.step(normalReader,millis(),state.rtc?state.utc:0);}
       if(!normalReader.discovery.running()){meterLabActive=false;++state.modeRevision;interruptRecording();resetMeterMeasurements();startBus();setError("Discovery finished. Saved reader restored","discovery_finished");}
       publish();vTaskDelay(pdMS_TO_TICKS(5));continue;
+    }
+    if(!state.sourceReady){
+      setError("Save a verified meter mode before reading","meter_source_storage_failed");
+      publish();vTaskDelay(pdMS_TO_TICKS(100));continue;
+    }
+    if(flowReader(state)){
+      pollFlowMeter();publish();vTaskDelay(pdMS_TO_TICKS(50));continue;
     }
     const auto &profile=profiles::get(state.config.profile);
     const bool captureUrgent=rtcOK&&captureLog.urgent(utc),captureDue=rtcOK&&captureLog.due(utc);
@@ -1424,6 +1516,9 @@ void syncEnterpriseClock(){
 void enqueueCommand(const Command &input) {
   // Keep the full queue copy off loopTask's 16 KiB stack: HTTP handlers call this nested.
   static Snapshot s{};readSnapshot(s);
+  if(needsPowerReader(input.type)&&!powerReader(s)){
+    jsonReply(409,"Select Power meter before using this control","power_reader_required");return;
+  }
   if(!commandModeAllowed(input.type,s.diagnosticActive,s.scan.phase==SCAN_RUNNING||s.discoveryRunning,s.scan.phase==SCAN_FOUND)){
     jsonReply(409,"Device mode changed. Refresh status and retry","mode_changed");return;
   }
@@ -1560,11 +1655,29 @@ void webSetup() {
     d["diagnosticActive"]=s.diagnosticActive;d["version"]=FIRMWARE_VERSION;d["hardwareTarget"]=HARDWARE_TARGET;d["token"]=apiToken;d["rtc"]=s.rtc;d["storage"]=s.storage;d["ratios"]=s.ratios;d["muted"]=s.muted;
     JsonObject unit=d["unit"].to<JsonObject>();unit["id"]=unitIdentity.id;unit["hostname"]=unitIdentity.hostname;unit["identityValid"]=unitIdentity.valid;unit["uniqueAP"]=unitIdentity.uniqueAP;
     unit["meterConfigured"]=s.meterConfigured;unit["meterSettingsDegraded"]=s.meterSettingsDegraded;unit["networkSettingsDegraded"]=s.networkSettingsDegraded;unit["meterConfigGeneration"]=s.meterConfigGeneration;unit["networkConfigGeneration"]=s.networkConfigGeneration;
-    bool online=s.online&&uint32_t(millis()-s.lastContactMs)<=15000;
+    const uint32_t now=millis();
+    JsonObject source=d["meterSource"].to<JsonObject>();
+    source["mode"]=s.source.source==flow_meter::FLOW?"flow":"power";
+    source["ready"]=s.sourceReady;source["degraded"]=s.sourceDegraded;source["gaugeMax"]=s.source.gaugeMax;
+    const bool measuringFlow=flowReader(s);
+    const bool flowFresh=measuringFlow&&s.gas.fresh(now);
+    if(measuringFlow){
+      JsonObject gas=d["gas"].to<JsonObject>();
+      gas["sample"]=nullptr;
+      if(flowFresh){
+        JsonObject sample=gas["sample"].to<JsonObject>();
+        sample["standard"]=s.gas.sample.standard;sample["actual"]=s.gas.sample.actual;
+        sample["total"]=s.gas.sample.total;sample["temperature"]=s.gas.sample.temperature;
+        sample["pressure"]=s.gas.sample.pressure;sample["ageMs"]=uint32_t(now-s.gas.receivedAt);
+      }
+    }
+    bool online=measuringFlow?flowFresh:s.online&&uint32_t(now-s.lastContactMs)<=15000;
     d["online"]=online;d["energy"]=nullptr;d["power"]=nullptr;d["age"]=nullptr;
     if(s.haveEnergy){d["energy"]=s.energy;d["age"]=(millis()-s.lastGoodMs)/1000;}
     if(online&&isfinite(s.power))d["power"]=s.power;
-    d["ratio"]=s.ratio;d["slave"]=s.config.slave;d["baud"]=s.config.baud;d["parity"]=String(s.config.parity);
+    const Settings activeSerial=measuringFlow?flowSerial():s.config;
+    d["ratio"]=s.ratio;d["slave"]=activeSerial.slave;d["baud"]=activeSerial.baud;d["parity"]=String(activeSerial.parity);
+    if(measuringFlow)d["direction"]="manual";
     JsonObject scan=d["scan"].to<JsonObject>();
     scan["confirmations"]=s.scan.phase==SCAN_FOUND?2:0;scan["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";scan["mode"]=s.scan.currentOnly?"current":"matrix";scan["address"]=s.scanAddress;scan["words"]=s.scanWords;scan["exception"]=s.scanException;scan["profileVerified"]=false;
     scan["phase"]=scanName(s.scan.phase);scan["tested"]=s.scan.tested;scan["total"]=s.scan.total;
@@ -1610,7 +1723,7 @@ void webSetup() {
     uint8_t emitted=0;bool more=false;JsonArray rows=d["events"].to<JsonArray>();
     for(uint8_t i=0;i<s.flow.count;++i){const FlowEvent &e=s.flow.at(i);if(after&&int32_t(e.seq-after)<=0)continue;
       if(emitted++>=8){more=true;break;}
-      JsonObject row=rows.add<JsonObject>();row["stopBits"]=e.stopBits;row["profile"]=profiles::valid(e.profile)?profiles::get(e.profile).key:"unknown";row["dirPin"]=e.dirPin;row["rxPin"]=e.rxPin;row["txPin"]=e.txPin;row["seq"]=e.seq;row["atUs"]=e.atUs;row["kind"]=e.kind;row["baud"]=e.baud;row["parity"]=String(e.parity);row["slave"]=e.slave;row["address"]=e.address;row["words"]=e.words;row["diagnostic"]=e.diagnostic;row["overflow"]=e.overflow;row["result"]=traceResultName(e.result);row["bytes"]=hexFrame(e.bytes,e.size);
+      JsonObject row=rows.add<JsonObject>();row["stopBits"]=e.stopBits;row["profile"]=observedProfileKey(e.profile);row["dirPin"]=e.dirPin;row["rxPin"]=e.rxPin;row["txPin"]=e.txPin;row["seq"]=e.seq;row["atUs"]=e.atUs;row["kind"]=e.kind;row["baud"]=e.baud;row["parity"]=String(e.parity);row["slave"]=e.slave;row["address"]=e.address;row["words"]=e.words;row["diagnostic"]=e.diagnostic;row["overflow"]=e.overflow;row["result"]=traceResultName(e.result);row["bytes"]=hexFrame(e.bytes,e.size);
     }
     d["more"]=more;
     String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
@@ -1640,13 +1753,16 @@ void webSetup() {
     Command cmd{};cmd.type=RETRY_STORAGE;enqueueCommand(cmd);
   });
   server.on("/api/diagnostic",HTTP_POST,[]{
-    if(!authorizePost())return;String line=server.arg("command");
+    if(!authorizePost())return;
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(!powerReader(s)){jsonReply(409,"Select Power meter before using this control","power_reader_required");return;}
+    String line=server.arg("command");
     if(!line.length()||line.length()>95){jsonReply(400,"Use one ASCII command, at most 95 characters","invalid_diagnostic_command");return;}
     for(size_t i=0;i<line.length();++i)if(line[i]<32||line[i]>126){jsonReply(400,"One printable ASCII command per request","invalid_diagnostic_command");return;}
     if(line=="x"||line=="stop"||line=="resume"){
       DiagnosticStop stop;stop.action=line=="resume"?2:1;stop.generation=++diagnosticInputGeneration;xQueueOverwrite(diagnosticStopQueue,&stop);jsonReply(202,"Stop/resume queued","accepted");return;
     }
-    Snapshot &s=webRequestSnapshot;readSnapshot(s);if((s.scan.phase==SCAN_RUNNING||s.discoveryRunning)&&line!="status"&&line!="report"&&line!="help"&&line!="discoveryreport"&&line!="plan show"&&line!="compare"){jsonReply(409,"Cancel active discovery or scan first","scan_busy");return;}
+    if((s.scan.phase==SCAN_RUNNING||s.discoveryRunning)&&line!="status"&&line!="report"&&line!="help"&&line!="discoveryreport"&&line!="plan show"&&line!="compare"){jsonReply(409,"Cancel active discovery or scan first","scan_busy");return;}
     DiagnosticInput input;input.generation=diagnosticInputGeneration;strlcpy(input.line,line.c_str(),sizeof(input.line));
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
@@ -1659,7 +1775,7 @@ void webSetup() {
       const TraceFrame &frame=s.trace.frames[i];JsonObject row=frames.add<JsonObject>();
       row["atMs"]=frame.atMs;row["baud"]=frame.baud;row["parity"]=String(frame.parity);
       row["slave"]=frame.slave;row["address"]=frame.address;row["words"]=frame.words;row["attempt"]=frame.attempt;
-      row["diagnostic"]=frame.diagnostic;row["incomplete"]=frame.incomplete;row["stopBits"]=frame.stopBits;row["discovery"]=frame.discovery;row["profile"]=profiles::valid(frame.profile)?profiles::get(frame.profile).key:"unknown";row["scan"]=frame.scan;row["overflow"]=frame.overflow;row["result"]=traceResultName(frame.result);
+      row["diagnostic"]=frame.diagnostic;row["incomplete"]=frame.incomplete;row["stopBits"]=frame.stopBits;row["discovery"]=frame.discovery;row["profile"]=observedProfileKey(frame.profile);row["scan"]=frame.scan;row["overflow"]=frame.overflow;row["result"]=traceResultName(frame.result);
       row["tx"]=hexFrame(frame.tx,sizeof(frame.tx));row["rx"]=hexFrame(frame.rx,frame.size);
       row["rxBytes"]=frame.size;
     }
@@ -1749,6 +1865,17 @@ void webSetup() {
     uint32_t previous=acceptedCommand;enqueueCommand(c);
     if(acceptedCommand!=previous){networkAwaitingSave=true;networkCommand=acceptedCommand;}
     else if(c.caToken){xQueueReceive(networkCAQueue,&caStage,0);memset(&caStage,0,sizeof(caStage));}
+  });
+  server.on("/api/meter-source",HTTP_POST,[]{
+    if(!authorizePost())return;
+    Command c{};c.type=SET_METER_SOURCE;
+    const String mode=server.arg("mode");
+    if(mode=="flow")c.source.source=flow_meter::FLOW;
+    else if(mode!="power"){jsonReply(400,"Choose a valid meter mode","invalid_meter_source");return;}
+    if(!parseNumber(server.arg("gaugeMax"),c.source.gaugeMax)||!flow_meter::valid(c.source)){
+      jsonReply(400,"Invalid gauge full scale","invalid_meter_source");return;
+    }
+    enqueueCommand(c);
   });
   server.on("/api/config",HTTP_POST,[]{
     // The request handler runs inside server.handleClient() on loopTask.
@@ -1844,11 +1971,16 @@ void drawOLED(const Snapshot &s) {
   if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
   const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
-  oled.println(titles[page]);oled.drawLine(0,11,127,11,SSD1306_WHITE);oled.setCursor(0,16);
+  oled.println(page==0&&flowReader(s)?"MIDEA | GAS FLOW":titles[page]);oled.drawLine(0,11,127,11,SSD1306_WHITE);oled.setCursor(0,16);
   if(page==0){
-    if(s.haveEnergy){String v=String(s.energy,2);oled.setTextSize(v.length()>10?1:2);oled.println(v);oled.setTextSize(1);oled.print("kWh | ");oled.println(profiles::get(s.config.profile).name);}else oled.println("Waiting for meter");
+    if(flowReader(s)){
+      if(s.gas.fresh(millis())){
+        String value(s.gas.sample.standard,2);
+        oled.setTextSize(value.length()>10?1:2);oled.println(value);oled.setTextSize(1);oled.print("Nm3/h");
+      }else oled.println("Waiting for gas flow");
+    }else if(s.haveEnergy){String v=String(s.energy,2);oled.setTextSize(v.length()>10?1:2);oled.println(v);oled.setTextSize(1);oled.print("kWh | ");oled.println(profiles::get(s.config.profile).name);}else oled.println("Waiting for meter");
     oled.setCursor(0,45);if(s.rtc){DateTime t(s.utc+uint32_t(millis()-s.utcSampleMs)/1000+LOCAL_OFFSET);char b[25];snprintf(b,sizeof(b),"%02u:%02u:%02u WIB",t.hour(),t.minute(),t.second());oled.println(b);}else oled.println("RTC: SET VIA WEB");
-    oled.setCursor(98,45);oled.print(s.online?"OK":"OFF");
+    oled.setCursor(98,45);oled.print((flowReader(s)?s.gas.fresh(millis()):s.online)?"OK":"OFF");
     oled.setCursor(0,56);oled.print(preferredAddress().length()?preferredAddress():"WIFI CONNECTING");
   }else if(page==1||page==2){
     unsigned i=(page==1?0:5)+slotPage%5;const auto &point=s.captures.points[i];unsigned minute=CAPTURE_MINUTES[i];char label[24];snprintf(label,sizeof(label),"%s %02u:%02u",s.captures.number?dateForDay(s.captures.number).c_str():"---- -- --",minute/60,minute%60);oled.println(label);
@@ -1864,8 +1996,9 @@ void drawOLED(const Snapshot &s) {
     if(s.diagnosticActive){oled.println("UART DIAGNOSTICS");oled.println("Recording paused");oled.println("Resume via web");oled.display();return;}
     oled.print("CRC:");oled.print(s.crcErrors);oled.print(" T/O:");oled.println(s.timeouts);
     oled.print("RTC:");oled.print(s.rtc?"OK":"ERR");oled.print(" FS:");oled.println(s.storage?"OK":"ERR");
-    oled.print("ID:");oled.print(s.config.slave);oled.print(" ");oled.print(s.config.baud);oled.println(s.config.parity);
-    oled.println(s.muted?"ALARM MUTED":"ALARM ENABLED");oled.println(profiles::get(s.config.profile).name);
+    oled.print("ID:");const Settings activeSerial=flowReader(s)?flowSerial():s.config;
+    oled.print(activeSerial.slave);oled.print(" ");oled.print(activeSerial.baud);oled.println(activeSerial.parity);
+    oled.println(s.muted?"ALARM MUTED":"ALARM ENABLED");oled.println(flowReader(s)?"UNILAND gas meter":profiles::get(s.config.profile).name);
   }
   oled.display();
 }
@@ -2000,7 +2133,7 @@ void loop() {
   // Copies only: the HTTP worker never touches UART, Preferences or capture tracker.
   static uint32_t lastIotPublish=0;
   if(uint32_t(now-lastIotPublish)>=2000){lastIotPublish=now;
-    const bool fresh=s.haveEnergy&&s.profileReady&&s.online&&!s.diagnosticActive&&!s.discoveryRunning&&
+    const bool fresh=powerReader(s)&&s.haveEnergy&&s.profileReady&&s.online&&!s.diagnosticActive&&!s.discoveryRunning&&
       s.scan.phase!=SCAN_RUNNING&&isfinite(s.energy)&&s.lastEnergyUTC&&uint32_t(now-s.lastGoodMs)<=15000;
     // The existing per-profile currentA register represents one measured channel.
     // It is not a phase sum or average; Habuer has no configured current register.
@@ -2021,7 +2154,7 @@ void loop() {
     if(page==1||page==2){++slotPage;lastPaint=now-300;}
     else {Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}
   }
-  bool alarm=!s.muted&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&esp_timer_get_time()>20000000&&(!s.rtc||!s.online||!s.storage);
+  bool alarm=!s.muted&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&esp_timer_get_time()>20000000&&(!s.online||(powerReader(s)&&(!s.rtc||!s.storage)));
   setBuzzer(alarm&&now%10000<120);
   if(idle.sleeping)drawIdleFrame(now);
   else if(now-lastPaint>=300){lastPaint=now;drawOLED(s);}

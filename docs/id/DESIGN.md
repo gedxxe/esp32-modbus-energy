@@ -8,6 +8,8 @@ Contoh khusus Fort di bawah tetap berlaku untuk Fort. Untuk Acrel atau Habuer, s
 
 Versi 3.1.0 memusatkan polling, discovery dan diagnostik mandiri pada library FortMeter yang sama. FortTransport menjalankan transaksi melalui ModbusMaster 2.0.1+fort.1, sehingga parser jeda software v1 tidak lagi menjadi jalur lain yang menafsirkan byte yang sama. Acuannya adalah sketch manual-direction yang dilaporkan berhasil oleh pengguna, dengan detail penerimaan rilis terintegrasi tetap dipisahkan pada [VALIDATION](VALIDATION.md).
 
+[Mode meter](FLOW_METER.md) memiliki bank pengaturan tersendiri. Core 1 mengganti mode pada batas transaksi UART dan memutus kontinuitas listrik sebelum membaca peta lain. Sampel gas memiliki status validitas dan kedaluwarsa tersendiri.
+
 ## Sumber register Fort
 
 Gambar PDF halaman 26 memperlihatkan request `01 03 00 58 00 02 45 D8` untuk arus fasa A, dengan contoh `0000 C317` yang berarti 4,9943 A. CRC respons yang tercetak pada tabel tersebut tidak sama dengan perhitungan ulang, sehingga software selalu menghitung CRC dan tidak memakai nilai cetak sebagai pengecualian validasi. Halaman 27–30 diperiksa sebagai tabel rasio serta nilai listrik.

@@ -74,6 +74,7 @@ Perintah lain tetap dapat diketik satu baris pada **Input perintah**, lalu klik 
 | Setting animasi idle OLED | `/api/display` | Preferensi layar ber-CRC di core 1 dan playback/bangun di core 0 |
 | Sinkronisasi RTC | `/api/time` | Aksi eksplisit operator |
 | Mute alarm | `/api/mute` | Ubah mute alarm perangkat |
+| Mode meter dan skala gauge | `/api/meter-source` | Bank terverifikasi dan perpindahan UART melalui antrean |
 | API RGB lama | `/api/led` | Berstatus tidak tersedia pada Heltec V3.4 |
 | Angka kumulatif terjadwal dan CSV checkpoint | `/api/checkpoints` | Salinan hari berjalan/pemulihan atau arsip CRC terbatas |
 | Arsip dan CSV | `/api/history`, `/api/export` | Akses filesystem terbatas dengan aturan pemulihan |

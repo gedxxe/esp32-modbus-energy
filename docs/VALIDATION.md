@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Flow meter candidate 4.1.0-rc.1
+
+The complete native suite passed on 1 December 2026. The shared ModbusMaster path replayed a captured 29-byte UNILAND response and produced 18.212661743164 Nm³/h and 16094.288414001465 Nm³. Regression cases covered CRC, wrong response size, a too-small destination, non-finite values, fractional high, low at or above 100, zero, counter rollover arithmetic, poll backoff and millisecond rollover. The mode bank recovered the previous verified selection after a failed save and rejected invalid configuration with no valid copy.
+
+Both Heltec images compiled. PlatformIO reports 1,912,137 application bytes and 158,732 static RAM bytes for the main image. The offline dashboard bundle measures 160,631 bytes against the 163,840-byte gzip budget. Edge exercised a mode save, retained power setup, return to the checkpoints view, a stale sample, zero, an out-of-range scale and reading, EN/ID and reduced-motion behavior using the firmware gzip and a simulated API. The desktop and mobile captures and animation are simulated.
+
+The reference frame originated on the previous standalone flow project. This integration still needs a meter comparison, a power cycle to confirm the saved mode on the board, and a disconnect/reconnect check on the actual RS485 bus. See the [flow meter guide](FLOW_METER.md).
+
 ## Software audit on 1 December 2026
 
 | Check | Evidence |

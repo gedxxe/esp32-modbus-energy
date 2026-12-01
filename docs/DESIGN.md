@@ -8,6 +8,8 @@ Meter-specific Fort examples below remain valid for Fort. For Acrel or Habuer, s
 
 Version 3.1.0 is organized around a single FC03 transaction path in the local FortMeter library. Main polling, connection discovery and the standalone sketch call the same FortTransport implementation, which delegates wire transactions to ModbusMaster 2.0.1+fort.1. This replaces the v1 software-gap collector rather than retaining it as a second interpretation of the same bytes.
 
+The [meter mode](FLOW_METER.md) is a separate settings bank. Core 1 switches the same UART at a transaction boundary and interrupts power continuity before another measurement map can run. Gas samples have their own validity and freshness state.
+
 ## Fort register reference
 
 The supplied scanned [Fort manual](../Fort%20Power%20Meter_User%20Manual_compressed.pdf) is the register reference. PDF page 26, printed page 24, contains the request `01 03 00 58 00 02 45 D8` for phase-A current. Its example data `0000 C317` means 4.9943 A. The response CRC printed in that table does not match a recomputation, so the implementation calculates CRC and does not copy the printed CRC into acceptance logic.

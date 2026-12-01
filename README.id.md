@@ -2,9 +2,9 @@
 
 [Bahasa Inggris](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.0.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
+![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
-Energy Station membaca meter listrik RS485 dan merekam sepuluh checkpoint kWh kumulatif per hari di **Heltec WiFi LoRa 32 V3.4**. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
+Energy Station berjalan di **Heltec WiFi LoRa 32 V3.4**. Pilih meter listrik RS485 untuk sepuluh checkpoint kWh per hari, atau meter turbin gas UNILAND untuk debit dan volume live. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
 
 ## 1. Sambungan hardware
 
@@ -17,9 +17,11 @@ Ikuti [panduan flashing Heltec](docs/id/FLASHING.md) untuk layout flash 8 MB dan
 ## 3. Menyalakan pertama kali
 
 1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX** dengan password **betahdijre12345**, lalu buka **http://192.168.4.1**. Akhiran SSID berasal dari Device ID board. Footer dashboard menampilkan versi perangkat lunak dan target Heltec.
-2. Di **Koneksi meter**, pilih [profil meter](docs/id/METER_PROFILES.md), cocokkan alamat Modbus dan format serial, pilih arah manual, lalu simpan. Perekaman pada unit baru membutuhkan penyimpanan eksplisit. Balasan FC03 menunjukkan komunikasi. Binding perangkat dan pembacaan energi tetap diverifikasi tersendiri.
+2. Untuk listrik, pilih **Meter listrik** di **Koneksi meter → Mode meter**, lalu pilih [profil listrik](docs/id/METER_PROFILES.md), cocokkan alamat Modbus dan format serial, pilih arah manual, lalu simpan. Perekaman pada unit baru membutuhkan penyimpanan eksplisit. Balasan FC03 menunjukkan komunikasi. Binding perangkat dan pembacaan energi tetap diverifikasi tersendiri.
 3. Atur DS3231 secara eksplisit dari **Perangkat & arsip** dan periksa jam WIB. Untuk partisi arsip yang dipastikan kosong, ikuti [prosedur inisialisasi fisik](docs/id/POWER_LOSS.md). Ekspor data yang masih dapat dipulihkan sebelum perawatan.
 4. Atur **Wi-Fi** dan **LoRa uplink** secara terpisah dari **Perangkat & arsip**. Tekan singkat tombol USER untuk berpindah halaman OLED. Halaman **WI-FI / LORA** menampilkan IP station, IP AP, dan status radio.
+
+Pilih Meter listrik atau profil turbin gas UNILAND dari **Koneksi meter → Mode meter**. Lihat [panduan flow meter](docs/id/FLOW_METER.md) untuk gauge, data live, dan peta register.
 
 ## Operasi dan perawatan
 

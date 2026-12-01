@@ -36,7 +36,6 @@ bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockVal
   const bool customCA=hasCustomNetworkCA(s);
   uint8_t hash[32];
   if(customCA&&(!ca||!validateEnterpriseCA(ca,hash)||memcmp(hash,s.caHash,32))){error="enterprise_ca_missing";return false;}
-  if(!setEnterpriseSystemClock(utc)){error="enterprise_clock_required";return false;}
   WiFi.setMinSecurity(WIFI_AUTH_WPA2_ENTERPRISE);
   // Pinned Arduino-ESP32 3.3.11: STA.begin() already defaults to false.
   // The prepare-only STA.connect(..., false) is essential: in addition to

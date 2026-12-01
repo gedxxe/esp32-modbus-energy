@@ -7,7 +7,6 @@ bool validateEnterpriseCA(const char *pem,uint8_t hash[32]);
 bool loadNetworkCA(fs::FS &fs,const uint8_t hash[32],char *pem);
 bool storeNetworkCA(fs::FS &fs,const char *pem,const uint8_t hash[32]);
 void formatCAHash(const uint8_t hash[32],char text[65]);
-bool setEnterpriseSystemClock(uint32_t utc);
 class EnterpriseWiFi {
  public:
   const char *error="",*apiStep="";int32_t apiCode=0;uint16_t disconnectReason=0;uint32_t attempts=0;

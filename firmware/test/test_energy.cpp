@@ -10,6 +10,7 @@
 #include "led.h"
 #include "trace.h"
 #include "clock_guard.h"
+#include "clock_source.h"
 #include "rtc_repair.h"
 #include "archive_retention.h"
 #include "command_policy.h"
@@ -237,6 +238,35 @@ void testMeterCheckpoints(){
 }
 
 int main(){
+  {
+    constexpr uint32_t offset=7*3600,day=20763;
+    constexpr uint64_t syncMs=0x100000000ULL+500;
+    const uint32_t midnight=day*86400-offset;
+    NtpSync sync;
+    uint32_t utc=0;
+    assert(!sync.read(syncMs,offset,day,utc));
+    sync.utc=midnight;sync.receivedMs=syncMs;
+    assert(!sync.read(syncMs-1,offset,day,utc));
+    assert(sync.read(syncMs+3999,offset,day,utc)&&utc==midnight+3);
+    assert(sync.read(syncMs+NTP_MAX_AGE_MS-1,offset,day,utc));
+    assert(!sync.read(syncMs+NTP_MAX_AGE_MS,offset,day,utc));
+    assert(!sync.read(syncMs,offset,day+1,utc));
+    assert(selectClock(true,true)==ClockSource::RTC);
+    assert(selectClock(false,true)==ClockSource::NTP);
+    assert(selectClock(false,false)==ClockSource::NONE);
+    uint32_t revision=0;
+    ClockSource source=ClockSource::RTC;
+    assert(updateClockSource(source,ClockSource::NTP,revision)&&source==ClockSource::NTP&&revision==1);
+    assert(!updateClockSource(source,ClockSource::NTP,revision)&&revision==1);
+    assert(updateClockSource(source,ClockSource::RTC,revision)&&revision==2);
+    assert(updateClockSource(source,ClockSource::NONE,revision)&&revision==3);
+    assert(canRepairRtc(true,false,false,midnight,offset,day));
+    assert(!canRepairRtc(false,false,false,midnight,offset,day));
+    assert(!canRepairRtc(true,true,false,midnight,offset,day));
+    assert(!canRepairRtc(true,false,true,midnight,offset,day));
+    assert(!canRepairRtc(true,false,false,midnight-1,offset,day));
+    std::cout<<"PASS: clock selection, NTP holdover and staleness, protected one-shot RTC repair, source revisions\n";
+  }
   testStrictArchiveRetention();
   for(uint8_t profile: {uint8_t(profiles::ACREL_ACR),uint8_t(profiles::ACREL_APM),uint8_t(profiles::SCHNEIDER_PM5100),uint8_t(profiles::SCHNEIDER_PM5100_DR)}){
     CaptureSource source;source.profile=profile;source.meterId=42;source.slave=1;source.baud=9600;source.parity='N';source.ptNum=source.ptDen=source.ct=1;

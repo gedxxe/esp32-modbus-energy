@@ -14,7 +14,7 @@ TestWiFi WiFi;
 static wifi_config_t config{};
 static std::vector<std::string> calls;
 static std::string failAt,identity,username,password,domain;
-static bool stationOK=true,clockOK=true,caOK=true,bundle=false,timeDisabled=true,autoConnect=false;
+static bool stationOK=true,caOK=true,bundle=false,timeDisabled=true,autoConnect=false;
 static unsigned stationConnectCalls=0,espConnectCalls=0,earlyAssocCalls=0;
 static bool corruptReadback=false,corruptFinalReadback=false,stationConfigOK=true,dhcpPrepared=false;
 static bool finalConfigWritten=false;
@@ -63,7 +63,6 @@ void esp_eap_client_clear_new_password(){}
 void esp_eap_client_clear_ca_cert(){}
 void esp_eap_client_clear_certificate_and_key(){}
 namespace fort {
-bool setEnterpriseSystemClock(uint32_t){return clockOK;}
 bool validateEnterpriseCA(const char*,uint8_t hash[32]){memset(hash,1,32);return caOK;}
 }
 int main(){
@@ -147,7 +146,7 @@ int main(){
   for(unsigned i=0;i<sizeof(config.sta.password);++i)assert(config.sta.password[i]==0);
   assert(calls.back()=="connect"&&espConnectCalls>=2);
   assert(!driver.begin(s,nullptr,false,1793750400)&&!strcmp(driver.error,"enterprise_clock_required"));
-  clockOK=false;assert(!driver.begin(s,nullptr,true,1793750400));clockOK=true;
+  assert(!driver.begin(s,nullptr,true,0)&&!strcmp(driver.error,"enterprise_clock_required"));
   strcpy(s.identity,"anonymous@example.org");strcpy(s.serverName,"radius.example.org");memset(s.caHash,1,32);
   assert(!driver.begin(s,nullptr,true,1793750400)&&!strcmp(driver.error,"enterprise_ca_missing"));
   caOK=false;assert(!driver.begin(s,"test-CA",true,1793750400));caOK=true;

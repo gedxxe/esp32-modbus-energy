@@ -20,7 +20,6 @@
 #include <esp_timer.h>
 #include <mbedtls/ssl.h>
 #include <sdkconfig.h>
-#include <sys/time.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -654,7 +653,7 @@ void worker(void *){
   // lock contention must not permanently delete the HTTPS worker task.
   bool archiveCursorReady=!mounted;
   uint64_t cursorRetryAt=0,nextArchiveCheck=0;
-  uint32_t lastRead=0,observedDay=0,observedRevision=0;
+  uint32_t observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
   uint32_t lastPulse=0;
   uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
@@ -748,15 +747,6 @@ void worker(void *){
       if(status.phase!=1||strcmp(status.error,"checkpoint_window_hold"))
         report("checkpoint_window_hold",1);
       continue;
-    }
-    // The DS3231 is authoritative. Set only the TCP/TLS system clock, never RTC hardware.
-    if(uint32_t(now-lastRead)>60000||!lastRead){
-      time_t systemUTC=time(nullptr);
-      if(systemUTC<time_t(input.utc-5)||systemUTC>time_t(input.utc+5)){
-        timeval tv{};tv.tv_sec=input.utc;
-        if(settimeofday(&tv,nullptr)!=0){backoff("tls_clock_invalid");continue;}
-      }
-      lastRead=now;
     }
     if(gas){
       const uint32_t clockAge=now-input.flow.clockSampleMs;

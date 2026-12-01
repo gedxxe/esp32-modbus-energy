@@ -16,6 +16,7 @@
 #endif
 #include <esp_flash_encrypt.h>
 #include <esp_wifi.h>
+#include <esp_netif_sntp.h>
 #include <lwip/sockets.h>
 #include <errno.h>
 #include <sys/time.h>
@@ -54,6 +55,7 @@
 #include <FortDiagnostics.h>
 #include <MeterReadings.h>
 #include "clock_guard.h"
+#include "clock_source.h"
 #include "rtc_repair.h"
 #include "command_policy.h"
 #include "bounded_web_server.h"
@@ -82,6 +84,7 @@ struct NetworkUpdate {NetworkSettings settings{};bool stored=true,deferred=false
 NetworkSettings activeNetwork{},pendingNetwork{};
 NetworkPolicy networkPolicy;
 QueueHandle_t networkCAQueue,networkEventQueue;
+QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
 struct NetworkEvent {WiFiEvent_t type;uint32_t at=0;uint16_t reason=0;char ssid[33]={};};
 std::atomic<uint32_t> networkEventDrops{0};
@@ -91,9 +94,11 @@ EnterpriseWiFi stationDriver;
 // Core-0 clock copy comes only from the existing core-1 snapshot queue.
 struct NetworkClockCopy {uint32_t utc=0,sampled=0,revision=0;bool valid=false;};
 NetworkClockCopy networkClockCopy;
+uint32_t systemClockRevision=UINT32_MAX;
 char stationCA[NETWORK_CA_MAX+1]={};uint32_t networkCAToken=0;
-bool networkClock(uint32_t &utc,uint32_t *revision=nullptr);
-void syncEnterpriseClock();
+bool networkClock(uint32_t &utc);
+void syncSystemClock();
+void tickSntp();
 void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
@@ -149,7 +154,7 @@ void tickWiFiScan();
 bool wifiScanRunning();
 bool resumeStationAfterScan=false;
 void tickNetwork(){
-  syncNetworkCommandResult();tickWiFiScan();syncEnterpriseClock();
+  syncNetworkCommandResult();tickWiFiScan();syncSystemClock();
   NetworkEvent event;
   while(xQueueReceive(networkEventQueue,&event,0)==pdTRUE){
     if(activeNetwork.mode==NETWORK_AP||!networkAttempt.accepts(event.at))continue;
@@ -198,6 +203,7 @@ void tickNetwork(){
   if(expired[0]){networkAttempt.fail(now,expired);WiFi.disconnectAsync(false,false);Serial.printf("[WiFi] attempt=%lu result=%s\n",(unsigned long)networkAttempt.id,expired);}
   if(uint32_t(now-lastNetworkTick)<250)return;
   lastNetworkTick=now;bool ready=stationReady();
+  tickSntp();
   bool retry=networkPolicy.update(now,ready,networkAttempt.retryAllowed(now));
   uint32_t usableUTC=0;if(activeNetwork.auth==NETWORK_PEAP&&!ready&&!wifiScanRunning()&&!networkPending&&!networkAttempt.active()&&strcmp(networkAttempt.error,"enterprise_clock_required")==0&&networkClock(usableUTC))retry=true;
   if(networkPolicy.apWanted(now)){
@@ -299,6 +305,8 @@ struct Snapshot {
   bool rtc=false,storage=false,ratios=false,haveEnergy=false,online=false,muted=false,discoveryRunning=false;uint16_t savedMeterId=0;char meterName[32]={};
   // Physical RTC read and protected archived calendar are separate conditions.
   bool rtcReadable=false;uint32_t rtcRawUTC=0,rtcRetainedDay=0;
+  ClockSource clockSource=ClockSource::NONE;
+  NtpSync lastNtp{};
   char rtcIssue[32]="not_checked";
   char error[64]="Waiting for a response";
   char errorCode[32]="waiting_for_meter";
@@ -462,7 +470,8 @@ bool readWordsFor(const Settings &config,uint16_t address,uint8_t count,uint8_t 
   return false;
 }
 bool readWords(uint16_t address,uint8_t count,uint8_t *out){return readWordsFor(state.config,address,count,out);}
-bool rtcRead(uint32_t &utc,const char **issue=nullptr);
+bool rtcRead(uint32_t &utc,const char **issue=nullptr,bool *present=nullptr);
+bool readActiveClock(uint32_t &utc);
 
 void publishGasAlarms(){
   const uint8_t before=state.gasAlarms;
@@ -492,7 +501,7 @@ void pollFlowMeter(uint32_t utc){
   uint32_t started=0;
   uint32_t hour=0;
   if(hourDue){
-    if(rtcRead(started))hour=gasHourGate.begin(started);
+    if(readActiveClock(started))hour=gasHourGate.begin(started);
     else gasHourGate.interrupt();
   }
   const uint32_t startedMs=millis();
@@ -515,7 +524,7 @@ void pollFlowMeter(uint32_t utc){
   }
   const uint32_t received=millis();
   uint32_t captured=0;
-  if(utc&&!rtcRead(captured))captured=0;
+  if(utc&&!readActiveClock(captured))captured=0;
   state.gas.accept(sample,received,startedMs,captured);
   updateGasAlarms(&sample,false);
   setError("Reading valid","acquisition_ok");
@@ -568,7 +577,8 @@ void scanStep() {
 }
 
 // Check every I2C transaction, OSF, BCD range and calendar round trip.
-bool rtcRead(uint32_t &utc,const char **issue) {
+bool rtcRead(uint32_t &utc,const char **issue,bool *present) {
+  if(present)*present=false;
   if(issue)*issue="not_checked";
   if(xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(80))!=pdTRUE){
     if(issue)*issue="i2c_mutex_busy";return false;
@@ -583,6 +593,7 @@ bool rtcRead(uint32_t &utc,const char **issue) {
   }
   xSemaphoreGive(i2cMutex);
   if(!ok){if(issue)*issue="i2c_read_failed";return false;}
+  if(present)*present=true;
   if(status&0x80){if(issue)*issue="oscillator_stop_flag";return false;}
   if(b[2]&0x40){if(issue)*issue="rtc_12h_mode";return false;}
   if(b[5]&0x80){if(issue)*issue="rtc_century_flag";return false;}
@@ -592,6 +603,14 @@ bool rtcRead(uint32_t &utc,const char **issue) {
   if(sec>59||min>59||hour>23||d<1||d>31||m<1||m>12||y<2024||y>2099){if(issue)*issue="rtc_invalid_range";return false;}
   DateTime dt(y,m,d,hour,min,sec);if(!dt.isValid()){if(issue)*issue="rtc_invalid_date";return false;}
   utc=dt.unixtime();if(issue)*issue="ok";return true;
+}
+bool readActiveClock(uint32_t &utc){
+  const uint32_t day=retainedDay();
+  if(state.clockSource==ClockSource::RTC)
+    return rtcRead(utc)&&protectsRecordedDay(utc,LOCAL_OFFSET,day);
+  if(state.clockSource==ClockSource::NTP)
+    return state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,day,utc);
+  return false;
 }
 bool rtcWrite(uint32_t utc) {
   if(utc<1704067200UL||utc>4102444799UL)return false;
@@ -1286,7 +1305,7 @@ void processCommands(){
           Serial.println("[RTC] Hardware verification failed; active NVS kept.");
           break;
         }
-        interruptRecording();clockKnown=false;rawKnown=false;++state.clockRevision;
+        interruptRecording();clockKnown=false;rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;
         if(repairing){
           const uint32_t wantedDay=(uint64_t(effectiveUTC)+LOCAL_OFFSET)/86400;
           const char *issue=quarantineTargetLegacyDay(wantedDay);
@@ -1344,6 +1363,7 @@ void processCommands(){
 }
 
 void acquisition(void *) {
+  Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);
   esp_task_wdt_add(nullptr);
   nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
@@ -1398,7 +1418,8 @@ void acquisition(void *) {
   if(nvsOK)state.sourceReady=flow_meter::loadSettings(prefs,sourceBank,state.source,legacySourceDegraded);
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
-  startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;bool previousRTC=false;
+  startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
+  bool rtcRepairAttempted=false;
   while(true) {
     LoRaArchiveQuery query;
     if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query)){
@@ -1431,29 +1452,46 @@ void acquisition(void *) {
       else if(diagnosticActive){if(!diagnostic.submit(next.line))diagnostic.logf("[CONSOLE_FULL] Command refused. Retry after current work.\n");}
       else{diagnostic.logf("[COMMAND_REJECTED] Production scan or pending controls own UART. Retry after they finish.\n");publishDiagnostic();}
     }
-    uint32_t utc=0;const char *readIssue="not_checked";
-    const bool rtcReadable=rtcRead(utc,&readIssue);
+    uint32_t rtcUTC=0,ntpUTC=0;const char *readIssue="not_checked";
+    bool rtcPresent=false;
+    const bool rtcReadable=rtcRead(rtcUTC,&readIssue,&rtcPresent);
     const uint32_t recordedDay=retainedDay();
-    const bool rtcOK=rtcReadable&&protectsRecordedDay(utc,LOCAL_OFFSET,recordedDay);
+    xQueuePeek(ntpClockQueue,&state.lastNtp,0);
+    const bool ntpOK=state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,recordedDay,ntpUTC);
+    const bool rtcOK=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
     const char *rtcIssue=rtcReadable?(rtcOK?"ok":"before_retained_records"):readIssue;
     if(strcmp(state.rtcIssue,rtcIssue)){
       if(rtcReadable)
         Serial.printf("[RTC] state=%s rawUTC=%lu retainedDay=%lu. No automatic archive erase.\n",
-          rtcIssue,(unsigned long)utc,(unsigned long)recordedDay);
+          rtcIssue,(unsigned long)rtcUTC,(unsigned long)recordedDay);
       else
-        Serial.printf("[RTC] state=%s SDA=%d SCL=%d address=0x68. No clock write.\n",
+        Serial.printf("[RTC] state=%s SDA=%d SCL=%d address=0x68.\n",
           rtcIssue,PIN_SDA,PIN_SCL);
     }
-    state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?utc:0;
+    state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(rtcReadable&&!rtcOK){interruptRecording();rawKnown=false;setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");}
-    if(!rtcOK&&previousRTC)interruptRecording();previousRTC=rtcOK;state.rtc=rtcOK;
-    if(rtcOK) {
+    if(ntpOK&&canRepairRtc(rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+      rtcRepairAttempted=true;
+      const bool repaired=rtcWrite(ntpUTC);
+      Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
+        repaired?"verified":"failed",readIssue,(unsigned long)ntpUTC);
+    }
+    const ClockSource source=selectClock(rtcOK,ntpOK);
+    const uint32_t utc=source==ClockSource::RTC?rtcUTC:ntpUTC;
+    const ClockSource previousSource=state.clockSource;
+    if(updateClockSource(state.clockSource,source,state.clockRevision)){
+      Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
+      interruptRecording();rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
+    }
+    state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
+    if(rtcReadable&&!rtcOK&&!state.rtc)
+      setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
+    if(state.rtc) {
       if(clockKnown) {
         int64_t delta=int64_t(utc)-lastClockUTC;
         uint32_t elapsed=(millis()-lastClockMono)/1000;
-        if(delta<0||llabs(delta-int64_t(elapsed))>2){interruptRecording();rawKnown=false;++state.clockRevision;}
+        if(delta<0||llabs(delta-int64_t(elapsed))>2){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
       }
       lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){
@@ -1467,7 +1505,7 @@ void acquisition(void *) {
         for(int i=0;i<SLOT_COUNT;++i)if(before[i]!=tracker.day.slots[i].quality){saveCheckpoint(true);break;}
       }
     }else state.utc=0;
-    if(rtcOK&&!flowReader(state)){
+    if(state.rtc&&!flowReader(state)){
       uint32_t number=(utc+LOCAL_OFFSET)/86400;
       if(!advanceCaptureDay(number)){
         captureBacklog=true;
@@ -1531,9 +1569,9 @@ void acquisition(void *) {
       bool commissioned=productionProfileReady(state.config,selectedMeterId,meterRegistry.registry);
       if(!commissioned){state.readingQuality={};state.readingQuality.required=profile.requiredReadings;state.readingQuality.invalid=FIELD_ENERGY;}
       bool energyRead=commissioned&&readMeterReadings(profile,[&](const profiles::Register &reg,uint8_t *bytes){
-        bool energy=&reg==&profile.energy;if(energy)beginOK=rtcRead(beginUTC);
+        bool energy=&reg==&profile.energy;if(energy)beginOK=readActiveClock(beginUTC);
         bool ok=readWords(reg.address,reg.words,bytes);
-        if(energy)endOK=rtcRead(endUTC);
+        if(energy)endOK=readActiveClock(endUTC);
         return ok;
       },reading,&state.readingQuality);
       if(energyRead){state.meterEnergy=reading.meterEnergy;state.lastMeterMs=millis();state.lastContactMs=millis();
@@ -1658,12 +1696,56 @@ void addFlowSettings(JsonObject json,const flow_meter::Settings &settings){
     json[String(gasThresholdFields[i])+"Hysteresis"]=threshold.hysteresis;
   }
 }
-bool networkClock(uint32_t &utc,uint32_t *revision){uint32_t age=uint32_t(millis()-networkClockCopy.sampled);if(!networkClockCopy.valid||age>5000)return false;utc=networkClockCopy.utc+age/1000;if(revision)*revision=networkClockCopy.revision;return true;}
-void syncEnterpriseClock(){
-  if(activeNetwork.auth!=NETWORK_PEAP)return;
-  static uint32_t checked=0,anchored=0,lastRevision=UINT32_MAX;uint32_t now=millis();if(uint32_t(now-checked)<1000)return;checked=now;
-  uint32_t utc=0,revision=0;if(!networkClock(utc,&revision))return;
-  if(revision!=lastRevision||uint32_t(now-anchored)>=300000){timeval reference{};reference.tv_sec=utc;if(settimeofday(&reference,nullptr)==0){anchored=now;lastRevision=revision;}}
+// Override ESP-IDF's weak default, which would otherwise step the TLS clock
+// directly from lwIP. The callback only publishes an accepted SNTP response.
+extern "C" void sntp_sync_time(struct timeval *time){
+  if(time->tv_sec<CLOCK_MIN_UTC||time->tv_sec>CLOCK_MAX_UTC||
+     !validClockEpoch(uint32_t(time->tv_sec),LOCAL_OFFSET))return;
+  NtpSync sample;
+  sample.receivedMs=esp_timer_get_time()/1000;
+  sample.utc=uint32_t(time->tv_sec);
+  xQueueOverwrite(ntpClockQueue,&sample);
+}
+void tickSntp(){
+  static bool running=false,attempted=false;
+  static uint32_t attemptedAt=0;
+  if(!stationReady()){
+    if(running)esp_netif_sntp_deinit();
+    running=false;attempted=false;return;
+  }
+  const uint32_t now=millis();
+  if(running||(attempted&&uint32_t(now-attemptedAt)<NETWORK_RETRY_MS))return;
+  attempted=true;attemptedAt=now;
+  constexpr size_t serverCount=sizeof(NTP_SERVERS)/sizeof(NTP_SERVERS[0]);
+  static_assert(serverCount<=CONFIG_LWIP_SNTP_MAX_SERVERS,"The SDK must support all configured NTP servers");
+  static_assert(CONFIG_LWIP_TCPIP_TASK_AFFINITY==0,"SNTP callbacks must run on core 0");
+  esp_sntp_config_t cfg{};
+  cfg.start=true;cfg.num_of_servers=serverCount;
+  for(size_t i=0;i<serverCount;++i)cfg.servers[i]=NTP_SERVERS[i];
+  const esp_err_t err=esp_netif_sntp_init(&cfg);
+  running=err==ESP_OK;
+  if(!running)Serial.printf("[NTP] start failed: %s\n",esp_err_to_name(err));
+}
+bool networkClock(uint32_t &utc){
+  const uint32_t age=millis()-networkClockCopy.sampled;
+  if(!networkClockCopy.valid||age>CLOCK_SNAPSHOT_MAX_AGE_MS||
+     systemClockRevision!=networkClockCopy.revision)return false;
+  utc=networkClockCopy.utc+age/1000;
+  return true;
+}
+void syncSystemClock(){
+  static uint32_t anchored=0;
+  const uint32_t now=millis(),age=now-networkClockCopy.sampled;
+  if(!networkClockCopy.valid||age>CLOCK_SNAPSHOT_MAX_AGE_MS){
+    systemClockRevision=UINT32_MAX;
+    return;
+  }
+  if(systemClockRevision==networkClockCopy.revision&&now-anchored<SYSTEM_CLOCK_REFRESH_MS)return;
+  timeval reference{};
+  reference.tv_sec=networkClockCopy.utc+age/1000;
+  reference.tv_usec=(age%1000)*1000;
+  if(settimeofday(&reference,nullptr)==0){anchored=now;systemClockRevision=networkClockCopy.revision;}
+  else systemClockRevision=UINT32_MAX;
 }
 void enqueueCommand(const Command &input) {
   // Keep the full queue copy off loopTask's 16 KiB stack: HTTP handlers call this nested.
@@ -1856,7 +1938,10 @@ void webSetup() {
     scan["busBusy"]=s.scan.busBusy;scan["exceptions"]=s.scan.exceptions;scan["timeouts"]=s.scan.timeouts;scan["crcErrors"]=s.scan.crcErrors;scan["rejected"]=s.scan.rejected;
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
     d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=s.error;d["error_code"]=s.errorCode;
-    if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);d["clockRevision"]=s.clockRevision;DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
+    d["clockSource"]=clockSourceName(s.clockSource);
+    if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
+    d["clockRevision"]=s.clockRevision;
+    if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
     JsonObject rtcInfo=d["rtcDiagnostic"].to<JsonObject>();
     rtcInfo["state"]=s.rtcIssue;
     rtcInfo["hardwareReadable"]=s.rtcReadable;
@@ -1864,7 +1949,7 @@ void webSetup() {
     rtcInfo["rawDate"]=s.rtcReadable?dateForDay((s.rtcRawUTC+LOCAL_OFFSET)/86400):"";
     rtcInfo["retainedDay"]=s.rtcRetainedDay;
     rtcInfo["retainedDate"]=s.rtcRetainedDay?dateForDay(s.rtcRetainedDay):"";
-    rtcInfo["recordRollbackBlocked"]=s.rtcReadable&&!s.rtc&&s.rtcRetainedDay>0;
+    rtcInfo["recordRollbackBlocked"]=s.rtcReadable&&!protectsRecordedDay(s.rtcRawUTC,LOCAL_OFFSET,s.rtcRetainedDay);
     d["dayDate"]=s.day.number?dateForDay(s.day.number):"";
     JsonDocument captures;addCaptureJSON(captures,s.captures,s.captureDurable,s.captureArchiveOK,s.captureBacklog);d["checkpoints"]=captures.as<JsonObject>();
     JsonArray rows=d["slots"].to<JsonArray>();
@@ -2194,7 +2279,7 @@ void drawOLED(const Snapshot &s) {
   }else{
     if(s.diagnosticActive){oled.println("UART DIAGNOSTICS");oled.println("Recording paused");oled.println("Resume via web");oled.display();return;}
     oled.print("CRC:");oled.print(s.crcErrors);oled.print(" T/O:");oled.println(s.timeouts);
-    oled.print("RTC:");oled.print(s.rtc?"OK":"ERR");oled.print(" FS:");oled.println(s.storage?"OK":"ERR");
+    oled.print("Time:");oled.print(s.clockSource==ClockSource::RTC?"RTC":s.clockSource==ClockSource::NTP?"NTP":"NONE");oled.print(" FS:");oled.println(s.storage?"OK":"ERR");
     oled.print("ID:");const Settings activeSerial=gas?flowSerial(s.source):s.config;
     oled.print(activeSerial.slave);oled.print(" ");oled.print(activeSerial.baud);oled.println(activeSerial.parity);
     oled.println(s.muted?"ALARM MUTED":"ALARM ENABLED");oled.println(gas?flow_meter::PROFILE_NAME:profiles::get(s.config.profile).name);
@@ -2244,7 +2329,6 @@ void setup() {
   if(!buzzerReady)Serial.println("[Boot] Buzzer PWM allocation failed");
   pinMode(PIN_USER,INPUT_PULLUP);
   pinMode(PIN_LED,OUTPUT);digitalWrite(PIN_LED,LOW);
-  Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);
   // OLED on its own controller so a disconnected DS3231 cannot stall the display bus.
   pinMode(PIN_VEXT,OUTPUT);digitalWrite(PIN_VEXT,LOW);
   pinMode(PIN_OLED_RESET,OUTPUT);digitalWrite(PIN_OLED_RESET,LOW);
@@ -2257,10 +2341,10 @@ void setup() {
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();
-  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));
+  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
   state.flow.boot=esp_random();
-  if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
   // A failed mount is not proof the partition is blank. Never auto-format.
   const esp_partition_t *fsPartition=esp_partition_find_first(
@@ -2327,7 +2411,7 @@ void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
   static Snapshot s{};
-  esp_task_wdt_reset();server.handleClient();tickNetwork();readSnapshot(s);uint32_t now=millis();
+  esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);
   // Copies only: the HTTP worker never touches UART, Preferences or capture tracker.
   static uint32_t lastIotPublish=0;
@@ -2351,8 +2435,10 @@ void loop() {
       flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveOK;
       flow.alarms=s.gasAlarms;
     }
+    uint32_t tlsUTC=0;
+    const bool tlsClockReady=networkClock(tlsUTC);
     iot::update(s.captures,s.capturePending,s.captureDurable,stationReady(),
-                s.rtc,s.utc,s.lastEnergyUTC,fresh,s.energy,s.config.profile,
+                tlsClockReady,s.utc,s.lastEnergyUTC,fresh,s.energy,s.config.profile,
                 freshCurrent,s.currentA,flow);
   }
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;

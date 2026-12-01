@@ -50,13 +50,17 @@ Stop/Resume memakai mailbox dan generasi pembatalan tersendiri. Hanya core 1 yan
 
 Ketika kontak gagal, firmware hanya mencoba probe model tersimpan lalu menunggu tiga detik sebelum mengulang, sehingga tidak langsung menyapu seluruh profil. Kontak yang berhasil membuka polling bertarget dua detik, pembacaan rasio dengan retry/backoff dan nilai pembanding sekitar setiap sepuluh detik. Timeout dapat memperpanjang periode aktual karena target tersebut bersifat kooperatif.
 
-Pada Fort dan Acrel, counter sekunder tetap dibaca ketika rasio invalid, tetapi counter utama dan tracker tidak menerima pengganti tanpa skala. Energi produksi Fort dihitung dengan `uint32 × 0,001 × PT_num / PT_den × CT` dalam double. UTC disimpan pada DS3231, sedangkan WIB diterapkan untuk tampilan, hari serta sembilan interval. Reboot, RTC invalid, counter turun, perubahan rasio dan gap lebih dari 15 detik memutus kontinuitas. Hanya sampel sah yang boleh diinterpolasi dan interval lengkap tetap tersimpan.
+Pada Fort dan Acrel, counter sekunder tetap dibaca ketika rasio invalid, tetapi counter utama dan tracker tidak menerima pengganti tanpa skala. Energi produksi Fort dihitung dengan `uint32 × 0,001 × PT_num / PT_den × CT` dalam double. UTC disimpan pada DS3231, sedangkan WIB diterapkan untuk tampilan, hari serta sembilan interval. Reboot, hilangnya atau berpindahnya sumber waktu, counter turun, perubahan rasio dan gap lebih dari 15 detik memutus kontinuitas. Hanya sampel sah yang boleh diinterpolasi dan interval lengkap tetap tersimpan.
+
+DS3231 yang valid menjadi sumber waktu utama. Setelah station mendapat alamat IP, SNTP ESP-IDF menghubungi server yang ditetapkan di [clock_source.h](../../firmware/include/clock_source.h). Sampel SNTP harus lolos pemeriksaan kalender dan perlindungan hari rekaman. Sampel terakhir maju mengikuti waktu monotonik hingga enam jam, termasuk selama jaringan putus. Jika kedua sumber tidak tersedia, pencatatan dan unggahan HTTPS yang membutuhkan waktu menunggu.
+
+Core 0 menyalin sampel SNTP ke core 1 dan mengatur jam sistem TLS dari sumber yang dipilih. Core 1 dapat memperbaiki DS3231 yang terdeteksi tetapi gagal dalam pemeriksaan osilator atau kalender. Percobaan penulisan hanya dilakukan sekali per boot dengan perlindungan hari rekaman. Hasilnya dicatat dalam log. RTC yang dapat dibaca tetapi mendahului hari terlindungi dibiarkan utuh. Perpindahan sumber menaikkan revisi jam dan memutus pencatatan yang sedang berjalan. Halaman status OLED dan `/api/status` menunjukkan sumber aktif. API juga menampilkan `ntpSyncAgeMs` dengan nilai awal null. Format checkpoint dan catatan per jam tetap berlaku. Server waktu SNTP tidak diautentikasi.
 
 `clock_guard.h` melindungi hari rekaman terlepas dari kesehatan RTC. Timestamp HP antre dikompensasi dalam detik penuh, dibatasi umur sepuluh detik dan diperiksa lagi sebelum ditulis. Rollover otomatis menolak tanggal sebelum hari yang dipertahankan. Rotasi OLED diterapkan sebelum gambar boot dan tidak memengaruhi perhitungan waktu.
 
 Policy `MeterReadings.h` tanpa alokasi dinamis memisahkan transaksi dari penerimaan snapshot bertipe. Parameter wajib berasal dari `MeterProfiles.h`, dengan policy yang sama pada produksi dan diagnostik. Habuer memerlukan empat request terpisah pada 0x0030, 0x0032, 0x0034 dan 0x0035. Dua alamat terakhir bertumpang tindih pada referensi yang berhasil, sehingga tidak digabung menjadi bulk read. Snapshot baru menggantikan data sebelumnya hanya setelah semua pemeriksaan transport dan nilai lolos. Total aktif Habuer adalah UInt32 dikali 0,1 tanpa pembacaan atau pengali CT/PT tambahan. Current, voltage dan power yang belum memiliki register terverifikasi tidak ditanyakan.
 
-Pasangan timestamp RTC membatasi request energi yang sebenarnya, bukan seluruh grup. Budget grup 2,5 detik dan aturan admission checkpoint menolak kandidat lambat untuk pencatatan. Snapshot gagal memutus kontinuitas, sementara nilai terakhir yang diterima tetap memiliki umur sampel. Kvarh reaktif tersedia langsung tanpa mengubah schema checkpoint kWh aktif.
+Pasangan timestamp dari sumber waktu aktif membatasi request energi yang sebenarnya, bukan seluruh grup. Budget grup 2,5 detik dan aturan admission checkpoint menolak kandidat lambat untuk pencatatan. Snapshot gagal memutus kontinuitas, sementara nilai terakhir yang diterima tetap memiliki umur sampel. Kvarh reaktif tersedia langsung tanpa mengubah schema checkpoint kWh aktif.
 
 ## Discovery dan penyimpanan
 
@@ -88,7 +92,7 @@ Payload v3 aktif mempertahankan field IPv4 AP eksplisit. Record legacy v1 104 by
 
 Scan SSID berjalan asinkron pada driver core 0 dengan cache 16 baris yang dipakai web serta OLED. Kredensial persisten tetap milik core 1, dan kedua antarmuka menghasilkan SET_NETWORK yang sama. State machine OledNetworkMenu tidak menyentuh GPIO atau NVS, sehingga perpindahan mode, pemilih jaringan, input ASCII tersamarkan dan tools IP dapat diuji pada host. Repeat tombol dimulai setelah 450 ms dengan langkah 80 ms dan event pelepasan diabaikan setelah repeat agar tidak menambah karakter lagi.
 
-API status membawa UTC perangkat, umur sampel monotonic dan revisi jam. Browser menghitung detik tampilan tanpa menulis RTC dan mempertahankan acuan selama lima menit kecuali sesi/perangkat/validitas waktu berubah. OLED juga memakai umur sampel untuk tampilan, sedangkan tracker hanya menerima pembacaan RTC tervalidasi. Halaman event UART dibatasi delapan entri dengan flag more agar catch-up serta gap sequence tetap terlihat.
+API status membawa UTC perangkat, umur sampel monotonic dan revisi jam. Browser menghitung detik tampilan tanpa menulis RTC dan mempertahankan acuan selama lima menit kecuali sesi/perangkat/validitas waktu berubah. OLED juga memakai umur sampel untuk tampilan, sedangkan tracker hanya menerima pembacaan tervalidasi dari sumber waktu aktif. Halaman event UART dibatasi delapan entri dengan flag more agar catch-up serta gap sequence tetap terlihat.
 
 ## Kepemilikan render idle
 
@@ -113,7 +117,7 @@ DeviceClock mempertahankan anchor UTC/sample-age dan memo Counter yang diberikan
 
 ## Pipeline checkpoint utama
 
-Pencatat sepuluh titik mentah terpisah dari Tracker interval lama. Aturan penerimaan, kontinuitas serta serialisasi eksplisit berada pada [checkpoint_log.h](../../firmware/include/checkpoint_log.h), sementara main.cpp memiliki bracket RTC, prioritas UART, commit NVS/LittleFS serta proyeksi antrean. Web tidak membuat capture. [CHECKPOINTS](CHECKPOINTS.md) menjelaskan format 426 byte, jendela penerimaan, perlindungan pergantian hari serta selisih turunan.
+Pencatat sepuluh titik mentah terpisah dari Tracker interval lama. Aturan penerimaan, kontinuitas serta serialisasi eksplisit berada pada [checkpoint_log.h](../../firmware/include/checkpoint_log.h), sementara main.cpp mengelola bracket dari sumber waktu aktif, prioritas UART, commit NVS/LittleFS serta proyeksi antrean. Web tidak membuat capture. [CHECKPOINTS](CHECKPOINTS.md) menjelaskan format 426 byte, jendela penerimaan, perlindungan pergantian hari serta selisih turunan.
 
 
 GPIO35 menandakan AP atau station aktif. Buzzer pasif menggunakan LEDC PWM 2,4 kHz. Core 0 mengendalikan bunyi tanpa loop delay saat operasi normal.

@@ -297,6 +297,25 @@ int main(){
     gate.interrupt(); // Switching away, then resuming around the boundary.
     assert(!gate.due(scheduled+2*HOUR_SECONDS));
     assert(!gate.due(scheduled+3*HOUR_SECONDS+CAPTURE_WINDOW_SECONDS+1));
+    {
+      // A failed boundary read reopens only inside the capture window.
+      const uint32_t h=scheduled+5*HOUR_SECONDS;
+      HourGate retry;
+      assert(!retry.due(h-1));
+      assert(retry.begin(h)==h&&!retry.due(h+1));
+      retry.retry(h);
+      assert(retry.due(h+2)&&retry.begin(h+2)==h);
+      retry.retry(h);
+      assert(!retry.due(h+CAPTURE_WINDOW_SECONDS+1)); // Never a late value.
+      retry.retry(h+HOUR_SECONDS); // A different hour is ignored.
+      assert(!retry.due(h+CAPTURE_WINDOW_SECONDS+2));
+    }
+    // Archive uploads keep clear of the boundary read; live posts are not held here.
+    assert(!hourWindowProtected(scheduled-UPLOAD_HOLD_MARGIN_SECONDS-1));
+    assert(hourWindowProtected(scheduled-UPLOAD_HOLD_MARGIN_SECONDS));
+    assert(hourWindowProtected(scheduled));
+    assert(hourWindowProtected(scheduled+CAPTURE_WINDOW_SECONDS+UPLOAD_HOLD_MARGIN_SECONDS));
+    assert(!hourWindowProtected(scheduled+CAPTURE_WINDOW_SECONDS+UPLOAD_HOLD_MARGIN_SECONDS+1));
     assert(!admitted(scheduled,scheduled-1,scheduled));
     assert(!admitted(scheduled,scheduled+1,scheduled));
     assert(!admitted(scheduled,scheduled,scheduled+REQUEST_WINDOW_SECONDS+1));

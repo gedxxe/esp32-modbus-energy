@@ -479,8 +479,12 @@ void updateGasAlarms(const flow_meter::Sample *sample,bool failed){
   publishGasAlarms();
 }
 
+uint32_t gasHourFailedAtMs=0;
+bool gasHourRetryWait=false;
 void pollFlowMeter(uint32_t utc){
-  const bool hourDue=gasHourGate.due(utc);
+  if(gasHourRetryWait&&uint32_t(millis()-gasHourFailedAtMs)>=flow_meter::HOUR_RETRY_GAP_MS)
+    gasHourRetryWait=false;
+  const bool hourDue=gasHourGate.due(utc)&&!gasHourRetryWait;
   if(!hourDue&&!state.gas.due(millis(),state.source.pollMs)){
     updateGasAlarms(nullptr,false);
     return;
@@ -493,11 +497,18 @@ void pollFlowMeter(uint32_t utc){
   }
   const uint32_t startedMs=millis();
   uint8_t bytes[flow_meter::WORD_COUNT*2];
+  const auto retryHour=[&](){
+    if(!hour)return;
+    gasHourGate.retry(hour);
+    gasHourFailedAtMs=millis();gasHourRetryWait=true;
+  };
   if(!readWordsFor(flowSerial(state.source),flow_meter::ADDRESS,flow_meter::WORD_COUNT,bytes,1,true,sizeof(bytes))){
+    retryHour();
     state.gas.reject(startedMs);updateGasAlarms(nullptr,true);return;
   }
   flow_meter::Sample sample;
   if(!flow_meter::decodeSample(bytes,sample)){
+    retryHour();
     state.gas.reject(startedMs);updateGasAlarms(nullptr,true);++state.rejected;
     setError("Flow register block failed value validation","invalid_flow_sample");
     return;

@@ -776,6 +776,7 @@ void worker(void *){
         observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
       }
       if(mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
+         !flow_meter::hourWindowProtected(utc)&&
          !retryDelayPending(monotonic,nextArchiveCheck)){
         const auto attempt=uploadNextHourly(utc);
         nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;

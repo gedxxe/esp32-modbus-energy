@@ -11,8 +11,21 @@ constexpr unsigned HOURS_PER_DAY = 24;
 constexpr unsigned RETENTION_DAYS = 62;
 constexpr unsigned HISTORY_HOURS = 48;
 constexpr uint32_t CAPTURE_WINDOW_SECONDS = 5, REQUEST_WINDOW_SECONDS = 2;
+// A failed boundary read may be retried inside the capture window, but not
+// back to back: leave the bus and the meter a short recovery gap.
+constexpr uint32_t HOUR_RETRY_GAP_MS = 500;
 
 inline uint32_t wholeHour(uint32_t utc) { return utc - utc % HOUR_SECONDS; }
+
+// Same margin as the power checkpoint hold: keep archive uploads, which save
+// the ACK cursor to flash, away from the boundary read. Live posts write no
+// flash and are not held.
+constexpr uint32_t UPLOAD_HOLD_MARGIN_SECONDS = 15;
+inline bool hourWindowProtected(uint32_t utc) {
+    const uint32_t into = utc % HOUR_SECONDS;
+    return into + UPLOAD_HOLD_MARGIN_SECONDS >= HOUR_SECONDS ||
+           into <= CAPTURE_WINDOW_SECONDS + UPLOAD_HOLD_MARGIN_SECONDS;
+}
 
 inline bool admitted(uint32_t hour, uint32_t start, uint32_t end) {
     return hour >= CLOCK_MIN_UTC && hour <= CLOCK_MAX_UTC &&
@@ -39,6 +52,12 @@ struct HourGate {
         if (!due(utc)) return 0;
         attempted = pending;
         return attempted;
+    }
+
+    // Reopen a boundary whose read failed. due() still closes it once the
+    // capture window has passed, so a retry can never produce a late value.
+    void retry(uint32_t hour) {
+        if (hour && attempted == hour) attempted = 0;
     }
 };
 

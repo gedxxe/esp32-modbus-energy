@@ -212,7 +212,7 @@ function appendFlow(outcome="valid") {
       baud: 9600,
       parity: "N",
       slave,
-      profile: gas ? "uniland-gas" : profile.key,
+      profile: gas ? "gas-turbine" : profile.key,
       address: reg.address,
       words: reg.words,
       diagnostic: diagnostic.active,

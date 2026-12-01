@@ -35,3 +35,6 @@ temp/
 
 # Development-only IoT device bearer; never commit per-device credentials.
 /firmware/include/iot_credentials.local.h
+
+# Screenshots written by the browser test suites
+/docs/assets/ui-*.png

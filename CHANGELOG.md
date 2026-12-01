@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.1.0-rc.1
+
+Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)
+
+The power mode keeps the existing kWh capture and uplink format. To provision a flow node, register `gas-turbine` on the website, put the downloaded header in `firmware/include/` unchanged, and build the Heltec image for that node. Enable the site's gas feature and apply migration 013 before bringing the node online. [Website provisioning](docs/FLOW_METER.md#provision-a-website-node)
+
 ## 4.0.0-rc.1
 
 The first Heltec WiFi LoRa 32 V3.4 release candidate replaces the ESP32-S3 DevKit deployment. The Heltec build uses 8 MB flash, internal RAM and the onboard USB-UART bridge. Modbus, RTC and the PWM-driven passive buzzer follow the Rev.3 perfboard. The onboard OLED has a dedicated I²C controller and uses the single USER button. The onboard monochrome LED indicates local Wi-Fi availability.

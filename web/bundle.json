@@ -1,13 +1,14 @@
 {
-  "version": "4.0.0-rc.1",
+  "version": "4.1.0-rc.1",
   "transport": "gzip",
-  "compressed_total": 163717,
+  "compressed_total": 162538,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "zopfli": "1.0.15"
   },
   "assets": {
     "/": {
@@ -20,16 +21,16 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 478375,
-      "gzip": 151152,
-      "sha256": "6215e292cf20e8d308bb3b665683289f91273a4a525ff568390107406362f47d"
+      "raw": 491404,
+      "gzip": 149252,
+      "sha256": "768f1c325402ab103ab5e16c3b690dbafc236dfe8edf97636b1c672ad86f09c0"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
       "mime": "text/css; charset=utf-8",
-      "raw": 44093,
-      "gzip": 10493,
-      "sha256": "a98b1a3f5f69e598c185d0b7e5466dc9642f99c9f63387b64fe0ea09513ca4d0"
+      "raw": 46980,
+      "gzip": 11214,
+      "sha256": "b363203d43e6657f5fa4e78d6568170b5c770c31f84de63f561c85ddd6b47252"
     },
     "/assets/third-party.txt": {
       "symbol": "WEB_NOTICES_GZIP",
@@ -40,10 +41,10 @@
     }
   },
   "inputs": {
-    "package-lock.json": "5b2678ea98c332d0e3e62558d2bc62760677d22c27dbaf958b8ce7f1e6fd9061",
-    "package.json": "bb43cee4db54b04be0eb6ed18bf0f22c101eda44aa29e9c72145f910d868363c",
-    "tools/build-web.cjs": "7140da4105545e53e0fb13d131960afdcca4712d6be0b39517e9a37422f26fbb",
-    "web/Application.jsx": "ff922c6bb06ccbfe678375bb576f782078b2f1f409aabd2521f853727901356f",
+    "package-lock.json": "a62eb55ed559b44d05f78dbfc78e8722d503f2a4f150056e0b16745081c86df2",
+    "package.json": "cf53274bdd4013e537c2ddd86bd18225c15587c904c4430042b9d76abfce6051",
+    "tools/build-web.cjs": "187088120261e22b7d9081bce47943673bf53c079de1ea9db0dbd29f73429071",
+    "web/Application.jsx": "ebec7b91bcc14e2977099679745718ea2d746273fc75105e58e2ae2082e84f8b",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
     "web/components/CheckpointRecords.jsx": "d25664891b3e2a303a291ff73ec80b1c6275033fb2820d71fbd83bb8b7387df2",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
@@ -56,28 +57,29 @@
     "web/components/LoRaControls.jsx": "b17b5f5c082d7557d2be2384e5de1ad4f1a4944f84b4dacc6aec043c2a271364",
     "web/components/MeterLab.jsx": "d99777c5d68fb888bba4e3b26635f7fdcc5b52b6f45b400a7220f9350824ecd0",
     "web/components/MeterMeasurements.jsx": "a1db54ce8e3908882b0134e8db57fcb03684b1cafe1e0443dce8d964aaafc540",
+    "web/components/MeterSource.jsx": "5cc71309fb5eaa327ab2bc498d10e471d5c2ea095d5f552c0256d777456b723e",
     "web/components/MideaLogo.jsx": "ce5000e3469bc47aaa00ac8a52c256bea915138785cf88fc8b56cb8bec9eda9a",
     "web/components/NavTabs.jsx": "a2d2d637938cce885823f4ee7c0920adca9cdcdb7318c9c00181917f85aa4957",
     "web/components/NetworkControls.jsx": "e4f42fe69e0efa2e608f86341432bf02aac455c0d6c15bd08a8de89b880815a0",
     "web/components/NetworkResult.jsx": "37ecceee3e277773359742aaa98cf6032fbcc210690559af3e38af60c7dcdf94",
-    "web/components/ProcessMonitor.jsx": "853ec18ebedff3e690c54263fb6f5f0ee5daa0e6acf42be6c7400b65ce628ab4",
+    "web/components/ProcessMonitor.jsx": "abd4df0ff92040ce82283cd0098f867d3fbd8df71bcb54e662563a457a96fe3d",
     "web/components/RawTrace.jsx": "52bc5b6267bc7f414fbbe33611d56ff80b8cd711d8d3116d369c553021eba050",
-    "web/components/UartFlow.jsx": "c2fe24ea4bbb305535266f5d1240ac48d047dd78d68bbbc208b7710cc4f7f2ff",
+    "web/components/UartFlow.jsx": "fff5a72be93787168996debb030ac750dcd7acd76d10a558ba12f4580b6fd42f",
     "web/components/WifiPicker.jsx": "a426bcdfd28a58574f410ee79e1ffa4e51e28a45127ed21613caa99f8427a434",
     "web/device.js": "c1c1fbec85f1321026635b7c4c97f2fe0289bed16dccb92b3cf8e963b6ba99ce",
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "d035f607ab4b3a6b4e397f6951692b7deb1385b164c9d756551a5a82bd0f52cb",
+    "web/i18n.js": "b0fff2f267fdb3f0af9c81e6703a5fa479c1053b582cecf78538124061978ed0",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
     "web/lora-i18n.js": "e119d7d544e84f8d4f4fd081774d2a6b2591e18069ff4af739e02e7690fd5af0",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
     "web/meter-lab.js": "bdb341dd355c5fb93310a01b984088a99f5bd76a02a972991922f3398b372586",
     "web/meter-profile.js": "95fdf72684f51ffd1961e11ed39e2714ceecc9af77df5b42be78db57c23a286f",
     "web/request.js": "0a16a1613f625ea348c7604988f0d057292c3a4a18a1f8d5c0dc6753c70409bc",
-    "web/styles.css": "22dc4fa80122d7e07341cff3b6d0a417cec73fde074af5dd0ca3c5e37c1b2059",
+    "web/styles.css": "4c4bf8e5e4f2f6633cf828a48e59d0e87f52259bdd0b0b8c0500798042eecfcc",
     "web/ui.js": "067f1d1b28390798b0419311d2c08564e796fcf5bee0e68cd2725782f3384014",
-    "web/validation.js": "09aa9e44c3356060143f1a3f86ad4a60e214f2aa964c9255bd61951d76b59167",
+    "web/validation.js": "1f006cbfe0f6285af09a9ae6eb0a51aaa09991df00474be29d05e0f89774545d",
     "web/vendor/gsap-NOTICE.txt": "88afbbbbb61a9bd42e18193e251e9969f6d93a6638adff285cd89b236645ab67",
     "web/vendor/react-bits/Counter.css": "9f224c728e16bb2b4137cd0e5a3ff370043bc9c838450fa8aaed89e190a8a6f8",
     "web/vendor/react-bits/Counter.jsx": "25e98c26331ef7b6b4326c48b7540feb1a2208b09160c7f2b96e4fbf146522f8",
@@ -91,9 +93,10 @@
     "web/vendor/react-bits/WakeSlider.css": "2b8153f1bc069ef6974e0ba6cd5bba6e88641097562f28f0e21317d1c31106e4",
     "web/vendor/react-bits/WakeSlider.jsx": "f0184a8248b78ef359e088ae24a6565faf09e867bdacb96761d48f02b3badc32",
     "web/vendor/react-bits/upstream.json": "365e1a35fb29bbd42aa7fa5d39461bac789d67c533c274e3d52d5eb1596d517c",
-    "web/views/DeviceRecords.jsx": "2ebdb8b46fc2da55ed780fe2a7d4fb45b66db409cce39e39f438b83dcb9db4a2",
+    "web/views/DeviceRecords.jsx": "c824a721426376edb6a17a197480a8e017aa544a630ea78324bb4934f05a6672",
+    "web/views/FlowOverview.jsx": "b2a331a8995e9583d42b2543480ce9004ab0da03855f56a02abf291155e7ff8b",
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "eeeac098453ecc9e1ec7b3fdffea55e14f6175ee6fb486d16207303c4ee9b2d5"
+  "header_sha256": "5e8c3f8bbc1fe1de4a862fa50bb7f09ff5bf9452b27e72fdc11e347b527010e1"
 }

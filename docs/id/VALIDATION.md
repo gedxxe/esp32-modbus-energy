@@ -2,6 +2,16 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Kandidat flow meter 4.1.0-rc.1
+
+Jalur ModbusMaster memutar ulang 14 respons meter turbin gas dan menghasilkan debit standar serta volume total yang sesuai dengan nilai referensi. Uji native mencakup isi heartbeat, telemetri, dan checkpoint listrik yang identik dengan hasil terdahulu, field gas yang terpisah, waktu dan celah catatan per jam, CRC arsip serta catatan tetap, rollover dan penurunan totalizer, histeresis serta debounce alarm, dan pemulihan pengaturan versi 1 serta pembacaan ulang versi 2.
+
+Chromium menguji gzip firmware melalui API simulasi. Uji mencakup penyimpanan pengaturan serial dan alarm, gauge langsung, sampel nol, hilang, dan kedaluwarsa, grafik WIB 24/48 jam dengan celah, indikator alarm, pesan profil situs yang tidak sesuai, kembali ke checkpoint listrik, bahasa Inggris dan Indonesia, reduced motion, serta tampilan ponsel. Bundle gzip memakai 162.538 dari batas 163.840 byte.
+
+Uji kontrak situs mengompilasi header sintetis keluaran situs tanpa modifikasi. Validator situs menerima isi heartbeat, catatan per jam, dan pembacaan live dari firmware serta menolak data campuran dan catatan yang terlambat. Parser firmware menerima respons saat kartu dilihat atau tidak dilihat dari handler situs dengan database simulasi, dan menolak respons pembatasan laju sebagai konfirmasi.
+
+Peta meter sudah diidentifikasi pada reader terpisah dan dibandingkan dengan tampilan meter. Firmware gabungan Rev.3, waktu per jam DS3231 pada board, pengiriman dan tampilan live melalui HTTPS situs, keluaran alarm lokal, dan rollover fisik totalizer masih perlu diuji di lapangan. Board dan bus meter tidak disentuh selama uji software ini. [Panduan flow meter](FLOW_METER.md)
+
 ## Audit software 1 Desember 2026
 
 | Pemeriksaan | Bukti |

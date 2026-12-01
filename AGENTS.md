@@ -16,6 +16,9 @@ The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, int
 - `firmware/include/board.h`: OLED address, AP credentials and timezone offset. The shared pin map lives in firmware/lib/FortMeter/src/HeltecBoardPins.h.
 - `firmware/include/device_identity.h`: full factory-MAC Device ID, unique AP/hostname defaults and explicit legacy AP switch. Never derive a LoRa Node ID automatically or publish real unit identities in fixtures.
 - `firmware/include/settings_bank.h`: core-1-only meter/Wi-Fi generation banks with exact readback, legacy import only before any bank exists, degraded-copy reporting and fail-closed recovery. Fresh units require an explicit meter-settings save.
+- `firmware/include/flow_meter.h`, `flow_settings.h` and [FLOW_METER.md](docs/FLOW_METER.md) define the Gas turbine flow meter map and the versioned mode, serial, alarm and totalizer settings. Core 1 switches the single UART owner after a verified save. The shared transport supports the 12-word block while power diagnostic commands keep their existing bound.
+- `firmware/include/flow_hourly.h`, `flow_archive.h` and `firmware/src/flow_archive.cpp` own RTC hour admission, CRC-encoded immutable gas records, verified LittleFS staging and a 62-day retention ring. Keep Nm³ and Nm³/h out of power checkpoints, LoRa frames and power HTTPS payloads. `flow_alarms.h` owns sample-based threshold debounce and link loss timing.
+- `firmware/include/iot_gas_contract.h`, `iot_gas_ack.h` and `firmware/src/iot_uplink.cpp` define the gas wire format, authenticated live lease, mode/profile binding and separate durable ACK cursor. Reuse the existing HTTPS worker. Gas live readings are ephemeral and only hourly captures enter its history outbox.
 - `firmware/include/capture_archive.h`: version-aware staging promotion that preserves newer archives and conflicting immutable points. Call with the filesystem lock held.
 - `firmware/include/version.h`: firmware release version.
 - `web/Application.jsx`, `web/views/`, `web/device.js`, `web/i18n.js`: browser views, transport and language catalog.
@@ -105,6 +108,7 @@ Run checks appropriate to the change. Do not broaden/repeat them after they pass
 - Standalone sketch: `pio run -d examples/FortSerialDebug` (same Heltec target and local FortMeter library).
 - Enterprise browser checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel] --enterprise-only`.
 - Discovery browser checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel] --meter-lab-only`.
+- Gas website contract check: set `IOT_WEB_CONTRACT_PATH` to the website checkout's `iot-contract.js` and run `node tools/test-iot-gas-contract.cjs` after PlatformIO installs ArduinoJson. The check uses synthetic provisioning and a stub database.
 - Browser/UI and SVG visual checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel]`. The script uses a localhost mock, not real hardware.
 
 After changing firmware, rebuild before copying binaries. Update `docs/VALIDATION.md` with actual outcomes and limitations, rebuild the release package, verify its manifest and ZIP integrity. Include all documentation/assets/tools in the ZIP. Never package `.pio`, temporary files or dependency directories. Follow [the Heltec flashing guide](docs/FLASHING.md) for image offsets.

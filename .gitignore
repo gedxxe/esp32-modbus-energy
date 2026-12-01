@@ -17,8 +17,10 @@ sdkconfig.*
 # Custom SDK entry points and lock copies are regenerated from the pinned source lock.
 /firmware/CMakeLists.txt
 /firmware/dependencies.lock
+/firmware/src/idf_component.yml
 /examples/FortSerialDebug/CMakeLists.txt
 /examples/FortSerialDebug/dependencies.lock
+/examples/FortSerialDebug/FortSerialDebug.ino.cpp
 
 # Local-only configuration and temporary artifacts
 .env

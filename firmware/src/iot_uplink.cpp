@@ -2,6 +2,8 @@
 // Development-only, opt-in HTTPS uplink. Existing CRC-verified captures are the
 // durable source; the small dual-bank cursor is advanced only on server ACK.
 #include "iot_uplink.h"
+#include "flow_archive.h"
+#include "iot_gas_ack.h"
 #include "iot_contract.h"
 #include "iot_provision.h"
 #include "iot_archive_path.h"
@@ -85,12 +87,14 @@ constexpr uint32_t MIN_SEND_PERIOD_MS=2100; // well below website's 120/min quot
 constexpr uint32_t BACKFILL_DAYS=30;
 constexpr size_t CURSOR_SIZE=20;
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
+constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
 struct Input {
   CaptureDay active{},previous{};
   bool durable=false,station=false,clock=false,live=false,currentValid=false;
   uint32_t utc=0,liveCapturedUTC=0;
   double liveEnergy=0,liveCurrentA=0;
   uint8_t profile=0;
+  FlowInput flow{};
 };
 struct Cursor {
   uint32_t day=0,sequence=0;
@@ -120,6 +124,8 @@ uint64_t notBefore=0,serverRateLimitUntil=0,heartbeatNotBefore=0;
 uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0;
 uint64_t outstandingCreatedAt=0;
 uint32_t lastHeartbeatAttempt=0;
+uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
+uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
 uint8_t consecutiveFailures=0,heartbeatConsecutiveFailures=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
@@ -152,11 +158,16 @@ void cursorBytes(const Cursor &c,uint8_t out[CURSOR_SIZE]){
   out[18]=uint8_t(crc);out[19]=uint8_t(crc>>8);
 }
 bool decodeCursor(const uint8_t data[CURSOR_SIZE],Cursor &out){
-  if(memcmp(data,"IACK",4)||data[4]!=1||data[5]>=CAPTURE_COUNT||
+  const unsigned slots=gasBinding(binding)?flow_meter::HOURS_PER_DAY:CAPTURE_COUNT;
+  if(memcmp(data,"IACK",4)||data[4]!=1||data[5]>=slots||
      get32(data+14)!=fingerprint||
      crc16(data,CURSOR_SIZE-2)!=(uint16_t(data[18])|(uint16_t(data[19])<<8)))return false;
   out.index=data[5];out.day=get32(data+6);out.sequence=get32(data+10);
   return validCaptureDayNumber(out.day)&&out.sequence!=0;
+}
+const char *cursorPath(bool bank){
+  if(gasBinding(binding))return bank?GAS_ACK_B:GAS_ACK_A;
+  return bank?ACK_B:ACK_A;
 }
 bool readCursorFile(const char *path,Cursor &candidate){
   File f=LittleFS.open(path,"r");
@@ -168,9 +179,9 @@ bool readCursorFile(const char *path,Cursor &candidate){
 enum class CursorLoad : uint8_t { Ready, Busy, Corrupt };
 CursorLoad loadCursor(){
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return CursorLoad::Busy;
-  const bool existsA=LittleFS.exists(ACK_A),existsB=LittleFS.exists(ACK_B);
+  const bool existsA=LittleFS.exists(cursorPath(false)),existsB=LittleFS.exists(cursorPath(true));
   Cursor a{},b{};
-  const bool first=readCursorFile(ACK_A,a),second=readCursorFile(ACK_B,b);
+  const bool first=readCursorFile(cursorPath(false),a),second=readCursorFile(cursorPath(true),b);
   xSemaphoreGive(filesystem);
   if(cursorHistoryUnverifiable(existsA,existsB,first,second))
     return CursorLoad::Corrupt; // Keep both files for controlled recovery.
@@ -185,7 +196,7 @@ bool saveCursor(uint32_t day,uint8_t index){
   next.bank=ack.bank==0?1:0;
   uint8_t bytes[CURSOR_SIZE],verified[CURSOR_SIZE];
   cursorBytes(next,bytes);
-  const char *path=next.bank==0?ACK_A:ACK_B;
+  const char *path=cursorPath(next.bank);
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   File file=LittleFS.open(path,"w");
   bool ok=bool(file);
@@ -245,6 +256,19 @@ bool heartbeatReceiptMatches(const Response &response,int http){
   const char *kind=doc["event_type"] | "";
   const char *device=doc["device_id"] | "";
   return heartbeatAckFields(http,kind,device,binding);
+}
+
+void applyGasWatch(const GasAck &reply){
+  gasLiveUntil=reply.until;
+  gasLiveSeconds=reply.interval;
+}
+
+bool gasLiveReceiptMatches(const Response &response,int http){
+  GasAck reply;
+  if(response.overflow||!decodeGasAck(response.body,response.used,http,GasAckKind::Live,binding,reply))
+    return false;
+  applyGasWatch(reply);
+  return true;
 }
 esp_err_t onHttp(esp_http_client_event_t *event){
   Response *r=static_cast<Response*>(event->user_data);
@@ -377,7 +401,11 @@ bool transmitHeartbeat(uint32_t utc){
   status.heartbeatTransportError=result.transportError;
   status.heartbeatTlsError=result.tlsError;
   status.heartbeatTlsFlags=result.tlsFlags;
-  if(heartbeatReceiptMatches(response,code)){
+  const bool gas=gasBinding(binding);
+  GasAck gasReply;
+  const bool accepted=gas?!response.overflow&&decodeGasAck(response.body,response.used,code,GasAckKind::Heartbeat,binding,gasReply):
+                          heartbeatReceiptMatches(response,code);
+  if(accepted){
     ++status.heartbeatAccepted;
     status.lastHeartbeatUTC=utc;
     heartbeatConsecutiveFailures=0;
@@ -385,13 +413,18 @@ bool transmitHeartbeat(uint32_t utc){
     status.heartbeatError[0]=0;
     // Optional command is carried by the existing authenticated heartbeat ACK.
     // Older website versions omit it; never trust unmatched/overflowed replies.
-    JsonDocument reply;
-    if(!deserializeJson(reply,response.body,response.used)){
-      const uint32_t requested=reply["refresh_after_utc"] | 0UL;
-      if(requested>servedManualUTC&&requested>=946684800UL&&
-         utc>=requested&&utc-requested<=MANUAL_REQUEST_TTL_SECONDS){
-        pendingManualUTC=requested;
-        status.lastManualRequestedUTC=requested;
+    if(gas){
+      gasHeartbeatSeconds=gasReply.heartbeat;
+      applyGasWatch(gasReply);
+    }else{
+      JsonDocument reply;
+      if(!deserializeJson(reply,response.body,response.used)){
+        const uint32_t requested=reply["refresh_after_utc"] | 0UL;
+        if(requested>servedManualUTC&&requested>=946684800UL&&
+           utc>=requested&&utc-requested<=MANUAL_REQUEST_TTL_SECONDS){
+          pendingManualUTC=requested;
+          status.lastManualRequestedUTC=requested;
+        }
       }
     }
     report(mounted?"heartbeat_accepted":"heartbeat_accepted_storage_unavailable",1,200);
@@ -428,7 +461,12 @@ bool transmitHeartbeat(uint32_t utc){
     heartbeatBackoff("heartbeat_cloud_disabled");
     return false;
   }
+  if(gas&&code==503&&serverError(response,"IOT_GAS_NOT_READY")){
+    heartbeatBackoff("gas_website_setup_required");
+    return false;
+  }
   if(code==429){
+    if(gasBinding(binding))gasLiveUntil=0;
     heartbeatBackoff("heartbeat_rate_limited",response.retrySeconds);
     return false;
   }
@@ -444,7 +482,7 @@ bool transmitHeartbeat(uint32_t utc){
   heartbeatBackoff(code>=500?"heartbeat_http_server_error":"heartbeat_unexpected_http_status");
   return false;
 }
-bool transmit(const Event &event,bool checkpointEvent){
+bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   Response response{};
   report("uploading",2);
   lastSend=millis();
@@ -455,7 +493,9 @@ bool transmit(const Event &event,bool checkpointEvent){
   status.socketErrno=result.socketErrno;
   status.tlsError=result.tlsError;
   status.tlsFlags=result.tlsFlags;
-  if((code==200||code==201)&&receiptMatches(response,event)){
+  const bool accepted=watchedGas?gasLiveReceiptMatches(response,code):
+                                 (code==200||code==201)&&receiptMatches(response,event);
+  if(accepted){
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
@@ -464,7 +504,7 @@ bool transmit(const Event &event,bool checkpointEvent){
       backoff("ack_storage_failed");return false;
     }
     if(checkpointEvent)status.archiveError[0]=0;
-    if(code==200)++status.duplicates;else ++status.accepted;
+    if(code==200&&!watchedGas)++status.duplicates;else ++status.accepted;
     status.lastAcceptedUTC=uint32_t(time(nullptr));
     consecutiveFailures=0;notBefore=0;
     report("accepted",1,code);return true;
@@ -484,7 +524,7 @@ bool transmit(const Event &event,bool checkpointEvent){
     return false;
   }
   if(code==200||code==201){
-    backoff("receipt_id_mismatch");return false;
+    backoff(watchedGas?"gas_live_ack_mismatch":"receipt_id_mismatch");return false;
   }
   // Never follow a redirect: doing so risks sending the device bearer
   // to a different host. A 404 usually means an invalid deployment/path.
@@ -496,7 +536,13 @@ bool transmit(const Event &event,bool checkpointEvent){
     backoff("cloud_iot_disabled");
     return false;
   }
-  if(code==429){backoff("http_rate_limited",response.retrySeconds);return false;}
+  if(gasBinding(binding)&&code==503&&serverError(response,"IOT_GAS_NOT_READY")){
+    backoff("gas_website_setup_required");return false;
+  }
+  if(code==429){
+    if(gasBinding(binding))gasLiveUntil=0;
+    backoff("http_rate_limited",response.retrySeconds);return false;
+  }
   if(!code){
     const char *cause=result.tlsFlags?"tls_certificate_rejected":
       tlsAllocationFailure(result.tlsError)?"tls_out_of_memory":
@@ -557,6 +603,39 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
   }
   return ArchiveAttempt::None;
 }
+
+ArchiveAttempt uploadNextHourly(uint32_t utc){
+  using namespace flow_meter;
+  const uint32_t latest=utc/86400;
+  const uint32_t retained=latest-RETENTION_DAYS+1;
+  const uint32_t earliest=ack.day>retained?ack.day:retained;
+  for(uint32_t day=earliest;day<=latest;++day){
+    HourlyDay record;
+    const auto result=readHourlyDay(filesystem,day,record);
+    if(result==HourlyRead::Absent)continue;
+    if(result!=HourlyRead::Ready){
+      const char *reason=result==HourlyRead::Busy?"archive_read_retry":"gas_archive_corrupt_needs_review";
+      snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
+      report(reason,3);
+      return ArchiveAttempt::Paused;
+    }
+    for(unsigned i=0;i<HOURS_PER_DAY;++i){
+      if(!later(day,i,ack.day,ack.index)||!record.records[i].captured)continue;
+      Event event;
+      if(!gasCheckpoint(hourAt(day,i),record.records[i],binding,event)){
+        report("gas_hourly_payload_invalid",4);
+        return ArchiveAttempt::Paused;
+      }
+      transmit(event,true);
+      return ArchiveAttempt::Sent;
+    }
+  }
+  if(ack.day&&ack.day<retained)
+    snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
+  else status.archiveError[0]=0;
+  return ArchiveAttempt::None;
+}
+
 void worker(void *){
   Input input{};
   // A failed LittleFS mount must not suppress authenticated presence. Archive
@@ -568,6 +647,8 @@ void worker(void *){
   uint32_t lastRead=0,observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
   uint32_t lastPulse=0;
+  uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
+  const bool gas=gasBinding(binding);
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
     // reading. A stalled HTTP task leaves its last pulse visibly stale.
@@ -578,11 +659,13 @@ void worker(void *){
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
     Input next{};
-    if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(1000))==pdTRUE)input=next;
+    if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
     // Warn locally even while offline. A missing/corrupt cursor is UNKNOWN,
     // not a reason to invent an ACK or advance history to today's date.
-    const BackfillHealth archiveHealth=archiveCursorReady&&input.durable?
-      backfillHealth(input.active.number,ack.day,BACKFILL_DAYS):BackfillHealth{};
+    const BackfillHealth archiveHealth=archiveCursorReady?
+      (gas&&input.flow.archiveReady?backfillHealth(input.utc/86400,ack.day,flow_meter::RETENTION_DAYS-1):
+       !gas&&input.durable?backfillHealth(input.active.number,ack.day,BACKFILL_DAYS):BackfillHealth{}):
+      BackfillHealth{};
     status.backfillCursorKnown=archiveHealth.cursorKnown;
     status.backfillDaysBehind=archiveHealth.lagDays;
     status.backfillRemainingDays=archiveHealth.remainingDays;
@@ -618,6 +701,28 @@ void worker(void *){
         report(reason,3);
       }
     }
+    const char *activeProfile=input.flow.sourceReady?
+      (input.flow.active?flow_meter::PROFILE_KEY:
+       profiles::valid(input.profile)?profiles::get(input.profile).key:nullptr):nullptr;
+    const bool profileBlocked=activeProfile&&strcmp(activeProfile,binding.profile);
+    if(profileBlocked!=status.profileBlocked||
+       (profileBlocked&&strcmp(status.activeProfile,activeProfile))){
+      status.profileBlocked=profileBlocked;
+      snprintf(status.activeProfile,sizeof(status.activeProfile),"%s",profileBlocked?activeProfile:"");
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
+    if(!activeProfile||profileBlocked){
+      gasLiveUntil=0;
+      hasOutstandingLive=false;outstandingManualUTC=0;pendingManualUTC=0;
+      if(status.phase!=4)
+        report(profileBlocked?"active_meter_profile_mismatch":"waiting_for_meter_mode",
+               profileBlocked?4:1);
+      continue;
+    }
+    if(status.phase==4&&!strcmp(status.error,"active_meter_profile_mismatch")){
+      lastHeartbeatAttempt=lastGasLiveAttempt=0;
+      report("waiting_for_wifi_rtc",1);
+    }
     if(!input.station||!input.clock||!input.utc){
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
       continue;
@@ -626,10 +731,10 @@ void worker(void *){
     uint32_t now=millis();
     const uint64_t monotonic=uptimeMs();
     if(retryDelayPending(monotonic,serverRateLimitUntil)||
-       uint32_t(now-lastSend)<MIN_SEND_PERIOD_MS)continue;
+       uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))continue;
     const bool readingPaused=retryDelayPending(monotonic,notBefore);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
-    if(checkpointWindowProtected(input.utc)){
+    if(!gas&&checkpointWindowProtected(input.utc)){
       if(status.phase!=1||strcmp(status.error,"checkpoint_window_hold"))
         report("checkpoint_window_hold",1);
       continue;
@@ -642,6 +747,41 @@ void worker(void *){
         if(settimeofday(&tv,nullptr)!=0){backoff("tls_clock_invalid");continue;}
       }
       lastRead=now;
+    }
+    if(gas){
+      const uint32_t clockAge=now-input.flow.clockSampleMs;
+      if(clockAge>=5000)continue;
+      if(observedClockRevision!=input.flow.clockRevision){
+        observedClockRevision=input.flow.clockRevision;
+        gasLiveUntil=0;
+        lastHeartbeatAttempt=0;
+      }
+      const uint32_t utc=input.utc+clockAge/1000;
+      if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
+         !retryDelayPending(monotonic,heartbeatNotBefore)){
+        transmitHeartbeat(utc);
+        continue;
+      }
+      if(!readingPaused&&utc<gasLiveUntil&&input.flow.capturedUTC&&
+         uint32_t(now-input.flow.receivedAtMs)<flow_meter::FRESH_MS&&
+         (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds)){
+        Event event;
+        lastGasLiveAttempt=now;
+        if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event))
+          transmit(event,false,true);
+        continue;
+      }
+      const uint32_t day=utc/86400;
+      if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
+        observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
+      }
+      if(mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
+         !flow_meter::hourWindowProtected(utc)&&
+         !retryDelayPending(monotonic,nextArchiveCheck)){
+        const auto attempt=uploadNextHourly(utc);
+        nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;
+      }
+      continue;
     }
     // A new captured checkpoint should be offered immediately; with no records,
     // avoid repeatedly opening 31 days of LittleFS archives every loop tick.
@@ -727,6 +867,7 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
   const char *issue=provisionIssue();status.configured=issue==nullptr;
   if(!IOT_DEV_ENABLED){status.phase=0;return true;}
   if(issue){report(issue,4);return false;}
+  snprintf(status.bindingProfile,sizeof(status.bindingProfile),"%s",binding.profile);
   filesystem=filesystemMutex;mounted=filesystemMounted;
   if(!filesystem){report("filesystem_mutex_unavailable",4);return false;}
   fingerprint=bindingFingerprint(binding);
@@ -747,7 +888,7 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
 void update(const CaptureDay &active,const CaptureDay &previous,
             bool captureDurable,bool stationOnline,bool clockValid,uint32_t utc,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
-            bool currentValid,double currentA){
+            bool currentValid,double currentA,const FlowInput &flow){
   if(!ready)return;
   // One core-0 producer. Keep two capture-day copies off loopTask's 16 KiB stack.
   static Input input{};
@@ -756,6 +897,7 @@ void update(const CaptureDay &active,const CaptureDay &previous,
   input.liveCapturedUTC=liveCapturedUTC;
   input.live=telemetryValid;input.liveEnergy=telemetryKWh;input.profile=profile;
   input.currentValid=currentValid;input.liveCurrentA=currentA;
+  input.flow=flow;
   xQueueOverwrite(incoming,&input);
 }
 Status readStatus(){

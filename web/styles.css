@@ -1516,3 +1516,53 @@ input,select{background:rgba(255,255,255,.85);border-color:#bdcce8;border-radius
 .network-state{gap:12px;flex-wrap:wrap}.network-addresses>div{min-width:0}.network-addresses dd{overflow-wrap:anywhere}.network-credentials{min-width:0}#network-form .network-result{margin:20px 0 0}#lora-form p.hint{padding:18px 20px;margin:0}#lora-form .lora-warning{border-left:3px solid #bd9238;background:#fffbf1}#lora-form .lora-blocking{border-left:3px solid #c45451;background:#fff6f3}
 .panel form .checkbox-line{align-items:flex-start;line-height:1.6}.panel form .checkbox-line input{flex:none;margin-top:3px}.error-detail code{white-space:normal;overflow-wrap:anywhere;line-height:1.7}
 @media(max-width:600px){.hint,#lora-form p.hint{padding:16px}.network-state>span{font-size:12px}.hint .metrics{grid-template-columns:minmax(0,1fr);gap:0}.panel-title{gap:9px}}
+
+.reader-options { border: 0; padding: 0; min-width: 0; margin: 0 }
+.reader-choices { display: flex; flex-wrap: wrap; gap: .55rem; margin: .65rem 0 }
+.reader-choices label {
+  display: flex; align-items: center; gap: .45rem; margin: 0; padding: .5rem .75rem;
+  border: 1px solid #b3cdc7; border-radius: .55rem; cursor: pointer;
+}
+.reader-choices label:has(:checked) { background: #dff3ee; border-color: #17786c; color: #103d40 }
+.reader-choices input { width: auto; min-height: auto; margin: 0; accent-color: #17786c }
+#gauge-max { max-width: 14rem }
+.flow-dashboard { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem }
+.gas-history { grid-column: 1 / -1; min-width: 0 }
+.gas-history h2 { flex: 1 }
+.gas-history svg { display: block; width: 100%; max-height: 15rem; color: var(--teal) }
+.gas-history svg text { fill: currentColor; font-size: 9px }
+.gas-history [aria-pressed="true"] { border-color: var(--teal); background: var(--soft) }
+.gas-alarm-list { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0 }
+.gas-alarm-list li { border: 1px solid currentColor; border-radius: .4rem; padding: .25rem .5rem }
+.reader-options details { margin-top: .75rem }
+.flow-gauge {
+  padding: clamp(1rem, 3vw, 1.7rem); border-radius: 1rem; color: #f0faf7;
+  border: 1px solid #467871; background: radial-gradient(ellipse at top, #195659, #102e37 80%);
+}
+.flow-gauge header { display: flex; align-items: center; justify-content: space-between; gap: .65rem }
+.flow-gauge h2, .flow-process h2 { margin: 0; font-size: clamp(1rem, 2vw, 1.3rem) }
+.flow-gauge header span, .flow-caption { color: #b8d7d2 }
+.flow-gauge svg { display: block; width: min(100%, 28rem); margin: .35rem auto 0; overflow: visible }
+.flow-gauge svg path.meter-dial-track, .flow-gauge svg path.flow-level { fill: none; stroke-width: 11; stroke-linecap: butt }
+.meter-dial-track { stroke: #41686b }
+.flow-level { stroke: #52e0bd; transition: stroke-dasharray .55s ease-out }
+.flow-gauge svg line { stroke: #96b7b5; stroke-width: 1 }
+.flow-gauge svg .major { stroke: #e0f3ee; stroke-width: 2 }
+.flow-needle { transform-origin: 180px 148px; transition: transform .55s ease-out }
+.flow-needle path, .flow-gauge svg circle { fill: #d6fff1 }
+.flow-gauge svg text { fill: #d0ece5; font: 13px ui-monospace, monospace }
+.flow-readout { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 .5rem }
+.flow-readout output { font-size: clamp(2rem, 6vw, 3.25rem); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums }
+.flow-caption { text-align: center; font-size: .82rem; margin: .8rem 0 0 }
+.flow-process { align-self: stretch }
+.flow-process dl { margin: .75rem 0; display: grid }
+.flow-process dl div { padding: .65rem 0; border-bottom: 1px solid #dae8e4 }
+.flow-process dt { font-size: .85rem; color: #48666a }
+.flow-process dd { margin: 0; font-size: clamp(1.15rem, 3vw, 1.55rem); font-weight: 650; font-variant-numeric: tabular-nums }
+.flow-process small { font-weight: 400; color: #48666a }
+.flow-time { margin-top: .8rem }
+@media (max-width: 720px) {
+  .flow-dashboard { grid-template-columns: 1fr }
+  .gas-history svg text { font-size: 14px }
+}
+@media (prefers-reduced-motion: reduce) { .flow-needle, .flow-level { transition: none } }

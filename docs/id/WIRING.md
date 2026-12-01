@@ -22,4 +22,6 @@ Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan mo
 
 Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Terminal **70/COM** adalah common input sakelar. Meter lain mengikuti [referensi profil dan terminal](METER_PROFILES.md). Logger merupakan satu-satunya master Modbus pada jalur Fort. Driver menunggu 100 µs setelah GPIO4 aktif sebelum TX, menunggu UART selesai, lalu memberi waktu 100 µs setelah kembali ke RX. Untuk [modul otomatis](../assets/rs485-auto.svg), pilih Automatic dan biarkan GPIO4 terbuka.
 
+Mode flow mengikuti jalur RS485 Rev.3 pada tabel. Prototipe flow terpisah memakai GPIO4/5/6 untuk serial. Susunan pin itu berbenturan dengan DS3231 Rev.3 pada GPIO6/7 dan buzzer pada GPIO5. Sambungkan terminal A dan B meter ke A dan B transceiver, GPIO47 ke DI, GPIO48 dari RO, serta GPIO4 ke DE dan /RE yang disatukan. [Panduan flow meter](FLOW_METER.md)
+
 OLED memakai GPIO17 SDA, GPIO18 SCL, GPIO21 reset, dan GPIO36 untuk Vext. Tombol USER bawaan memakai GPIO0. Tekan setelah reset untuk UI atau pemulihan karena level saat reset menentukan mode boot. LED status Wi-Fi bawaan memakai GPIO35. Lihat [skematik pabrikan](https://resource.heltec.cn/download/WiFi_LoRa_32_V3/schematic/WiFi_LoRa_32_V3.2_Schematic_Diagram.pdf) dan [sambungan LoRa bawaan](LORA.md).

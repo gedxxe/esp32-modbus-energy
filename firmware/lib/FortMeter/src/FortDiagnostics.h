@@ -153,16 +153,16 @@ static const char *statusName(uint8_t result){
     case 0xE0:return "WRONG_SLAVE_ID";case 0xE1:return "WRONG_FUNCTION";case 0xE2:return "RESPONSE_TIMEOUT";case 0xE3:return "CRC_ERROR";
     case 0xE4:return "ABORTED";case 0xE5:return "LOCAL_UART_ERROR";case 0xE6:return "INVALID_FRAME_LENGTH_OR_ECHO";case 0xE7:return "RX_OVERFLOW";default:return "SLAVE_EXCEPTION";}
 }
-bool readRegisters(const Link &link,uint16_t address,uint8_t words,uint8_t *out){
+bool readRegisters(const Link &link,uint16_t address,uint8_t words,uint8_t *out,size_t capacity=6){
   lastReply=REPLY_NONE;
-  if(words<1||words>3||uint32_t(address)+words>65536UL||abortRequested)return false;
+  if(words<1||words>MAX_FC03_WORDS||size_t(words)*2>capacity||uint32_t(address)+words>65536UL||abortRequested)return false;
   openLink(link);
   transport.context=this;
   transport.service=[](void *context){auto self=static_cast<FortDiagnostics*>(context);self->checkAbort();return self->abortRequested;};
   transport.event=[](void *context,uint8_t kind,const MeterLink &request,uint16_t reg,uint8_t count,const uint8_t *tx,const uint8_t *rx,size_t size,bool overflow){
     auto self=static_cast<FortDiagnostics*>(context);if(self->event)self->event(kind,request,reg,count,tx,rx,size,overflow);
   };
-  uint16_t values[3]={};
+  uint16_t values[MAX_FC03_WORDS]={};
   LOG("\n[t=%lu ms] MODBUSMASTER ID=%u %lu 8%c%u FC03 0x%04X words=%u direction=%s DIR%d settle=%uus gap=%ums timeout=%lums\n",(unsigned long)millis(),link.id,(unsigned long)link.baud,link.parity,link.stops,address,words,options.manualDirection?"manual":"auto",options.dir,options.settleUs,options.gapMs,(unsigned long)options.responseMs);
   lastStatus=transport.read(link,address,words,values);const Transaction &result=transport.last;
   if(result.txSize)++evidence.requests;
@@ -386,7 +386,7 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 4.0.0-rc.1 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.1.0-rc.1 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");

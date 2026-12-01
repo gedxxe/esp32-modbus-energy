@@ -37,5 +37,9 @@ lock = repository / "firmware" / "sdk-dependencies.lock"
 project_lock = Path(env.subst("$PROJECT_DIR")) / "dependencies.lock"
 if lock.exists() and (not project_lock.exists() or project_lock.read_bytes() != lock.read_bytes()):
     shutil.copyfile(lock, project_lock)
-module=runpy.run_path(str(repository/"tools/sdk_bootstrap.py"))
-module["ensure_sdk"](env,repository)
+# Editor metadata must not rebuild or mutate the shared SDK package. The pinned
+# platform also skips SDK compilation for integration dumps. Actual builds keep
+# the complete certificate/configuration verification before compiling firmware.
+if not env.IsIntegrationDump() and not env.IsCleanTarget():
+    module=runpy.run_path(str(repository/"tools/sdk_bootstrap.py"))
+    module["ensure_sdk"](env,repository)

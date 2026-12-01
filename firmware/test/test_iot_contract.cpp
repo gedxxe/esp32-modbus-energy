@@ -1,4 +1,6 @@
 #include "iot_contract.h"
+#include "iot_gas_contract.h"
+#include "flow_alarms.h"
 #include "iot_archive_path.h"
 #include "iot_provision.h"
 #include "iot_tls_diagnostics.h"
@@ -54,6 +56,8 @@ int main(){
   assert(!iot::checkpointWindowProtected(scheduled+CAPTURE_WINDOW+16));
   assert(tracker.sample(scheduled+1,scheduled+2,1000,src));
   iot::Event e;assert(iot::checkpoint(tracker.day,4,b,e));
+  const char *powerCheckpointFixture=R"({"schema_version":1,"event_id":"cp_20762_04","device_id":"dev_source","meter_id":"meter_1","meter_profile":"fort","event_type":"checkpoint","captured_at":"2026-11-05T01:00:02Z","quality":"valid","readings":{"active_energy_kwh":"1.000000"},"scheduled_at":"2026-11-05T01:00:00Z","started_at":"2026-11-05T01:00:01Z"})";
+  assert(!strcmp(e.json,powerCheckpointFixture));
   assert(!strcmp(e.id,"cp_20762_04")&&e.size==strlen(e.json));
   assert(std::string(e.json).find("\"active_energy_kwh\":\"1.000000\"")!=std::string::npos);
   assert(std::string(e.json).find("\"scheduled_at\":\"2026-11-05T01:00:00Z\"")!=std::string::npos);
@@ -102,6 +106,8 @@ int main(){
   // Website v0.11.47 accepts an optional one-channel current_a decimal string.
   iot::Event withCurrent{};
   assert(iot::telemetry(scheduled+2,7838.9,b,0x1234,2,withCurrent,true,12.345678));
+  const char *powerTelemetryFixture=R"({"schema_version":1,"event_id":"live_00001234_00000002","device_id":"dev_source","meter_id":"meter_1","meter_profile":"fort","event_type":"telemetry","captured_at":"2026-11-05T01:00:02Z","quality":"valid","readings":{"active_energy_kwh":"7838.900000","current_a":"12.345678"}})";
+  assert(!strcmp(withCurrent.json,powerTelemetryFixture));
   assert(std::string(withCurrent.json).find("\"current_a\":\"12.345678\"")!=std::string::npos);
   assert(std::string(withCurrent.json).find("current_l1_a")==std::string::npos);
   assert(std::string(withCurrent.json).find("\"active_energy_kwh\":\"7838.900000\"")!=std::string::npos);
@@ -279,6 +285,139 @@ int main(){
   assert(largestHeartbeat.size==strlen(largestHeartbeat.json)&&
          largestHeartbeat.size<sizeof(largestHeartbeat.json));
   assert(largestHeartbeat.id[0]==0);
+  {
+    using namespace flow_meter;
+    const uint32_t previousHour=scheduled-HOUR_SECONDS;
+    HourGate gate;
+    assert(!gate.due(scheduled+1)); // Reboot or mode entry in the window.
+    assert(!gate.due(scheduled+HOUR_SECONDS-1));
+    assert(gate.due(scheduled+HOUR_SECONDS)&&gate.begin(scheduled+HOUR_SECONDS)==scheduled+HOUR_SECONDS);
+    assert(!gate.due(scheduled+HOUR_SECONDS+1)); // Immutable one-shot request.
+    assert(!gate.due(scheduled+2*HOUR_SECONDS-1));
+    gate.interrupt(); // Switching away, then resuming around the boundary.
+    assert(!gate.due(scheduled+2*HOUR_SECONDS));
+    assert(!gate.due(scheduled+3*HOUR_SECONDS+CAPTURE_WINDOW_SECONDS+1));
+    {
+      // A failed boundary read reopens only inside the capture window.
+      const uint32_t h=scheduled+5*HOUR_SECONDS;
+      HourGate retry;
+      assert(!retry.due(h-1));
+      assert(retry.begin(h)==h&&!retry.due(h+1));
+      retry.retry(h);
+      assert(retry.due(h+2)&&retry.begin(h+2)==h);
+      retry.retry(h);
+      assert(!retry.due(h+CAPTURE_WINDOW_SECONDS+1)); // Never a late value.
+      retry.retry(h+HOUR_SECONDS); // A different hour is ignored.
+      assert(!retry.due(h+CAPTURE_WINDOW_SECONDS+2));
+    }
+    // Archive uploads keep clear of the boundary read; live posts are not held here.
+    assert(!hourWindowProtected(scheduled-UPLOAD_HOLD_MARGIN_SECONDS-1));
+    assert(hourWindowProtected(scheduled-UPLOAD_HOLD_MARGIN_SECONDS));
+    assert(hourWindowProtected(scheduled));
+    assert(hourWindowProtected(scheduled+CAPTURE_WINDOW_SECONDS+UPLOAD_HOLD_MARGIN_SECONDS));
+    assert(!hourWindowProtected(scheduled+CAPTURE_WINDOW_SECONDS+UPLOAD_HOLD_MARGIN_SECONDS+1));
+    assert(!admitted(scheduled,scheduled-1,scheduled));
+    assert(!admitted(scheduled,scheduled+1,scheduled));
+    assert(!admitted(scheduled,scheduled,scheduled+REQUEST_WINDOW_SECONDS+1));
+    assert(!admitted(scheduled,scheduled+CAPTURE_WINDOW_SECONDS,scheduled+CAPTURE_WINDOW_SECONDS+1));
+    assert(admitted(scheduled,scheduled+3,scheduled+5));
+    HourlyRecord first,second;
+    first.started=previousHour;first.captured=previousHour+1;first.sample.total=99999999;
+    second.started=scheduled+1;second.captured=scheduled+2;second.sample.total=4;
+    double delta=0;
+    assert(consumption(previousHour,first,scheduled,second,DEFAULT_ROLLOVER,delta)&&delta==5);
+    first.sample.total=DEFAULT_ROLLOVER;
+    assert(consumption(previousHour,first,scheduled,second,DEFAULT_ROLLOVER,delta)&&delta==4);
+    assert(!consumption(previousHour-HOUR_SECONDS,first,scheduled,second,DEFAULT_ROLLOVER,delta));
+    first.sample.total=300;
+    assert(!consumption(previousHour,first,scheduled,second,DEFAULT_ROLLOVER,delta));
+    second.sample.total=310;
+    assert(consumption(previousHour,first,scheduled,second,DEFAULT_ROLLOVER,delta)&&delta==10);
+    HourlyDay day,readback;day.number=scheduled/86400;day.records[1]=second;
+    uint8_t bytes[HOURLY_DAY_BYTES];
+    encodeHourlyDay(day,bytes);
+    assert(decodeHourlyDay(bytes,readback)&&hourlyExtends(day,readback)&&hourlyExtends(readback,day));
+    readback.records[1].sample.total+=1;
+    assert(!hourlyExtends(readback,day));
+    bytes[10]^=1;
+    assert(!decodeHourlyDay(bytes,readback));
+
+    iot::Binding gas=b;strcpy(gas.profile,PROFILE_KEY);
+    second.sample.pressure=-1;second.sample.actual=-0.1f;second.sample.standard=NAN;
+    second.sample.temperature=-11.25f;
+    iot::Event hourly,live;
+    assert(!iot::gasCheckpoint(scheduled,second,b,hourly));
+    assert(!iot::checkpoint(tracker.day,4,gas,hourly));
+    assert(iot::gasCheckpoint(scheduled,second,gas,hourly)&&!strcmp(hourly.id,"gas_20261105T01Z"));
+    assert(hourly.day==scheduled/86400&&hourly.index==1);
+    assert(strstr(hourly.json,R"("scheduled_at":"2026-11-05T01:00:00Z")"));
+    assert(strstr(hourly.json,R"("started_at":"2026-11-05T01:00:01Z")"));
+    assert(strstr(hourly.json,R"("captured_at":"2026-11-05T01:00:02Z")"));
+    assert(iot::gasLive(second.captured,second.sample,1u<<PRESSURE_LOW,gas,live));
+    assert(!live.id[0]&&!strstr(live.json,"event_id")&&!strstr(live.json,"scheduled_at")&&!strstr(live.json,"started_at"));
+    assert(strstr(live.json,R"("event_type":"live")")&&strstr(live.json,R"("alarms":["pressure_low"])"));
+    assert(strstr(live.json,R"("temperature_c":"-11.250000")")&&strstr(live.json,R"("standard_volume_nm3":"310.000000")"));
+    char decimalText[50];
+    assert(iot::gasFloatDecimal(290.818f,false,decimalText)&&!strcmp(decimalText,"290.818000"));
+    assert(iot::gasFloatDecimal(0.000056f,false,decimalText)&&!strcmp(decimalText,"0.000056"));
+    for(const char *field:{"pressure_kpa","actual_flow_m3h","standard_flow_nm3h"})
+      assert(!strstr(live.json,field)&&!strstr(hourly.json,field));
+    for(const char *field:{"active_energy_kwh","current_a","current_l1_a"})
+      assert(!strstr(live.json,field)&&!strstr(hourly.json,field));
+    for(const char *field:{"standard_volume_nm3","standard_flow_nm3h","actual_flow_m3h","pressure_kpa","temperature_c","alarms"})
+      assert(!strstr(powerCheckpointFixture,field)&&!strstr(powerTelemetryFixture,field)&&!strstr(pulse.json,field));
+    strcpy(gas.device,longest.c_str());strcpy(gas.meter,longest.c_str());
+    second.sample.temperature=-FLT_MAX;second.sample.pressure=FLT_MAX;
+    second.sample.actual=FLT_MAX;second.sample.standard=FLT_MAX;
+    assert(iot::gasLive(second.captured,second.sample,15,gas,live));
+    assert(iot::gasCheckpoint(scheduled,second,gas,hourly));
+  }
+  {
+    using namespace flow_meter;
+    Alarms alarms;
+    AlarmSettings settings;
+    Sample sample;
+    settings.enabled=(1u<<PRESSURE_LOW)|(1u<<LINK_LOST);
+    settings.thresholds[PRESSURE_LOW]=Threshold{100,5};
+    sample.pressure=99;
+    alarms.update(1000,settings,&sample,false);
+    alarms.update(2000,settings,&sample,false);
+    alarms.update(5500,settings,nullptr,true);
+    assert(!alarms.active); // A stale or failed sample cannot complete the debounce.
+    alarms.update(6000,settings,&sample,false);
+    alarms.update(7000,settings,&sample,false);
+    alarms.update(8000,settings,&sample,false);
+    assert(alarms.active==(1u<<PRESSURE_LOW));
+    sample.pressure=104;
+    alarms.update(9000,settings,&sample,false);
+    alarms.update(10000,settings,&sample,false);
+    alarms.update(11000,settings,&sample,false);
+    assert(alarms.active==(1u<<PRESSURE_LOW)); // Inside the hysteresis band.
+    alarms.update(20999,settings,nullptr,false);
+    assert(alarms.active==(1u<<PRESSURE_LOW));
+    alarms.update(21000,settings,nullptr,false);
+    assert(alarms.active==settings.enabled);
+    sample.pressure=105;
+    alarms.update(22000,settings,&sample,false);
+    alarms.update(23000,settings,&sample,false);
+    assert(alarms.active==settings.enabled);
+    alarms.update(24000,settings,&sample,false);
+    assert(!alarms.active);
+
+    settings.enabled=(1u<<PRESSURE_HIGH)|(1u<<FLOW_HIGH);
+    settings.thresholds[PRESSURE_HIGH]=Threshold{110,3};
+    settings.thresholds[FLOW_HIGH]=Threshold{50,2};
+    sample.pressure=112;sample.standard=52;
+    for(uint32_t now=25000;now<=27000;now+=1000)alarms.update(now,settings,&sample,false);
+    assert(alarms.active==settings.enabled);
+    sample.pressure=109;sample.standard=49;
+    for(uint32_t now=28000;now<=30000;now+=1000)alarms.update(now,settings,&sample,false);
+    assert(alarms.active==settings.enabled);
+    sample.pressure=107;sample.standard=48;
+    for(uint32_t now=31000;now<=33000;now+=1000)alarms.update(now,settings,&sample,false);
+    assert(!alarms.active);
+  }
+  std::cout<<"PASS: byte-identical power bodies, isolated gas wire format, hourly admission/CRC/rollover/gaps and alarm debounce/hysteresis\n";
   std::cout<<"IoT website v1 wire-contract tests passed\n";
   return 0;
 }

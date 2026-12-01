@@ -12,9 +12,10 @@ EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "wo
 source = (ROOT / "firmware/src/iot_status_web.cpp").read_text()
 main = (ROOT / "firmware/src/main.cpp").read_text()
 actual = tuple(re.findall(r'\biotState\["([^"]+)"\]\s*=', source))
-assert actual == EXPECTED, (
+assert actual == EXPECTED + ("bindingProfile", "activeProfile"), (
     f"IoT status schema changed: expected {EXPECTED!r}, got {actual!r}"
 )
+assert 'if(uplink.profileBlocked){' in source
 assert main.count('addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis())') == 1
 assert 'uint32_t(nowMs-uplink.workerPulseMs)' in source
 assert 'uplink.lastAckDay?uplink.lastAckSlot:-1' in source
@@ -44,4 +45,4 @@ platform = (ROOT / "firmware/platformio.ini").read_text()
 requirements = (ROOT / "requirements-dev.txt").read_text()
 assert "releases/download/55.03.311/platform-espressif32.zip" in platform
 assert "pioarduino==6.1.19" in requirements
-print(f"PASS: {len(EXPECTED)} IoT fields, PR#29 LoRa ISR/JSON integration, unchanged HTTP bounds and pinned framework")
+print(f"PASS: {len(EXPECTED)} existing IoT fields, two conditional profile fields, PR#29 LoRa ISR/JSON integration, unchanged HTTP bounds and pinned framework")

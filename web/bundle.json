@@ -1,7 +1,7 @@
 {
   "version": "4.1.0-rc.1",
   "transport": "gzip",
-  "compressed_total": 162791,
+  "compressed_total": 163530,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 492403,
-      "gzip": 149505,
-      "sha256": "96c7217a86d7bd94529de2927143028edd108775d40345ea1c3b7cc0cd035ee3"
+      "raw": 495455,
+      "gzip": 150244,
+      "sha256": "f41745458f36943d1af18466a865666f78d1c1dcc4244339e0c131f36bf878b0"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -60,7 +60,7 @@
     "web/components/MeterSource.jsx": "ad85b9127329503dc735ad992ef25084800ed0f87c2669b40d78c4d742e09f8f",
     "web/components/MideaLogo.jsx": "ce5000e3469bc47aaa00ac8a52c256bea915138785cf88fc8b56cb8bec9eda9a",
     "web/components/NavTabs.jsx": "a2d2d637938cce885823f4ee7c0920adca9cdcdb7318c9c00181917f85aa4957",
-    "web/components/NetworkControls.jsx": "e4f42fe69e0efa2e608f86341432bf02aac455c0d6c15bd08a8de89b880815a0",
+    "web/components/NetworkControls.jsx": "66135260f6486384f69b107fa68f9dcc7a8ec6f4aea0433d719687050d8c9a5a",
     "web/components/NetworkResult.jsx": "37ecceee3e277773359742aaa98cf6032fbcc210690559af3e38af60c7dcdf94",
     "web/components/ProcessMonitor.jsx": "abd4df0ff92040ce82283cd0098f867d3fbd8df71bcb54e662563a457a96fe3d",
     "web/components/RawTrace.jsx": "52bc5b6267bc7f414fbbe33611d56ff80b8cd711d8d3116d369c553021eba050",
@@ -70,7 +70,7 @@
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "d0d5eefdb91532dccd8c31ae6c959e698a4ab3318f8aa477fec51e8f6e821722",
+    "web/i18n.js": "d58b8114c4e04e732e9ce21e399c45df18d7f5c942383bd357612a34e80f466f",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
     "web/lora-i18n.js": "e119d7d544e84f8d4f4fd081774d2a6b2591e18069ff4af739e02e7690fd5af0",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
@@ -98,5 +98,5 @@
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "b3f03ed00bf5372252cc6e90edc47025fe67b76f46ccb624e2e36213daa0e612"
+  "header_sha256": "02d033c800640a14b28ce88fe0e47a0649a2788d54b55aab11e3f7e8d866057d"
 }

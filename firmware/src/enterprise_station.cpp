@@ -17,9 +17,11 @@ bool EnterpriseWiFi::reset(){
     esp_eap_client_clear_new_password();esp_eap_client_clear_ca_cert();esp_eap_client_clear_certificate_and_key();
     if(!checked(esp_eap_client_set_domain_name(nullptr),"clear_domain_name"))return false;
   }
+  resetEnterprisePeerVerifier();
   error="";apiCode=0;apiStep="";disconnectReason=0;configured=false;return true;
 }
-bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockValid,uint32_t utc){
+bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockValid,uint32_t utc,
+                           const PeerCertificate *expectedPeer,uint32_t attempt){
   ++attempts;
   if(!reset())return false;
   auth=s.auth;
@@ -34,6 +36,7 @@ bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockVal
   }
   if(!clockValid||utc<1704067200UL||utc>4102444799UL){error="enterprise_clock_required";return false;}
   const bool customCA=hasCustomNetworkCA(s);
+  if(s.pinServer&&(!expectedPeer||!attempt||customCA)){error="enterprise_api_failed";apiStep="prepare_peer_pin";return false;}
   uint8_t hash[32];
   if(customCA&&(!ca||!validateEnterpriseCA(ca,hash)||memcmp(hash,s.caHash,32))){error="enterprise_ca_missing";return false;}
   WiFi.setMinSecurity(WIFI_AUTH_WPA2_ENTERPRISE);
@@ -76,6 +79,7 @@ bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockVal
      !checked(esp_eap_client_set_password(reinterpret_cast<const uint8_t*>(s.eapPassword),strlen(s.eapPassword)),"set_password")||
      !checked(esp_eap_client_set_domain_name(s.serverName[0]?s.serverName:nullptr),"set_domain_name"))return false;
   if(!checked(esp_eap_client_use_default_cert_bundle(!customCA),"use_default_cert_bundle"))return false;
+  if(s.pinServer&&!checked(installEnterprisePeerVerifier(attempt,*expectedPeer)?ESP_OK:ESP_FAIL,"install_peer_verifier"))return false;
   if(customCA&&!checked(esp_eap_client_set_ca_cert(reinterpret_cast<const uint8_t*>(ca),strlen(ca)+1),"set_ca_cert"))return false;
   if(!checked(esp_wifi_sta_enterprise_enable(),"enterprise_enable"))return false;
   enabled=true;

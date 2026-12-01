@@ -70,8 +70,9 @@ Perintah lain tetap dapat diketik satu baris pada **Input perintah**, lalu klik 
 | Capture dan ekspor transaksi mentah | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Salinan trace terbatas tanpa melewati validasi CRC |
 | Core/task/heap | `/api/system` | Sampling tick dan metrik task milik aplikasi/idle |
 | Mode jaringan, IP AP khusus dan kredensial | `/api/network` | Persistensi core 1 lalu pesan satu slot ke state machine Wi-Fi core 0 |
+| Persetujuan sidik jari sertifikat PEAP pengganti | `/api/network/approve-peer` | AP yang dilindungi, sidik jari yang sama persis dan penulisan terverifikasi di core 1 sebelum mencoba lagi |
 | Scan SSID terdekat | `/api/network/scan` GET/POST | Scan radio asinkron core 0 dan cache jaringan terlihat terbatas |
-| Setting animasi idle OLED | `/api/display` | Preferensi layar ber-CRC di core 1 dan playback/bangun di core 0 |
+| Pengaturan animasi idle OLED dan bunyi saat menyala | `/api/display` | Preferensi layar ber-CRC di core 1 dan pemutaran di core 0 |
 | Sinkronisasi RTC | `/api/time` | Aksi eksplisit operator |
 | Mute alarm | `/api/mute` | Ubah mute alarm perangkat |
 | Mode meter, pengaturan serial flow, skala gauge, dan ambang alarm | `/api/meter-source` | Bank terverifikasi dan perpindahan UART melalui antrean |

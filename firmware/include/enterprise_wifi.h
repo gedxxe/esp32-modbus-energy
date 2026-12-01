@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "network_settings.h"
+#include "enterprise_peer.h"
 #include <FS.h>
 namespace fort {
 bool validateEnterpriseCA(const char *pem,uint8_t hash[32]);
@@ -11,7 +12,8 @@ class EnterpriseWiFi {
  public:
   const char *error="",*apiStep="";int32_t apiCode=0;uint16_t disconnectReason=0;uint32_t attempts=0;
   bool reset();
-  bool begin(const NetworkSettings &settings,const char *ca,bool clockValid,uint32_t utc);
+  bool begin(const NetworkSettings &settings,const char *ca,bool clockValid,uint32_t utc,
+             const PeerCertificate *expectedPeer=nullptr,uint32_t attempt=0);
   void disconnected(uint16_t reason){if(!attempted||reason==8||authenticationPaused)return;disconnectReason=reason;authenticationPaused=pauseEnterpriseRetry(auth,reason);error=authenticationPaused?"enterprise_authentication_rejected":networkDisconnectHint(reason);}
   void online(){error="";disconnectReason=0;apiCode=0;apiStep="";authenticationPaused=false;}
  private:

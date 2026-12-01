@@ -81,10 +81,16 @@ String apiToken;
 IdleScreen idleScreen;uint16_t lastIdleFrame=0xffff;
 
 // Wi-Fi driver calls stay on core 0. Only core 1 writes the credential record.
-struct NetworkUpdate {NetworkSettings settings{};bool stored=true,deferred=false;};
+struct NetworkUpdate {NetworkSettings settings{};PeerStorage peer{};bool stored=true,deferred=false;};
 NetworkSettings activeNetwork{},pendingNetwork{};
+PeerStorage activePeer{},pendingPeer{};
 NetworkPolicy networkPolicy;
 QueueHandle_t networkCAQueue,networkEventQueue;
+QueueHandle_t peerSaveQueue,peerResultQueue;
+struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};bool approval=false;};
+struct PeerSaveResult {PeerStorage peer{};bool saved=false;};
+bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
+const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
 struct NetworkEvent {WiFiEvent_t type;uint32_t at=0;uint16_t reason=0;char ssid[33]={};};
@@ -100,10 +106,18 @@ char stationCA[NETWORK_CA_MAX+1]={};uint32_t networkCAToken=0;
 bool networkClock(uint32_t &utc);
 void syncSystemClock();
 void tickSntp();
+void writePeerView(JsonObject view,const PeerCertificate &certificate){
+  char digest[65];
+  formatCAHash(certificate.hash,digest);
+  view["fingerprint"]=String(digest);
+  view["commonName"]=String(certificate.commonName);
+  view["issuer"]=String(certificate.issuer);
+}
 void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
   stationDriver.authenticationPaused=false;
+  peerStationGotIP=false;
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -114,11 +128,18 @@ void startStation(){
 }
 void beginStation(){
   networkAttempt.connecting(millis());
+  if(activeNetwork.pinServer&&!activePeer.healthy){
+    peerError="enterprise_peer_storage";
+    stationDriver.authenticationPaused=true;
+    networkAttempt.fail(millis(),"enterprise_authentication_rejected");
+    return;
+  }
   bool certificate=true;
   memset(stationCA,0,sizeof(stationCA));
   if(activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork)){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
   uint32_t utc=0;bool clock=networkClock(utc);
-  bool started=stationDriver.begin(activeNetwork,certificate?stationCA:nullptr,clock,utc);
+  const PeerCertificate *peer=activeNetwork.pinServer?&activePeer.certificate:nullptr;
+  bool started=stationDriver.begin(activeNetwork,certificate?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
   if(!started)networkAttempt.fail(millis(),stationDriver.error,0,stationDriver.apiCode);
   Serial.printf("[WiFi] attempt=%lu auth=%s result=%s step=%s code=%ld\n",(unsigned long)networkAttempt.id,networkAuthName(activeNetwork.auth),started?"started":stationDriver.error,stationDriver.apiStep,(long)stationDriver.apiCode);
 }
@@ -127,7 +148,8 @@ bool networkStored=true,networkPending=false,networkAwaitingSave=false;
 uint32_t networkPendingAt=0,networkCommand=0,lastNetworkTick=0,apAddress=0xC0A80401,lastAPTry=0;
 uint32_t ipv4(const IPAddress &ip){return (uint32_t(ip[0])<<24)|(uint32_t(ip[1])<<16)|(uint32_t(ip[2])<<8)|ip[3];}
 IPAddress ipv4Address(uint32_t value){return IPAddress(value>>24,(value>>16)&255,(value>>8)&255,value&255);}
-bool stationReady(){return activeNetwork.mode!=NETWORK_AP&&networkAttempt.stage==NetworkAttempt::ONLINE&&WiFi.status()==WL_CONNECTED&&WiFi.SSID()==activeNetwork.ssid&&ipv4(WiFi.localIP())!=0;}
+bool stationHasAddress(){return WiFi.status()==WL_CONNECTED&&WiFi.SSID()==activeNetwork.ssid&&ipv4(WiFi.localIP())!=0;}
+bool stationReady(){return activeNetwork.mode!=NETWORK_AP&&networkAttempt.stage==NetworkAttempt::ONLINE&&stationHasAddress();}
 bool startAP(uint32_t address){
   lastAPTry=millis();if(!address)return false;
   if(!WiFi.enableAP(true))return false;
@@ -135,10 +157,10 @@ bool startAP(uint32_t address){
   bool ready=WiFi.softAPConfig(ip,ip,mask)&&WiFi.softAP(unitIdentity.apSSID,AP_PASSWORD,6,false,4);
   if(ready)apAddress=address;else Serial.println("[WiFi] AP start failed. Retrying without stopping acquisition");return ready;
 }
-void applyNetwork(const NetworkSettings &settings){
-  networkAttempt.idle();activeNetwork=settings;
+void applyNetwork(const NetworkSettings &settings,const PeerStorage &peer={}){
+  networkAttempt.idle();activeNetwork=settings;activePeer=peer;peerError="";
   networkPolicy.begin(settings.mode,millis(),settings.auth==NETWORK_PEAP?60000:NETWORK_RETRY_MS,esp_random()|1UL);
-  if(settings.mode!=NETWORK_AP&&!peapServerNameConfigured(settings))
+  if(settings.mode!=NETWORK_AP&&!settings.pinServer&&!peapServerNameConfigured(settings))
     Serial.println("[WiFi] SECURITY WARNING: PEAP RADIUS certificate server-name check is not configured; contact IT for the exact trusted server name");
   WiFi.setAutoReconnect(false);if(WiFi.getMode()&WIFI_MODE_STA)WiFi.disconnectAsync(false,false);
   // Disable the active EAP client while the station interface still exists.
@@ -154,8 +176,49 @@ void syncNetworkCommandResult();
 void tickWiFiScan();
 bool wifiScanRunning();
 bool resumeStationAfterScan=false;
+void confirmStationOnline(){
+  networkAttempt.online();stationDriver.online();
+  Serial.printf("[WiFi] attempt=%lu result=online ip=%s\n",(unsigned long)networkAttempt.id,WiFi.localIP().toString().c_str());
+}
+void failStationPeer(const char *error){
+  peerError=error;stationDriver.authenticationPaused=true;
+  networkAttempt.fail(millis(),"enterprise_authentication_rejected");
+  WiFi.disconnectAsync(false,false);
+  Serial.printf("[WiFi] attempt=%lu result=%s\n",(unsigned long)networkAttempt.id,error);
+}
+bool queuePeerSave(const PeerCertificate &candidate,bool approval){
+  if(peerSavePending||networkAwaitingSave||networkPending||!activeNetwork.pinServer||
+     !peerSaveAllowed(activePeer,activePeer.certificate,candidate)||
+     approval!=activePeer.certificate.present())return false;
+  PeerSave request;
+  strlcpy(request.ssid,activeNetwork.ssid,sizeof(request.ssid));
+  request.previous=activePeer.certificate;
+  request.candidate=candidate;
+  request.approval=approval;
+  if(xQueueSend(peerSaveQueue,&request,0)!=pdTRUE)return false;
+  peerSavePending=true;peerApprovalPending=approval;peerError="";
+  return true;
+}
+void tickPeerResult(){
+  PeerSaveResult result;
+  if(xQueueReceive(peerResultQueue,&result,0)!=pdTRUE)return;
+  peerSavePending=false;
+  activePeer=result.peer;
+  if(!result.saved){
+    failStationPeer("enterprise_peer_storage");
+    return;
+  }
+  Serial.printf("[WiFi] RADIUS leaf fingerprint %s\n",peerApprovalPending?"replaced by operator":"saved after authentication");
+  if(peerApprovalPending)startStation();
+  else if(networkAttempt.stage==NetworkAttempt::ADDRESSING&&peerStationGotIP&&stationHasAddress())confirmStationOnline();
+}
 void tickNetwork(){
   syncNetworkCommandResult();tickWiFiScan();syncSystemClock();
+  tickPeerResult();
+  if(activeNetwork.pinServer&&!peerSavePending&&!peerError[0]&&
+     networkAttempt.stage!=NetworkAttempt::IDLE&&networkAttempt.stage!=NetworkAttempt::PREPARING&&
+     enterprisePeerObservation(networkAttempt.id).changed.present())
+    failStationPeer("enterprise_peer_changed");
   NetworkEvent event;
   while(xQueueReceive(networkEventQueue,&event,0)==pdTRUE){
     if(activeNetwork.mode==NETWORK_AP||!networkAttempt.accepts(event.at))continue;
@@ -167,11 +230,21 @@ void tickNetwork(){
        !wifiEventMatchesSSID(activeNetwork.ssid,event.ssid))continue;
     if(event.type==ARDUINO_EVENT_WIFI_STA_LOST_IP&&networkAttempt.stage!=NetworkAttempt::ONLINE)continue;
     if(event.type==ARDUINO_EVENT_WIFI_STA_CONNECTED){
-      if(!strcmp(event.ssid,activeNetwork.ssid))networkAttempt.associated(event.at);
+      if(strcmp(event.ssid,activeNetwork.ssid)||networkAttempt.stage!=NetworkAttempt::CONNECTING)continue;
+      if(activeNetwork.pinServer){
+        const auto observation=enterprisePeerObservation(networkAttempt.id);
+        if(observation.changed.present()){failStationPeer("enterprise_peer_changed");continue;}
+        const bool pinned=activePeer.certificate.present();
+        if(!observation.accepted.present()||(pinned&&!samePeer(activePeer.certificate,observation.accepted))){
+          failStationPeer("enterprise_peer_no_leaf");continue;
+        }
+        if(!pinned&&!queuePeerSave(observation.accepted,false)){failStationPeer("enterprise_peer_storage");continue;}
+      }
+      networkAttempt.associated(event.at);
     }else if(event.type==ARDUINO_EVENT_WIFI_STA_GOT_IP){
-      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&WiFi.status()==WL_CONNECTED&&WiFi.SSID()==activeNetwork.ssid&&ipv4(WiFi.localIP())){
-        networkAttempt.online();stationDriver.online();
-        Serial.printf("[WiFi] attempt=%lu result=online ip=%s\n",(unsigned long)networkAttempt.id,WiFi.localIP().toString().c_str());
+      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress()){
+        if(peerSavePending)peerStationGotIP=true;
+        else confirmStationOnline();
       }
     }else{
       stationDriver.disconnected(event.reason);
@@ -187,10 +260,10 @@ void tickNetwork(){
   if(dropped&&activeNetwork.mode!=NETWORK_AP){networkAttempt.fail(now,"network_event_overflow");WiFi.disconnectAsync(false,false);}
   if(xQueueReceive(networkQueue,&update,0)==pdTRUE){
     networkStored=update.stored;networkAwaitingSave=false;
-    if(update.deferred){pendingNetwork=update.settings;networkPending=true;networkPendingAt=now;}
-    else if(!sameNetwork(activeNetwork,update.settings))applyNetwork(update.settings);
+    if(update.deferred){pendingNetwork=update.settings;pendingPeer=update.peer;networkPending=true;networkPendingAt=now;}
+    else if(!sameNetwork(activeNetwork,update.settings))applyNetwork(update.settings,update.peer);
   }
-  if(networkPending&&uint32_t(now-networkPendingAt)>=NETWORK_APPLY_DELAY_MS){networkPending=false;applyNetwork(pendingNetwork);}
+  if(networkPending&&uint32_t(now-networkPendingAt)>=NETWORK_APPLY_DELAY_MS){networkPending=false;applyNetwork(pendingNetwork,pendingPeer);}
   now=millis(); // applyNetwork() creates a newer attempt timestamp than this tick's initial now.
   // Reconcile actual association before evaluating the preparation deadline.
   // HTTP service can delay this tick beyond the former two-second window.
@@ -212,7 +285,7 @@ void tickNetwork(){
     if((!apOK||address!=apAddress)&&uint32_t(now-lastAPTry)>=3000)apOK=startAP(address);
   }else if(apOK&&WiFi.enableAP(false)){apOK=false;}
   if(stationDriver.authenticationPaused)resumeStationAfterScan=false;
-  if((retry||resumeStationAfterScan)&&!wifiScanRunning()&&!stationDriver.authenticationPaused){resumeStationAfterScan=false;startStation();}
+  if((retry||resumeStationAfterScan)&&!wifiScanRunning()&&!stationDriver.authenticationPaused&&!peerSavePending){resumeStationAfterScan=false;startStation();}
 }
 struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
@@ -241,7 +314,7 @@ void finishWiFiScan(bool ok,const char *error=""){
   Serial.printf("[WiFi scan] generation=%lu attempts=%u result=%s code=%ld networks=%u\n",(unsigned long)wifiScan.generation,wifiScan.attempts,ok?"ready":error,(long)wifiScan.driverCode,wifiScan.count);
 }
 bool startWiFiScan(){
-  if(networkPending||networkAwaitingSave||!wifiScan.begin(millis()))return false;
+  if(networkPending||networkAwaitingSave||peerSavePending||!wifiScan.begin(millis()))return false;
   ++wifiScan.generation;wifiScan.driverCode=0;
   // Stop an unfinished association, while preserving an established client link.
   bool connected=stationReady();
@@ -378,6 +451,7 @@ uint32_t retainedDay(){
 }
 ScanController scanner;
 Preferences prefs;
+NetworkSettings ownerNetwork{};
 lora::SettingsStore radioSettingsStore;
 SettingsBank<METER_CONFIG_BYTES> meterSettingsBank;
 SettingsBank<flow_meter::SETTINGS_BYTES> sourceBank;
@@ -395,6 +469,34 @@ uint32_t lastClockMono=0,lastClockUTC=0;
 struct Checkpoint { uint32_t magic=0x46524432; Day day{}; uint16_t crc=0; };
 
 void setError(const char *s,const char *code) { strlcpy(state.error,s,sizeof(state.error));strlcpy(state.errorCode,code,sizeof(state.errorCode)); }
+PeerStorage loadPeer(const NetworkSettings &settings){
+  PeerStorage peer;
+  if(!settings.pinServer)return peer;
+  char key[16];
+  if(!nvsOK||!enterprisePeerStorageKey(settings.ssid,key)){peer.healthy=false;return peer;}
+  if(!prefs.isKey(key))return peer;
+  uint8_t bytes[PEER_RECORD_SIZE];
+  peer.healthy=prefs.getBytesLength(key)==sizeof(bytes)&&prefs.getBytes(key,bytes,sizeof(bytes))==sizeof(bytes)&&
+               decodePeer(bytes,sizeof(bytes),settings.ssid,peer.certificate);
+  return peer;
+}
+void servicePeerSave(){
+  PeerSave request;
+  if(xQueueReceive(peerSaveQueue,&request,0)!=pdTRUE)return;
+  PeerSaveResult result;
+  result.peer=loadPeer(ownerNetwork);
+  char key[16];
+  if(ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.auth==NETWORK_PEAP&&ownerNetwork.pinServer&&
+     !strcmp(ownerNetwork.ssid,request.ssid)&&request.approval==request.previous.present()&&
+     peerSaveAllowed(result.peer,request.previous,request.candidate)&&enterprisePeerStorageKey(request.ssid,key)){
+    uint8_t bytes[PEER_RECORD_SIZE],verify[PEER_RECORD_SIZE];
+    encodePeer(request.ssid,request.candidate,bytes);
+    result.saved=verifiedPut(prefs,key,bytes,verify,sizeof(bytes));
+    if(result.saved)result.peer.certificate=request.candidate;
+    else result.peer.healthy=false;
+  }
+  xQueueOverwrite(peerResultQueue,&result);
+}
 bool readSnapshot(Snapshot &s) {if(xQueuePeek(snapshotQueue,&s,0)!=pdTRUE)return false;networkClockCopy.utc=s.utc;networkClockCopy.sampled=s.utcSampleMs;networkClockCopy.revision=s.clockRevision;networkClockCopy.valid=s.rtc;return true;}
 void syncNetworkCommandResult(){
   if(!networkAwaitingSave||!networkCommand)return;
@@ -1019,11 +1121,12 @@ void publish() {
   static bool radioWasPower=false;
   if(radioWasPower!=power||uint32_t(now-lastRadioSample)>=1000){
     lastRadioSample=now;radioWasPower=power;LoRaTelemetry packet;
-    packet.utc=state.rtc?state.utc:0;packet.ageMs=state.haveEnergy?uint32_t(now-lastGood):UINT32_MAX;
+    const bool loraRtc=state.clockSource==ClockSource::RTC;
+    packet.utc=loraRtc?state.utc:0;packet.ageMs=state.haveEnergy?uint32_t(now-lastGood):UINT32_MAX;
     packet.kwh=power?state.energy:0;packet.meterId=selectedMeterId;packet.profile=state.config.profile;
     packet.day=captureLog.day.number;packet.revision=captureLog.day.revision;
     packet.flags=(state.haveEnergy&&isfinite(state.energy)&&packet.ageMs<=15000?1:0)|
-      (state.rtc?2:0)|((captureNVSOK||captureFSOK)?4:0)|(power&&state.online?8:0)|
+      (loraRtc?2:0)|((captureNVSOK||captureFSOK)?4:0)|(power&&state.online?8:0)|
       ((diagnosticActive||meterLabActive||scanner.running())?16:0);
     publishLoRaTelemetry(packet);
   }
@@ -1260,7 +1363,8 @@ void processCommands(){
         if(!uxQueueSpacesAvailable(networkQueue)){error="network_queue_busy";break;}
         uint8_t bytes[NETWORK_RECORD_SIZE];encodeNetwork(cmd.network,bytes);
         if(!nvsOK||!networkSettingsBank.save(prefs,"wifi_a","wifi_b",bytes)){error="network_storage_failed";break;}
-        NetworkUpdate update;update.settings=cmd.network;update.stored=true;update.deferred=true;
+        ownerNetwork=cmd.network;
+        NetworkUpdate update;update.settings=cmd.network;update.peer=loadPeer(cmd.network);update.stored=true;update.deferred=true;
         if(xQueueSend(networkQueue,&update,0)!=pdTRUE)error="network_queue_busy";
         break;
       }
@@ -1398,6 +1502,8 @@ void acquisition(void *) {
   }
   // Invalid settings must not apply a partially decoded client profile.
   if(!networkBoot.stored)networkBoot.settings=NetworkSettings{};
+  ownerNetwork=networkBoot.settings;
+  networkBoot.peer=loadPeer(ownerNetwork);
   xQueueSend(networkQueue,&networkBoot,pdMS_TO_TICKS(100));
   state.displayStorageOK=nvsOK;
   if(nvsOK&&prefs.isKey("display")){
@@ -1448,6 +1554,7 @@ void acquisition(void *) {
         }else{haveNext=true;break;}
       }
     }
+    servicePeerSave();
     processCommands();
     if(!diagnosticActive&&(entryRequested||haveNext)&&!scanner.running()&&!meterLabActive)enterDiagnostic();
     if(haveNext){
@@ -1832,18 +1939,27 @@ void webSetup() {
     network["configuredAPIP"]=ipv4Address(shownNetwork.apIP).toString();network["mode"]=networkModeName(shownNetwork.mode);network["activeMode"]=networkModeName(activeNetwork.mode);network["ssid"]=shownNetwork.ssid;
     network["auth"]=networkAuthName(shownNetwork.auth);network["hasPassword"]=shownNetwork.password[0]!=0;
     network["hasCustomIdentity"]=shownNetwork.identity[0]!=0;network["hasEnterpriseCredentials"]=hasEnterpriseLogin(shownNetwork);network["serverName"]=shownNetwork.serverName;
+    network["pinServer"]=shownNetwork.pinServer;
     // Descriptive checks only. CA and server-certificate validation remain in
     // the ESP-IDF PEAP client, not in the UI/status JSON.
     network["radiusNameCheckConfigured"]=shownNetwork.mode==NETWORK_AP||peapServerNameConfigured(shownNetwork);
     network["activeRadiusNameCheckConfigured"]=activeNetwork.mode==NETWORK_AP||peapServerNameConfigured(activeNetwork);
-    network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
+    network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!activeNetwork.pinServer&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
+    if(activeNetwork.mode!=NETWORK_AP&&activeNetwork.pinServer){
+      network["peerError"]=peerError;
+      if(activePeer.certificate.present())writePeerView(network["peer"].to<JsonObject>(),activePeer.certificate);
+      if(!strcmp(peerError,"enterprise_peer_changed")){
+        const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+        if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
+      }
+    }
     char fingerprint[65];formatCAHash(shownNetwork.caHash,fingerprint);network["caFingerprint"]=shownNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(shownNetwork)?fingerprint:"";
     network["error"]=networkAttempt.error;network["disconnectReason"]=networkAttempt.reason;network["apiCode"]=networkAttempt.apiCode;network["attempts"]=stationDriver.attempts;
     JsonObject attempt=network["attempt"].to<JsonObject>();attempt["id"]=networkAttempt.id;attempt["stage"]=networkAttempt.name();attempt["elapsedMs"]=networkAttempt.elapsed(millis());attempt["apiStep"]=stationDriver.apiStep;
     attempt["lastFailedId"]=networkAttempt.lastFailedId;attempt["lastError"]=networkAttempt.lastError;attempt["lastReason"]=networkAttempt.lastReason;attempt["lastApiCode"]=networkAttempt.lastApiCode;
     attempt["retryStreak"]=networkPolicy.retryStreak();attempt["retryWaitMs"]=networkPolicy.retryWaitMs();
     attempt["retryRemainingMs"]=networkPolicy.retryRemainingMs(millis());attempt["eventQueueOverflowCount"]=networkEventOverflowCount;
-    network["enterpriseProvisioning"]=apOK&&server.client().localIP()==WiFi.softAPIP();network["flashEncrypted"]=esp_flash_encryption_enabled();network["stored"]=networkStored;network["pending"]=networkPending||networkAwaitingSave;
+    network["enterpriseProvisioning"]=apOK&&server.client().localIP()==WiFi.softAPIP();network["flashEncrypted"]=esp_flash_encryption_enabled();network["stored"]=networkStored;network["pending"]=networkPending||networkAwaitingSave||peerSavePending;
     bool station=stationReady(),associated=WiFi.status()==WL_CONNECTED&&WiFi.SSID()==activeNetwork.ssid;network["associated"]=associated;network["connected"]=station;network["rssi"]=associated?WiFi.RSSI():0;
     network["clientIP"]=station?WiFi.localIP().toString():String();network["apIP"]=apOK?WiFi.softAPIP().toString():String();
     network["apSSID"]=unitIdentity.apSSID;network["apActive"]=apOK;network["address"]=preferredAddress();network["stationStatus"]=int(WiFi.status());
@@ -2074,7 +2190,7 @@ void webSetup() {
   });
   server.on("/api/network",HTTP_POST,[]{
     if(!authorizePost())return;
-    if(networkPending||networkAwaitingSave||wifiScan.running){jsonReply(409,"Network change is still pending","network_pending");return;}
+    if(networkPending||networkAwaitingSave||peerSavePending||wifiScan.running){jsonReply(409,"Network change is still pending","network_pending");return;}
     String mode=server.arg("mode"),ssid=server.arg("ssid"),password=server.arg("password");
     if(mode!="ap"&&mode!="client"&&mode!="dual"){jsonReply(400,"Choose an available Wi-Fi mode","invalid_network");return;}
     Command c{};c.type=SET_NETWORK;c.network=activeNetwork;
@@ -2086,9 +2202,13 @@ void webSetup() {
       if(auth!="open"&&auth!="personal"&&auth!="peap"){jsonReply(400,"Choose a supported authentication mode","invalid_network");return;}
       c.network.auth=auth=="peap"?NETWORK_PEAP:auth=="open"?NETWORK_OPEN:NETWORK_PERSONAL;strlcpy(c.network.ssid,ssid.c_str(),sizeof(c.network.ssid));
       if(c.network.auth==NETWORK_PEAP){
+        String pin=server.arg("pinServer");
+        if(server.hasArg("pinServer")&&pin!="0"&&pin!="1"){jsonReply(400,"Choose a valid Enterprise server trust mode","invalid_enterprise");return;}
+        c.network.pinServer=pin=="1";
         const bool reuseLogin=server.arg("keepEnterprise")=="1"&&activeNetwork.auth==NETWORK_PEAP&&ssid==activeNetwork.ssid;
         const bool newSecrets=server.arg("username").length()||server.arg("eapPassword").length()||server.arg("identity").length()||server.arg("ca").length();
-        if((!apOK||server.client().localIP()!=WiFi.softAPIP())&&(!reuseLogin||newSecrets)){jsonReply(403,"Open the recovery AP address to install Enterprise credentials. An unchanged saved login can be retried through either interface.","enterprise_ap_required");return;}
+        if((!apOK||server.client().localIP()!=WiFi.softAPIP())&&
+           (!reuseLogin||newSecrets||c.network.pinServer!=activeNetwork.pinServer)){jsonReply(403,"Open the recovery AP address to install Enterprise credentials. An unchanged saved login can be retried through either interface.","enterprise_ap_required");return;}
         memset(c.network.password,0,sizeof(c.network.password));
         if(server.arg("keepEnterprise")=="1"&&activeNetwork.auth==NETWORK_PEAP&&ssid==activeNetwork.ssid){}
         else{
@@ -2100,6 +2220,9 @@ void webSetup() {
         }
         String name=server.arg("serverName");if(name.length()>=sizeof(c.network.serverName)||strlen(name.c_str())!=name.length()){jsonReply(400,"Enter the RADIUS certificate name supplied by IT","invalid_enterprise");return;}strlcpy(c.network.serverName,name.c_str(),sizeof(c.network.serverName));
         String ca=server.arg("ca");
+        if(c.network.pinServer&&(ca.length()||server.arg("keepCA")=="1")){
+          jsonReply(400,"Choose leaf certificate pinning or a custom CA","invalid_enterprise_ca");return;
+        }
         if(ca.length()){
           if(ca.length()>NETWORK_CA_MAX||strlen(ca.c_str())!=ca.length()||!validateEnterpriseCA(ca.c_str(),c.network.caHash)){jsonReply(400,"Upload a valid PEM CA certificate or chain up to 4096 bytes","invalid_enterprise_ca");return;}
           ++networkCAToken;if(!networkCAToken)++networkCAToken;c.caToken=networkCAToken;caStage.token=c.caToken;memcpy(caStage.pem,ca.c_str(),ca.length()+1);
@@ -2115,7 +2238,7 @@ void webSetup() {
       }
     }
     if(c.network.mode!=NETWORK_AP&&c.network.auth==NETWORK_PEAP&&server.arg("keepEnterprise")=="1"&&
-       !canReuseEnterprise(activeNetwork,c.network)){jsonReply(400,"Re-enter credentials when changing the trusted server or CA","enterprise_reenter_credentials");return;}
+       !canReuseEnterprise(activeNetwork,c.network)){jsonReply(400,"Re-enter credentials when changing Enterprise server trust","enterprise_reenter_credentials");return;}
     const bool newEapFields=server.arg("username").length()||server.arg("eapPassword").length()||
                             server.arg("identity").length()||server.arg("ca").length();
     if(!peapProvisioningAllowed(activeNetwork,c.network,server.arg("keepEnterprise")=="1",newEapFields)){
@@ -2130,6 +2253,23 @@ void webSetup() {
     uint32_t previous=acceptedCommand;enqueueCommand(c);
     if(acceptedCommand!=previous){networkAwaitingSave=true;networkCommand=acceptedCommand;}
     else if(c.caToken){xQueueReceive(networkCAQueue,&caStage,0);memset(&caStage,0,sizeof(caStage));}
+  });
+  server.on("/api/network/approve-peer",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(!apOK||server.client().localIP()!=WiFi.softAPIP()){
+      jsonReply(403,"Open the recovery AP to approve the RADIUS certificate","enterprise_ap_required");return;
+    }
+    if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||!activePeer.certificate.present()||
+       strcmp(peerError,"enterprise_peer_changed")){
+      jsonReply(409,"The replacement certificate is no longer pending","enterprise_peer_retry");return;
+    }
+    const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+    char fingerprint[65];formatCAHash(candidate.hash,fingerprint);
+    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||
+       !queuePeerSave(candidate,true)){
+      jsonReply(409,"Refresh the dashboard and confirm the displayed fingerprint","enterprise_peer_retry");return;
+    }
+    jsonReply(202,"Certificate approval queued","accepted");
   });
   server.on("/api/meter-source",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -2351,9 +2491,10 @@ void setup() {
   uint32_t artworkStarted=showBootArtwork();
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();
   snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
+  peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
   state.flow.boot=esp_random();
-  if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
   // A failed mount is not proof the partition is blank. Never auto-format.
   const esp_partition_t *fsPartition=esp_partition_find_first(

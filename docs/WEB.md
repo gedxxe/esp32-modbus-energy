@@ -70,8 +70,9 @@ For any other supported command, type one line into **Command input** and choose
 | Passive raw transaction capture and export | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Bounded copied trace, without changing CRC acceptance |
 | Core/task/heap observations | `/api/system` | Tick sampling and owned/idle task metrics |
 | Network modes, custom AP IP and credentials | `/api/network` | Core 1 persistence, one-entry message to core 0 Wi-Fi state machine |
+| Approve a changed PEAP leaf fingerprint | `/api/network/approve-peer` | Protected AP, exact fingerprint and verified core 1 write before reconnect |
 | Nearby SSID scan and picker | `/api/network/scan` GET/POST | Core 0 asynchronous radio scan and bounded visible-network cache |
-| OLED idle animation settings | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback/wake policy |
+| OLED idle animation and startup sound | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback |
 | RTC synchronization | `/api/time` | Explicit operator action |
 | Alarm mute | `/api/mute` | Toggle alarm on the device |
 | Active meter mode, flow serial settings, gauge scale and alarm thresholds | `/api/meter-source` | Verified settings bank and queued UART handoff |

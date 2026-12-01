@@ -18,6 +18,8 @@ static bool stationOK=true,caOK=true,bundle=false,timeDisabled=true,autoConnect=
 static unsigned stationConnectCalls=0,espConnectCalls=0,earlyAssocCalls=0;
 static bool corruptReadback=false,corruptFinalReadback=false,stationConfigOK=true,dhcpPrepared=false;
 static bool finalConfigWritten=false;
+static uint32_t peerAttempt=0;
+static PeerCertificate peerExpected;
 static int security=0,method=0;
 static int api(const char *step){calls.emplace_back(step);return failAt==step?1234:ESP_OK;}
 bool TestSTA::begin(bool tryConnect){
@@ -64,6 +66,13 @@ void esp_eap_client_clear_ca_cert(){}
 void esp_eap_client_clear_certificate_and_key(){}
 namespace fort {
 bool validateEnterpriseCA(const char*,uint8_t hash[32]){memset(hash,1,32);return caOK;}
+bool installEnterprisePeerVerifier(uint32_t attempt,const PeerCertificate &expected){
+  if(api("install_peer_verifier")!=ESP_OK)return false;
+  assert(bundle);
+  peerAttempt=attempt;peerExpected=expected;
+  return true;
+}
+void resetEnterprisePeerVerifier(){peerAttempt=0;peerExpected={};}
 }
 int main(){
   NetworkSettings s{};s.mode=NETWORK_DUAL;s.auth=NETWORK_PEAP;
@@ -100,6 +109,55 @@ int main(){
   assert(!canReuseEnterprise(s,newSsid));
   NetworkSettings changedTrust=s;strcpy(changedTrust.serverName,"radius.example.org");
   assert(!canReuseEnterprise(s,changedTrust));
+  {
+    NetworkSettings tofu=s;tofu.pinServer=true;
+    assert(validNetwork(tofu)&&peapProvisioningAllowed(s,tofu,false,true));
+    assert(!sameNetwork(s,tofu)&&!canReuseEnterprise(s,tofu));
+    uint8_t bytes[NETWORK_RECORD_SIZE];
+    encodeNetwork(s,bytes);
+    NetworkSettings restored;assert(bytes[2]==3&&decodeNetwork(bytes,sizeof(bytes),restored)&&!restored.pinServer);
+    encodeNetwork(tofu,bytes);
+    assert(bytes[2]==4&&decodeNetwork(bytes,sizeof(bytes),restored)&&sameNetwork(tofu,restored));
+    auto invalid=tofu;invalid.caHash[0]=1;encodeNetwork(invalid,bytes);
+    assert(!decodeNetwork(bytes,sizeof(bytes),restored));
+    invalid=tofu;invalid.auth=NETWORK_OPEN;encodeNetwork(invalid,bytes);
+    assert(!decodeNetwork(bytes,sizeof(bytes),restored));
+
+    PeerCertificate first{},second{},blank{};
+    first.hash[0]=1;second.hash[0]=2;
+    strcpy(first.commonName,"radius.example.org");strcpy(first.issuer,"CN=Example CA");
+    PeerObservation onboarding;
+    assert(!verifyPeerPin(blank,blank,onboarding));
+    assert(verifyPeerPin(blank,first,onboarding)&&samePeer(first,onboarding.accepted));
+    assert(verifyPeerPin(blank,first,onboarding));
+    assert(!verifyPeerPin(blank,second,onboarding)&&samePeer(second,onboarding.changed));
+    assert(!verifyPeerPin(blank,first,onboarding));
+    PeerObservation matching;
+    assert(verifyPeerPin(first,first,matching));
+    PeerObservation rejected;
+    assert(!verifyPeerPin(first,second,rejected)&&samePeer(second,rejected.changed));
+    assert(!rejected.accepted.present());
+
+    PeerStorage saved;
+    assert(peerSaveAllowed(saved,blank,first));
+    saved.certificate=first;
+    assert(!peerSaveAllowed(saved,blank,second)); // No replacement without the current pin.
+    assert(!peerSaveAllowed(saved,second,first));
+    assert(peerSaveAllowed(saved,first,second));
+    assert(!peerSaveAllowed(saved,first,first));
+    saved.healthy=false;
+    assert(!peerSaveAllowed(saved,first,second));
+
+    uint8_t record[PEER_RECORD_SIZE];encodePeer(tofu.ssid,first,record);
+    PeerCertificate loaded;
+    assert(decodePeer(record,sizeof(record),tofu.ssid,loaded)&&samePeer(first,loaded));
+    assert(!strcmp(first.commonName,loaded.commonName)&&!strcmp(first.issuer,loaded.issuer));
+    assert(!decodePeer(record,sizeof(record),"Different SSID",loaded));
+    assert(!decodePeer(record,sizeof(record)-1,tofu.ssid,loaded));
+    record[65]^=1;
+    assert(!decodePeer(record,sizeof(record),tofu.ssid,loaded));
+    std::cout<<"PASS: opt-in PEAP peer settings, exact leaf match, changed-leaf block, SSID-bound pin CRC and guarded replacement\n";
+  }
   EnterpriseWiFi driver;
   assert(driver.begin(s,nullptr,true,1793750400));
   assert(driver.attempted&&security==WIFI_AUTH_WPA2_ENTERPRISE);
@@ -160,6 +218,22 @@ int main(){
   const unsigned personalConnectBase=stationConnectCalls;
   assert(driver.begin(s,nullptr,false,0)&&autoConnect&&security==WIFI_AUTH_WPA_PSK&&
          stationConnectCalls==personalConnectBase+1&&earlyAssocCalls==0);
+  {
+    NetworkSettings tofu=pinned;tofu.pinServer=true;tofu.serverName[0]=0;
+    PeerCertificate expected;expected.hash[0]=13;
+    calls.clear();const unsigned before=espConnectCalls;
+    assert(!driver.begin(tofu,nullptr,true,1793750400));
+    assert(espConnectCalls==before);
+    failAt="install_peer_verifier";
+    assert(!driver.begin(tofu,nullptr,true,1793750400,&expected,42));
+    assert(espConnectCalls==before&&!driver.attempted);
+    failAt.clear();
+    assert(driver.begin(tofu,nullptr,true,1793750400,&expected,43));
+    assert(peerAttempt==43&&samePeer(peerExpected,expected)&&domain.empty()&&!timeDisabled);
+    assert(calls[calls.size()-3]=="install_peer_verifier"&&calls[calls.size()-2]=="enterprise_enable"&&calls.back()=="connect");
+    assert(driver.reset()&&!peerAttempt&&!peerExpected.present());
+    std::cout<<"PASS: pinned PEAP adapter installs leaf verification before association and fails closed on hook error\n";
+  }
   NetworkAttempt attempt;attempt.prepare(0xFFFFFF00u,true);assert(attempt.active());
   assert(!attempt.expired(0xFFFFFEFFu)[0]);
   assert(!attempt.expired(0xFFFFFF00u+4999u)[0]);assert(!strcmp(attempt.expired(0xFFFFFF00u+5000u),"station_disconnect_timeout"));

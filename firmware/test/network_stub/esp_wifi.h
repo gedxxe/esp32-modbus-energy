@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-constexpr int ESP_OK=0,WIFI_IF_STA=0,WIFI_AUTH_OPEN=0,WIFI_AUTH_WPA_PSK=1,WIFI_AUTH_WPA2_ENTERPRISE=5;
+constexpr int ESP_OK=0,ESP_FAIL=-1,WIFI_IF_STA=0,WIFI_AUTH_OPEN=0,WIFI_AUTH_WPA_PSK=1,WIFI_AUTH_WPA2_ENTERPRISE=5;
 struct wifi_config_t {struct {
   uint8_t ssid[32],password[64],channel=0;
   bool bssid_set=false;

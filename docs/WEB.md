@@ -70,8 +70,9 @@ For any other supported command, type one line into **Command input** and choose
 | Passive raw transaction capture and export | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Bounded copied trace, without changing CRC acceptance |
 | Core/task/heap observations | `/api/system` | Tick sampling and owned/idle task metrics |
 | Network modes, custom AP IP and credentials | `/api/network` | Core 1 persistence, one-entry message to core 0 Wi-Fi state machine |
+| Approve a changed PEAP leaf fingerprint | `/api/network/approve-peer` | Protected AP, exact fingerprint and verified core 1 write before reconnect |
 | Nearby SSID scan and picker | `/api/network/scan` GET/POST | Core 0 asynchronous radio scan and bounded visible-network cache |
-| OLED idle animation settings | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback/wake policy |
+| OLED idle animation and startup sound | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback |
 | RTC synchronization | `/api/time` | Explicit operator action |
 | Alarm mute | `/api/mute` | Toggle alarm on the device |
 | Active meter mode, flow serial settings, gauge scale and alarm thresholds | `/api/meter-source` | Verified settings bank and queued UART handoff |
@@ -89,6 +90,8 @@ After uploading, check the footer version, perform the manual 0x0058 read from t
 The communication endpoint now sends at most eight events per page, with a backlog marker for catch-up. Browser polling targets 500 ms and retries failed requests after 1.2 seconds, retaining timestamped history and distinguishing timeout, invalid payload and endpoint failures. A failed HTTP event request does not establish whether a Modbus slave is present.
 
 OLED screensaver controls in Device & records select a 10–3600-second idle delay or disable playback. The default is 60 seconds. Any first physical button press wakes the dashboard without executing its ordinary action. See [OLED](OLED.md) for playback and wake details.
+
+**Startup sound** in the same panel controls the brief melody at the next boot and defaults to on. The alarm uses two intermittent tones. The dashboard mute control and the existing USER long press still silence that alarm.
 
 ### Scan progress and recovery
 

@@ -70,8 +70,9 @@ Perintah lain tetap dapat diketik satu baris pada **Input perintah**, lalu klik 
 | Capture dan ekspor transaksi mentah | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Salinan trace terbatas tanpa melewati validasi CRC |
 | Core/task/heap | `/api/system` | Sampling tick dan metrik task milik aplikasi/idle |
 | Mode jaringan, IP AP khusus dan kredensial | `/api/network` | Persistensi core 1 lalu pesan satu slot ke state machine Wi-Fi core 0 |
+| Persetujuan sidik jari sertifikat PEAP pengganti | `/api/network/approve-peer` | AP yang dilindungi, sidik jari yang sama persis dan penulisan terverifikasi di core 1 sebelum mencoba lagi |
 | Scan SSID terdekat | `/api/network/scan` GET/POST | Scan radio asinkron core 0 dan cache jaringan terlihat terbatas |
-| Setting animasi idle OLED | `/api/display` | Preferensi layar ber-CRC di core 1 dan playback/bangun di core 0 |
+| Pengaturan animasi idle OLED dan bunyi saat menyala | `/api/display` | Preferensi layar ber-CRC di core 1 dan pemutaran di core 0 |
 | Sinkronisasi RTC | `/api/time` | Aksi eksplisit operator |
 | Mute alarm | `/api/mute` | Ubah mute alarm perangkat |
 | Mode meter, pengaturan serial flow, skala gauge, dan ambang alarm | `/api/meter-source` | Bank terverifikasi dan perpindahan UART melalui antrean |
@@ -89,6 +90,8 @@ Setelah upload 3.4.0, periksa versi footer, lakukan pembacaan manual 0x0058 dari
 Endpoint komunikasi mengirim maksimal delapan event per halaman dengan penanda backlog. Polling browser menargetkan 500 ms dan mencoba kembali permintaan gagal setelah 1,2 detik, sambil mempertahankan riwayat serta membedakan timeout, payload invalid dan endpoint tidak terjangkau. Kegagalan HTTP event tidak membuktikan ada atau tidaknya slave Modbus.
 
 Kontrol Screensaver OLED pada Perangkat & arsip memilih waktu idle 10–3600 detik atau mematikan animasi, dengan default 60 detik. Tekanan fisik pertama membangunkan dashboard tanpa menjalankan aksi tombolnya. [OLED](OLED.md) menjelaskan playback dan perilaku bangun.
+
+**Bunyi saat perangkat menyala** di panel yang sama mengatur melodi singkat pada boot berikutnya dan aktif secara bawaan. Alarm memakai dua nada yang berselang. Kontrol mute di dashboard dan tekan lama USER tetap dapat membisukan alarm.
 
 ### Progres scan dan pemulihan
 

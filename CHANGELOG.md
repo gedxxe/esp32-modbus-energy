@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.1
+
+- Fall back to fresh SNTP time when the DS3231 cannot supply a protected recording time. Keep an available RTC as the first choice. Report the active source in the status API and on the OLED. Repair a present, invalid RTC from NTP once per boot when the recorded day is protected. [Clock design](docs/DESIGN.md#rtc-counter-conversion-and-continuity)
+- Add opt-in leaf certificate pinning for Enterprise PEAP. The device remembers the first authenticated RADIUS leaf for each enrolled SSID and blocks a replacement until its fingerprint is approved through the recovery AP. The public bundle remains the default. [Enterprise Wi-Fi](docs/ENTERPRISE_WIFI.md)
+- Play a short, configurable startup melody and an intermittent two-tone alarm. The existing mute controls still silence the alarm. [Buzzer wiring](docs/WIRING.md)
+
 ## 4.1.0-rc.1
 
 Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)

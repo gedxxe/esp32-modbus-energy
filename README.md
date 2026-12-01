@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
 Energy Station runs on a **Heltec WiFi LoRa 32 V3.4**. Select an RS485 power meter for ten daily kWh checkpoints or the Gas turbine flow meter for live flow, alarms and hourly totalizer records. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward power readings to an Energy Station v1 gateway at 915.000 MHz by default. Recording continues offline.
 

@@ -15,8 +15,9 @@ struct NetworkSettings {
   char ssid[33]={},password[65]={};uint32_t apIP=0xC0A80401;
   char identity[128]={},username[128]={},eapPassword[128]={},serverName[254]={};
   uint8_t caHash[32]={};
+  bool pinServer=false;
 };
-inline void clearEnterprise(NetworkSettings &s){memset(s.identity,0,sizeof(s.identity));memset(s.username,0,sizeof(s.username));memset(s.eapPassword,0,sizeof(s.eapPassword));memset(s.serverName,0,sizeof(s.serverName));memset(s.caHash,0,sizeof(s.caHash));}
+inline void clearEnterprise(NetworkSettings &s){memset(s.identity,0,sizeof(s.identity));memset(s.username,0,sizeof(s.username));memset(s.eapPassword,0,sizeof(s.eapPassword));memset(s.serverName,0,sizeof(s.serverName));memset(s.caHash,0,sizeof(s.caHash));s.pinServer=false;}
 // An empty reference selects the SDK public trust bundle. A nonempty reference
 // pins a stored private CA and must never fall back when that file is missing.
 inline bool hasCustomNetworkCA(const NetworkSettings &s){for(uint8_t c:s.caHash)if(c)return true;return false;}
@@ -55,7 +56,7 @@ inline bool validNetwork(const NetworkSettings &s){
   size_t ssidSize=ssidEnd-s.ssid,keySize=keyEnd-s.password;
   if(s.mode!=NETWORK_AP&&!ssidSize)return false;
   for(size_t i=0;i<ssidSize;++i)if(uint8_t(s.ssid[i])<32||uint8_t(s.ssid[i])==127)return false;
-  if(s.auth>NETWORK_PEAP)return false;
+  if(s.auth>NETWORK_PEAP||(s.pinServer&&(s.auth!=NETWORK_PEAP||hasCustomNetworkCA(s))))return false;
   if(s.auth==NETWORK_PEAP){
     return !keySize&&networkText(s.identity,sizeof(s.identity),false)&&networkText(s.username,sizeof(s.username))&&networkText(s.eapPassword,sizeof(s.eapPassword))&&networkText(s.serverName,sizeof(s.serverName),false)&&(!s.serverName[0]||validRadiusName(s.serverName));
   }
@@ -69,9 +70,9 @@ inline bool validNetwork(const NetworkSettings &s){
   }
   return true;
 }
-inline bool sameNetwork(const NetworkSettings &a,const NetworkSettings &b){return a.mode==b.mode&&a.auth==b.auth&&a.apIP==b.apIP&&!strcmp(a.ssid,b.ssid)&&!strcmp(a.password,b.password)&&!strcmp(a.identity,b.identity)&&!strcmp(a.username,b.username)&&!strcmp(a.eapPassword,b.eapPassword)&&!strcmp(a.serverName,b.serverName)&&!memcmp(a.caHash,b.caHash,32);}
+inline bool sameNetwork(const NetworkSettings &a,const NetworkSettings &b){return a.mode==b.mode&&a.auth==b.auth&&a.pinServer==b.pinServer&&a.apIP==b.apIP&&!strcmp(a.ssid,b.ssid)&&!strcmp(a.password,b.password)&&!strcmp(a.identity,b.identity)&&!strcmp(a.username,b.username)&&!strcmp(a.eapPassword,b.eapPassword)&&!strcmp(a.serverName,b.serverName)&&!memcmp(a.caHash,b.caHash,32);}
 inline bool hasEnterpriseLogin(const NetworkSettings &s){return s.auth==NETWORK_PEAP&&s.username[0]&&s.eapPassword[0];}
-inline bool canReuseEnterprise(const NetworkSettings &saved,const NetworkSettings &next){return saved.auth==NETWORK_PEAP&&next.auth==NETWORK_PEAP&&!strcmp(saved.ssid,next.ssid)&&!strcmp(saved.serverName,next.serverName)&&!memcmp(saved.caHash,next.caHash,32);}
+inline bool canReuseEnterprise(const NetworkSettings &saved,const NetworkSettings &next){return saved.auth==NETWORK_PEAP&&next.auth==NETWORK_PEAP&&saved.pinServer==next.pinServer&&!strcmp(saved.ssid,next.ssid)&&!strcmp(saved.serverName,next.serverName)&&!memcmp(saved.caHash,next.caHash,32);}
 // New PEAP logins must have an IT-confirmed certificate DNS name. Existing
 // name-less PEAP profiles may be retried *unchanged* for staged migration,
 // never replaced with a new login while keeping the name check disabled.
@@ -80,7 +81,7 @@ inline bool peapProvisioningAllowed(const NetworkSettings &saved,
                                     const NetworkSettings &next,
                                     bool reuseSavedLogin,bool newSecretFields){
   if(next.mode==NETWORK_AP||next.auth!=NETWORK_PEAP)return true;
-  if(peapServerNameConfigured(next))return true;
+  if(next.pinServer||peapServerNameConfigured(next))return true;
   return reuseSavedLogin&&!newSecretFields&&hasEnterpriseLogin(saved)&&
          canReuseEnterprise(saved,next)&&
          !strcmp(saved.identity,next.identity)&&
@@ -91,7 +92,9 @@ constexpr size_t NETWORK_RECORD_SIZE=779,NETWORK_CA_MAX=4096;
 inline size_t networkLength(const char *value,size_t capacity){size_t length=0;while(length<capacity&&value[length])++length;return length;}
 inline uint16_t networkCRC(const uint8_t *p,size_t n){uint16_t c=0xFFFF;while(n--){c^=*p++;for(uint8_t bit=0;bit<8;++bit)c=(c>>1)^((c&1)?0xA001:0);}return c;}
 inline void encodeNetwork(const NetworkSettings &s,uint8_t *bytes){
-  memset(bytes,0,NETWORK_RECORD_SIZE);bytes[0]='F';bytes[1]='W';bytes[2]=3;bytes[3]=s.mode;
+  // Schema 4 opts into peer pinning. Retain the bank size and the version 3
+  // encoding for public-bundle and custom-CA profiles.
+  memset(bytes,0,NETWORK_RECORD_SIZE);bytes[0]='F';bytes[1]='W';bytes[2]=s.pinServer?4:3;bytes[3]=s.mode;
   memcpy(bytes+4,s.ssid,networkLength(s.ssid,33));memcpy(bytes+37,s.password,networkLength(s.password,65));
   for(unsigned i=0;i<4;++i)bytes[102+i]=uint8_t(s.apIP>>(24-8*i));
   bytes[106]=s.auth;memcpy(bytes+107,s.identity,networkLength(s.identity,128));memcpy(bytes+235,s.username,networkLength(s.username,128));memcpy(bytes+363,s.eapPassword,networkLength(s.eapPassword,128));memcpy(bytes+491,s.serverName,networkLength(s.serverName,254));memcpy(bytes+745,s.caHash,32);
@@ -99,12 +102,13 @@ inline void encodeNetwork(const NetworkSettings &s,uint8_t *bytes){
 }
 inline bool decodeNetwork(const uint8_t *bytes,size_t size,NetworkSettings &out){
   if(size<4||bytes[0]!='F'||bytes[1]!='W')return false;
-  bool v1=size==104&&bytes[2]==1,v2=size==108&&bytes[2]==2,v3=size==NETWORK_RECORD_SIZE&&bytes[2]==3;
-  if(!v1&&!v2&&!v3)return false;
+  bool v1=size==104&&bytes[2]==1,v2=size==108&&bytes[2]==2;
+  bool v3=size==NETWORK_RECORD_SIZE&&bytes[2]==3,v4=size==NETWORK_RECORD_SIZE&&bytes[2]==4;
+  if(!v1&&!v2&&!v3&&!v4)return false;
   size_t crcAt=size-2;if(networkCRC(bytes,crcAt)!=(uint16_t(bytes[crcAt])|(uint16_t(bytes[crcAt+1])<<8)))return false;
   NetworkSettings s{};s.mode=bytes[3];memcpy(s.ssid,bytes+4,33);memcpy(s.password,bytes+37,65);
   if(!v1)s.apIP=(uint32_t(bytes[102])<<24)|(uint32_t(bytes[103])<<16)|(uint32_t(bytes[104])<<8)|bytes[105];
-  if(v3){s.auth=bytes[106];memcpy(s.identity,bytes+107,128);memcpy(s.username,bytes+235,128);memcpy(s.eapPassword,bytes+363,128);memcpy(s.serverName,bytes+491,254);memcpy(s.caHash,bytes+745,32);}
+  if(v3||v4){s.pinServer=v4;s.auth=bytes[106];memcpy(s.identity,bytes+107,128);memcpy(s.username,bytes+235,128);memcpy(s.eapPassword,bytes+363,128);memcpy(s.serverName,bytes+491,254);memcpy(s.caHash,bytes+745,32);}
   else s.auth=s.password[0]?NETWORK_PERSONAL:NETWORK_OPEN;
   if(!validNetwork(s))return false;
   out=s;return true;

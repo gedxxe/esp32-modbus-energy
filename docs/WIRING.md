@@ -18,7 +18,7 @@ The table maps the supplied Rev.3 perfboard drawing from the component side, wit
 | GND | RS485, DS3231 and buzzer GND | V10 → A27, M14, M23 |
 | Optional isolated 5 V DC input | Heltec 5V and GND | U1 and V1 |
 
-Use the confirmed 3.3 V-compatible RS485 transceiver and a three-pin passive buzzer module with its own input stage. The alarm drives a 2.4 kHz square wave. The DS3231 uses address 0x68 and stores UTC. Leave SQW and 32K open. Use an isolated DC supply or USB power. Keep the perfboard's unrouted HLK area unenergized.
+Use the confirmed 3.3 V-compatible RS485 transceiver and a three-pin passive buzzer module with its own input stage. GPIO5 plays a short startup melody and an intermittent two-tone alarm. An active buzzer may click on and off at its own pitch. The firmware cannot detect the module type. The DS3231 uses address 0x68 and stores UTC. Leave SQW and 32K open. Use an isolated DC supply or USB power. Keep the perfboard's unrouted HLK area unenergized.
 
 At the Fort meter, connect A to terminal **58/A** and B to **59/B**. Terminal **70/COM** is the switch-input common. For other meters follow their [register and terminal references](METER_PROFILES.md). The logger is the only Modbus master on the Fort connection. The driver asserts GPIO4 for 100 µs before TX, waits for UART flush, then allows 100 µs after returning to RX. For an [automatic transceiver](assets/rs485-auto.svg), select Automatic and leave GPIO4 disconnected.
 

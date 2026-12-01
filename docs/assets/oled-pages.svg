@@ -42,7 +42,7 @@
 <rect x="965" y="420" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
 <text x="980" y="445" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">DIAGNOSTICS</text>
 <text x="980" y="468" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">CRC:0 T/O:2</text>
-<text x="980" y="491" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">RTC:OK FS:OK</text>
+<text x="980" y="491" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">Time:NTP FS:OK</text>
 <text x="980" y="514" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">ID:1 9600N</text>
 <text x="980" y="537" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">ALARM ENABLED</text>
 <text x="45" y="634" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">USER tap: next page  ·  Hold on capture page: next point  ·  Hold elsewhere: alarm mute</text>

@@ -107,7 +107,7 @@ const state = {
     pressureLow: 0, pressureLowHysteresis: 0, pressureHigh: 50000, pressureHighHysteresis: 0,
     flowHigh: 50, flowHighHysteresis: 0,
   } },
-  display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false},
+  display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false,startupSound:true},
   lora:{revision:0,ready:true,enabled:false,stored:false,available:false,paired:false,phase:0,code:0,frequencyHz:915000000,bandwidthKHz:125,sf:7,cr:5,powerDbm:14,preamble:8,syncWord:18,nodeId:2,gatewayId:1,networkId:1,intervalMs:60000,ackMs:10000,retries:2,hasKey:false,authErrors:0,addressErrors:0,replayErrors:0,lastTxSequence:0,lastRxSequence:0,tx:0,rx:0,acks:0,timeouts:0,rejected:0,crcErrors:0,drops:0,lastRxAgeMs:0,rssi:0,snr:0,waitMs:0,airtimeMs:0},
   recovery:{resetCode:9,source:"staging",nvsVerified:true,fsVerified:true,durable:true,backlog:false},
   network: {auth:"personal",hasEnterpriseCredentials:false,hasCustomIdentity:false,serverName:"",caFingerprint:"",error:"",disconnectReason:0,apiCode:0,attempts:0,enterpriseProvisioning:true,flashEncrypted:false,configuredAPIP:"192.168.4.1",mode:"ap",activeMode:"ap",ssid:"",hasPassword:false,stored:true,pending:false,connected:false,rssi:0,clientIP:"",apIP:"192.168.4.1",apSSID:"Midea Engineering-020000123456",apActive:true,address:"192.168.4.1",phase:"ap"},
@@ -516,7 +516,11 @@ const server = http.createServer((req, res) => {
         );
       }
       if (req.url === "/api/trace/stop") trace.active = false;
-      if(req.url==="/api/display"){state.display.idleSeconds=Number(data.get("idleSeconds"));state.display.stored=true;}
+      if(req.url==="/api/display"){
+        state.display.idleSeconds=Number(data.get("idleSeconds"));
+        if(data.has("startupSound"))state.display.startupSound=data.get("startupSound")==="1";
+        state.display.stored=true;
+      }
       if(req.url==="/api/lora/config"){
         ++state.lora.revision;
         for(const k of ["frequencyHz","bandwidthKHz","sf","cr","powerDbm","preamble","syncWord","nodeId","gatewayId","networkId","intervalMs","ackMs","retries"])state.lora[k]=Number(data.get(k));
@@ -528,7 +532,15 @@ const server = http.createServer((req, res) => {
         state.network={...previous,configuredAPIP:data.get("apIP")||previous.configuredAPIP,mode,activeMode:mode,stored:true,pending:false,connected:mode!=="ap",phase:mode==="ap"?"ap":"online",rssi:mode==="ap"?0:-53,clientIP:mode==="ap"?"":"192.168.1.84",apActive:mode!=="client",apIP:mode==="client"?"":"192.168.4.1",address:mode==="ap"?"192.168.4.1":"192.168.1.84"};
         if(mode!=="ap"){state.network.ssid=data.get("ssid");state.network.auth=data.get("auth")||(data.get("open")==="1"?"open":"personal");state.network.hasPassword=state.network.auth==="personal";
           state.network.hasEnterpriseCredentials=state.network.auth==="peap";if(state.network.auth!=="peap")state.network.hasCustomIdentity=false;else if(data.get("keepEnterprise")!=="1")state.network.hasCustomIdentity=data.get("autoIdentity")!=="1"&&Boolean(data.get("identity"));state.network.serverName=state.network.auth==="peap"?data.get("serverName"):"";state.network.caFingerprint=state.network.auth!=="peap"?"":data.get("ca")?"ab".repeat(32):data.get("keepCA")==="1"?previous.caFingerprint:"";}
-
+        if(mode!=="ap")state.network.pinServer=state.network.auth==="peap"&&data.get("pinServer")==="1";
+      }
+      if(req.url==="/api/network/approve-peer"){
+        const {peerCandidate,enterpriseProvisioning}=state.network;
+        if(!enterpriseProvisioning||!peerCandidate||data.get("fingerprint")!==peerCandidate.fingerprint){
+          res.writeHead(409,{"Content-Type":"application/json"});
+          res.end(JSON.stringify({code:"enterprise_peer_retry"}));return;
+        }
+        Object.assign(state.network,{peer:peerCandidate,peerCandidate:null,peerError:"",error:"",connected:true,phase:"online"});
       }
       if (req.url === "/api/config"){
         Object.assign(state, {
@@ -935,9 +947,12 @@ async function checkVectors(browser, out) {
     await page.locator("#network-mode").selectOption("ap");await page.locator("#network-save").click();
     await page.waitForFunction(() => !document.getElementById("network-save")?.disabled);
     assert.equal(await page.locator("#display-idle").inputValue(),"60");
+    assert(await page.locator("#display-startup-sound").isChecked());
+    await page.locator("#display-startup-sound").uncheck();
     await page.locator("#display-idle").fill("120");await page.locator("#display-save").click();
     await page.waitForFunction(()=>!document.getElementById("display-save")?.disabled);
-    assert(calls.some(row=>row.url==="/api/display"&&row.data.get("idleSeconds")==="120"));
+    assert(calls.some(row=>row.url==="/api/display"&&row.data.get("idleSeconds")==="120"&&row.data.get("startupSound")==="0"));
+    assert.equal(state.display.startupSound,false);
     await page.reload();await page.locator("#nav-device").click();
     await page.waitForFunction(()=>document.getElementById("display-idle")?.value==="120");
     await page.locator("#display-enabled").uncheck();await page.locator("#display-save").click();
@@ -945,7 +960,8 @@ async function checkVectors(browser, out) {
     assert(calls.some(row=>row.url==="/api/display"&&row.data.get("idleSeconds")==="0"));
     malformedDisplay=true;await refresh();await page.waitForFunction(()=>document.getElementById("display-save")?.disabled);
     assert(await page.locator("#mute").isEnabled());malformedDisplay=false;await refresh();await page.waitForFunction(()=>!document.getElementById("display-save")?.disabled);
-    await page.locator("#display-enabled").check();await page.locator("#display-idle").fill("60");await page.locator("#display-save").click();
+    await page.locator("#display-enabled").check();await page.locator("#display-startup-sound").check();
+    await page.locator("#display-idle").fill("60");await page.locator("#display-save").click();
     await page.waitForFunction(()=>!document.getElementById("display-save")?.disabled);
     await page.setViewportSize({width:1440,height:1000});await page.locator("#display-panel").screenshot({path:path.join(assets,"ui-display-desktop.png")});
     await page.setViewportSize({width:390,height:1400});await page.locator("#display-panel").screenshot({path:path.join(assets,"ui-display-mobile.png")});await page.setViewportSize({width:1440,height:1000});

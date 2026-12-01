@@ -6,7 +6,7 @@
 
 Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)
 
-The power mode keeps the existing kWh capture and uplink format. To provision a flow node, register `gas-turbine` on the website, put the downloaded header in `firmware/include/` unchanged, and build the Heltec image for that node. Enable the site's gas feature and apply migration 013 before bringing the node online. [Website provisioning](docs/FLOW_METER.md#provision-a-website-node)
+The power mode keeps the existing kWh capture and uplink format. To provision a flow node, register `gas-turbine` on the website, put the downloaded header in `firmware/include/` unchanged, and build the Heltec image for that node. Enable the site's gas feature and apply migration 013 before bringing the node online. Each accepted heartbeat reports the difference between the RTC and the website clock, and the dashboard warns when it exceeds 10 seconds. [Website provisioning](docs/FLOW_METER.md#provision-a-website-node)
 
 ## 4.0.0-rc.1
 

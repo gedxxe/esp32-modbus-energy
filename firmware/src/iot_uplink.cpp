@@ -5,6 +5,7 @@
 #include "flow_archive.h"
 #include "iot_gas_ack.h"
 #include "iot_contract.h"
+#include "clock_skew.h"
 #include "iot_provision.h"
 #include "iot_archive_path.h"
 #include "iot_tls_diagnostics.h"
@@ -411,6 +412,15 @@ bool transmitHeartbeat(uint32_t utc){
     heartbeatConsecutiveFailures=0;
     heartbeatNotBefore=0;
     status.heartbeatError[0]=0;
+    {
+      // Compare the DS3231 with the website clock; never written to the RTC.
+      JsonDocument timing;
+      int32_t skew=0;
+      const bool known=!deserializeJson(timing,response.body,response.used)&&
+                       clockSkew(utc,timing["server_time"] | "",skew);
+      status.clockSkewKnown=known;
+      status.clockSkewSeconds=known?skew:0;
+    }
     // Optional command is carried by the existing authenticated heartbeat ACK.
     // Older website versions omit it; never trust unmatched/overflowed replies.
     if(gas){
@@ -762,7 +772,9 @@ void worker(void *){
         transmitHeartbeat(utc);
         continue;
       }
-      if(!readingPaused&&utc<gasLiveUntil&&input.flow.capturedUTC&&
+      if(!readingPaused&&
+         serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds)<gasLiveUntil&&
+         input.flow.capturedUTC&&
          uint32_t(now-input.flow.receivedAtMs)<flow_meter::FRESH_MS&&
          (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds)){
         Event event;

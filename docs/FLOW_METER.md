@@ -46,6 +46,8 @@ Low pressure, high pressure, high standard flow and link loss start disabled. En
 
 The existing HTTPS worker requires a source registered as `gas-turbine` for Flow mode. A profile mismatch blocks uploads and appears in IoT status. Hourly records are queued after verified flash storage and acknowledged by their UTC event ID, such as `gas_20261201T05Z`. The local copy remains after upload. Hourly uploads, which save the acknowledgement cursor to flash, pause from 15 seconds before each whole hour until 20 seconds after it. Live posts continue in that period. The worker sends a heartbeat every 15 seconds by default and follows the server's 10 to 60 second interval. A viewer on the website opens a short live window. During that window the worker posts fresh readings at the requested interval of 1 to 10 seconds, typically two seconds. A rate-limit response suspends live uploads until the next authenticated acknowledgement. The live stream carries active alarms when it has a fresh sample.
 
+Each accepted heartbeat compares the DS3231 time with the website `server_time`. `/api/status` reports the difference as `iot.clockSkewSeconds` (null before the first accepted heartbeat). The live window is measured on the website clock, so a few seconds of RTC drift do not cut it short. When the difference exceeds 10 seconds the dashboard shows a warning. Use **Sync RTC from this browser** on a computer with correct time. The firmware never sets the RTC automatically, because hourly records and power checkpoints depend on it.
+
 ### Provision a website node
 
 1. Confirm that the website deployment has IoT ingestion enabled, `IOT_GAS_ENABLED=1`, and migration 013 (`013_iot_gas_live.sql`) applied.

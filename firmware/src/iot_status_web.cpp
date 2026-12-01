@@ -49,6 +49,8 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["lastAckDay"]=uplink.lastAckDay;
     iotState["lastAckSlot"]=uplink.lastAckDay?uplink.lastAckSlot:-1;
     iotState["error"]=uplink.error;
+    if(uplink.clockSkewKnown)iotState["clockSkewSeconds"]=uplink.clockSkewSeconds;
+    else iotState["clockSkewSeconds"]=nullptr;
     if(uplink.profileBlocked){
       iotState["bindingProfile"]=uplink.bindingProfile;
       iotState["activeProfile"]=uplink.activeProfile;

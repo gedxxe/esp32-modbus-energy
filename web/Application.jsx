@@ -17,6 +17,9 @@ function Health({ device }) {
   const { t } = useText();
   const s = device.data;
   const mismatch = device.fresh && s?.iot?.bindingProfile && s?.iot?.activeProfile;
+  // Same threshold as firmware clock_skew.h; the RTC is never set automatically.
+  const skew = device.fresh && Number.isInteger(s?.iot?.clockSkewSeconds) &&
+    Math.abs(s.iot.clockSkewSeconds) > 10 ? s.iot.clockSkewSeconds : null;
   let key = "connecting";
   if (s && device.fresh && s.meterSource && !s.meterSource.ready) {
     key = "meter_source_storage_failed";
@@ -42,12 +45,12 @@ function Health({ device }) {
     <div
       id="health"
       role="status"
-      className={`health ${mismatch || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
+      className={`health ${mismatch || skew !== null || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
     >
       <span className="dot" />
       <span>{t(key)}{mismatch && <> · {t("iot_profile_mismatch", {
         binding: s.iot.bindingProfile, active: s.iot.activeProfile,
-      })}</>}</span>
+      })}</>}{skew !== null && <> · {t("iot_clock_skew", { seconds: skew })}</>}</span>
     </div>
   );
 }

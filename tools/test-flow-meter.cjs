@@ -47,6 +47,12 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   state.iot = { error: "active_meter_profile_mismatch", bindingProfile: "fort", activeProfile: "gas-turbine" };
   await refresh();
   await page.getByText(/The header is for fort and the active profile is gas-turbine/).waitFor();
+  state.iot = { clockSkewSeconds: -73 };
+  await refresh();
+  await page.getByText(/differs from the website by -73 s/).waitFor();
+  state.iot = { clockSkewSeconds: 4 };
+  await refresh();
+  await page.waitForFunction(() => !document.querySelector("#health")?.textContent.includes("differs from the website"));
   delete state.iot;
   state.gas.sample = { ...sample };
   state.gas.alarms = ["pressure_low"];

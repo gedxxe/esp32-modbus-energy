@@ -4,6 +4,7 @@
 #include "iot_archive_path.h"
 #include "iot_provision.h"
 #include "iot_tls_diagnostics.h"
+#include "clock_skew.h"
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -417,7 +418,31 @@ int main(){
     for(uint32_t now=31000;now<=33000;now+=1000)alarms.update(now,settings,&sample,false);
     assert(!alarms.active);
   }
-  std::cout<<"PASS: byte-identical power bodies, isolated gas wire format, hourly admission/CRC/rollover/gaps and alarm debounce/hysteresis\n";
+  {
+    // Website heartbeat time vs DS3231: parse, sign, bounds and live-window reference.
+    uint32_t t=0;
+    assert(iot::parseIsoUtc("2026-12-01T17:15:27.901Z",t)&&t==1796145327UL);
+    assert(iot::parseIsoUtc("2026-12-01T17:15:27Z",t)&&t==1796145327UL);
+    assert(iot::parseIsoUtc("2028-02-29T00:00:00Z",t));
+    assert(!iot::parseIsoUtc("2027-02-29T00:00:00Z",t));
+    assert(!iot::parseIsoUtc("2026-12-01T17:15:27+07:00",t));
+    assert(!iot::parseIsoUtc("2026-12-01T17:15:27.Z",t));
+    assert(!iot::parseIsoUtc("2026-12-01 17:15:27Z",t));
+    assert(!iot::parseIsoUtc("",t)&&!iot::parseIsoUtc(nullptr,t));
+    int32_t skew=0;
+    assert(iot::clockSkew(1796145300UL,"2026-12-01T17:15:27.901Z",skew)&&skew==27);
+    assert(iot::clockSkew(1796145400UL,"2026-12-01T17:15:27Z",skew)&&skew==-73);
+    assert(!iot::clockSkew(0,"2026-12-01T17:15:27Z",skew));
+    assert(!iot::clockSkew(1796145327UL-86401,"2026-12-01T17:15:27Z",skew));
+    assert(!iot::clockSkewWarning(true,10)&&iot::clockSkewWarning(true,11)&&iot::clockSkewWarning(true,-11));
+    assert(!iot::clockSkewWarning(false,500));
+    // A device 73 s fast still honours a 45 s live window measured on the server clock.
+    const uint32_t until=1796145327UL+45;
+    assert(1796145400UL>=until);
+    assert(iot::serverReferencedUTC(1796145400UL,true,-73)<until);
+    assert(iot::serverReferencedUTC(1796145400UL,false,-73)==1796145400UL);
+  }
+  std::cout<<"PASS: byte-identical power bodies, isolated gas wire format, hourly admission/CRC/rollover/gaps and alarm debounce/hysteresis, website clock skew\n";
   std::cout<<"IoT website v1 wire-contract tests passed\n";
   return 0;
 }

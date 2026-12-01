@@ -37,6 +37,9 @@ struct Status {
   char error[40]={};
   char bindingProfile[65]={}, activeProfile[65]={};
   bool profileBlocked=false;
+  // Website time minus DS3231 time from the last accepted heartbeat (seconds).
+  int32_t clockSkewSeconds=0;
+  bool clockSkewKnown=false;
 };
 struct FlowInput {
   flow_meter::Sample sample{};

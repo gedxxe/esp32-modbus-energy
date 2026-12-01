@@ -6,6 +6,7 @@
 #include "FortDiagnostics.h"
 #include "../include/meter_registry_store.h"
 #include "flow_meter.h"
+#include "gas_field_frames.h"
 #include "settings_bank.h"
 #include <map>
 using namespace fort;
@@ -34,7 +35,7 @@ int main(){
   const uint8_t tx[]={1,3,0,0x58,0,2,0x45,0xD8};assert(port.transmitted[0]==std::vector<uint8_t>(tx,tx+8));
   assert(pinEvents.size()>=4);bool high=false,lowAfter=false;for(const auto &e:pinEvents){if(e.pin==16&&e.value==HIGH)high=true;if(high&&e.pin==16&&e.value==LOW)lowAfter=true;}assert(high&&lowAfter);
  }
- // UNILAND field fixture 57 from the owner's FlowMeter repository.
+ // Field fixture 57 exercises transport and decoder rejection paths.
  {HardwareSerial port(1);FortDiagnostics engine(port);uint8_t bytes[flow_meter::WORD_COUNT*2]={};
   const uint8_t frame[]={1,3,24,0x4D,0xF0,0x42,0x09,0x69,0x1D,0x43,0x91,0xFA,0x75,0x40,0xD4,
     0xB3,0x88,0x41,0x91,0,0,0x43,0x20,0x93,0xAB,0x42,0xBC,0x56,0x01};
@@ -59,10 +60,30 @@ int main(){
   assert(flow_meter::decodeSample(bytes,sample)&&sample.total==100);
   memset(bytes,0,sizeof(bytes));assert(flow_meter::decodeSample(bytes,sample)&&sample.standard==0&&sample.total==0);
   flow_meter::Live live;assert(live.due(0)&&!live.fresh(0));
-  live.accept(sample,UINT32_MAX-400);assert(!live.due(400)&&live.due(600)&&live.fresh(600));
+  live.accept(sample,UINT32_MAX-400,UINT32_MAX-400);assert(!live.due(400)&&live.due(600)&&live.fresh(600));
   assert(!live.fresh(4000));
   for(uint32_t t=600;t<=2600;t+=1000){live.reject(t);assert(!live.fresh(t));}
-  assert(!live.due(7599)&&live.due(7600));live.accept(sample,7600);assert(live.fresh(7600)&&live.due(8600));
+  assert(!live.due(7599)&&live.due(7600));live.accept(sample,7600,7600);assert(live.fresh(7600)&&live.due(8600));
+  assert(!live.fresh(11100)&&!live.due(8600,60000));
+ }
+ {HardwareSerial port(1);FortDiagnostics engine(port);
+  for(const auto &fixture:fixtures){
+   assert(strlen(fixture.hex)==58);
+   std::vector<uint8_t> frame;
+   for(size_t i=0;i<strlen(fixture.hex);i+=2){
+    const char hex[]={fixture.hex[i],fixture.hex[i+1],0};
+    frame.push_back(uint8_t(strtoul(hex,nullptr,16)));
+   }
+   uint8_t bytes[flow_meter::WORD_COUNT*2]={};
+   port.replies.push_back(frame);
+   assert(engine.readRegisters(engine.current,flow_meter::ADDRESS,flow_meter::WORD_COUNT,bytes,sizeof(bytes)));
+   flow_meter::Sample sample;assert(flow_meter::decodeSample(bytes,sample));
+   assert(fabs(sample.standard-fixture.flow)<1e-6&&fabs(sample.total-fixture.total)<1e-8);
+  }
+  uint8_t optionalMissing[flow_meter::WORD_COUNT*2]={};
+  optionalMissing[14]=0x7f;optionalMissing[15]=0xc0; // Non-finite standard flow, valid zero total.
+  flow_meter::Sample sample;
+  assert(flow_meter::decodeSample(optionalMissing,sample)&&!isfinite(sample.standard)&&sample.total==0);
  }
  {RegistryBackend disk;using Bank=SettingsBank<flow_meter::SETTINGS_BYTES>;Bank active;
   auto validator=[](const uint8_t *bytes,size_t size){flow_meter::Settings decoded;return flow_meter::decodeSettings(bytes,size,decoded);};
@@ -74,7 +95,30 @@ int main(){
   Bank reboot;assert(reboot.load(disk,"a","b",validator)&&flow_meter::decodeSettings(reboot.payload(),sizeof(bytes),decoded)&&decoded.source==flow_meter::FLOW);
   disk.values["a"][0]^=1;assert(!reboot.load(disk,"a","b",validator)&&reboot.present);
  }
- std::cout<<"PASS: captured UNILAND FC03 block, CDAB sample, length/CRC/value rejection, freshness/backoff and persisted mode recovery\n";
+ {using namespace flow_meter;
+  RegistryBackend disk;SettingsBank<SETTINGS_V1_BYTES> legacy;
+  const uint8_t old[]={1,FLOW,125,0,0,0};
+  assert(legacy.save(disk,LEGACY_SETTINGS_A,LEGACY_SETTINGS_B,old));
+  SettingsBank<SETTINGS_BYTES> bank;
+  flow_meter::Settings value;
+  bool degraded=false;
+  assert(loadSettings(disk,bank,value,degraded)&&!bank.present&&!degraded);
+  assert(value.source==FLOW&&value.gaugeMax==125&&value.slave==DEFAULT_SLAVE&&value.baud==DEFAULT_BAUD);
+  assert(value.pollMs==DEFAULT_POLL_MS&&value.rollover==DEFAULT_ROLLOVER&&!value.alarms.enabled);
+  assert(value.alarms.debounce==DEFAULT_DEBOUNCE&&value.alarms.linkLostMs==DEFAULT_LINK_LOST_MS);
+  value.slave=247;value.baud=1200;value.pollMs=60000;value.alarms.enabled=1;
+  value.alarms.thresholds[PRESSURE_LOW].value=75.5f;
+  value.alarms.thresholds[PRESSURE_LOW].hysteresis=2.25f;
+  uint8_t bytes[SETTINGS_BYTES];encode(value,bytes);
+  assert(bytes[0]==2&&bank.save(disk,SETTINGS_A,SETTINGS_B,bytes));
+  flow_meter::Settings reread;
+  assert(loadSettings(disk,bank,reread,degraded)&&equal(value,reread));
+  disk.values[SETTINGS_A][0]^=1;
+  assert(!loadSettings(disk,bank,reread,degraded)); // A corrupt v2 bank cannot revive older settings.
+  value.pollMs=999;assert(!valid(value));
+ }
+ std::cout<<"PASS: gas settings v1 migration to v2 defaults, verified v2 round trip and no corrupt-bank fallback\n";
+ std::cout<<"PASS: all 14 captured gas turbine FC03 frames, CDAB flow and volume, length/CRC/value rejection, freshness/backoff and persisted mode recovery\n";
  // A complete length-delimited response must not wait for a t3.5 software gap.
  {HardwareSerial port(1);FortDiagnostics engine(port);engine.options.responseMs=50;
   port.onWrite=[&](){auto bytes=response({1,3,4,0,0,0xC3,0x17});for(size_t i=0;i<bytes.size();++i)port.scheduled.push_back({testMicros+200+uint64_t(i)*1100,{bytes[i]}});};

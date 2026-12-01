@@ -9,7 +9,7 @@ import { FrameAssembler } from "../flow-playback.js";
 // Fetch only new device events. Animation never starts without a new UART event.
 export default function UartFlow({ device }) {
   const { t } = useText();
-  const gasProfile = { key: "uniland-gas", name: "UNILAND", terminals: "A / B" };
+  const gasProfile = { key: "gas-turbine", name: t("flow_subtitle"), terminals: "A / B" };
   const profiles = [...meterProfiles(device.data), gasProfile];
   const savedProfile = device.data?.meterSource?.mode === "flow" ? gasProfile : meterProfile(device.data);
   const [events, setEvents] = useState([]),

@@ -1527,6 +1527,14 @@ input,select{background:rgba(255,255,255,.85);border-color:#bdcce8;border-radius
 .reader-choices input { width: auto; min-height: auto; margin: 0; accent-color: #17786c }
 #gauge-max { max-width: 14rem }
 .flow-dashboard { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem }
+.gas-history { grid-column: 1 / -1; min-width: 0 }
+.gas-history h2 { flex: 1 }
+.gas-history svg { display: block; width: 100%; max-height: 15rem; color: var(--teal) }
+.gas-history svg text { fill: currentColor; font-size: 9px }
+.gas-history [aria-pressed="true"] { border-color: var(--teal); background: var(--soft) }
+.gas-alarm-list { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0 }
+.gas-alarm-list li { border: 1px solid currentColor; border-radius: .4rem; padding: .25rem .5rem }
+.reader-options details { margin-top: .75rem }
 .flow-gauge {
   padding: clamp(1rem, 3vw, 1.7rem); border-radius: 1rem; color: #f0faf7;
   border: 1px solid #467871; background: radial-gradient(ellipse at top, #195659, #102e37 80%);
@@ -1553,5 +1561,8 @@ input,select{background:rgba(255,255,255,.85);border-color:#bdcce8;border-radius
 .flow-process dd { margin: 0; font-size: clamp(1.15rem, 3vw, 1.55rem); font-weight: 650; font-variant-numeric: tabular-nums }
 .flow-process small { font-weight: 400; color: #48666a }
 .flow-time { margin-top: .8rem }
-@media (max-width: 720px) { .flow-dashboard { grid-template-columns: 1fr } }
+@media (max-width: 720px) {
+  .flow-dashboard { grid-template-columns: 1fr }
+  .gas-history svg text { font-size: 14px }
+}
 @media (prefers-reduced-motion: reduce) { .flow-needle, .flow-level { transition: none } }

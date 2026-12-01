@@ -101,7 +101,12 @@ const state = {
   hardwareTarget: "heltec-v3.4",
   version,profile:"fort",meter:meterCatalog[0],meterProfiles:meterCatalog,
   token: "test-session",
-  meterSource: { mode: "power", ready: true, degraded: false, gaugeMax: 50 },
+  meterSource: { mode: "power", ready: true, degraded: false, gaugeMax: 50, flow: {
+    slave: 1, baud: 9600, pollMs: 1000, rollover: 100000000,
+    alarmMask: 0, debounce: 3, linkLostMs: 10000,
+    pressureLow: 0, pressureLowHysteresis: 0, pressureHigh: 50000, pressureHighHysteresis: 0,
+    flowHigh: 50, flowHighHysteresis: 0,
+  } },
   display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false},
   lora:{revision:0,ready:true,enabled:false,stored:false,available:false,paired:false,phase:0,code:0,frequencyHz:915000000,bandwidthKHz:125,sf:7,cr:5,powerDbm:14,preamble:8,syncWord:18,nodeId:2,gatewayId:1,networkId:1,intervalMs:60000,ackMs:10000,retries:2,hasKey:false,authErrors:0,addressErrors:0,replayErrors:0,lastTxSequence:0,lastRxSequence:0,tx:0,rx:0,acks:0,timeouts:0,rejected:0,crcErrors:0,drops:0,lastRxAgeMs:0,rssi:0,snr:0,waitMs:0,airtimeMs:0},
   recovery:{resetCode:9,source:"staging",nvsVerified:true,fsVerified:true,durable:true,backlog:false},
@@ -437,6 +442,8 @@ const server = http.createServer((req, res) => {
         state.meterSource.mode = data.get("mode");
         state.meterSource.gaugeMax = Number(data.get("gaugeMax"));
         state.meterSource.ready = true;
+        for (const key of Object.keys(state.meterSource.flow))
+          if (data.has(key)) state.meterSource.flow[key] = Number(data.get(key));
         if (state.meterSource.mode === "flow") state.gas = { sample: null };
         else delete state.gas;
       }

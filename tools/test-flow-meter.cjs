@@ -24,9 +24,19 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   await save.click();
   assert.equal(calls.filter(({ url }) => url === "/api/meter-source").length, 0);
   await page.locator("#gauge-max").fill("5e1");
+  await page.locator("#meter-source input[name=slave]").fill("7");
+  await page.locator("#meter-source").getByRole("combobox").selectOption("2400");
+  await page.locator("#meter-source input[name=pollMs]").fill("1250");
+  await page.locator("#meter-source summary").click();
+  await page.getByLabel("Low pressure", { exact: true }).check();
+  await page.locator("#meter-source input[name=pressureLow]").fill("100.5");
+  await page.locator("#meter-source input[name=pressureLowHysteresis]").fill("2.25");
   await save.click();
-  await page.waitForFunction(() => document.querySelector("#meter-source")?.textContent.includes("Active on device · Gas flow meter"));
-  assert.equal(calls.find(({ url }) => url === "/api/meter-source").data.get("gaugeMax"), "50");
+  await page.waitForFunction(() => document.querySelector("#meter-source")?.textContent.includes("Active on device · Gas turbine flow meter"));
+  const payload = calls.find(({ url }) => url === "/api/meter-source").data;
+  for (const [key, value] of Object.entries({gaugeMax: "50", slave: "7", baud: "2400",
+    pollMs: "1250", alarmMask: "1", pressureLow: "100.5", pressureLowHysteresis: "2.25"}))
+    assert.equal(payload.get(key), value);
   assert.equal(await page.locator("#scanstart").count(), 0);
   assert.equal(await page.locator("#diagnostic-console").count(), 0);
   await page.locator("#raw-trace").waitFor();
@@ -34,10 +44,25 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   await waitReading("—");
   assert.equal(await needle.getAttribute("visibility"), "hidden");
   assert.equal(await page.locator("#checkpoints").count(), 0);
+  state.iot = { error: "active_meter_profile_mismatch", bindingProfile: "fort", activeProfile: "gas-turbine" };
+  await refresh();
+  await page.getByText(/The header is for fort and the active profile is gas-turbine/).waitFor();
+  delete state.iot;
   state.gas.sample = { ...sample };
+  state.gas.alarms = ["pressure_low"];
+  const values = Array(48).fill(null);
+  values[2] = 1.25;
+  values[45] = 0;
+  values[47] = 2.75;
+  state.gas.hourly = { end: 1793840400, values };
   await refresh();
   await waitReading("18.21");
   assert.match(await page.locator(".flow-process").innerText(), /16,094.29 Nm³/);
+  assert.match(await page.locator(".gas-alarm-list").innerText(), /Low pressure/);
+  assert.equal(await page.locator(".gas-history rect").count(), 2);
+  assert.match(await page.locator(".gas-history svg").textContent(), /11-05 08:00 WIB/);
+  await page.getByRole("button",{name:"48 hours"}).click();
+  assert.equal(await page.locator(".gas-history rect").count(), 3);
   assert.equal(await needle.evaluate((element) => getComputedStyle(element).transitionDuration), "0.55s");
   await page.waitForFunction(() => !document.querySelector(".flow-needle")?.getAnimations().length);
   await page.locator("#flow-overview").screenshot({ path: path.join(out, "flow-gauge-desktop.png") });
@@ -51,6 +76,11 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   await refresh();
   await waitReading("0.00");
   assert.equal(await needle.getAttribute("visibility"), "visible");
+  state.gas.sample = { ...sample, standard: null };
+  await refresh();
+  await waitReading("—");
+  assert.equal(await needle.getAttribute("visibility"), "hidden");
+  assert.match(await page.locator(".flow-process").innerText(), /16,094.29 Nm³/);
   state.gas.sample = { ...sample, ageMs: 3501 };
   await refresh();
   await waitReading("—");
@@ -98,5 +128,5 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   await page.locator("#nav-overview").click();
   await page.locator("#checkpoints").waitFor();
   assert.equal(await readout.count(), 0);
-  console.log("PASS: saved power/flow switch, invalid scale, zero/over-range/stale readings, EN/ID, reduced motion, mobile and power checkpoint return");
+  console.log("PASS: saved flow serial and alarm settings, live dial, 24/48-hour WIB chart and gaps, alarm badge, HTTPS profile warning, EN/ID, reduced motion, mobile and power checkpoint return");
 };

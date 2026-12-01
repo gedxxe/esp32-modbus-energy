@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "checkpoint_log.h"
+#include "flow_meter.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <cstdint>
@@ -34,11 +35,19 @@ struct Status {
   bool probeAttempted=false;
   int32_t probeHttp=0,probeTransportError=0,probeTlsError=0,probeTlsFlags=0;
   char error[40]={};
+  char bindingProfile[65]={}, activeProfile[65]={};
+  bool profileBlocked=false;
+};
+struct FlowInput {
+  flow_meter::Sample sample{};
+  uint32_t capturedUTC=0,receivedAtMs=0,clockSampleMs=0,clockRevision=0,archiveRevision=0;
+  uint8_t alarms=0;
+  bool active=false,sourceReady=false,archiveReady=false;
 };
 bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted);
 void update(const CaptureDay &active,const CaptureDay &previous,
             bool captureDurable,bool stationOnline,bool clockValid,uint32_t utc,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
-            bool currentValid,double currentA);
+            bool currentValid,double currentA,const FlowInput &flow);
 Status readStatus();
 } }

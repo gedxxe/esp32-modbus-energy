@@ -38,11 +38,13 @@ for folder in folders:
             continue
         if path.suffix in {".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
             continue
-        if folder.startswith("examples/") and (path.name in {"CMakeLists.txt", "dependencies.lock"} or path.name.startswith("sdkconfig.")):
+        if relative.as_posix() == "firmware/src/idf_component.yml":
+            continue
+        if folder.startswith("examples/") and (path.name in {"CMakeLists.txt", "dependencies.lock", "FortSerialDebug.ino.cpp"} or path.name.startswith("sdkconfig.")):
             continue
         files.append(path)
 partitions_path = root / "firmware/heltec_8mb.csv"
-dependencies = [root / name for name in ("firmware/platformio.ini", "firmware/sdk-dependencies.lock")] + [partitions_path]
+dependencies = [root / name for name in ("firmware/.gitignore", "firmware/platformio.ini", "firmware/sdk-dependencies.lock")] + [partitions_path]
 files.extend(dependencies)
 files.extend(root / name for name in ("Fort Power Meter_User Manual_compressed.pdf",
                                       "Acrel ADL400 Manual.pdf", "Acrel ACR Modbus.pdf", "Acrel APM Modbus.pdf"))

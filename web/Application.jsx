@@ -16,6 +16,7 @@ import { Language, localeFor, useText, isNumber } from "./ui.js";
 function Health({ device }) {
   const { t } = useText();
   const s = device.data;
+  const mismatch = device.fresh && s?.iot?.bindingProfile && s?.iot?.activeProfile;
   let key = "connecting";
   if (s && device.fresh && s.meterSource && !s.meterSource.ready) {
     key = "meter_source_storage_failed";
@@ -41,10 +42,12 @@ function Health({ device }) {
     <div
       id="health"
       role="status"
-      className={`health ${!["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
+      className={`health ${mismatch || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
     >
       <span className="dot" />
-      <span>{t(key)}</span>
+      <span>{t(key)}{mismatch && <> · {t("iot_profile_mismatch", {
+        binding: s.iot.bindingProfile, active: s.iot.activeProfile,
+      })}</>}</span>
     </div>
   );
 }

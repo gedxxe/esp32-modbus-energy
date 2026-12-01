@@ -16,7 +16,7 @@ struct Binding {
 };
 struct Event {
   char id[64]={};
-  char json[640]={};
+  char json[768]={};
   size_t size=0;
   uint32_t day=0;
   uint8_t index=0;

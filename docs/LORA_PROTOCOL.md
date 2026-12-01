@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/LORA_PROTOCOL.md) · [Configuration and wiring](LORA.md) · [PTMP and gateway](LORA_PTMP.md)
 
-This is the interoperability contract for the S3 node and the independently developed ESP32-C3 gateway. It uses raw LoRa with explicit headers, normal IQ, physical packet CRC and a shared 32-byte key. It is not LoRaWAN. The gateway must implement this binary contract rather than treating received bytes as JSON or text.
+Use this binary contract on both the Heltec S3 station and the separate ESP32-C3 gateway. Energy Station v1 uses raw LoRa with explicit headers, normal IQ, packet CRC and a shared 32-byte key. Parse the application bytes with the layout below. [Radio setup](LORA.md) · [Gateway development notes](GATEWAY_PROMPT.md)
 
 ## Representation and radio defaults
 

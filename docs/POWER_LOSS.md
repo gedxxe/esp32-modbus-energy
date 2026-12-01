@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/POWER_LOSS.md) · [Validation](VALIDATION.md) · [LoRa node](LORA.md)
 
-The logger rejects damaged records and recovers a valid saved copy after restart. It cannot guarantee zero loss when power disappears during a flash operation. A reading still in RAM or a write that has not completed can be lost. NVS and LittleFS occupy the same flash chip, so they provide redundant software records rather than independent hardware storage. CRC detects damage but cannot reconstruct a measurement when every copy is invalid.
+After a power cut, check the storage status and export any recovered records before maintenance. At boot the logger checks CRCs and recovers an intact saved copy. A reading still in RAM or a write interrupted by the outage can be lost. NVS and LittleFS store separate copies on the same flash chip. Recovery requires at least one intact copy.
 
 The essential data is the ten-point daily cumulative-kWh log. Each capture keeps its actual request/response timestamps, raw counter, engineering value and meter/ratio identity. Captures are not inferred from a browser's last displayed number. The earlier nine consumption intervals remain a separate legacy analysis.
 

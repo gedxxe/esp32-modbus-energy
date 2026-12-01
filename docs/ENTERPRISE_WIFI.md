@@ -2,12 +2,16 @@
 
 **English** · [Bahasa Indonesia](id/ENTERPRISE_WIFI.md)
 
-The Heltec uses PEAP with EAP-MSCHAPv2. The firmware checks the RADIUS certificate chain, validity time, key usage and configured server DNS name. The pinned SDK uses the full public CA bundle by default. A deployment can supply its private CA in PEM form. Heltec allocates TLS from internal RAM, so measure handshake headroom on the real board.
+## Wi-Fi Enterprise
 
 1. Join the Energy Station's local AP, open **Device & records → Wi-Fi**, and select **Client + AP recovery** or **AP + client**.
-2. Scan or enter the SSID, select **Enterprise**, and enter the account and exact RADIUS DNS name confirmed by IT. Keep automatic outer identity unless IT gives a separate value. For a private PKI, upload its CA in the advanced settings.
+2. Scan or enter the SSID, select **Enterprise**, and enter the username and password. If IT gives you the RADIUS DNS name, enter it. Otherwise use [Trust the first server certificate](#trust-the-first-server-certificate), which needs no CA file. Keep automatic outer identity unless IT gives a separate value. A private CA upload stays available in the advanced settings.
 3. Check the device clock before connecting. A valid DS3231 or a fresh NTP sync is needed for certificate dates. Save and allow eight seconds for the interface to switch. The panel shows authentication and DHCP separately. Use the OLED's **WI-FI / LORA** page to recover the current AP or station IP.
 4. A station is online after a fresh matching GOT_IP event. Check the lease and reach the dashboard at the new IP, then repeat after router loss. Use [validation](VALIDATION.md) for the hardware acceptance gates.
+
+## Connection and storage
+
+The Heltec uses PEAP with EAP-MSCHAPv2 and checks the RADIUS certificate chain, validity, key usage and, when one is set, the server DNS name. The pinned SDK uses the public CA bundle by default. For private PKI, provide its CA in PEM. Measure internal RAM headroom on Heltec during the handshake.
 
 New credentials are sent only through the protected local AP. An unchanged saved login can be retried over either local interface. New credentials never appear in HTTP status. The default AP uses WPA2, and stock NVS credentials are stored without encryption.
 

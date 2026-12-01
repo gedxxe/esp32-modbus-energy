@@ -8,6 +8,8 @@
 - Add opt-in leaf certificate pinning for Enterprise PEAP. The device remembers the first authenticated RADIUS leaf for each enrolled SSID and blocks a replacement until its fingerprint is approved through the recovery AP. The public bundle remains the default. [Enterprise Wi-Fi](docs/ENTERPRISE_WIFI.md)
 - Play a short, configurable startup melody and an intermittent two-tone alarm. The existing mute controls still silence the alarm. [Buzzer wiring](docs/WIRING.md)
 
+Overview puts the current readings and their status first. Power mode shows energy, supported current and power or power factor. Gas mode keeps the dial, alarms and hourly chart together. Meter details and RS485 activity open on demand. The dashboard follows the system color scheme and fits the checkpoint table on narrow phones. The English and Indonesian guides now lead with wiring, setup, exports and troubleshooting.
+
 ## 4.1.0-rc.1
 
 Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)

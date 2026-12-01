@@ -2,9 +2,9 @@
 
 [English](../DESIGN.md) · **Bahasa Indonesia**
 
-Controller discovery bersama, registry flash bernama, ID sumber checkpoint serta codec setting yang dipisahkan dijelaskan pada [Pencarian meter](METER_DISCOVERY.md). Scanner tetap hanya memakai FC03 dan tidak menebak produsen dari nilai mentah.
+Heltec membaca satu sumber RS485 yang dipilih. Core 1 menangani UART, akuisisi, dan penyimpanan. Core 0 melayani dashboard dan menangani OLED, buzzer, serta driver Wi-Fi dan LoRa. Kedua core bertukar snapshot dan perintah lewat antrean. Listrik dan gas memakai catatan penyimpanan dan pengiriman yang terpisah. [Profil meter](METER_PROFILES.md) · [Flow meter](FLOW_METER.md)
 
-Contoh khusus Fort di bawah tetap berlaku untuk Fort. Untuk Acrel atau Habuer, simpan model terlebih dahulu lalu ikuti [Profil meter](METER_PROFILES.md) serta [referensi Habuer](HABUER.md) untuk register, konversi dan alur diagnostiknya.
+Scan memakai transport FC03 read-only yang sama. Panduan operator menjelaskan bukti scan, registry bernama di flash, dan ID sumber checkpoint yang tetap. [Pencarian meter](METER_DISCOVERY.md) · [Referensi lapangan Habuer](HABUER.md)
 
 Versi 3.1.0 memusatkan polling, discovery dan diagnostik mandiri pada library FortMeter yang sama. FortTransport menjalankan transaksi melalui ModbusMaster 2.0.1+fort.1, sehingga parser jeda software v1 tidak lagi menjadi jalur lain yang menafsirkan byte yang sama. Acuannya adalah sketch manual-direction yang dilaporkan berhasil oleh pengguna, dengan detail penerimaan rilis terintegrasi tetap dipisahkan pada [VALIDATION](VALIDATION.md).
 
@@ -112,7 +112,7 @@ Scheduler browser menserialisasi fetch API sampai seluruh body respons diterima.
 
 FrameAssembler mengonsumsi metadata event tervalidasi tanpa mengurai byte Modbus. Sequence yang terputus, konteks koneksi/pin berbeda dan hasil tanpa event TX-complete ditolak untuk replay. FlowPlayback memiliki antrean visual tetap berupa satu transaksi aktif dan transaksi terbaru yang menunggu. Akumulator RAF membatasi satu langkah frame browser sampai 48 ms agar render yang terlambat tidak membuat paket berpindah mendadak ke ujung. WakeSlider yang diberikan dipakai sebagai visual inert dengan timing presentasi yang terpisah dari timestamp mikrodetik perangkat. State animasi tidak dikirim ke akuisisi atau persistensi.
 
-DeviceClock mempertahankan anchor UTC/sample-age dan memo Counter yang diberikan untuk setiap unit jam, sehingga unit yang tidak berubah tidak membangun ulang strip angka pada setiap sampel status. Aksesibilitas timer native menyampaikan HH:mm:ss lengkap. NavTabs mengukur offset tombol melalui ResizeObserver dan menggeser satu permukaan seleksi bersama, sementara StarBorder menyediakan efek border. Reduced-motion menonaktifkan replay serta canvas dekoratif, dan stream yang tersembunyi, gagal atau restart membuang state visual.
+DeviceClock memakai acuan UTC dan umur sampel dari perangkat. Tiap bagian Counter disimpan selama nilainya tetap, dan waktu lengkap tersedia untuk teknologi bantu. Navigasi memakai tombol native dengan penanda `aria-current`. Polling event dimulai saat **Aktivitas RS485** dibuka. Menutupnya membuang state replay di browser. Stream yang tersembunyi, gagal, atau dimulai ulang juga menghapus replay. Reduced motion menonaktifkan animasi.
 
 
 ## Pipeline checkpoint utama

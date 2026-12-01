@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/HABUER.md) · [All meter profiles](METER_PROFILES.md)
 
-The Habuer option implements the working ESP32-S3 sketch supplied by the project owner. It uses four separate FC03 requests and the same shared ModbusMaster transport as Fort and Acrel. The original [reference sketch](references/habuer-field-reference.ino.txt) is retained outside deployable firmware, with SHA256 `6ad372465827f8636a0dd2644bd205f86be4e954c68fb18da6454d642ee1447b`. This is a field-reference map. The supplied material does not identify an exact Habuer model or provide a vendor manual, so the profile does not imply that every Habuer model has this map.
+Use **Habuer** when the installed meter matches the field-tested read plan below. Confirm the readings against its display before recording. This profile sends four separate FC03 requests through the shared ModbusMaster transport. The field evidence is the project owner's working ESP32-S3 sketch, with no exact model designation or vendor manual. The retained sketch has SHA-256 `6ad372465827f8636a0dd2644bd205f86be4e954c68fb18da6454d642ee1447b`. [Original reference sketch](references/habuer-field-reference.ino.txt)
 
 ## Read plan and conversion
 

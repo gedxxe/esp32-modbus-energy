@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](../LORA.md) · **Bahasa Indonesia**
 
-Varian Heltec 863–928 MHz memiliki SX1262 bawaan. Frekuensi awal software **915,000 MHz**, dengan LoRa nonaktif pada instalasi baru. Pengaturan frekuensi dibatasi pada rentang RF board 863–928 MHz. Pasang antena yang sesuai ke konektor U.FL LoRa sebelum mengirim. [Diagram radio](../assets/wiring-lora.svg) menampilkan jalur internal. DIO2 mengendalikan sakelar RF dan DIO3 mencatu TCXO 1,8 V.
+Pasang antena yang cocok dengan frekuensi operasi ke U.FL LoRa sebelum mengaktifkan radio. LoRa berawal nonaktif. SX1262 Heltec varian high-band bekerja pada 863–928 MHz dengan nilai awal **915,000 MHz**. DIO2 mengendalikan sakelar RF dan DIO3 mencatu TCXO 1,8 V. [Jalur radio bawaan](../assets/wiring-lora.svg)
 
 ## Pengaturan melalui website ESP32
 

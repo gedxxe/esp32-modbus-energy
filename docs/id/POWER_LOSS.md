@@ -2,7 +2,7 @@
 
 [English](../POWER_LOSS.md) · **Bahasa Indonesia** · [Validasi](VALIDATION.md) · [Node LoRa](LORA.md)
 
-Logger menolak record rusak dan memulihkan salinan tersimpan yang valid setelah restart. Tidak ada jaminan kehilangan data nol ketika listrik terputus saat operasi flash. Pembacaan yang masih di RAM atau penulisan belum selesai dapat hilang. NVS dan LittleFS berada pada chip flash yang sama, sehingga merupakan redundansi software dan bukan dua media hardware independen. CRC mendeteksi kerusakan tetapi tidak membangun ulang angka bila semua salinan rusak.
+Setelah listrik padam, periksa kondisi penyimpanan dan ekspor rekaman yang berhasil dipulihkan sebelum pemeliharaan. Saat boot, logger memeriksa CRC dan memulihkan salinan yang masih utuh. Pembacaan yang tertahan di RAM atau penulisan yang terputus bisa hilang. NVS dan LittleFS menyimpan salinan terpisah pada satu chip flash. Pemulihan memerlukan sedikitnya satu salinan utuh.
 
 Data utama adalah sepuluh checkpoint kWh kumulatif harian dengan timestamp request/response, counter mentah, nilai engineering dan identitas meter/rasio. Capture tidak disimpulkan dari angka terakhir browser. Sembilan interval konsumsi lama tetap menjadi analisis terpisah.
 

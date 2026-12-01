@@ -179,7 +179,6 @@ export default function MeterSetup({ device }) {
                 </select>
               </div>
             </div>
-            <p className="small muted">{t(config.direction === "manual" ? "direction_manual_note" : "direction_auto_note")}</p>
             <div className="actions">
               <button
                 className="button primary"
@@ -191,7 +190,7 @@ export default function MeterSetup({ device }) {
               </button>
             </div>
           </form>
-          <div className="hint">{t("manual_note")}</div>
+          <p className="small muted">{t("manual_note")}</p>
         </section>
         <section className="panel" id="scan-panel" aria-labelledby="scan-title">
           <h2 id="scan-title">{t("scan_title")}</h2>

@@ -4,40 +4,53 @@
 
 ![Firmware 4.2.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
-Energy Station runs on a **Heltec WiFi LoRa 32 V3.4**. Select an RS485 power meter for ten daily kWh checkpoints or the Gas turbine flow meter for live flow, alarms and hourly totalizer records. The board serves a local Wi-Fi dashboard for commissioning, diagnostics and exports. Its onboard SX1262 can forward power readings to an Energy Station v1 gateway at 915.000 MHz by default. Recording continues offline.
+The Heltec WiFi LoRa 32 V3.4 reads one RS485 meter over Modbus RTU. In power mode it records ten cumulative kWh readings a day. In gas mode it shows flow, pressure and temperature, raises configured alarms and records the totalizer each hour. Both modes record locally when the router or browser is offline.
 
-## 1. Connect the hardware
+## 1. Wire the board
 
-Use the [Rev.3 pin and pad table](docs/WIRING.md) and [logical wiring diagram](docs/assets/wiring-overview.svg). Connect RS485 DI to GPIO47, RO to GPIO48, and the tied DE and /RE to GPIO4. Connect the DS3231 to GPIO6 SDA and GPIO7 SCL. GPIO5 drives the I/O of the three-pin passive buzzer module. The external modules share regulated 3V3 and ground. The OLED and radio are onboard.
-
-## 2. Build and upload
-
-Use the [Heltec flashing guide](docs/FLASHING.md) for the 8 MB partition map and image offsets. The single PlatformIO environment is `heltec_v3`. The pinned build uses pioarduino 55.03.311, Core 6.1.19, Arduino ESP32 3.3.11 and ESP-IDF 5.5.5.
-
-| Library | Version |
+| Module | Rev.3 connections |
 | --- | --- |
-| ModbusMaster | 2.0.1 + fort.1 |
-| Adafruit SSD1306 | 2.5.13 |
-| Adafruit GFX | 1.11.11 |
-| Adafruit BusIO | 1.17.0 |
-| RTClib | 2.1.4 |
-| ArduinoJson | 7.3.1 |
-| RadioLib | 7.8.1 |
+| 3.3 V RS485 module | GPIO47 → DI, GPIO48 ← RO, GPIO4 → tied DE and /RE |
+| DS3231 | GPIO6 → SDA, GPIO7 → SCL |
+| Passive buzzer module | GPIO5 → I/O |
+| External modules | Shared 3V3 and GND |
+| Fort meter | RS485 A → 58/A, B → 59/B |
+
+Use the [wiring guide](docs/WIRING.md) for the pad coordinates, supply limits and RS485 precautions. Follow the [meter profile guide](docs/METER_PROFILES.md) for terminals on other power meters and the [flow guide](docs/FLOW_METER.md) for the turbine meter.
+
+## 2. Flash the Heltec
+
+Use the `heltec_v3` PlatformIO environment or the matching 8 MB Heltec release image. The [flashing guide](docs/FLASHING.md) gives the commands, offsets and data backup steps. Leave USER released during a normal reset.
 
 ## 3. First startup and meter scan
 
-1. Join **Midea Engineering-XXXXXXXXXXXX** using **betahdijre12345**, then open **http://192.168.4.1**. The suffix is the board's factory Device ID. The dashboard footer identifies the firmware and Heltec target.
-2. For power, choose **Power meter** under **Meter setup → Meter mode**, then select the installed [power profile](docs/METER_PROFILES.md), enter its Modbus address and serial format, choose **Manual direction**, then save. A new unit requires an explicit save before production polling. A valid FC03 response confirms contact. A saved-device binding and an accepted energy reading are separate checks.
-3. Set the DS3231 explicitly from **Device & records** and check the displayed WIB time. Initialize a confirmed empty archive partition via the [physical storage procedure](docs/POWER_LOSS.md). Export recoverable records before maintenance.
-4. Configure **Wi-Fi** and **LoRa uplink** independently from **Device & records**. A tap of the onboard USER button cycles the OLED pages. The **WI-FI / LORA** page lists the station and AP IPs plus the radio state.
+1. Join **Midea Engineering-XXXXXXXXXXXX** with **betahdijre12345**, then open **http://192.168.4.1**. The suffix is the board's factory Device ID. Use **EN / ID** in the dashboard header to change the language.
+2. Under **Meter setup → Meter mode**, choose the meter type and save. For **Power meter**, select the actual model, enter the meter's address and serial format, select **Manual direction** for Rev.3 and save the connection. A new unit needs an explicit save. ACR and APM also need a verified saved-device binding. [Power meter profiles](docs/METER_PROFILES.md) · [Discovery and binding](docs/METER_DISCOVERY.md)
+3. For **Gas turbine flow meter**, enter its ID, baud rate and polling interval. Save the settings and compare the live flow and total with the meter display. Set the dial range and enable only the alarms needed for the installation. [Flow meter setup](docs/FLOW_METER.md#select-and-read-the-meter)
+4. Confirm the time and storage status before relying on scheduled records. Use the [storage procedure](docs/POWER_LOSS.md) if the archive cannot mount. Formatting requires physical confirmation and erases archives.
 
-Choose Power meter or Gas turbine flow meter from **Meter setup → Meter mode**. The flow guide covers the gauge, alarms, hourly history, HTTPS delivery and the register map. [Flow meter guide](docs/FLOW_METER.md)
+## Daily use
 
-## Operation and maintenance
+| Task | Where to go |
+| --- | --- |
+| Check readings and sample age | **Overview**. In power mode, open **Meter details** for registers and ratios. |
+| Export cumulative kWh | **Scheduled kWh checkpoints**. Check the date, select the shift and download CSV. Previous days are under the history disclosure. |
+| Check gas consumption | **Hourly consumption**. Choose 24 or 48 hours. An empty hour means no usable pair of readings. |
+| Check RS485 traffic | Open **RS485 activity**. For raw reads, scans or a saved-device binding, use **Meter setup**. |
+| Find the active IP | Open **Device & records → Wi-Fi connection**, or tap USER to reach **WI-FI / LORA** on the OLED. |
 
-- [Dashboard and API](docs/WEB.md) · [Enterprise Wi-Fi](docs/ENTERPRISE_WIFI.md) · [Onboard LoRa](docs/LORA.md) · [Gateway protocol](docs/LORA_PROTOCOL.md)
-- [Checkpoint recording](docs/CHECKPOINTS.md) · [Power loss and storage](docs/POWER_LOSS.md) · [OLED and USER](docs/OLED.md)
-- [Meter discovery](docs/METER_DISCOVERY.md) · [Diagnostics](docs/DIAGNOSTICS.md) · [Standalone sketch](examples/FortSerialDebug/README.md)
-- [Architecture](docs/DESIGN.md) · [Release and migration](CHANGELOG.md) · [Verification and field gates](docs/VALIDATION.md)
+The public image logs locally. Website delivery requires the site's private `iot_credentials.local.h` for the specific device and meter profile. Keep the downloaded header unchanged in `firmware/include/` and build the device image privately. [HTTPS setup](docs/IOT_HTTPS.md) · [Register a gas node](docs/FLOW_METER.md#provision-a-website-node)
 
-Original project code is GPL-3.0-only. See [LICENSE](LICENSE) and the [third-party notices](NOTICE).
+## Troubleshooting
+
+- If the dashboard is offline, check the current address on the OLED. If the dashboard opens but the meter is offline, check A/B, meter address, baud and parity. Save the connection before expanding a scan. [Dashboard](docs/WEB.md) · [Diagnostics](docs/DIAGNOSTICS.md)
+- If a checkpoint or hour is missing, check the device time, storage, and whether measurement was paused during the capture window. [kWh checkpoints](docs/CHECKPOINTS.md) · [Gas hourly records](docs/FLOW_METER.md#hourly-records-and-alarms)
+- If Enterprise or LoRa needs commissioning, use the respective guide and record the observed connection result. [Wi-Fi Enterprise](docs/ENTERPRISE_WIFI.md) · [LoRa](docs/LORA.md) · [Verification and field checks](docs/VALIDATION.md)
+
+## Build references
+
+The pinned build uses pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11 and ESP-IDF 5.5.5. Dependencies are ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1 and RadioLib 7.8.1.
+
+[Architecture](docs/DESIGN.md) · [OLED and USER](docs/OLED.md) · [Gateway protocol](docs/LORA_PROTOCOL.md) · [Standalone diagnostic](examples/FortSerialDebug/README.md) · [Release history](CHANGELOG.md)
+
+Original project code is GPL-3.0-only. See [LICENSE](LICENSE) and [third-party notices](NOTICE).

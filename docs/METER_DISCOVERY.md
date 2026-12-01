@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/METER_DISCOVERY.md) · [Overview](../README.md)
 
-The station has two related workflows. A production profile defines the documented meaning of a register and its conversion to kWh. Discovery searches for devices that answer read-only FC03 transactions, records what was observed and lets an operator retain a named investigation in flash. Finding a slave does not automatically select a manufacturer or authorize an energy conversion. The [Modbus application specification, section 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf), defines FC03 in terms of holding-register data and exceptions rather than a manufacturer identity.
+Use discovery to find an RS485 address that answers read-only FC03 or to save a named installation in flash. Select a production profile only after confirming the installed model and comparing the readings. A valid reply provides address and transport evidence. The profile specifies register meaning and engineering units. [Modbus application specification, section 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf)
 
 ![Discovery and persistence architecture](assets/meter-discovery.svg)
 

@@ -2,7 +2,7 @@
 
 [English](../ACREL_ACR_APM.md) · **Bahasa Indonesia** · [Profil meter](METER_PROFILES.md)
 
-Versi 3.2.0 menambahkan ID profil 3 (`acrel-acr`) dan 4 (`acrel-apm`) tanpa mengubah ID, register atau konversi Fort, ADL400 dan Habuer. Semua transaksi tetap FC03 read-only melalui library bersama. [Tabel teknis lengkap](../ACREL_ACR_APM.md#production-read-descriptors) mencatat alamat, jumlah word, decoder, skala, unit dan klasifikasi setiap parameter produksi.
+Pilih profil ACR10R-DxxTE atau APM800/801/810. Verifikasi dan ikat perangkat yang terpasang sebelum pencatatan, lalu cocokkan sumber kWh dengan tampilan meter. ID 3 (`acrel-acr`) dan 4 (`acrel-apm`) ditambahkan pada 3.2.0 tanpa mengganti ID lama 0–2. Kedua profil hanya membaca melalui FC03. [Tabel register lengkap](../ACREL_ACR_APM.md#production-read-descriptors)
 
 ## Perbedaan manual yang ditangani
 

@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/METER_PROFILES.md) · [Overview](../README.md)
 
-One station reads one configured meter through the shared FC03 transport. Select the installed model in **Meter setup → Meter model**, match its slave ID, baud and parity, then choose **Save settings**. The selection controls acquisition, the scan probe, supported scan rates, raw-register labels and the diagnostic plan. A scan finds a responding slave at the selected settings. It cannot establish the manufacturer or prove that a plausible register value represents the intended physical quantity.
+In **Meter setup → Meter model**, select the installed model, match its ID, baud and parity, then choose **Save connection**. The profile determines the FC03 registers, scaling, scan probe and diagnostic plan. Confirm the kWh reading against the display before relying on captures. A scan confirms an address and serial format. The installed model and register semantics require separate verification.
 
 
 ADL400 production now follows the owner's field scan at total energy `0x0000`, with verified ABCD electrical floats. [ADL400 correction](ADL400_FIX.md) documents the single visible profile, migration and exact mapping. Historical ID 1 retains its earlier forward-counter meaning for archived records only.

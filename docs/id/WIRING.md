@@ -4,7 +4,9 @@
 
 ![Diagram logis Heltec Rev.3](../assets/wiring-overview.svg)
 
-Tabel mengikuti gambar perfboard Rev.3 dari sisi komponen dengan USB di kanan. Periksa label modul fisik sebelum menyolder. Diagram memperlihatkan koneksi logis. Label 3V3 dan GND yang berulang adalah jalur bersama.
+Gunakan USB atau catu DC 5 V terisolasi untuk perfboard. Jauhkan 220 VAC dari perfboard dan biarkan area HLK yang belum dirutekan tanpa tegangan. Gunakan Heltec sebagai satu-satunya master pada bus RS485.
+
+Baca tabel dari sisi komponen, dengan USB di kanan. Diagram menunjukkan koneksi logis. Label 3V3 dan GND yang berulang menandai jalur bersama. Periksa label modul sebelum menyolder.
 
 | Sinyal Heltec | Sinyal modul | Pad Rev.3 |
 | --- | --- | --- |
@@ -20,8 +22,10 @@ Tabel mengikuti gambar perfboard Rev.3 dari sisi komponen dengan USB di kanan. P
 
 Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan modul buzzer pasif tiga pin dengan rangkaian inputnya sendiri. GPIO5 memainkan melodi singkat saat mulai dan alarm dua nada yang berselang. Buzzer aktif dapat berbunyi putus-putus dengan frekuensinya sendiri. Firmware tidak dapat mendeteksi jenis modul. DS3231 bekerja pada alamat 0x68 dan menyimpan UTC. SQW dan 32K tidak perlu disambungkan. Gunakan catu DC terisolasi atau USB. Area HLK yang belum dirutekan harus tetap tanpa tegangan.
 
-Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Terminal **70/COM** adalah common input sakelar. Meter lain mengikuti [referensi profil dan terminal](METER_PROFILES.md). Logger merupakan satu-satunya master Modbus pada jalur Fort. Driver menunggu 100 µs setelah GPIO4 aktif sebelum TX, menunggu UART selesai, lalu memberi waktu 100 µs setelah kembali ke RX. Untuk [modul otomatis](../assets/rs485-auto.svg), pilih Automatic dan biarkan GPIO4 terbuka.
+Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Jangan sambungkan **70/COM** ke jalur RS485 karena terminal itu merupakan common input sakelar. Gunakan [referensi terminal](METER_PROFILES.md) untuk meter lain.
 
-Mode flow mengikuti jalur RS485 Rev.3 pada tabel. Prototipe flow terpisah memakai GPIO4/5/6 untuk serial. Susunan pin itu berbenturan dengan DS3231 Rev.3 pada GPIO6/7 dan buzzer pada GPIO5. Sambungkan terminal A dan B meter ke A dan B transceiver, GPIO47 ke DI, GPIO48 dari RO, serta GPIO4 ke DE dan /RE yang disatukan. [Panduan flow meter](FLOW_METER.md)
+Untuk flow meter turbin gas, gunakan rangkaian Rev.3 yang sama. Hubungkan A ke A dan B ke B. Pin serial prototipe flow terpisah bertabrakan dengan pin RTC dan buzzer Rev.3. [Panduan flow meter](FLOW_METER.md)
+
+Driver manual memberi waktu 100 µs sebelum TX, menunggu UART selesai sebelum melepas jalur, lalu memberi waktu 100 µs setelah kembali ke RX. Untuk [modul otomatis](../assets/rs485-auto.svg), pilih Automatic dan biarkan GPIO4 terbuka.
 
 OLED memakai GPIO17 SDA, GPIO18 SCL, GPIO21 reset, dan GPIO36 untuk Vext. Tombol USER bawaan memakai GPIO0. Tekan setelah reset untuk UI atau pemulihan karena level saat reset menentukan mode boot. LED status Wi-Fi bawaan memakai GPIO35. Lihat [skematik pabrikan](https://resource.heltec.cn/download/WiFi_LoRa_32_V3/schematic/WiFi_LoRa_32_V3.2_Schematic_Diagram.pdf) dan [sambungan LoRa bawaan](LORA.md).

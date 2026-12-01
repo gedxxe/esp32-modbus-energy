@@ -2,7 +2,7 @@
 
 [English](../METER_DISCOVERY.md) · **Bahasa Indonesia** · [Ringkasan](../../README.id.md)
 
-Profil produksi menentukan arti register yang didokumentasikan serta konversinya menjadi kWh. Discovery mencari perangkat yang membalas transaksi FC03 read-only, mencatat hasil pengamatan dan memungkinkan operator menyimpan investigasi bernama ke flash. Slave yang ditemukan tidak otomatis dianggap sebagai merek tertentu atau diterima sebagai sumber energi. [Spesifikasi Modbus bagian 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf) menjelaskan FC03 sebagai pembacaan holding register beserta exception, bukan identifikasi produsen.
+Gunakan pencarian untuk menemukan alamat RS485 yang membalas FC03 read-only atau menyimpan nama instalasi di flash. Pilih profil produksi setelah memastikan model yang terpasang dan membandingkan hasil pembacaan. Balasan sah memberi bukti alamat dan koneksi. Arti register dan satuan mengikuti profil. [Spesifikasi Modbus bagian 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf)
 
 ![Arsitektur pencarian dan penyimpanan](../assets/meter-discovery.svg)
 

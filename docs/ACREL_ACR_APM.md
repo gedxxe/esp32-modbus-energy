@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/ACREL_ACR_APM.md) · [Meter profiles](METER_PROFILES.md)
 
-Version 3.2.0 adds profile IDs 3 (`acrel-acr`) and 4 (`acrel-apm`). Fort, ADL400 and Habuer retain IDs 0, 1 and 2 and their existing conversions. These profiles use the existing FC03 transport, meter selection, discovery, saved-device verification and checkpoint schedule. They do not configure the meter or send writes.
+Select the ACR10R-DxxTE or APM800/801/810 profile, then verify and bind the actual device before recording. Compare the proposed kWh source with the meter display during commissioning. Profile IDs 3 (`acrel-acr`) and 4 (`acrel-apm`) were introduced in 3.2.0 alongside the original IDs 0–2. Both profiles use the shared read-only FC03 transport.
 
 ## What the supplied manuals establish
 

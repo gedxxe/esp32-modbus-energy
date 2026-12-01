@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](../METER_PROFILES.md) · **Bahasa Indonesia** · [Ringkasan](../../README.id.md)
 
-Satu station membaca satu meter yang dipilih melalui transport FC03 bersama. Pilih model terpasang pada **Meter setup → Model meter**, samakan slave ID, baud serta parity, kemudian simpan pengaturan. Profil menentukan register produksi, probe scanner, baud rate pencarian, dekode rasio dan plan diagnostik. Scan menemukan perangkat yang membalas pada setting tertentu, tetapi tidak dapat membuktikan merek atau arti fisik angka hanya dari CRC yang benar.
+Pada **Koneksi meter → Model meter**, pilih model yang terpasang, samakan ID, baud, dan parity, lalu pilih **Simpan koneksi**. Profil menentukan register FC03, skala, probe scan, dan rencana diagnostik. Cocokkan hasil kWh dengan tampilan meter sebelum memakai checkpoint. Scan mengonfirmasi alamat dan format serial. Model dan arti register diperiksa secara terpisah.
 
 
 Produksi ADL400 kini mengikuti scan pengguna pada total energi `0x0000` dan float listrik ABCD. [Perbaikan ADL400](ADL400_FIX.md) menjelaskan satu profil yang terlihat, migrasi dan mapping lengkap. ID historis 1 mempertahankan arti forward pada arsip saja.

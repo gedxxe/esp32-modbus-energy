@@ -4,9 +4,11 @@
 
 ## Pilih dan baca meter
 
-Buka **Koneksi meter → Mode meter**, pilih **Flow meter turbin gas**, lalu simpan. Dashboard menunjukkan mode aktif setelah penyimpanan terverifikasi. Unit tanpa pilihan mode tersimpan memulai dalam mode Meter listrik. Record mode versi 1 mempertahankan mode dan skala lama serta memakai nilai awal di bawah ini untuk pengaturan baru.
+1. Sambungkan A dan B meter ke modul RS485 Rev.3. Cocokkan setelan serial dengan menu komunikasi meter. [Wiring Rev.3](WIRING.md)
+2. Buka **Koneksi meter → Mode meter** dan pilih **Flow meter turbin gas**. Isi ID, baud, serta interval polling. Atur skala dial dan simpan. Periksa **Aktif di perangkat** untuk memastikan setelan sudah diterapkan.
+3. Bandingkan debit standar dan total dengan tampilan meter. Atur jenis tekanan dari menu meter. Untuk jalur LPG, atur densitas dan koreksi kompresibilitas sesuai LPG.
 
-Sambungkan meter ke rangkaian RS485 Rev.3. Kendali arah manual memakai GPIO47 ke DI, GPIO48 dari RO, dan GPIO4 ke DE serta /RE yang disatukan. DS3231 memakai GPIO6/7 dan buzzer pasif memakai GPIO5. Gunakan terminal A/B meter dan pengaturan pada menu komunikasi meter. [Wiring Rev.3](WIRING.md)
+Unit tanpa mode tersimpan memulai dalam mode Meter listrik. Record mode versi 1 mempertahankan mode dan skala sebelumnya serta memakai nilai awal berikut untuk pengaturan baru.
 
 | Pengaturan | Nilai awal | Nilai yang diterima |
 | --- | --- | --- |
@@ -16,7 +18,7 @@ Sambungkan meter ke rangkaian RS485 Rev.3. Kendali arah manual memakai GPIO47 ke
 | Skala penuh gauge | 50 Nm³/h | 1 sampai 10.000.000 Nm³/h |
 | Rollover totalizer | 100.000.000 Nm³ | 1 sampai 1.000.000.000 Nm³ |
 
-Ikhtisar menunjukkan debit standar, total volume standar, debit aktual, tekanan, dan suhu. Angka tetap terlihat saat debit melewati skala gauge. Angka dan jarum hilang saat sampel gagal atau kedaluwarsa. Nol adalah pembacaan yang sah. Pengaturan reduced motion menonaktifkan animasi jarum. Pilih jenis tekanan pada menu meter dan baca hasilnya dalam kPa. Pada jalur suplai LPG, atur parameter gas, termasuk densitas dan koreksi kompresibilitas, sesuai LPG. Firmware membaca meter dengan FC03.
+Ringkasan menampilkan umur sampel di dekat debit standar dan dial. Total standar, debit aktual, tekanan dalam kPa, dan suhu juga terlihat. Angka tetap tampil jika debit melampaui skala. Angka dan jarum hilang jika sampel gagal atau kedaluwarsa. Nol tetap ditampilkan sebagai pembacaan. Opsi reduced motion meniadakan animasi jarum.
 
 ## Profil Modbus
 
@@ -40,7 +42,9 @@ Konsumsi satu jam adalah selisih antara total saat jam dimulai dan total saat ja
 
 Jika modulus diubah, gunakan nilai yang sama di dashboard dan pada pengaturan deployment situs `IOT_GAS_ROLLOVER_NM3` agar hasil konsumsi per jam sama. Pengaturan situs berlaku untuk seluruh deployment.
 
-Alarm tekanan rendah, tekanan tinggi, debit standar tinggi, dan kehilangan koneksi awalnya nonaktif. Aktifkan dan atur alarm melalui **Alarm flow** pada **Mode meter**. Alarm ambang memakai histeresis yang dapat diatur dan secara bawaan memerlukan tiga sampel berturut-turut untuk aktif atau pulih. Alarm koneksi aktif setelah tidak ada pembacaan valid selama batas waktu yang ditentukan dan pulih setelah jumlah sampel baru yang diatur tercapai. Batas waktu awalnya sepuluh detik. Perubahan alarm dicatat ke log serial. Alarm aktif muncul di OLED dan dashboard. Tahan USER saat mode Flow atau gunakan kontrol mute pada dashboard untuk membisukan buzzer tanpa menghilangkan indikator visual.
+Aktifkan alarm tekanan rendah, tekanan tinggi, debit standar tinggi, atau kehilangan koneksi di **Mode meter → Alarm flow**. Semua berawal dari kondisi nonaktif. Alarm ambang memakai histeresis yang bisa diatur dan memerlukan tiga sampel berturut-turut untuk aktif atau pulih secara bawaan. Alarm koneksi aktif setelah sepuluh detik tanpa sampel sah secara bawaan. Alarm pulih saat jumlah sampel baru yang disetel tercapai.
+
+Alarm aktif tampil di OLED dan dashboard. Perubahannya juga dicatat di log serial. Tahan USER pada mode Flow atau gunakan kontrol mute untuk membisukan suara sambil tetap menampilkan alarm.
 
 ## HTTPS dan perubahan mode
 

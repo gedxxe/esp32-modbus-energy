@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/LORA_PTMP.md) · [Radio configuration](LORA.md) · [Gateway development prompt](GATEWAY_PROMPT.md)
 
-The station is the node side of a point-to-multipoint star. Several ESP32-S3 stations can address one ESP32-C3 receiver, with one SX1262 at each end. The S3 firmware implements the node and the [Energy Station v1 binary contract](LORA_PROTOCOL.md). The [ESP32-C3 gateway repository](https://github.com/gedxxe/esp32-modbus-energy-gateway) contains a separate compatible receiver implementation. A successful RF exchange still requires physically matching both configurations and keys. Matching the frequency alone does not implement authentication, acknowledgements or checkpoint retrieval.
+Connect multiple Heltec stations to one ESP32-C3 gateway in a star. Every board uses its own SX1262. Set the radio parameters on both ends and configure the matching station IDs and keys before expecting an authenticated ACK. [Energy Station v1](LORA_PROTOCOL.md) · [Separate ESP32-C3 receiver](https://github.com/gedxxe/esp32-modbus-energy-gateway)
 
 ![PTMP installation and gateway responsibilities](assets/lora-ptmp.svg)
 

@@ -1,6 +1,8 @@
 # Schneider PM5110: pembacaan kWh D+R
 
-[Bahasa Indonesia](SCHNEIDER_PM5100.md) · [English](../SCHNEIDER_PM5100.md)
+[English](../SCHNEIDER_PM5100.md) · **Bahasa Indonesia**
+
+Pilih **Schneider PM5110 (D+R kWh)** untuk pencatatan baru. Profil membaca energi aktif Delivered + Received dalam kWh langsung dari register 2704. Cocokkan setelan serial dengan menu meter. Profil Delivered-only lama tetap dibaca dari arsip. [Wiring Rev.3](WIRING.md)
 
 ## Hasil pengujian perangkat pada 6 November 2026
 

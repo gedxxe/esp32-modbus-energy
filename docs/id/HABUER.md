@@ -2,7 +2,7 @@
 
 [English](../HABUER.md) · **Bahasa Indonesia** · [Seluruh profil meter](METER_PROFILES.md)
 
-Opsi Habuer mengikuti sketch ESP32-S3 yang dilaporkan berhasil oleh pemilik proyek. Empat request FC03 dikirim secara terpisah melalui transport ModbusMaster yang juga dipakai Fort dan Acrel. [Sketch aslinya](../references/habuer-field-reference.ino.txt) dipertahankan di luar firmware deployable, dengan SHA256 `6ad372465827f8636a0dd2644bd205f86be4e954c68fb18da6454d642ee1447b`. Materi yang diberikan belum menyebut model Habuer persis atau manual vendor, sehingga profil ini tidak dinyatakan cocok untuk seluruh model Habuer.
+Pilih **Habuer** jika meter yang terpasang cocok dengan rencana pembacaan di bawah. Bandingkan hasil dengan tampilan meter sebelum mencatat. Profil ini mengirim empat request FC03 secara terpisah melalui ModbusMaster. Bukti lapangan berasal dari sketch ESP32-S3 yang berhasil dipakai oleh pemilik proyek. Model persis dan manual pabrikan belum tersedia. SHA-256 sketch yang disimpan adalah `6ad372465827f8636a0dd2644bd205f86be4e954c68fb18da6454d642ee1447b`. [Sketch referensi asli](../references/habuer-field-reference.ino.txt)
 
 ## Urutan pembacaan dan konversi
 

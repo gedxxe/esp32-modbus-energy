@@ -2,9 +2,7 @@
 
 [English](../COMMISSIONING.md) · **Bahasa Indonesia**
 
-Contoh khusus Fort di bawah tetap berlaku untuk Fort. Untuk Acrel, simpan model yang dipilih terlebih dahulu lalu ikuti [Profil meter](METER_PROFILES.md) untuk register, terminal, konversi dan alur diagnostiknya.
-
-Pengguna melaporkan sketch ModbusMaster berhasil dengan transceiver manual dan DIR4. Jadikan koneksi tersebut baseline firmware 3.0.0, lalu catat pembacaan rilis terintegrasi secara terpisah dari tes software atau screenshot simulasi.
+Mulai dari model dan setelan serial yang terpasang. Untuk Fort, sketch ModbusMaster mandiri berhasil membaca meter dengan transceiver manual dan GPIO4 sebagai kendali arah. Gunakan susunan tersebut pada station terpasang dan catat hasil pengujiannya. [Profil meter listrik](METER_PROFILES.md) · [Pengaturan flow meter](FLOW_METER.md)
 
 ## Penerimaan checkpoint
 
@@ -16,13 +14,20 @@ Setelah mengekspor rekaman hari uji, lakukan power-cycle terencana dan periksa b
 
 Nyalakan Heltec tanpa Serial Monitor, masuk ke AP, lalu periksa versi firmware dan target pada footer. Uji OLED, USER dan buzzer pasif. Jika arsip gagal dimuat, ikuti prosedur fisik pada [pemulihan storage](POWER_LOSS.md).
 
-Saat A/B dilepas, jalankan diagnosis terbatas dan simpan output. RX pada kondisi itu berasal dari jalur lokal. Loopback UART sementara dapat dibuat setelah kabel TTL modul dilepas, dengan menghubungkan GPIO17 ke GPIO18. Hasilnya harus dikenali sebagai echo request dan ditolak sebagai energi. Lepas jumper serta pulihkan modul manual sebelum tes Fort.
+Saat A/B dilepas, jalankan diagnostik terbatas dan simpan hasilnya. RX pada kondisi itu berasal dari jalur lokal. Untuk uji loopback UART Rev.3, lepas kabel TTL modul dan hubungkan TX GPIO47 ke RX GPIO48 sementara. Hasilnya harus dikenali sebagai echo request dan ditolak. Lepas jumper dan sambungkan lagi modul sebelum menguji meter.
 
 ## Meter Fort
 
-Gunakan TX47→DI, RX48←RO, DIR4→DE+/RE, A→58 dan B→59, lalu samakan menu CONi. Pada Command input web, masukkan `status` dan `intermediate` terpisah dengan Run command untuk setiap baris. Simpan TX/RX serta hasil 0x00 pada request manual 0x0058. Bandingkan `reg 0042 2`, `reg 006A 2` dan `reg 0080 1` dengan halaman tegangan, daya dan frekuensi yang sesuai.
+Ikuti [wiring Rev.3](WIRING.md), lalu samakan ID, baud, dan parity dengan CONi. Jalankan setiap perintah di tabel melalui **Input perintah + Jalankan perintah** di web. Simpan **OUTPUT** yang memuat TX/RX mentah serta hasil 0x00 pada probe 0x0058. Salin hasil itu ke chat bantuan jika diperlukan.
 
-Periksa `reg 0082 2` terhadap counter impor sekunder dan validasi PT numerator/denominator serta CT sebelum menerima konversi primer. `primary` hanya menyediakan kandidat word order float untuk dibandingkan, bukan pilihan otomatis berdasarkan angka finite. Exception ber-CRC sah membuktikan kontak protokol dan belum meluluskan pembacaan data atau skala.
+| Perintah | Yang dibandingkan |
+| --- | --- |
+| `status`, lalu `intermediate` | Format, arah, dan hasil probe intermediate |
+| `reg 0042 2`, `reg 006A 2`, `reg 0080 1` | Tegangan, daya, dan frekuensi dengan halaman meter yang sesuai |
+| `reg 0082 2` | Counter impor sekunder. Periksa pembilang PT, penyebut PT, dan CT secara terpisah. |
+| `primary` | Kandidat urutan word float dengan hasil meter fisik |
+
+Exception dengan CRC sah membuktikan kontak protokol. Penerimaan data dan skala memerlukan balasan register sah dan pembandingan dengan meter.
 
 ## Scan, interval dan pemulihan
 
@@ -36,4 +41,4 @@ Simpan versi/commit, modul dan mode wiring, setting meter, word mentah, perbandi
 
 Dari panel Wi-Fi web, uji AP, client dan mode gabungan pada jaringan 2,4 GHz yang diketahui. Catat IP DHCP, tenggang AP 15 detik pada mode client serta fallback saat router diputus. Periksa pemakaian ulang password, penolakan kredensial invalid, pemulihan setelah reboot dan subnet router yang bertabrakan dengan 192.168.4.0/24. Pastikan polling UART berjalan selama reconnect lalu kembalikan mode deployment yang dipilih.
 
-Atur screensaver OLED sepuluh detik dari web, tunggu animasi, lalu bangunkan dengan masing-masing tombol. Tahan tombol bangun lebih dari 900 ms dan pastikan tidak terjadi mute/navigasi/simpan, kemudian lepas dan tekan lagi untuk kontrol normal. Periksa rotasi 180°, persistensi timeout setelah reboot, opsi nonaktif serta respons akuisisi/HTTP selama satu putaran animasi. Uji mode, pemilih SSID/password dan tools IP AP OLED sebelum menetapkan setting deployment.
+Atur screensaver OLED ke sepuluh detik dan tunggu animasinya. Tahan USER lebih dari 900 ms untuk membangunkan layar dan periksa bahwa mute serta navigasi tetap pada keadaan semula. Lepas dan tekan USER lagi untuk menguji fungsi biasa. Periksa rotasi, penyimpanan waktu idle setelah reboot, dan opsi menonaktifkan animasi. Periksa akses dashboard serta akuisisi selama satu putaran animasi.

@@ -4,7 +4,7 @@ Jalur pembacaan Heltec mengikuti request diagnostik independen yang diberikan: k
 
 [English](../ADL400_FIX.md) · **Bahasa Indonesia** · [Profil meter](METER_PROFILES.md)
 
-Versi 3.3.0 langsung mengikuti hasil scan pengguna. Tetap hanya ada satu pilihan **Acrel ADL400**. Sumber produksi sekarang total energi aktif `0x0000`, dua register UInt32 ABCD. Counter forward `0x000A` dan reverse `0x0014` hanya menjadi pembanding diagnostik, tanpa opsi sumber tambahan atau fallback otomatis.
+Pilih **Acrel ADL400** untuk mencatat total energi aktif. Sumbernya `0x0000`, dibaca sebagai UInt32 ABCD dari dua holding register. Sumber ini diuji di lapangan dan mulai dipakai pada 3.3.0. Gunakan forward `0x000A` dan reverse `0x0014` untuk pembandingan diagnostik. Dashboard menyediakan satu profil ADL400.
 
 ## Temuan dan koreksi
 

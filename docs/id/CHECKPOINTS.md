@@ -4,9 +4,9 @@
 
 ## Data yang disimpan
 
-Rekaman utama adalah angka kWh impor kumulatif pada checkpoint, bukan konsumsi sejak checkpoint sebelumnya. Jika 07.00 mencatat 128.400,000 kWh dan 07.30 mencatat 128.408,000 kWh, kedua angka tetap tersedia ketika petugas datang pukul 09.20. Selisih opsionalnya 8,000 kWh, sedangkan angka kumulatif asli tidak berubah.
+Checkpoint menyimpan angka kWh kumulatif dari profil meter yang dipilih pada jadwal tertentu. Jika 07.00 tercatat 128.400,000 kWh dan 07.30 tercatat 128.408,000 kWh, kedua angka asli tetap tersedia pukul 09.20. Selisih yang dapat ditampilkan adalah 8,000 kWh.
 
-Penyimpanan berada di ESP32. Firmware tidak menambahkan memori ke Fort maupun menulis register meter. Logger perlu tetap menyala, mempunyai waktu DS3231 yang valid dan menerima pembacaan meter yang sah saat checkpoint berlangsung. Pencatatan tidak memerlukan router, HP tersambung maupun halaman web terbuka.
+Saat checkpoint berlangsung, logger harus menyala, memiliki waktu valid, dan menerima pembacaan yang sah. Hasil disimpan di flash Heltec. Pencatatan tetap berjalan saat router, HP, dan browser terputus.
 
 ## Jadwal harian
 

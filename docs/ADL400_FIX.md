@@ -4,7 +4,7 @@ The Heltec reading path follows the supplied independent diagnostic requests: co
 
 **English** · [Bahasa Indonesia](id/ADL400_FIX.md) · [Meter profiles](METER_PROFILES.md)
 
-Version 3.3.0 follows the owner's successful ADL400 scan. There is still exactly one visible **Acrel ADL400** choice. Production now reads total active energy at `0x0000`, two holding registers, as an unsigned high-word-first integer. The forward `0x000A` and reverse `0x0014` counters remain diagnostic comparisons, not additional source choices or automatic fallbacks.
+Choose **Acrel ADL400** to record total active energy. The source is `0x0000`, read as a high-word-first UInt32 from two holding registers. This is the field-tested source introduced in 3.3.0. Forward `0x000A` and reverse `0x0014` are diagnostic comparisons. The dashboard offers one ADL400 profile.
 
 ## Findings and cause
 

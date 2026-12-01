@@ -1569,8 +1569,8 @@ void acquisition(void *) {
     const uint32_t recordedDay=retainedDay();
     xQueuePeek(ntpClockQueue,&state.lastNtp,0);
     const bool ntpOK=state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,recordedDay,ntpUTC);
-    const bool rtcOK=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
-    const char *rtcIssue=rtcReadable?(rtcOK?"ok":"before_retained_records"):readIssue;
+    const bool rtcAccepted=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
+    const char *rtcIssue=rtcReadable?(rtcAccepted?"ok":"before_retained_records"):readIssue;
     if(strcmp(state.rtcIssue,rtcIssue)){
       if(rtcReadable)
         Serial.printf("[RTC] state=%s rawUTC=%lu retainedDay=%lu. No automatic archive erase.\n",
@@ -1588,7 +1588,7 @@ void acquisition(void *) {
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
         repaired?"verified":"failed",readIssue,(unsigned long)ntpUTC);
     }
-    const ClockSource source=selectClock(rtcOK,ntpOK);
+    const ClockSource source=selectClock(rtcAccepted,ntpOK);
     const uint32_t utc=source==ClockSource::RTC?rtcUTC:ntpUTC;
     const ClockSource previousSource=state.clockSource;
     if(updateClockSource(state.clockSource,source,state.clockRevision)){
@@ -1596,7 +1596,7 @@ void acquisition(void *) {
       interruptRecording();rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
     }
     state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
-    if(rtcReadable&&!rtcOK&&!state.rtc)
+    if(rtcReadable&&!rtcAccepted&&!state.rtc)
       setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
     if(state.rtc) {
       if(clockKnown) {
@@ -1642,12 +1642,12 @@ void acquisition(void *) {
       publish();vTaskDelay(pdMS_TO_TICKS(100));continue;
     }
     if(flowReader(state)){
-      pollFlowMeter(rtcOK?utc:0);
-      serviceGasArchive(rtcOK?utc:0);
+      pollFlowMeter(state.utc);
+      serviceGasArchive(state.utc);
       publish();vTaskDelay(pdMS_TO_TICKS(50));continue;
     }
     const auto &profile=profiles::get(state.config.profile);
-    const bool captureUrgent=rtcOK&&captureLog.urgent(utc),captureDue=rtcOK&&captureLog.due(utc);
+    const bool captureUrgent=state.rtc&&captureLog.urgent(utc),captureDue=state.rtc&&captureLog.due(utc);
     if(scanner.running()) {
       scanStep();publish();vTaskDelay(pdMS_TO_TICKS(10));continue;
     }

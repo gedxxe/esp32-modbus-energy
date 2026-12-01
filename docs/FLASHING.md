@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/FLASHING.md)
 
-Firmware **4.1.0-rc.1** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and record its configuration on the old board before disconnecting it. Commission the new Heltec using the [README](../README.md#3-first-startup-and-meter-scan). The new factory MAC determines its own AP and hostname.
+Use the `heltec_v3` build or the matching release image for the **Heltec WiFi LoRa 32 V3.4**. Firmware **4.1.0-rc.1** targets its ESP32-S3FN8 with 8 MB QIO flash and no PSRAM. If replacing a DevKit, export its records and note the settings before disconnecting it. The DevKit flash layout exceeds this board's capacity. The replacement board's MAC determines its AP and hostname. [First startup](../README.md#3-first-startup-and-meter-scan)
 
 ## Build and flash
 

@@ -2,6 +2,12 @@
 
 [Bahasa Inggris](../IOT_HTTPS.md) · **Bahasa Indonesia**
 
-Image Heltec publik berfungsi sebagai logger lokal dan tidak memuat kredensial HTTPS. Uplink pengembangan opsional memakai kontrak ingest perangkat, dengan validasi sertifikat server, hostname, dan waktu. Header kredensial lokal hanya digunakan pada build privat untuk uji perangkat. Tool packaging menolak header tersebut.
+## Daftarkan perangkat
 
-Heltec menggunakan DRAM internal untuk TLS. Periksa heap internal bebas, ukuran blok berurutan terbesar, kode transport, dan respons heartbeat untuk memastikan keterjangkauan endpoint. Lakukan pengukuran saat Wi-Fi, LoRa, dan browser berjalan. Field PSRAM dipertahankan untuk kompatibilitas API dan bernilai nol pada Heltec. Penerimaan data memerlukan balasan server yang terverifikasi. Lihat [validasi](VALIDATION.md) untuk uji yang masih perlu dilakukan.
+1. Di halaman Perangkat IoT admin situs, daftarkan meter yang terpasang dan pilih profil yang sama dengan dashboard lokal. Meter gas juga memerlukan fitur gas dan migrasi situs. [Pendaftaran gas](FLOW_METER.md#daftarkan-node-ke-situs)
+2. Unduh `iot_credentials.local.h` milik perangkat dan simpan tanpa perubahan di `firmware/include/`. Build `heltec_v3` untuk perangkat tersebut. Jaga kerahasiaan header dan image hasil build. Paket publik tidak memuat header dan mencatat data secara lokal.
+3. Sambungkan station ke Wi-Fi. Pastikan situs menerima heartbeat terautentikasi dan pembacaan untuk profil yang dipilih.
+
+## Periksa pengiriman
+
+TLS memvalidasi sertifikat server, hostname, dan waktu. Periksa kode transport dan respons heartbeat yang terverifikasi sebelum menyatakan data telah diterima. Ukur heap internal bebas dan blok berurutan terbesarnya saat Wi-Fi, LoRa, dan browser aktif. Field PSRAM bernilai nol pada Heltec. [Uji lapangan](VALIDATION.md)

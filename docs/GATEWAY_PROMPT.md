@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/GATEWAY_PROMPT.md) · [PTMP setup](LORA_PTMP.md) · [Wire contract](LORA_PROTOCOL.md)
 
-Copy the prompt below into the **INPUT of a new coding-agent chat opened in the separate gateway repository**. It is a development request, not a Serial Monitor command and not a command for the S3 web console. Give that chat read access to this station repository or its source ZIP. Keep the node repository available as a reference rather than overwriting it with receiver firmware.
+Open the separate gateway repository, start a new coding-agent chat there, and paste the prompt below into its **INPUT**. Give that chat read access to this station repository or its source ZIP. Keep receiver firmware in the gateway repository.
 
 The prompt targets the Heltec station contract. Its wire version remains Energy Station v1, compatible with 3.4.0. Read the actual source and public vector when implementing the gateway. The older public HELLO fixture deliberately contains firmware text `3.4.0`, which does not change its protocol version.
 

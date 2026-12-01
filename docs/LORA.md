@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/LORA.md)
 
-The 863–928 MHz Heltec hardware variant includes an SX1262. The software defaults to **915.000 MHz** and ships with LoRa disabled. The frequency control is limited to the board’s 863–928 MHz RF range. Fit a suitable antenna to the LoRa U.FL port before transmitting. The onboard routes are shown in the [radio diagram](assets/wiring-lora.svg). DIO2 controls the RF switch and DIO3 powers the 1.8 V TCXO.
+Fit an antenna for the operating frequency to the LoRa U.FL port before enabling the radio. LoRa ships disabled. The high-band Heltec SX1262 supports 863–928 MHz, with **915.000 MHz** selected by default. DIO2 controls the RF switch and DIO3 powers the 1.8 V TCXO. [Onboard radio wiring](assets/wiring-lora.svg)
 
 ## Configure through the ESP32 website
 

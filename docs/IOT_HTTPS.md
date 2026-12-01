@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](id/IOT_HTTPS.md)
 
-The public Heltec image runs as a local logger and ships without HTTPS credentials. The opt-in development uplink uses the existing device ingest contract with TLS server, hostname and time validation. Build with a local ignored credentials header only for a private device test. The packaging tool rejects that header.
+## Provision a device
 
-Heltec uses internal DRAM for TLS. Inspect the free internal heap, largest contiguous block, transport code and heartbeat response before treating an endpoint as reachable. Measure under concurrent Wi-Fi, LoRa and browser load. The PSRAM telemetry fields remain available for API compatibility and report zero on Heltec. A verified server response is required for delivery acceptance. See [validation](VALIDATION.md) for the current field gates.
+1. In the website's admin IoT Devices page, register the installed meter and select the profile used in the local dashboard. Gas also needs the site's gas feature and migration. [Gas provisioning](FLOW_METER.md#provision-a-website-node)
+2. Download the device's `iot_credentials.local.h` and place it unchanged in `firmware/include/`. Build `heltec_v3` for that device. Keep the header and resulting image private. The public package ships without the header and logs locally.
+3. Connect the station to Wi-Fi. Confirm the website receives an authenticated heartbeat and accepts readings for the selected profile.
+
+## Diagnose delivery
+
+TLS validates the server certificate, hostname and time. Check the transport code and the verified heartbeat response before accepting delivery. Measure free internal heap and its largest contiguous block with Wi-Fi, LoRa and the browser active. The PSRAM fields report zero on Heltec. [Field checks](VALIDATION.md)

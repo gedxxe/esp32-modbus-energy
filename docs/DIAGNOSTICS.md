@@ -2,9 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/DIAGNOSTICS.md) · [Overview](../README.md)
 
-The shared discovery controller, named flash registry, immutable checkpoint source IDs and refactored settings codec are described in [Meter discovery](METER_DISCOVERY.md). The scanner remains FC03-only and does not infer a manufacturer from raw values.
-
-Meter-specific Fort examples below remain valid for Fort. For Acrel or Habuer, select the saved model first and use [Meter profiles](METER_PROFILES.md) and the [Habuer reference](HABUER.md) for the applicable map, conversion and diagnostic workflow.
+Start with the installed meter model and saved serial settings. Use the console to compare a known register with the meter display, inspect timeouts, or capture the bytes from a failing request. For a wider read-only survey or a named installation record, use [Meter discovery](METER_DISCOVERY.md). The examples below use Fort registers. [Meter profiles](METER_PROFILES.md) · [Habuer field map](HABUER.md)
 
 Firmware 4.1.0-rc.1 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and the standalone sketch. The diagnostic console therefore tests the installed reading path rather than a separate parser. Its default connection is manual direction on TX47/RX48/DIR4, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
 

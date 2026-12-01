@@ -2,9 +2,9 @@
 
 **English** · [Bahasa Indonesia](id/DESIGN.md)
 
-The shared discovery controller, named flash registry, immutable checkpoint source IDs and refactored settings codec are described in [Meter discovery](METER_DISCOVERY.md). The scanner remains FC03-only and does not infer a manufacturer from raw values.
+The Heltec reads one configured RS485 source. Core 1 owns UART, acquisition and storage, while core 0 serves the dashboard and owns the OLED, buzzer and Wi-Fi and LoRa drivers. The cores exchange snapshots and commands through queues. Power and gas use separate storage and upload records. [Meter profiles](METER_PROFILES.md) · [Flow meter](FLOW_METER.md)
 
-Meter-specific Fort examples below remain valid for Fort. For Acrel or Habuer, select the saved model first and use [Meter profiles](METER_PROFILES.md) and the [Habuer reference](HABUER.md) for their maps, conversion and diagnostic workflow.
+Discovery uses the shared read-only FC03 transport. Its evidence, named flash registry and immutable checkpoint source IDs are described in the operator guide. [Meter discovery](METER_DISCOVERY.md) · [Habuer field reference](HABUER.md)
 
 Version 3.1.0 is organized around a single FC03 transaction path in the local FortMeter library. Main polling, connection discovery and the standalone sketch call the same FortTransport implementation, which delegates wire transactions to ModbusMaster 2.0.1+fort.1. This replaces the v1 software-gap collector rather than retaining it as a second interpretation of the same bytes.
 
@@ -130,7 +130,7 @@ The browser scheduler serializes all API fetches through full response-body rece
 
 FrameAssembler consumes validated event metadata rather than parsing Modbus bytes. It rejects discontinuous sequences, mismatched link/pin context and outcomes without an observed TX-complete event. FlowPlayback owns a constant-size visual queue with one active transaction and the newest pending transaction. Its RAF accumulator caps a single browser frame step at 48 ms, preventing a delayed render from teleporting across the track. Rendering uses the supplied WakeSlider as an inert visual and keeps its smooth presentation timing separate from the device microsecond timestamps. No animation state is sent to acquisition or persistence.
 
-DeviceClock retains its existing UTC/sample-age anchor and memoizes the supplied Counter per clock unit, so unchanged units do not rebuild their numeral strips on each status sample. Native timer accessibility exposes the complete HH:mm:ss value. NavTabs measures button offsets through ResizeObserver and moves one shared selection surface, while the supplied StarBorder provides its border effect. Reduced motion disables replay and decorative canvas, and hidden/failed/restarted event streams discard visual state.
+DeviceClock uses the device UTC and sample-age reference. It memoizes each Counter unit and exposes the complete time to assistive technology. Navigation uses native buttons with the active page marked by `aria-current`. Opening **RS485 activity** starts event polling. Closing it discards browser playback state. Hidden, failed or restarted event streams also clear playback, and reduced motion disables the animation.
 
 
 ## Primary checkpoint pipeline

@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## Unreleased
+
+Overview puts the current readings and their status first. Power mode shows energy, supported current and power or power factor. Gas mode keeps the dial, alarms and hourly chart together. Meter details and RS485 activity open on demand. The dashboard follows the system color scheme and fits the checkpoint table on narrow phones. The English and Indonesian guides now lead with wiring, setup, exports and troubleshooting.
+
 ## 4.1.0-rc.1
 
 Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)

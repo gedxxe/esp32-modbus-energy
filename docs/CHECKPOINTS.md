@@ -4,9 +4,9 @@
 
 ## What the device saves
 
-The primary record is the cumulative imported-energy value at a scheduled checkpoint. It is not the consumption since the previous checkpoint. If 07:00 records 128,400.000 kWh and 07:30 records 128,408.000 kWh, those two readings remain available when a technician visits at 09:20. The optional difference is 8.000 kWh, while the original cumulative values remain unchanged.
+Checkpoints store the cumulative kWh shown by the selected meter profile at specific times. If 07:00 records 128,400.000 kWh and 07:30 records 128,408.000 kWh, the two original readings remain available at 09:20. The optional difference is 8.000 kWh.
 
-The ESP32 stores these records. It does not add memory to the Fort or write registers in the meter. The logger must remain powered, with a valid DS3231 clock and accepted meter readings, when the checkpoint occurs. Router coverage, a connected phone and an open web page are not required for recording.
+The logger must be powered and have a valid time and accepted reading at the checkpoint. It writes the records to Heltec flash. Recording continues with the router, phone and browser disconnected.
 
 ## Daily schedule
 

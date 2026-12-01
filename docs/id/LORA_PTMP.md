@@ -2,7 +2,7 @@
 
 [English](../LORA_PTMP.md) · **Bahasa Indonesia** · [Konfigurasi radio](LORA.md) · [Prompt pengembangan gateway](GATEWAY_PROMPT.md)
 
-Station ini merupakan sisi node dari jaringan PTMP bertopologi bintang. Beberapa ESP32-S3 mengirim ke satu receiver ESP32-C3, dengan SX1262 pada setiap perangkat. Firmware S3 menyediakan node beserta [kontrak biner Energy Station v1](LORA_PROTOCOL.md). Receiver C3 tetap memerlukan firmware gateway yang cocok. Menyamakan frekuensi saja belum menyediakan autentikasi, ACK maupun pengambilan checkpoint.
+Hubungkan beberapa station Heltec ke satu gateway ESP32-C3 dalam topologi bintang. Setiap board memakai SX1262 sendiri. Samakan parameter radio di kedua sisi, lalu atur ID station dan kunci yang cocok agar gateway dapat mengirim ACK terautentikasi. [Kontrak biner Energy Station v1](LORA_PROTOCOL.md)
 
 ![Topologi PTMP dan pekerjaan gateway](../assets/lora-ptmp.svg)
 

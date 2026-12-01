@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](../FLASHING.md) · **Bahasa Indonesia**
 
-Firmware **4.1.0-rc.1** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari board lama sebelum mencabutnya. Lakukan [konfigurasi awal](../../README.id.md#3-menyalakan-pertama-kali) pada Heltec. MAC pabrik menentukan SSID AP dan hostname baru.
+Gunakan build `heltec_v3` atau image rilis yang sesuai untuk **Heltec WiFi LoRa 32 V3.4**. Firmware **4.1.0-rc.1** memakai ESP32-S3FN8 dengan flash QIO 8 MB tanpa PSRAM. Jika mengganti DevKit, ekspor arsip dan catat setelannya sebelum melepas board lama. Layout flash DevKit melebihi kapasitas Heltec. MAC board pengganti menentukan SSID AP dan hostname. [Konfigurasi awal](../../README.id.md#3-menyalakan-pertama-kali)
 
 ## Build dan flash
 

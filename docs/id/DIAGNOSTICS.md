@@ -2,9 +2,7 @@
 
 [English](../DIAGNOSTICS.md) · **Bahasa Indonesia** · [Ringkasan](../../README.id.md)
 
-Controller discovery bersama, registry flash bernama, ID sumber checkpoint serta codec setting yang dipisahkan dijelaskan pada [Pencarian meter](METER_DISCOVERY.md). Scanner tetap hanya memakai FC03 dan tidak menebak produsen dari nilai mentah.
-
-Contoh khusus Fort di bawah tetap berlaku untuk Fort. Untuk Acrel atau Habuer, simpan model terlebih dahulu lalu ikuti [Profil meter](METER_PROFILES.md) serta [referensi Habuer](HABUER.md) untuk peta, konversi dan alur diagnostiknya.
+Mulai dari model terpasang dan setelan serial tersimpan. Gunakan konsol untuk membandingkan register yang diketahui dengan tampilan meter, memeriksa timeout, atau menangkap byte dari request yang gagal. Untuk scan read-only yang lebih luas atau menyimpan nama instalasi, buka [Pencarian meter](METER_DISCOVERY.md). Contoh di bawah memakai register Fort. [Profil meter](METER_PROFILES.md) · [Peta Habuer](HABUER.md)
 
 Firmware 4.1.0-rc.1 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan default manual pada TX47/RX48/DIR4, timeout 2000 ms, settling driver/receiver 100 µs dan jarak request 200 ms.
 

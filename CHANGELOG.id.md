@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## Unreleased
+
+Ringkasan mengutamakan pembacaan dan status terbaru. Mode listrik menampilkan energi, arus jika didukung, serta daya atau faktor daya. Mode gas menempatkan dial, alarm, dan grafik per jam di halaman yang sama. Rincian meter dan aktivitas RS485 dibuka saat diperlukan. Dashboard mengikuti tema perangkat dan menyesuaikan tabel checkpoint untuk HP sempit. Panduan Inggris dan Indonesia kini mengutamakan wiring, pengaturan awal, ekspor, dan pemecahan masalah.
+
 ## 4.1.0-rc.1
 
 Menambah pemilihan Meter listrik atau Flow meter turbin gas yang tersimpan. Mode flow memakai peta CDAB yang diidentifikasi di lapangan melalui transport FC03 bersama, dengan pengaturan serial, gauge langsung, dan alarm yang dapat diatur. Mode ini mencatat volume kumulatif pada pergantian jam RTC, menampilkan konsumsi WIB di dashboard dan OLED, serta mengirim catatan per jam dan pembacaan langsung sesuai permintaan pengguna melalui worker HTTPS. [Panduan flow meter](docs/id/FLOW_METER.md)

@@ -2,7 +2,7 @@
 
 [English](../GATEWAY_PROMPT.md) · **Bahasa Indonesia** · [Setup PTMP](LORA_PTMP.md) · [Kontrak radio](LORA_PROTOCOL.md)
 
-Salin prompt di bawah ke **INPUT chat coding-agent baru yang dibuka pada repository gateway terpisah**. Isinya permintaan pengembangan, bukan perintah Serial Monitor maupun Command input pada web S3. Beri chat tersebut akses baca ke repository station ini atau ZIP source-nya. Repository node tetap menjadi referensi dan tidak ditimpa menjadi build receiver.
+Buka repository gateway yang terpisah dan mulai chat coding-agent baru di sana. Salin prompt di bawah ke **INPUT** chat tersebut. Beri akses baca ke repository station atau ZIP sumber. Simpan firmware penerima di repository gateway.
 
 Kontrak ini mengikuti station Heltec dengan wire version Energy Station v1, tetap cocok dengan 3.4.0. Periksa source sebenarnya dan test vector ketika mengerjakan gateway. Teks firmware `3.4.0` pada fixture HELLO publik lama sengaja dipertahankan dan tidak mengubah versi protokol.
 

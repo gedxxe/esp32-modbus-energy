@@ -4,9 +4,11 @@
 
 ## Select and read the meter
 
-Open **Meter setup → Meter mode**, choose **Gas turbine flow meter**, and save. The dashboard confirms the active mode after the firmware verifies the settings write. Units without a saved mode start in Power meter mode. A version 1 mode record keeps its mode and scale and uses the defaults below for the added settings.
+1. Connect the meter's A and B to the Rev.3 RS485 module. Match the serial settings with the meter's communication menu. [Rev.3 wiring](WIRING.md)
+2. Open **Meter setup → Meter mode** and choose **Gas turbine flow meter**. Enter the ID, baud and poll interval, set the dial range, then save. Check **Active on device** to confirm the verified setting.
+3. Compare the standard flow and total with the meter display. Set the pressure interpretation in the meter menu. For LPG, configure the meter's density and compressibility for LPG.
 
-Attach the meter to the Rev.3 RS485 circuit. The manual direction circuit uses GPIO47 to DI, GPIO48 from RO and GPIO4 to tied DE and /RE. The DS3231 uses GPIO6/7 and the passive buzzer uses GPIO5. Use the meter's A/B terminals and the settings from its communication menu. [Rev.3 wiring](WIRING.md)
+A unit without a saved mode starts in Power meter mode. A version 1 mode record keeps the old mode and scale and initializes the added fields to the defaults below.
 
 | Setting | Default | Accepted values |
 | --- | --- | --- |
@@ -16,7 +18,7 @@ Attach the meter to the Rev.3 RS485 circuit. The manual direction circuit uses G
 | Gauge full scale | 50 Nm³/h | 1 to 10,000,000 Nm³/h |
 | Totalizer rollover | 100,000,000 Nm³ | 1 to 1,000,000,000 Nm³ |
 
-Overview shows standard flow, total standard volume, actual flow, pressure and temperature. Values past the end of the dial remain visible. A failed or stale sample clears the display reading and the needle. Zero is a valid reading. Reduced motion disables the needle animation. Set the pressure interpretation in the meter menu and read the displayed value in kPa. On an LPG supply line, configure the meter's gas parameters, including density and compressibility correction, for LPG. The firmware reads the meter with FC03.
+Overview shows the sample age alongside the standard flow and gauge. It also shows standard total, actual flow, pressure in kPa and temperature. A reading beyond full scale keeps its numeric value. A failed or stale sample clears the value and needle. Zero is shown as a reading. Reduced motion keeps the needle static between updates.
 
 ## Modbus profile
 
@@ -40,7 +42,9 @@ Consumption for an hour is the difference between the total at its start and at 
 
 For a non-default modulus, use the same value in the dashboard and the website's `IOT_GAS_ROLLOVER_NM3` deployment setting so they calculate the same hourly consumption. The website setting applies to the deployment.
 
-Low pressure, high pressure, high standard flow and link loss start disabled. Enable and configure them under **Flow alarms** in **Meter mode**. The threshold alarms use a configurable hysteresis and default to three consecutive samples for activation and clearing. The link alarm activates after its configured timeout without a good sample and clears after the configured number of fresh samples. Its default timeout is ten seconds. Alarm transitions go to the serial log. Active alarms appear on the OLED and dashboard. Hold USER in Flow mode or use the dashboard mute control to silence the buzzer while keeping the visual alarm.
+Enable low pressure, high pressure, high standard flow or link loss in **Meter mode → Flow alarms**. All start disabled. Threshold alarms use adjustable hysteresis and require three consecutive samples by default to activate or clear. Link loss defaults to ten seconds without a good sample. It clears after the configured number of fresh samples.
+
+Active alarms appear on the OLED and dashboard. Transitions also go to the serial log. Hold USER in Flow mode or use the mute control to silence the sound while keeping the visual alarm.
 
 ## HTTPS and mode changes
 

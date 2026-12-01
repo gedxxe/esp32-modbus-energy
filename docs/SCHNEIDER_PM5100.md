@@ -1,6 +1,8 @@
 # Schneider PM5110: D+R active-energy acquisition
 
-[English](SCHNEIDER_PM5100.md) · [Bahasa Indonesia](id/SCHNEIDER_PM5100.md)
+**English** · [Bahasa Indonesia](id/SCHNEIDER_PM5100.md)
+
+Select **Schneider PM5110 (D+R kWh)** for new recordings. It reads active Delivered + Received energy directly in kWh from register 2704. Match the serial settings with the meter menu. The earlier Delivered-only profile remains available when reading archives. [Rev.3 wiring](WIRING.md)
 
 ## Proven on the physical meter (6 November 2026)
 

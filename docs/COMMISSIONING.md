@@ -2,9 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/COMMISSIONING.md)
 
-Meter-specific Fort examples below remain valid for Fort. For Acrel, select the saved model first and use [Meter profiles](METER_PROFILES.md) for its register map, terminals, conversion and diagnostic workflow.
-
-The user reported a successful standalone ModbusMaster read with a manual transceiver and DIR4. Use that known connection as the baseline for firmware 3.0.0, then record integrated readings rather than treating a software test or screenshot as hardware acceptance.
+Start with the actual model and serial settings. For Fort, the standalone ModbusMaster sketch read the meter successfully with a manual transceiver and GPIO4 direction. Use those wiring settings for the installed station and record its own results. [Power meter profiles](METER_PROFILES.md) · [Gas flow setup](FLOW_METER.md)
 
 ## Checkpoint acceptance
 
@@ -16,13 +14,20 @@ After exporting a test day's records, perform a planned power-cycle test and ver
 
 Boot the Heltec without a serial monitor, join its AP and confirm the firmware and target in the dashboard footer. Test the onboard OLED, USER button and passive buzzer. A failed archive mount requires the physical procedure in [storage recovery](POWER_LOSS.md).
 
-With A/B disconnected, run a bounded diagnostic and retain its output. Any RX in this condition is local circuitry activity, not a Fort response. A temporary UART-only loopback, with module TTL leads removed and GPIO17 joined to GPIO18, should produce an exact TX echo that the validator rejects as energy. Remove the jumper and restore the manual module before the meter test.
+With A/B disconnected, run a bounded diagnostic and retain its output. RX with the meter disconnected is local activity. For a UART-only loopback on Rev.3, remove the module TTL leads and temporarily join TX GPIO47 to RX GPIO48. The expected result is an exact TX echo, which the validator rejects. Remove the jumper and reconnect the module before testing the meter.
 
 ## Fort connection and scaling
 
-Connect TX47→DI, RX48←RO and DIR4→DE+/RE, with A→58 and B→59, then match CONi ID/baud/parity. In web Command input, run `status` and `intermediate` separately, choosing Run command after each. Save raw TX/RX and the 0x00 result for the manual 0x0058 request. Use `reg 0042 2`, `reg 006A 2` and `reg 0080 1` to compare voltage, power and frequency with the correct meter pages.
+Follow [Rev.3 wiring](WIRING.md), then match ID, baud and parity with CONi. Use the web **Command input + Run command** for each command in the table. Keep the resulting **OUTPUT**, including raw TX/RX and the 0x00 result from the 0x0058 probe. Copy that output to the support chat if needed.
 
-Compare `reg 0082 2` with the secondary import counter and inspect the PT numerator/denominator and CT values before accepting the primary calculation. The `primary` command prints float-order candidates for a separate comparison. Do not choose an order merely because the value is finite. A CRC-valid exception is protocol contact and does not pass data/scaling acceptance.
+| Command | What to compare |
+| --- | --- |
+| `status`, then `intermediate` | Saved format, direction, and the intermediate probe output |
+| `reg 0042 2`, `reg 006A 2`, `reg 0080 1` | Voltage, power, and frequency on the corresponding display pages |
+| `reg 0082 2` | Secondary import counter, with PT numerator, PT denominator and CT checked separately |
+| `primary` | Candidate float orders against the physical reading |
+
+A CRC-valid exception confirms protocol contact. Data and scaling acceptance require a valid register response and comparison with the meter.
 
 ## Scan checks
 
@@ -38,4 +43,4 @@ Retain firmware version/commit, physical module and wiring mode, meter menu valu
 
 From the web Wi-Fi panel, verify AP-only, client and combined modes with a known 2.4 GHz network. Record the DHCP address, the 15-second client-mode AP grace and fallback when the router is removed. Check password retention, a rejected invalid credential, recovery after reboot and a router subnet that overlaps 192.168.4.0/24. Confirm UART polling continues during reconnect attempts, then return to the intended deployment mode.
 
-Set the OLED screensaver to ten seconds from the web, wait for the face sequence and wake with each physical button. Hold a wake button beyond 900 ms and confirm that it still performs no mute/navigation/save action, then release and press again for ordinary control. Verify the master 180° orientation, timeout persistence after reboot, disabled playback and acquisition/HTTP responsiveness during a full animation loop. Exercise OLED mode, SSID/password and AP-IP tools before retaining the intended deployment settings.
+Set the OLED screensaver to ten seconds and wait for the animation. Hold USER beyond 900 ms to wake it and verify that mute and navigation stay unchanged. Release USER and press again to check normal control. Check orientation, timeout persistence after reboot and disabled playback. Check dashboard access and acquisition during a full animation loop.

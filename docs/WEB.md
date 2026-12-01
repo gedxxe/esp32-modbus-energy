@@ -2,61 +2,59 @@
 
 **English** · [Bahasa Indonesia](id/WEB.md)
 
-For Wi-Fi changes, the scan list is optional: enter the exact network SSID in the **manual/hidden SSID** field if the scan omits it. Selecting the currently saved Enterprise SSID again retains the existing login and CA selection; selecting a different SSID clears login reuse and requires its own credentials. Set the correct Personal/Open/PEAP security mode explicitly, then save. A successful save is not proof of association or DHCP. Use the **Connection result** panel for confirmation. For Enterprise credential changes, open the dashboard through the recovery AP first.
+Connect to the station's AP for first setup. For a station already on Wi-Fi, use the client IP on its OLED **WI-FI / LORA** page. Select **EN** or **ID** in the header. [First startup](../README.md#3-first-startup-and-meter-scan)
 
-The shared discovery controller, named flash registry, immutable checkpoint source IDs and refactored settings codec are described in [Meter discovery](METER_DISCOVERY.md). The scanner remains FC03-only and does not infer a manufacturer from raw values.
+| Page | What to use it for |
+| --- | --- |
+| **Overview** | Read live values and history. Power mode shows cumulative energy, supported current and power or power factor. Gas mode shows the dial, totalizer, pressure, temperature and hourly consumption. |
+| **Meter setup** | Set the meter mode and serial link, scan a known address, or open diagnostics and raw trace. |
+| **Device & records** | Check the clock, Wi-Fi, OLED, LoRa and device health, or download available archives. |
 
-Meter-specific Fort examples below remain valid for Fort. For Acrel or Habuer, select the saved model first and use [Meter profiles](METER_PROFILES.md) and the [Habuer reference](HABUER.md) for the applicable map, conversion and diagnostic workflow.
-
-Firmware serves the complete application from the ESP32, including measurement, connection discovery, the shared ModbusMaster diagnostic console, raw traffic, process metrics and Wi-Fi settings. The standalone INO remains an optional USB-only diagnostic tool. It is not required to unlock features in the installed firmware, and changing Wi-Fi mode does not change meter settings or replace the firmware.
+**Connected** in the header means the browser can reach the Heltec. The reading card has its own state. **Live** indicates a current reading. **Stale** marks an old or unconfirmed update. **Offline** indicates the meter is unavailable. **Alarm** marks an active gas alarm. A dash indicates an unavailable value. Open **Meter details** for register values and **RS485 activity** for the observed request and reply.
 
 ## Retrieve scheduled meter readings
 
-Overview begins with live energy and **Scheduled kWh checkpoints**. The five morning checkpoints are 06:00, 06:30, 07:00, 07:30 and 08:00 WIB, while the five evening checkpoints are 17:00, 17:30, 18:00, 18:30 and 19:00 WIB. A recorded cumulative value stays available when the technician arrives later, independently of router coverage or an open browser. Check the displayed date, choose the shift, then download the checkpoint CSV. Previous checkpoint days selects an older available record. Show differences is optional and does not replace the original readings. [CHECKPOINTS](CHECKPOINTS.md) covers timing, storage recovery, retention and exact field meanings.
+In **Scheduled kWh checkpoints**, check the WIB date, choose the shift and download the CSV. Open **Previous checkpoint days** for older records. Show differences adds a column for comparable adjacent readings. The morning schedule runs every half hour from 06:00 through 08:00. The evening schedule runs from 17:00 through 19:00. [Capture rules and storage](CHECKPOINTS.md)
+
+In gas mode, select **24 hours** or **48 hours** under **Hourly consumption**. A zero bar is a valid zero. A gap means the required totalizers could not be paired. [Gas hourly records](FLOW_METER.md#hourly-records-and-alarms)
 
 ## Reach the application
 
-On a fresh installation, connect the phone to **Midea Engineering-XXXXXXXXXXXX** using **betahdijre12345** and open **http://192.168.4.1**. The AP password is the compile-time setting in [board.h](../firmware/include/board.h). English is selected initially, with Indonesian available from the language selector. Once joined as a client, open the IP assigned by the router instead. The OLED network page and the Wi-Fi panel show the current addresses.
+In **Device & records → Wi-Fi connection**, choose a mode and select a 2.4 GHz network or enter its exact SSID in the manual field. For a Personal network, enter 8–63 printable ASCII characters or a 64-digit hexadecimal WPA key. A blank password reuses the saved key for the same SSID. Select the open-network option explicitly when needed. Check **Connection result** after saving.
 
-Open **Device & records → Wi-Fi connection** to select a mode, choose an SSID from the automatic 2.4 GHz scan and enter its password, then choose **Save Wi-Fi settings**. The ESP32 uses DHCP for client addressing. A password must be 8–63 printable ASCII characters or a 64-digit hexadecimal WPA key. For an intentionally open network, select the explicit checkbox. Leaving the field blank retains a saved password only when the SSID is unchanged, and the saved password is never returned to the browser or put into browser storage. For WPA2-Enterprise, select the explicit PEAP / EAP-MSCHAPv2 profile and follow [certificate provisioning](ENTERPRISE_WIFI.md). The main form uses username and password with the built-in public CA bundle. Advanced settings accept a private CA only when needed, an optional server DNS name and a separate outer identity. SSIDs come from the scan without a company-name restriction. If this page was opened through the client IP, the form shows the recovery AP name and link beside Save rather than leaving the button silently disabled.
-
-| Mode | What remains reachable |
+| Mode | Where to open the dashboard |
 | --- | --- |
-| Access point only | Direct access through the Midea hotspot, with client credentials retained for a later mode change |
-| Client with AP recovery | AP during connection attempts, then client IP after a successful DHCP connection and a 15-second AP grace period |
-| Access point + client | Both interfaces, serving the same application and API |
+| Access point only | On the station's AP. Saved client credentials are retained. |
+| Client with AP recovery | On the AP during connection, then at the DHCP address after a 15-second AP grace period. |
+| Access point + client | On either interface. The AP follows the router's channel. |
 
-Saving first goes through the core 1 command queue and CRC-protected NVS record. A failed save leaves the active connection intact. After a successful save, core 0 waits eight seconds before applying it, giving the browser time to receive the execution result. The client attempt never blocks the acquisition task. AP recovery remains available while disconnected, attempts repeat every 30 seconds, and a lost client link brings the AP back. The firmware does not format storage, erase intervals or reboot as part of this transition.
+A successful settings save is followed by an eight-second delay before applying the new mode. A failed save keeps the previous connection. An unsuccessful or lost client link restores the AP and retries every 30 seconds. The interface serves local HTTP with the existing per-boot mutation token. Use a LAN where clients are allowed to reach one another.
 
 ![Wi-Fi modes and recovery](assets/network-modes.svg)
 
-The AP and client share one radio, so the AP follows the router's channel in combined mode. If the LAN overlaps the AP subnet, the firmware chooses a non-overlapping AP address from the saved custom AP address first, then 192.168.4.1, 192.168.5.1, 10.42.0.1 and 172.23.42.1. Read the current address rather than assuming 192.168.4.1 after a network transition. A phone on the router must be allowed to reach other LAN clients. The same local HTTP interface becomes reachable on that LAN, with the existing per-boot mutation token and no separate account/TLS layer.
+## Wi-Fi Enterprise
+
+Select Enterprise for a PEAP network and use the station AP to add or change credentials. Follow the [Wi-Fi Enterprise setup](ENTERPRISE_WIFI.md) for server trust, authentication and DHCP.
 
 ## Network selection, custom IP and OLED
 
-The SSID picker starts a scan automatically when its cache is missing or older than 30 seconds. Scan again refreshes it explicitly. Firmware runs the radio scan asynchronously on core 0, retains up to 16 visible entries with signal/security information, releases the driver results and leaves Modbus acquisition on core 1. Open, supported Personal and WPA2-Enterprise entries can be selected. WEP and other unsupported modes stay disabled. The advertised security label does not identify the EAP method. Hidden SSIDs are not listed by this visible-network picker.
+**Scan again** refreshes the network list. The automatic scan runs if the cache is empty or older than 30 seconds and retains up to 16 visible networks. Use manual entry for a hidden SSID. The scan label describes advertised security. Use the security mode supplied by IT.
 
-The AP address field accepts a private IPv4 host and keeps the subnet fixed at /24. Save first persists the preferred address, then applies it after the eight-second transition. Rejoin the hotspot to renew DHCP and open the new IP. LAN overlap recovery may select a different runtime subnet, so the configured address and the actual AP address are shown separately. V1 Wi-Fi records remain readable with 192.168.4.1 as their default preference, and the next save writes the new record format.
+The custom AP address takes a private IPv4 host address with a /24 subnet. Rejoin the AP after changing it. If the router subnet overlaps, firmware tries another address from the recovery list. The panel distinguishes the preferred and active AP addresses. Read the active IP on the [OLED network page](OLED.md) if the old address stops responding.
 
-The onboard OLED shows the current AP and station addresses and LoRa state. Change Wi-Fi and LoRa settings from Device & records. See [OLED controls](OLED.md).
+## Clock
 
-## Clock presentation
+Verify the displayed WIB time before relying on scheduled captures. The browser displays time from the station's UTC reference and refreshes that reference every five minutes or after a clock revision or reconnect. **Sync RTC from this browser** is an explicit action. Use a browser with correct time and avoid the capture window. [Checkpoint timing](CHECKPOINTS.md)
 
-The old clock label advanced only when the 2.5-second status request returned. It did not repeatedly set the RTC from the phone. The display now advances from a device UTC reference using monotonic browser time, refreshing that reference every five minutes or immediately after a clock revision, reconnect or RTC recovery. Status/measurement polling keeps its existing cadence, and the Set RTC from phone control remains an explicit operation. A brief lost status request does not reset the clock, but the display becomes unavailable after 15 seconds without a valid connection update.
+## Buzzer
 
-The OLED similarly extrapolates its displayed seconds from the last validated RTC sample. These are presentation calculations, with all interval boundaries still taken from the acquisition owner's verified RTC reads. Neither display writes time automatically or substitutes its animated clock for the tracker clock.
+Use **Mute alarm** in **Device & records** to silence the sound. Alarm states remain visible in the dashboard and OLED. The [OLED guide](OLED.md) explains the USER button shortcut.
 
 ## Follow the meter pipeline
 
-Start in **Overview** to check current, voltage, frequency, the secondary counter and primary imported energy. Primary energy requires validated CT/PT applied once, whereas a valid secondary counter remains visible if ratio validation is pending. The sample age and recording quality identify stale or interrupted intervals, and the live communication view follows observed UART events rather than producing decorative traffic during silence.
-
-In **Meter setup**, match CONi ID/baud/parity and Manual direction for the installed GPIO4 circuit. Scan a known ID with the saved format before expanding the range. The initial probe is FC03 at 0x0058 with two words, and a candidate must reply twice with valid data or a CRC-verified exception. Apply result saves the reader connection only. An exception establishes protocol contact but does not validate the energy register or scale.
-
-Open **Diagnostic console** when a connection needs investigation. Session settings show the UART owner's actual configuration, while Observed UART results separates valid data, exceptions, CRC, incomplete input, echoes, timeouts and local failures. Read-only `status`, `report` and `help` inspection does not pause production. A raw read, trial-setting change or active test enters maintenance and interrupts the current interval, keeping trial values outside recording.
-
-Use **Read a register directly** to enter a hexadecimal PDU address and one/two/three words, then choose **Read raw words**. Use **Adjust a trial setting** to select ID, format, direction, timing, probe, profile or scan-list parameters and apply one change at a time. The next read uses those settings and the console output records rejection of invalid arguments. **Primary float** prepares the `primary` command, which prints ABCD/CDAB candidates after **Run command** without choosing one automatically.
-
-For any other supported command, type one line into **Command input** and choose **Run command**. **Stop test** remains available while a test is waiting, while **Resume measurement** cancels work and restores production pins, direction and saved serial settings. Download output to retain raw frames, decoded words and evidence before leaving the panel. [DIAGNOSTICS](DIAGNOSTICS.md) explains the detailed commands and the eight recipes, including the distinction between UART observations and physical connection claims.
+1. In **Meter setup**, match the model, address and serial format on the meter. Use **Manual direction** with the Rev.3 GPIO4 circuit. A narrow scan of the known ID is the quickest connection check. A Fort probe uses FC03 at `0x0058`, two words. A data or exception frame must repeat with valid CRC before the scan offers a candidate. Energy acceptance is checked separately by the selected profile. [Power profiles](METER_PROFILES.md) · [Discovery](METER_DISCOVERY.md)
+2. Open **Diagnostic console** to see the actual UART settings, responses and errors. For a direct read, enter the hexadecimal PDU address and one to three words in **Read a register directly**, then select **Read raw words**. The **Primary float** preset prepares `primary` in the web **Command input**. Select **Run command** to compare ABCD and CDAB.
+3. Use the web **Command input + Run command** for supported commands such as `status`, `report` and `help`. These inspections leave recording active. A raw read or change to trial settings enters maintenance and breaks interval continuity. **Stop test** interrupts the test. **Resume measurement** restores saved production settings and pins. Download the output before leaving and copy the resulting **OUTPUT** to the support chat if needed. [Command reference and field recipes](DIAGNOSTICS.md)
 
 ## Integration map
 
@@ -80,46 +78,32 @@ For any other supported command, type one line into **Command input** and choose
 | Completed records and CSV | `/api/history`, `/api/export` | Bounded filesystem access with existing recovery rules |
 | Headless LittleFS mount probe | `/api/storage/retry` POST | Flash-resident `/storage-recovery` page queues a non-destructive mount test on core 1; no HTTP formatting; normal reboot required on success |
 
-All these routes are registered by the production firmware. Ordinary controls use an execution ID rather than treating HTTP 202 as completion, and incompatible operations are checked again at the UART owner's transaction boundary. Wi-Fi changes are rejected during a scanner or maintenance session, while Stop/Resume has its own priority mailbox. The browser stops polling detailed logs, trace and process panels when they close, and malformed data cannot become accepted measurements.
+HTTP 202 means the command was queued. Wait for the matching execution result to confirm the save. UART ownership checks still apply at execution. Stop/Resume use a priority mailbox. Closing a detail panel stops its polling. The browser shares one API socket through complete body reception with an eight-second active deadline.
 
 ## Verify the integrated installation
 
-After uploading, check the footer version, perform the manual 0x0058 read from the web console and compare the displayed register values with the meter. Exercise Stop during a timeout, Resume back to production, a narrow scan, trace download, process metrics, CSV and a Wi-Fi mode change. For client mode, also disconnect the router deliberately and confirm that the AP returns without interrupting acquisition. These physical checks complement the compiled/native/browser checks recorded in [VALIDATION](VALIDATION.md), which use simulated APIs for browser tests.
-
-The communication endpoint now sends at most eight events per page, with a backlog marker for catch-up. Browser polling targets 500 ms and retries failed requests after 1.2 seconds, retaining timestamped history and distinguishing timeout, invalid payload and endpoint failures. A failed HTTP event request does not establish whether a Modbus slave is present.
-
-OLED screensaver controls in Device & records select a 10–3600-second idle delay or disable playback. The default is 60 seconds. Any first physical button press wakes the dashboard without executing its ordinary action. See [OLED](OLED.md) for playback and wake details.
+Check the firmware in the footer. Compare the accepted reading with the physical meter, exercise Stop/Resume during a timeout, then verify exports and the desired Wi-Fi mode. For client mode, test AP recovery after the router drops. Record field results alongside the separate software evidence. [Verification record](VALIDATION.md)
 
 ### Scan progress and recovery
 
-A requested scan first enables the station interface and waits 300 ms before asking the driver to scan. If a client association is still pending, firmware pauses that association until discovery ends. An established client link is retained. The scanner allows three start/failure attempts, 750 ms between retries, 12 seconds for an accepted radio scan and 20 seconds for the whole operation. The radio spends 100–200 ms per scanned channel and returns to its home channel for 50 ms between channels. Acquisition remains on core 1 throughout.
+The driver scan preserves an established client link. The scanner allows three start/failure attempts with 750 ms between retries, a 12-second radio deadline and a 20-second overall deadline. It spends 100–200 ms per channel and returns to the home channel for 50 ms. Acquisition stays on core 1. The scan starts after a 300 ms wait for the station interface and holds a pending association until it finishes.
 
-The implementation initializes every field of `wifi_scan_config_t`, including the home-channel dwell, and uses the Arduino scan-done callback only after Arduino has collected its result list. This avoids the pinned Arduino wrapper's dwell × 20 timeout, which was only four seconds at a 200 ms dwell. The scan status includes a generation number, attempt count, failure reason and raw driver code. `radio_start` means the driver refused to begin, `radio_failed` means completion reported failure, `radio_timeout` means the deadline expired and `radio_enable` means STA could not be enabled. A completed scan with no SSIDs is a separate empty result.
+| Result | Meaning |
+| --- | --- |
+| `radio_start` | Driver rejected the start. |
+| `radio_failed` | Driver reported failure on completion. |
+| `radio_timeout` | Radio deadline expired. |
+| `radio_enable` | Station interface could not start. |
 
-An HTTP failure does not discard the selected network or start another radio scan. The page retries GET status for the current generation, while retaining the last network list. After an upload, reconnect to the ESP32's current IP and reload the page, then select Client or AP + client in Device & records. If scanning still fails, copy the visible scan reason and driver code from that web panel into the support chat. Alternatively, open **Arduino IDE Serial Monitor at 115200 baud** and copy the resulting **OUTPUT** line beginning `[WiFi scan]` into the support chat. That line is output to read, not a command to type.
+A completed scan can also have an empty network list. If HTTP drops, the browser retries the current scan generation and keeps the last list. Copy the scan reason and driver code to the support chat. From **Arduino IDE Serial Monitor at 115200 baud**, copy the resulting **OUTPUT** line that begins `[WiFi scan]`.
 
 ### Reading the communication diagram
 
-The MCU symbol represents UART1, the opposing driver symbols represent the transceiver and the display symbol represents the Fort meter. The blue lane carries the request toward the meter and the green lane carries observed RX toward the ESP32. Amber RX identifies a frame that did not pass normal validation. The pin labels include the direction pin carried by each recorded event, including trial diagnostic pins.
+Open **RS485 activity** to see UART1, the transceiver, and the meter. TX moves toward the meter. An observed RX frame travels back, with amber marking a failed validation. A timeout shows the request alone. The DE and /RE labels show last observed software direction. The event ring carries actual device timestamps and retains 32 events.
 
-Four milestones retain the latest transaction's queued TX, drained UART, first observed RX byte and outcome. Times are measured from queued TX using device timestamps, with unsigned subtraction across the microsecond counter rollover. The DE and /RE values show the last recorded software direction state, and become unknown when the event endpoint is unavailable. They are not electrical feedback measurements. A timeout keeps RX empty and leaves the missing RX milestone unfilled.
+The browser reads up to eight events per page every 500 ms, with faster backlog catch-up and a 1.2-second retry after a failed request. A failure to retrieve events concerns the browser-to-device link. Use an actual raw capture to diagnose the bus.
 
-The animated lanes use the supplied React Bits WakeSlider as a non-interactive visual. Each observed complete transaction travels outward for 1100 ms with quintic easing, so it accelerates gradually and slows to a stop at the endpoint. The packet and its wake then fade together for 360 ms without changing position. After a 140 ms pause, captured RX bytes follow the same movement and fade in the opposite direction, followed by a 160 ms rest. A complete request/response replay therefore takes about 3.2 seconds. The resting track remains visible as the active wave fades, and the badge is removed only after its opacity reaches zero. A timeout therefore plays an outbound request with no returning frame. These durations make the replay readable and are separate from the unscaled transaction timings below. No electrical travel time is inferred from the animation.
-
-Only one replay and the newest pending transaction are retained. A burst replaces the pending visual rather than building a long queue, while recent raw events remain in the 32-entry log. Frame grouping requires a continuous sequence with matching ID, baud, parity, register, word count, pins and diagnostic context. Old initial history, reboot history, sequence gaps and orphan responses cannot create a new replay. A hidden page, unavailable endpoint or reduced-motion preference clears playback.
-
-The track rests as fixed-width 2 px dots, while movement raises a sound-wave envelope up to 36 px high. The wake broadens around its moving crest and settles back toward the dotted baseline as travel slows. A ResizeObserver adjusts each lane between 64 and 256 points, so dots stay small on wide screens and remain separated on phones. The primary kWh readout uses the supplied Counter with three decimal places, locale-aware separators and a 650 ms roll on accepted changes. The initial reading appears directly, missing energy remains unavailable, and reduced motion presents the current value without rolling. These are browser presentation effects and do not add samples or change the cumulative energy calculation.
-
-
-The clock uses the supplied Counter component for its hour/minute/second pairs, with a 300 ms roll, no intro spin, no bounce and no blur. Its source remains the device UTC/RTC reference and five-minute presentation re-anchor. The browser does not add NTP or repeatedly write the RTC. An accessible timer label exposes the complete time while the repeated visual numerals remain hidden from assistive reading.
-
-Navigation uses the supplied StarBorder component around native buttons and an independent selection background that slides to the active page in about 320 ms. The old blue underline and the SVG transport taps are removed. Reduced motion disables packet replay and rolling digits, and renders static native navigation without the decorative canvas. The telemetry WakeSlider is inert and hidden from assistive control discovery, so it cannot be mistaken for a configurable meter value.
-
-
-
-API fetches still share one socket slot through complete body reception with an eight-second active deadline. Queued waiting does not consume that deadline, and priority Stop/Resume can cancel an in-flight telemetry GET. Animation executes in the browser. The ESP32 serves the compiled offline bundle and does not execute React, Motion or canvas rendering.
-
-
+The replay slows an observed exchange to about 3.2 seconds and finishes before taking the newest pending transaction. Actual timestamp differences are shown below the replay. Initial history, sequence gaps and orphan replies cannot start a replay. Reduced motion disables replay and rolling numerals.
 
 ## Discovery and named-device API
 

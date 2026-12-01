@@ -1,33 +1,56 @@
 # Midea Energy Station
 
-[Bahasa Inggris](README.md) · **Bahasa Indonesia**
+[English](README.md) · **Bahasa Indonesia**
 
 ![Firmware 4.1.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
-Energy Station berjalan di **Heltec WiFi LoRa 32 V3.4**. Pilih meter listrik RS485 untuk sepuluh checkpoint kWh per hari, atau Flow meter turbin gas untuk debit langsung, alarm, dan catatan totalizer per jam. Dashboard Wi-Fi lokal dipakai untuk konfigurasi, diagnosis, dan ekspor. SX1262 bawaan dapat mengirim pembacaan listrik ke gateway Energy Station v1 dengan frekuensi awal 915,000 MHz. Pencatatan tetap berjalan tanpa jaringan.
+Heltec WiFi LoRa 32 V3.4 membaca satu meter RS485 melalui Modbus RTU. Mode listrik mencatat sepuluh angka kWh kumulatif setiap hari. Mode gas menampilkan debit, tekanan, dan suhu, mengaktifkan alarm yang dipilih, serta mencatat angka totalizer setiap pergantian jam. Pencatatan lokal tetap berjalan saat router atau browser terputus.
 
-## 1. Sambungan hardware
+## 1. Sambungkan perangkat
 
-Ikuti [tabel pin dan pad Rev.3](docs/id/WIRING.md) dan [diagram sambungan](docs/assets/wiring-overview.svg). Hubungkan DI RS485 ke GPIO47, RO ke GPIO48, dan DE serta /RE yang disatukan ke GPIO4. Pasang DS3231 ke GPIO6 SDA dan GPIO7 SCL. GPIO5 menggerakkan input I/O modul buzzer pasif tiga pin. Modul eksternal memakai 3V3 dan GND bersama. OLED dan radio sudah terpasang di Heltec.
+| Modul | Sambungan Rev.3 |
+| --- | --- |
+| Modul RS485 3,3 V | GPIO47 → DI, GPIO48 ← RO, GPIO4 → DE dan /RE yang disatukan |
+| DS3231 | GPIO6 → SDA, GPIO7 → SCL |
+| Modul buzzer pasif | GPIO5 → I/O |
+| Modul eksternal | 3V3 dan GND bersama |
+| Meter Fort | RS485 A → 58/A, B → 59/B |
 
-## 2. Build dan upload
+Lihat [panduan wiring](docs/id/WIRING.md) untuk posisi pad, batas catu daya, dan ketentuan RS485. Periksa [profil meter listrik](docs/id/METER_PROFILES.md) atau [panduan flow meter](docs/id/FLOW_METER.md) untuk terminal meter lain.
 
-Ikuti [panduan flashing Heltec](docs/id/FLASHING.md) untuk layout flash 8 MB dan offset masing-masing image. Environment PlatformIO yang dipakai adalah `heltec_v3`. Build dipin ke pioarduino 55.03.311, Core 6.1.19, Arduino ESP32 3.3.11, dan ESP-IDF 5.5.5.
+## 2. Flash Heltec
+
+Gunakan environment PlatformIO `heltec_v3` atau image rilis yang sesuai untuk Heltec 8 MB. [Panduan flashing](docs/id/FLASHING.md) memuat perintah, offset, dan langkah pencadangan. Lepaskan tombol USER saat reset normal.
 
 ## 3. Menyalakan pertama kali
 
-1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX** dengan password **betahdijre12345**, lalu buka **http://192.168.4.1**. Akhiran SSID berasal dari Device ID board. Footer dashboard menampilkan versi perangkat lunak dan target Heltec.
-2. Untuk listrik, pilih **Meter listrik** di **Koneksi meter → Mode meter**, lalu pilih [profil listrik](docs/id/METER_PROFILES.md), cocokkan alamat Modbus dan format serial, pilih arah manual, lalu simpan. Perekaman pada unit baru membutuhkan penyimpanan eksplisit. Balasan FC03 menunjukkan komunikasi. Binding perangkat dan pembacaan energi tetap diverifikasi tersendiri.
-3. Atur DS3231 secara eksplisit dari **Perangkat & arsip** dan periksa jam WIB. Untuk partisi arsip yang dipastikan kosong, ikuti [prosedur inisialisasi fisik](docs/id/POWER_LOSS.md). Ekspor data yang masih dapat dipulihkan sebelum perawatan.
-4. Atur **Wi-Fi** dan **LoRa uplink** secara terpisah dari **Perangkat & arsip**. Tekan singkat tombol USER untuk berpindah halaman OLED. Halaman **WI-FI / LORA** menampilkan IP station, IP AP, dan status radio.
+1. Sambungkan HP ke **Midea Engineering-XXXXXXXXXXXX** dengan kata sandi **betahdijre12345**, lalu buka **http://192.168.4.1**. Akhiran SSID adalah ID perangkat dari pabrik. Pilih **EN / ID** di bagian atas dashboard untuk mengganti bahasa.
+2. Buka **Koneksi meter → Mode meter**, pilih jenis meter, lalu simpan. Untuk **Meter listrik**, pilih model yang terpasang, isi alamat dan format serial dari menu meter, pilih **Arah manual** untuk Rev.3, lalu simpan koneksinya. Unit baru memerlukan penyimpanan ini sebelum mulai membaca. ACR dan APM juga perlu ikatan ke perangkat tersimpan yang sudah diverifikasi. [Profil meter](docs/id/METER_PROFILES.md) · [Pencarian dan pengikatan perangkat](docs/id/METER_DISCOVERY.md)
+3. Untuk **Flow meter turbin gas**, isi ID, baud, dan interval polling. Simpan, lalu bandingkan debit serta total di dashboard dengan tampilan meter. Atur skala dial dan aktifkan alarm sesuai kebutuhan instalasi. [Pengaturan flow meter](docs/id/FLOW_METER.md#pilih-dan-baca-meter)
+4. Periksa waktu dan status penyimpanan sebelum mengandalkan pencatatan terjadwal. Ikuti [prosedur penyimpanan](docs/id/POWER_LOSS.md) jika arsip tidak dapat dimuat. Format memerlukan konfirmasi fisik dan menghapus arsip.
 
-Pilih Meter listrik atau Flow meter turbin gas dari **Koneksi meter → Mode meter**. Panduan ini mencakup gauge, alarm, riwayat per jam, pengiriman HTTPS, dan peta register. [Panduan flow meter](docs/id/FLOW_METER.md)
+## Penggunaan harian
 
-## Operasi dan perawatan
+| Keperluan | Buka |
+| --- | --- |
+| Melihat pembacaan dan umur sampel | **Ringkasan**. Pada mode listrik, **Rincian meter** menampilkan register dan rasio. |
+| Mengunduh kWh kumulatif | **Checkpoint kWh terjadwal**. Periksa tanggal, pilih shift, lalu unduh CSV. Buka bagian riwayat untuk hari sebelumnya. |
+| Memeriksa konsumsi gas | **Konsumsi per jam**. Pilih 24 atau 48 jam. Jam kosong berarti pasangan pembacaan yang dibutuhkan tidak tersedia. |
+| Memeriksa komunikasi RS485 | Buka **Aktivitas RS485**. Untuk pembacaan mentah, scan, atau pemilihan perangkat tersimpan, buka **Koneksi meter**. |
+| Mencari IP yang aktif | Buka **Perangkat & arsip → Koneksi Wi-Fi**, atau tekan USER hingga halaman **WI-FI / LORA** tampil di OLED. |
 
-- [Dashboard dan API](docs/id/WEB.md) · [Wi-Fi Enterprise](docs/id/ENTERPRISE_WIFI.md) · [LoRa bawaan](docs/id/LORA.md) · [Protokol gateway](docs/id/LORA_PROTOCOL.md)
-- [Pencatatan checkpoint](docs/id/CHECKPOINTS.md) · [Pemulihan listrik dan penyimpanan](docs/id/POWER_LOSS.md) · [OLED dan USER](docs/id/OLED.md)
-- [Pencarian meter](docs/id/METER_DISCOVERY.md) · [Diagnostik](docs/id/DIAGNOSTICS.md) · [Sketch mandiri](examples/FortSerialDebug/README.id.md)
-- [Arsitektur](docs/id/DESIGN.md) · [Rilis dan migrasi](CHANGELOG.id.md) · [Verifikasi dan uji lapangan](docs/id/VALIDATION.md)
+Image publik mencatat data secara lokal. Pengiriman ke situs memakai `iot_credentials.local.h` privat untuk perangkat dan profil meter yang terdaftar. Simpan header unduhan tanpa perubahan di `firmware/include/`, lalu build image perangkat secara privat. [Pengaturan HTTPS](docs/id/IOT_HTTPS.md) · [Pendaftaran node gas](docs/id/FLOW_METER.md#daftarkan-node-ke-situs)
+
+## Pemecahan masalah
+
+- Jika dashboard tidak terbuka, lihat alamat aktif pada OLED. Jika dashboard terbuka tetapi meter terputus, periksa A/B, alamat meter, baud, dan parity. Simpan koneksi sebelum memperluas scan. [Dashboard](docs/id/WEB.md) · [Diagnostik](docs/id/DIAGNOSTICS.md)
+- Jika checkpoint atau data per jam kosong, periksa jam perangkat, penyimpanan, dan apakah pengukuran sedang dijeda saat jadwal. [Checkpoint kWh](docs/id/CHECKPOINTS.md) · [Catatan gas per jam](docs/id/FLOW_METER.md#catatan-per-jam-dan-alarm)
+- Ikuti panduan Enterprise atau LoRa saat commissioning jaringan, lalu catat hasil koneksi yang terlihat. [Wi-Fi Enterprise](docs/id/ENTERPRISE_WIFI.md) · [LoRa](docs/id/LORA.md) · [Verifikasi dan uji lapangan](docs/id/VALIDATION.md)
+
+## Referensi build
+
+Versi build yang dipatok adalah pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11, dan ESP-IDF 5.5.5. Pustaka yang digunakan adalah ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, dan RadioLib 7.8.1.
+
+[Arsitektur](docs/id/DESIGN.md) · [OLED dan USER](docs/id/OLED.md) · [Protokol gateway](docs/id/LORA_PROTOCOL.md) · [Diagnostik mandiri](examples/FortSerialDebug/README.id.md) · [Riwayat rilis](CHANGELOG.id.md)
 
 Kode asli proyek memakai GPL-3.0-only. Lihat [LICENSE](LICENSE) dan [pemberitahuan pihak ketiga](NOTICE).

@@ -1,6 +1,6 @@
 # ADL400 correction based on the owner's field scan
 
-The 3.5.0 reading path follows the supplied independent diagnostic requests: contact and energy use FC03 `0x0000/2`, PT uses `0x008D/1`, and CT uses `0x008E/1`. Optional current at `0x0064` is no longer a prerequisite for energy. UInt32 ABCD /100 and PT × CT once are unchanged. The field installation still requires slave 220, 9600 and 8N1 to be saved in Meter setup.
+The Heltec reading path follows the supplied independent diagnostic requests: contact and energy use FC03 `0x0000/2`, PT uses `0x008D/1`, and CT uses `0x008E/1`. Optional current at `0x0064` is no longer a prerequisite for energy. UInt32 ABCD /100 and PT × CT once are unchanged. The field installation still requires slave 220, 9600 and 8N1 to be saved in Meter setup.
 
 **English** · [Bahasa Indonesia](id/ADL400_FIX.md) · [Meter profiles](METER_PROFILES.md)
 
@@ -10,7 +10,7 @@ Version 3.3.0 follows the owner's successful ADL400 scan. There is still exactly
 
 The earlier reader used forward energy `0x000A`, while the independently confirmed raw value 9798 came from total energy `0x0000`. The prior configuration could therefore query a different quantity from the owner's successful scan. Its secondary energy scale and PT/CT formula were already correct. There is no evidence of a CRC bug or a reason to add a fitted correction factor. The old power descriptor at `0x016A` is documented in the supplied V1.3 manual, but the field scan exercised the lower integer power register `0x006A` and the separate `0x53xx` float block. The corrected reader follows those observed addresses.
 
-The field configuration is slave **220**, **9600**, **8N1**, with TX17, RX18 and tied DE-/RE on GPIO16. ID 220 is an installation setting, not an ADL400 default. Save the actual address in Meter setup. A scan restricted to IDs 1–16 cannot find 220, and there is no need to run that scan when the address is already known.
+On the previous DevKit, the field configuration was slave **220**, **9600**, **8N1**, with TX17, RX18 and tied DE-/RE on GPIO16. ID 220 is an installation setting, not an ADL400 default. Save the actual address in Meter setup. A scan restricted to IDs 1–16 cannot find 220, and there is no need to run that scan when the address is already known.
 
 ## Final production descriptors
 

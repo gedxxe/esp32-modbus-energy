@@ -29,11 +29,10 @@ The schedule is defined in `CAPTURE_MINUTES` in [checkpoint_log.h](../firmware/i
 1. Connect the phone to **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, and open **http://192.168.4.1**. In client or combined mode, the device's current local address also works.
 2. Open **Overview → Scheduled kWh checkpoints** and verify the displayed record date. Choose Morning or Evening to view its five rows. The meter-reading column contains cumulative kWh, and Read at shows the actual response time in WIB.
 3. Choose **Download checkpoints CSV** to save the displayed day. To collect an earlier day, expand **Previous checkpoint days**, select its date and then download the CSV. The current day and previous available days are retained for a rolling 31-day range.
-4. Enable **Show differences between checkpoints** when consumption between readings is useful. The default view remains the original meter readings. On OLED, PREV/NEXT selects the morning or evening capture page, and short OK cycles its five saved readings with their record date.
+4. Enable **Show differences between checkpoints** when consumption between readings is useful. The default view remains the original meter readings. Tap USER to select the morning or evening capture page and hold USER to cycle its five saved readings with their record date.
 
 A Recorded row is immutable for that day. Its observed time and delay remain attached to the reading. Waiting means the checkpoint has not been finalized. Missed means no acceptable read was recorded inside its admission window. The storage badge refers to the stored day, so always check its date if storage is reporting a backlog.
 
-![Representative checkpoint table using simulated readings](assets/ui-checkpoints-desktop.png)
 
 ## Timing and admission
 

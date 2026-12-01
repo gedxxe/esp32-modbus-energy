@@ -188,7 +188,7 @@ export default function Application() {
         )}
         <footer>
           <div>
-            <span id="version">Firmware {s?.version || "—"}</span> · ESP32-S3 ·
+            <span id="version">Firmware {s?.version || "—"}</span> · {s?.hardwareTarget === "heltec-v3.4" ? "Heltec V3.4" : "ESP32-S3"} ·
             Modbus RTU
             <br />
             {t("footer_note")}

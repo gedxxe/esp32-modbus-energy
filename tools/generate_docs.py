@@ -58,7 +58,7 @@ badge('modbusmaster','ModbusMaster','2.0.1 + fort.1',GREEN,'wave')
 badge('license','License','GPL-3.0-only',GREEN,'check')
 badge('platformio','pioarduino','55.03.311',AMBER,'wave')
 badge('arduino','Arduino ESP32','3.3.11',GREEN,'chip')
-badge('board','ESP32-S3','N16R8',PURPLE,'chip')
+badge('board','Heltec','V3.4',PURPLE,'chip')
 badge('freertos','FreeRTOS','2 cores',GREEN,'wave')
 for name,key,label,icon,c in [
     ('ssd1306','adafruit/Adafruit SSD1306','SSD1306','display',BLUE),
@@ -67,77 +67,54 @@ for name,key,label,icon,c in [
     ('rtclib','adafruit/RTClib','RTClib','clock',PURPLE),
     ('arduinojson','bblanchon/ArduinoJson','ArduinoJson','code',BLUE)]:badge(name,label,libs[key],c,icon)
 
-# Full schematic. Net labels are electrical connections, not physical header positions.
-s=SVG(1800,1320,'ESP32-S3, OLED, RTC, RS485, Fort, buttons and optional buzzer wiring')
-s.heading('Installed wiring · manual RS485 direction','GPIO17 to DI, GPIO18 from RO, GPIO16 to tied DE and /RE. All low-voltage grounds share one net.')
-s.rect(650,180,350,780,'#e5f1ef',BLUE);s.text(825,225,'ESP32-S3',30,weight=700,anchor='middle');s.text(825,258,'N16R8 · DevKitC style',18,MUTED,anchor='middle')
-s.rect(715,120,220,45);s.text(825,149,'USB-C / board supply',16,anchor='middle');s.wire([(825,165),(825,180)],RED)
-s.text(825,590,'UART1 + I2C',20,BLUE,600,anchor='middle');s.text(825,625,'Core 0: web / UI',17,MUTED,anchor='middle');s.text(825,653,'Core 1: acquisition',17,MUTED,anchor='middle');s.text(825,705,'3V3 from board regulator',16,RED,anchor='middle')
-for y,label,c in [(300,'3V3',RED),(340,'GND',GRAY),(380,'GPIO8 / SDA',BLUE),(420,'GPIO9 / SCL',GREEN),(800,'GPIO4 / PREV',PURPLE),(840,'GPIO5 / NEXT',PURPLE),(880,'GPIO6 / OK',PURPLE)]:s.port(650,y,label,c,'left')
-for y,label,c in [(300,'3V3',RED),(340,'GND',GRAY),(390,'GPIO18 / RX',BLUE),(430,'GPIO17 / TX',GREEN),(490,'GPIO16 / DIR',PURPLE),(800,'GPIO7 / BUZZ',AMBER)]:s.port(1000,y,label,c)
-for top,title,sub,ys in [(240,'OLED SSD1306','I2C · 128 × 64 · 0x3C',[300,340,380,420]),(530,'RTC DS3231','I2C · 0x68 · battery backup',[590,630,670,710])]:
-    s.rect(60,top,330,235);s.text(85,top+37,title,24,weight=700);s.text(85,top+65,sub,15,MUTED)
-    for y,label,c in zip(ys,['VCC','GND','SDA','SCL'],[RED,GRAY,BLUE,GREEN]):s.port(390,y,label,c)
-# The OLED's first ports share the title region: cover text was positioned above.
-for y,c in [(300,RED),(340,GRAY),(380,BLUE),(420,GREEN)]:s.wire([(390,y),(650,y)],c)
-for y,target,x,c in [(590,300,450,RED),(630,340,480,GRAY),(670,380,520,BLUE),(710,420,560,GREEN)]:
-    s.wire([(390,y),(x,y),(x,target),(650,target)],c);s.dot(x,target,c)
-s.text(60,805,'OLED and RTC share the SDA and SCL nets.',16,MUTED)
-s.rect(1190,240,260,330);s.text(1210,278,'RS485 · 3V3',23,weight=700)
-for y,label,c in [(300,'VCC',RED),(340,'GND',GRAY),(390,'RO → RX',BLUE),(430,'DI ← TX',GREEN),(480,'DE',PURPLE),(520,'/RE',PURPLE)]:s.port(1190,y,label,c,'left')
-for y,label,c in [(340,'A',AMBER),(390,'B',GREEN)]:s.port(1450,y,label,c)
-for y,c in [(300,RED),(340,GRAY),(390,BLUE),(430,GREEN)]:s.wire([(1000,y),(1190,y)],c)
-s.wire([(1000,490),(1100,490),(1100,480),(1190,480)],PURPLE);s.wire([(1100,490),(1100,520),(1190,520)],PURPLE);s.dot(1100,490,PURPLE)
-s.text(1025,555,'DE + /RE joined',15,PURPLE)
-s.rect(1540,240,210,330);s.text(1560,278,'FORT',26,weight=700);s.text(1560,310,'Power meter',16,MUTED)
-for y,label,c in [(340,'58 / A',AMBER),(390,'59 / B',GREEN)]:s.port(1540,y,label,c,'left');s.wire([(1450,y),(1540,y)],c)
-s.text(1560,455,'Dedicated meter port',16,MUTED);s.text(1560,482,'ESP32 is the',16,MUTED);s.text(1560,509,'only master',16,MUTED)
-s.text(1190,612,'Manual: terminal 58 = A, terminal 59 = B.',18,AMBER)
-s.text(1190,640,'70 / COM is a switch input common, not RS485 ground.',16,MUTED)
-# Three physical switches, all common to local ground.
-s.rect(60,850,330,300);s.text(85,882,'3 × TACTILE SWITCH',20,weight=700)
-for y,label in [(920,'PREV'),(985,'NEXT'),(1050,'OK')]:
-    s.text(85,y-12,label,16,PURPLE,700);s.wire([(180,y),(240,y)],GRAY);s.dot(240,y,GRAY);s.dot(275,y,PURPLE);s.wire([(240,y),(267,y-15)],GRAY,3);s.wire([(275,y),(390,y)],PURPLE)
-s.wire([(180,920),(180,1110)],GRAY);s.text(196,1117,'GND (shared net)',15,GRAY)
-for by,sy,x in [(800,920,590),(840,985,610),(880,1050,630)]:s.wire([(650,by),(x,by),(x,sy),(390,sy)],PURPLE)
-s.text(415,1110,'INPUT_PULLUP',16,PURPLE);s.text(415,1138,'Pressed = LOW',16,MUTED)
-# NPN low-side driver for an active 2-wire buzzer.
-s.rect(1130,700,620,450);s.text(1160,741,'OPTIONAL BUZZER · NPN driver',23,weight=700)
-s.wire([(1000,800),(1080,800),(1080,900),(1190,900)],AMBER)
-s.rect(1190,890,85,20,'none',AMBER,2);s.text(1232,876,'1 kΩ',16,AMBER,anchor='middle');s.wire([(1275,900),(1440,900)],AMBER)
-s.parts.append(f'<circle cx="1460" cy="900" r="36" fill="none" stroke="{TEXT}" stroke-width="2"/>')
-s.wire([(1440,879),(1440,921)],TEXT,3);s.wire([(1440,889),(1480,868),(1560,868),(1560,828)],TEXT);s.wire([(1440,911),(1480,935),(1480,1060)],GRAY)
-s.wire([(1471,928),(1479,935),(1469,934)],GRAY,2);s.text(1525,966,'Q1 NPN',16,MUTED);s.text(1525,990,'B / C / E',14,MUTED)
-s.text(1419,883,'B',14,AMBER);s.text(1491,855,'C',14,MUTED);s.text(1494,942,'E',14,GRAY)
-s.rect(1518,780,84,48,'#fff7e7',AMBER,12);s.text(1560,812,'BZ',20,AMBER,700,anchor='middle');s.text(1615,799,'+',18,RED);s.text(1615,834,'−',18,GRAY)
-s.wire([(1560,780),(1560,763)],RED);s.text(1560,760,'3V3',16,RED,700,anchor='middle')
-s.wire([(1340,900),(1340,963)],GRAY);s.dot(1340,900,AMBER);s.rect(1330,963,20,65,'none',GRAY,2);s.text(1305,1003,'10 kΩ',15,GRAY,anchor='end');s.wire([(1340,1028),(1340,1060),(1480,1060)],GRAY);s.dot(1480,1060,GRAY);s.text(1494,1066,'GND',16,GRAY)
-s.text(1160,1100,'Q1 + 1 kΩ + 10 kΩ are additional parts.',15,MUTED)
-s.text(1160,1127,'Find physical B/C/E pin order in the transistor datasheet.',14,MUTED)
-s.rect(45,1185,1710,102);s.text(70,1215,'NET LABELS',13,BLUE,700)
-for x,label,c in [(70,'3V3',RED),(215,'GND',GRAY),(360,'SDA / RX',BLUE),(560,'SCL / TX / B',GREEN),(810,'GPIO / DIR',PURPLE),(1040,'RS485 A / buzzer',AMBER)]:s.wire([(x,1245),(x+35,1245)],c,4);s.text(x+45,1251,label,16,c)
-s.text(70,1276,'Repeated GND/3V3 labels identify one net. Dots mark joins. Crossings without dots do not connect. Port positions are not physical headers.',15,MUTED)
+# Logical board wiring. Perfboard positions are documented separately.
+s=SVG(1740,970,'Heltec V3.4 to the RTC, passive buzzer and power meter')
+s.heading('Heltec V3.4 · Rev.3 perfboard','UART1 uses GPIO47 and GPIO48. GPIO4 drives tied DE and /RE. The external modules share 3V3 and GND.')
+s.rect(585,145,470,680,'#e5f1ef',BLUE)
+s.text(820,192,'Heltec WiFi LoRa 32 V3.4',27,weight=700,anchor='middle')
+s.text(820,223,'Onboard OLED, SX1262, USER and status LED',17,MUTED,anchor='middle')
+s.text(820,260,'Power via USB-C or isolated 5 V DC',17,MUTED,anchor='middle')
+for x,y,w,h,title in [(65,290,375,246,'DS3231 RTC · 0x68'),(65,595,375,218,'Passive buzzer module'),
+                      (1190,290,240,375,'RS485 · 3V3'),(1510,290,185,375,'FORT')]:
+    s.rect(x,y,w,h);s.text(x+24,y+40,title,23,weight=700)
+for y,board,module,c in [(370,'3V3','VCC',RED),(410,'GND','GND',GRAY),(450,'GPIO6 / SDA','SDA',BLUE),
+                         (490,'GPIO7 / SCL','SCL',GREEN),(676,'3V3','VCC',RED),
+                         (724,'GPIO5 / PWM','I/O',AMBER),(772,'GND','GND',GRAY)]:
+    s.port(440,y,module,c);s.port(585,y,board,c,'left');s.wire([(440,y),(585,y)],c)
+for y,board,module,c in [(370,'3V3','VCC',RED),(410,'GND','GND',GRAY),
+                         (450,'GPIO48 / RX','RO → RX',BLUE),(490,'GPIO47 / TX','DI ← TX',GREEN)]:
+    s.port(1055,y,board,c);s.port(1190,y,module,c,'left');s.wire([(1055,y),(1190,y)],c)
+s.port(1055,557,'GPIO4 / DIR',PURPLE)
+s.port(1190,545,'DE',PURPLE,'left');s.port(1190,590,'/RE',PURPLE,'left')
+s.wire([(1055,557),(1115,557),(1115,545),(1190,545)],PURPLE)
+s.wire([(1115,557),(1115,590),(1190,590)],PURPLE);s.dot(1115,557,PURPLE)
+for y,source,meter,c in [(440,'A','58 / A',AMBER),(495,'B','59 / B',GREEN)]:
+    s.port(1430,y,source,c);s.port(1510,y,meter,c,'left');s.wire([(1430,y),(1510,y)],c)
+s.text(1190,705,'Manual: terminal 58 = A, terminal 59 = B.',16,AMBER)
+s.text(1190,736,'70 / COM is a switch input common, not RS485 ground.',15,MUTED)
+s.rect(65,865,1630,70)
+s.text(90,900,'Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.3 pad table.',17,MUTED)
 s.save('wiring-overview.svg')
 # Same local electronics, alternate meter port from ADL400 V1.3 PDF page 9.
 fort_parts=s.parts
-s.parts=[part.replace('RS485, Fort,','RS485, Acrel ADL400,').replace('Fort schematic','Acrel ADL400 schematic').replace('>FORT<','>ACREL<').replace('>Power meter<','>ADL400 V1.3<').replace('58 / A','21 / A1').replace('59 / B','22 / B1').replace('Manual: terminal 58 = A, terminal 59 = B.','ADL400: terminal 21 = A1, terminal 22 = B1.').replace('70 / COM is a switch input common, not RS485 ground.','17 / 18 are pulse outputs. Do not connect them as RS485.') for part in fort_parts]
+s.parts=[part.replace('power meter','Acrel ADL400').replace('Fort schematic','Acrel ADL400 schematic').replace('>FORT<','>ACREL<').replace('>Power meter<','>ADL400 V1.3<').replace('58 / A','21 / A1').replace('59 / B','22 / B1').replace('Manual: terminal 58 = A, terminal 59 = B.','ADL400: terminal 21 = A1, terminal 22 = B1.').replace('70 / COM is a switch input common, not RS485 ground.','17 / 18 are pulse outputs. Do not connect them as RS485.') for part in fort_parts]
 s.save('wiring-acrel-adl400.svg')
-s.parts=[part.replace('RS485, Fort,','RS485, Habuer,').replace('Fort schematic','Habuer schematic').replace('>FORT<','>HABUER<').replace('>Power meter<','>Field reference<').replace('58 / A','A label').replace('59 / B','B label').replace('Manual: terminal 58 = A, terminal 59 = B.','Habuer: use the A and B labels on the installed meter.').replace('70 / COM is a switch input common, not RS485 ground.','Numeric terminal assignments were not supplied for this model.') for part in fort_parts]
+s.parts=[part.replace('power meter','Habuer').replace('Fort schematic','Habuer schematic').replace('>FORT<','>HABUER<').replace('>Power meter<','>Field reference<').replace('58 / A','A label').replace('59 / B','B label').replace('Manual: terminal 58 = A, terminal 59 = B.','Habuer: use the A and B labels on the installed meter.').replace('70 / COM is a switch input common, not RS485 ground.','Numeric terminal assignments were not supplied for this model.') for part in fort_parts]
 s.save('wiring-habuer.svg')
 s.parts=fort_parts
 
 
 # Confirmed four-pin installation, kept separate from manual DE-/RE alternative.
-s=SVG(1400,620,'Automatic-direction module alternative','Logical nets, not physical header positions. User-confirmed module TXD to ESP32 GPIO18, RXD from GPIO17. GPIO16 unconnected.')
+s=SVG(1400,620,'Automatic-direction module alternative','Logical nets, not physical header positions. User-confirmed module TXD to ESP32 GPIO48, RXD from GPIO47. GPIO4 unconnected.')
 s.heading('Alternative module · automatic direction','Use only after selecting automatic direction in Meter setup. The confirmed installation uses the manual diagram.')
-s.rect(45,160,340,320);s.text(70,200,'ESP32-S3 N16R8',25,weight=700)
+s.rect(45,160,340,320);s.text(70,200,'Heltec V3.4',25,weight=700)
 s.rect(610,160,330,320);s.text(635,200,'4-pin TTL module',25,weight=700)
 s.rect(1110,160,245,320);s.text(1135,200,'FORT meter',25,weight=700)
-for y,left,right,color in [(250,'3V3','VCC',RED),(300,'GND','GND',GRAY),(350,'GPIO18 / RX','TXD → ESP RX',BLUE),(400,'GPIO17 / TX','RXD ← ESP TX',GREEN)]:
+for y,left,right,color in [(250,'3V3','VCC',RED),(300,'GND','GND',GRAY),(350,'GPIO48 / RX','TXD → ESP RX',BLUE),(400,'GPIO47 / TX','RXD ← ESP TX',GREEN)]:
     s.port(385,y,left,color);s.port(610,y,right,color,'left');s.wire([(385,y),(610,y)],color)
 for y,lab,target,color in [(290,'A+','58 / A',AMBER),(365,'B−','59 / B',GREEN)]:
     s.port(940,y,lab,color);s.port(1110,y,target,color,'left');s.wire([(940,y),(1110,y)],color)
-s.text(70,450,'GPIO16: unconnected',18,PURPLE,600)
+s.text(70,450,'GPIO4: unconnected',18,PURPLE,600)
 s.text(45,530,'Arrows show signal direction. Positions are logical ports. Follow the printed GPIO and module labels.',18,MUTED)
 s.text(45,565,'Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.',18,MUTED)
 s.save('rs485-auto.svg')
@@ -145,12 +122,12 @@ s.save('rs485-auto.svg')
 # Production diagnostics ownership and data isolation.
 s=SVG(1400,760,'Main firmware diagnostic ownership','Logical RTOS ownership. Core1 alone drives UART and persistence. Tests never enter production energy records.')
 s.heading('Diagnostics · one UART owner','Phone dashboard + USB console · same strict transport as production polling · bounded RAM')
-for x,title,sub in [(45,'CORE 0','HTTP / UI / OLED / RGB'),(535,'RTOS MAILBOXES','Commands and copied snapshots'),(1010,'CORE 1','UART / tracker / persistence')]:
+for x,title,sub in [(45,'CORE 0','HTTP / UI / OLED / LoRa'),(535,'RTOS MAILBOXES','Commands and copied snapshots'),(1010,'CORE 1','UART / tracker / persistence')]:
     s.rect(x,160,345,160);s.text(x+22,200,title,23,weight=700);s.text(x+22,237,sub,16,MUTED)
 s.wire([(390,220),(535,220)],BLUE);s.text(462,205,'16 lines',15,BLUE,anchor='middle')
 s.wire([(880,220),(1010,220)],GREEN);s.text(945,205,'FC03 only',15,GREEN,anchor='middle')
 s.rect(45,390,600,205);s.text(70,430,'OBSERVED EVIDENCE',21,weight=700)
-for y,line in [(466,'32 timestamped UART events. Gaps stay explicit'),(501,'8 KiB diagnostic log. Export from the phone'),(536,'Core samples / heap / PSRAM / stack high-water')]:s.text(70,y,line,17,MUTED)
+for y,line in [(466,'32 timestamped UART events. Gaps stay explicit'),(501,'8 KiB diagnostic log. Export from the phone'),(536,'Core samples / heap / stack high-water')]:s.text(70,y,line,17,MUTED)
 s.rect(745,390,610,205);s.text(770,430,'MAINTENANCE BOUNDARY',21,weight=700)
 for y,line in [(466,'Interrupt active interval. Preserve completed records'),(501,'RAM-only test settings. No trial values in Tracker'),(536,'Resume restores board pins + saved production UART')]:s.text(770,y,line,17,MUTED)
 s.wire([(1182,320),(1182,365),(1045,365),(1045,390)],GREEN)
@@ -158,22 +135,9 @@ s.wire([(535,280),(462,280),(462,365),(345,365),(345,390)],BLUE)
 s.rect(45,645,1310,70);s.text(70,675,'UART-buffer timestamps are observations. Packet trails are schematic. No presence or power-good sensor exists.',16,MUTED)
 s.save('diagnostic-flow.svg')
 
-# Separate tactile contact illustration.
-s=SVG(1100,480,'Tactile contact pairs and ESP32 connection')
-s.heading('4-leg switch · use two different contact pairs','Electrical contact illustration. Identify the actual pairs with a continuity meter.')
-s.rect(355,155,330,230);s.text(520,194,'TACTILE SWITCH',20,weight=700,anchor='middle')
-for x,label,c in [(355,'A',PURPLE),(685,'B',GRAY)]:
-    s.wire([(x,240),(x,335)],c,5)
-    for y in [240,335]:s.dot(x,y,c,7);s.wire([(x-40 if x==355 else x+40,y),(x,y)],c)
-    s.text(x-65 if x==355 else x+65,291,label,24,c,700,anchor='middle')
-s.dot(460,285,PURPLE);s.dot(580,285,GRAY);s.wire([(355,285),(460,285),(555,250)],PURPLE);s.wire([(580,285),(685,285)],GRAY)
-s.wire([(90,240),(315,240)],PURPLE);s.text(80,219,'GPIO4 / GPIO5 / GPIO6',19,PURPLE);s.wire([(725,335),(990,335)],GRAY);s.text(855,371,'GND',22,GRAY,700)
-s.text(55,434,'A–A and B–B are always joined. Pressing joins A to B. Connect one A to GPIO and one B to ground.',18,MUTED)
-s.save('button-contacts.svg')
-
 s=SVG(1400,650,'Tasks, queues and peripheral ownership')
 s.heading('Task ownership and data flow','Commands and snapshots are copied through queues. I2C and filesystem operations use mutexes.')
-for x,title,lines in [(55,'CORE 0 / UI · PRIORITY 1',['HTTP + browser API','Buttons / 35 ms debounce','OLED ≥300 ms / RGB RMT ≥20 ms','Wi-Fi modes / connection recovery']),(835,'CORE 1 / ACQUISITION · PRIORITY 2',['ModbusMaster / direction / scan','RTC + CT/PT + kWh counter','10 raw kWh checkpoints / WIB','CRC records / NVS + LittleFS'])]:
+for x,title,lines in [(55,'CORE 0 / UI · PRIORITY 1',['HTTP + browser API','USER / 35 ms debounce','OLED / passive buzzer PWM','Wi-Fi modes / connection recovery']),(835,'CORE 1 / ACQUISITION · PRIORITY 2',['ModbusMaster / direction / scan','RTC + CT/PT + kWh counter','10 raw kWh checkpoints / WIB','CRC records / NVS + LittleFS'])]:
     s.rect(x,160,510,300);s.text(x+25,204,title,22,BLUE,700)
     for i,line in enumerate(lines):s.text(x+25,260+i*43,line,20)
 s.wire([(565,250),(835,250)],PURPLE,4);s.text(700,228,'Command →',18,PURPLE,anchor='middle');s.text(700,277,'queue: 6 values',15,MUTED,anchor='middle')
@@ -184,28 +148,34 @@ s.save('architecture.svg')
 
 s=SVG(1400,650,'OLED screen and button reference')
 s.heading('OLED 128 × 64 · five pages + boot','Representative firmware screens, not hardware photographs. All sample values are simulated.')
-screens=[('BOOT',['MIDEA ENGINEERING','ENERGY','[============      ]']),('MAIN',['MIDEA | ENERGY','128432.73','kWh | Fort','08:42:16 WIB       OK','IP 192.168.4.1']),('MORNING',['MORNING CAPTURES','2026-10-28 07:00','128400.000','07:00:01 saved']),('EVENING',['EVENING CAPTURES','2026-10-28 18:00','128480.000','18:00:01 saved']),('NETWORK',['NETWORK / WIFI','ap','Midea Engineering-','020000123456','IP 192.168.4.1']),('DIAGNOSTICS',['DIAGNOSTICS','CRC:0 T/O:2','RTC:OK FS:OK','ID:1 9600N','ALARM ENABLED'])]
+screens=[('BOOT',['MIDEA ENGINEERING','ENERGY','[============      ]']),('MAIN',['MIDEA | ENERGY','128432.73','kWh | Fort','08:42:16 WIB       OK','IP 192.168.4.1']),('MORNING',['MORNING CAPTURES','2026-10-28 07:00','128400.000','07:00:01 saved']),('EVENING',['EVENING CAPTURES','2026-10-28 18:00','128480.000','18:00:01 saved']),('CONNECTIONS',['WI-FI / LORA','STA --','AP 192.168.4.1','LoRa OFF','Setup via dashboard']),('DIAGNOSTICS',['DIAGNOSTICS','CRC:0 T/O:2','RTC:OK FS:OK','ID:1 9600N','ALARM ENABLED'])]
 for i,(title,lines) in enumerate(screens):
     x=45+i%3*450;y=145+i//3*230;s.rect(x,y,410,205);s.text(x+20,y+30,title,14,BLUE,700);s.rect(x+20,y+45,370,140,'#030b13',LINE,7)
     for j,line in enumerate(lines):s.text(x+35,y+70+j*23,line,16,color='#e2f4f0',mono=True)
-s.text(45,634,'PREV / NEXT: page  ·  Network OK: options  ·  Hold OK outside Network: alarm mute',18,MUTED)
+s.text(45,634,'USER tap: next page  ·  Hold on capture page: next point  ·  Hold elsewhere: alarm mute',18,MUTED)
 s.save('oled-pages.svg')
 
-pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',(ROOT/'firmware/include/board.h').read_text(encoding='utf-8'))}
-rows=[('P01','3V3','ESP32.3V3','rail.3V3'),('P02','GND','ESP32.GND','rail.GND')]
-for part in ['OLED','DS3231','RS485']:
+board_pins=(ROOT/'firmware/lib/FortMeter/src/HeltecBoardPins.h').read_text(encoding='utf-8')
+pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',board_pins)}
+rows=[('P01','3V3','ESP32.3V3','rail.3V3'),('P02','GND','ESP32.GND','rail.GND'),
+      ('P03','5V','EXTERNAL.5V','ESP32.5V'),('P04','GND','EXTERNAL.GND','rail.GND')]
+for part in ['DS3231','RS485','BUZZER']:
     rows.extend([(part+'-P','3V3','rail.3V3',part+'.VCC'),(part+'-G','GND','rail.GND',part+'.GND')])
-for part in ['OLED','DS3231']:
-    for sig in ['SDA','SCL']:rows.append((part+'-'+sig,sig,'ESP32.GPIO'+str(pins['PIN_'+sig]),part+'.'+sig))
+for sig in ['SDA','SCL']:
+    rows.append(('RTC-'+sig,sig,'ESP32.GPIO'+str(pins['PIN_'+sig]),'DS3231.'+sig))
+for label,sig in [('SDA','SDA'),('SCL','SCL'),('RESET','RST')]:
+    rows.append(('OLED-'+label,label,'ESP32.GPIO'+str(pins['PIN_OLED_'+label]),'ONBOARD_OLED.'+sig))
 rows.extend([
     ('R01','UART_RX','RS485.RO','ESP32.GPIO'+str(pins['PIN_RX'])),
     ('R02','UART_TX','ESP32.GPIO'+str(pins['PIN_TX']),'RS485.DI'),
     ('R03','RS485_DIR','ESP32.GPIO'+str(pins['PIN_RS485_DE']),'RS485.DE'),
     ('R04','RS485_DIR','ESP32.GPIO'+str(pins['PIN_RS485_DE']),'RS485./RE'),
-    ('R05','RS485_A','RS485.A','FORT.58/A'),('R06','RS485_B','RS485.B','FORT.59/B')])
-for key in ['PREV','NEXT','OK']:
-    rows.extend([(key+'-IN','BUTTON_'+key,'ESP32.GPIO'+str(pins['PIN_'+key]),key+'.contact_A'),(key+'-GND','GND',key+'.contact_B','rail.GND')])
-rows.extend([('BZ01','BUZZER_CONTROL','ESP32.GPIO'+str(pins['PIN_BUZZER']),'R1.1k.input'),('BZ02','BUZZER_BASE','R1.1k.output','Q1.B'),('BZ03','BUZZER_BASE','Q1.B','R2.10k.input'),('BZ04','GND','R2.10k.output','rail.GND'),('BZ05','GND','Q1.E','rail.GND'),('BZ06','BUZZER_LOW','Q1.C','BUZZER.minus'),('BZ07','3V3','rail.3V3','BUZZER.plus')])
+    ('R05','RS485_A','RS485.A','FORT.58/A'),('R06','RS485_B','RS485.B','FORT.59/B'),
+    ('BZ01','BUZZER_PWM','ESP32.GPIO'+str(pins['PIN_BUZZER']),'BUZZER.I/O'),
+    ('U01','USER','ESP32.GPIO'+str(pins['PIN_USER']),'ONBOARD_USER.switch'),
+    ('D01','LED','ESP32.GPIO'+str(pins['PIN_LED']),'ONBOARD_LED.anode'),
+    ('V01','VEXT_CTRL','ESP32.GPIO'+str(pins['PIN_VEXT']),'ONBOARD_VEXT.control'),
+])
 stream=io.StringIO(newline='');writer=csv.writer(stream,lineterminator='\n');writer.writerow(['wire','net','from','to']);writer.writerows(rows)
 write_generated(ROOT/'docs/wiring-netlist.csv',stream.getvalue())
 write_generated(ROOT/'docs/wiring-acrel-adl400.csv',stream.getvalue().replace('FORT.58/A','ACREL.21/A1').replace('FORT.59/B','ACREL.22/B1'))
@@ -213,19 +183,19 @@ write_generated(ROOT/'docs/wiring-habuer.csv',stream.getvalue().replace('FORT.58
 
 
 
-s=SVG(1400,740,'UART1 RTU frame and transceiver direction','Timing is schematic, not to scale. Hardware UART generates serial bits. GPIO16 controls direction.')
-s.heading('ModbusMaster transaction · manual direction','GPIO16 drives DE and /RE. The UART generates serial bits and CRC is checked in software.')
+s=SVG(1400,740,'UART1 RTU frame and transceiver direction','Timing is schematic, not to scale. Hardware UART generates serial bits. GPIO4 controls direction.')
+s.heading('ModbusMaster transaction · manual direction','GPIO4 drives DE and /RE. The UART generates serial bits and CRC is checked in software.')
 labels=[('ID','01'),('FUNCTION','03'),('ADDR HI','00'),('ADDR LO','82'),('COUNT HI','00'),('COUNT LO','02'),('CRC LO','CRC[7:0]'),('CRC HI','CRC[15:8]')]
 for i,(a,b) in enumerate(labels):
  x=45+i*164;s.rect(x,135,153,86);s.text(x+14,163,a,12,MUTED,600);s.text(x+14,199,b,22,BLUE,600,mono=True)
 s.text(45,254,'Energy read request: 0x0082, two words. CRC covers the first six bytes. Low CRC byte is sent first.',18,MUTED)
-s.text(45,327,'GPIO16',18,PURPLE,600);s.text(45,353,'DE + /RE',15,MUTED)
+s.text(45,327,'GPIO4',18,PURPLE,600);s.text(45,353,'DE + /RE',15,MUTED)
 s.wire([(190,355),(440,355),(440,305),(690,305),(690,355),(1345,355)],PURPLE,3)
 s.text(275,389,'RX / idle',15,MUTED);s.text(508,289,'TX enabled',15,PURPLE);s.text(900,389,'RX enabled',15,MUTED)
 s.text(45,447,'UART1',18,BLUE,600)
 s.rect(440,416,250,54,'#e5f1ef',BLUE,5);s.text(565,449,'8 request bytes',18,BLUE,600,anchor='middle')
 s.rect(825,416,445,54,'#eef6f2',GREEN,5);s.text(1047,449,'Response: ID / 03 / count / data / CRC',16,GREEN,anchor='middle')
-for x,top,bottom in [(440,'GPIO16 HIGH','wait 100 µs before TX'),(690,'UART.flush()','LOW, then wait 100 µs')]:
+for x,top,bottom in [(440,'GPIO4 HIGH','wait 100 µs before TX'),(690,'UART.flush()','LOW, then wait 100 µs')]:
  s.wire([(x,490),(x,515)],GRAY,1);s.text(x,542,top,16,anchor='middle');s.text(x,568,bottom,14,MUTED,anchor='middle')
 s.rect(45,614,1300,88);s.text(70,645,'ModbusMaster reads the expected response length within 2000 ms. Complete replies do not wait for a software gap.',18)
 s.text(70,678,'UART and I2C use hardware peripherals. GPIO direction switching and software CRC are not serial bit banging.',17,MUTED)
@@ -345,21 +315,25 @@ s.rect(40,420,850,160);s.text(60,455,'Independent local operation',23,weight=700
 s.text(45,665,'Scan security labels do not identify the EAP method. Credentials are provisioned through the protected device AP.',18,BLUE)
 s.save('enterprise-wifi.svg')
 
-# Optional radio supplement. Module pad numbers are from Ra-01SH V1.1 PDF p.11.
-s=SVG(1440,1040,'ESP32-S3 to Ai-Thinker Ra-01SH SX1262 wiring','Logical wiring, not a board photograph. Connect a suitable antenna and a regulated 3.3 V supply before enabling TX.')
-s.heading('Optional SX1262 · dedicated SPI wiring','Default 915 MHz is editable in the local dashboard. Existing UART, I2C, buttons, buzzer and RGB pins stay assigned.')
-s.rect(70,180,460,680);s.text(100,225,'ESP32-S3 N16R8',28,weight=700)
-s.rect(850,180,500,680);s.text(880,225,'Ai-Thinker Ra-01SH',28,weight=700)
-s.text(880,260,'SX1262 · module pad labels',18,MUTED)
-radio_rows=[(330,'3V3 regulated','3.3V / pad 3',RED),(390,'GND','GND / pads 2, 9, 16',GRAY),(450,'GPIO10 / NSS','NSS / pad 15',PURPLE),(500,'GPIO12 / SCK','SCK / pad 12',BLUE),(550,'GPIO11 / MOSI','MOSI / pad 14',GREEN),(600,'GPIO13 / MISO','MISO / pad 13',AMBER),(650,'GPIO14 / RESET','RESET / pad 4',PURPLE),(700,'GPIO15 / BUSY','BUSY / pad 10',BLUE),(750,'GPIO21 / DIO1','DIO1 / pad 6',GREEN)]
-for y,a,b,c in radio_rows:s.port(530,y,a,c);s.port(850,y,b,c,'left');s.wire([(530,y),(850,y)],c)
-s.text(100,810,'UART17/18 + DIR16 remain dedicated to RS485.',17,MUTED)
-s.text(880,810,'DIO2 controls the internal RF switch.',17,MUTED)
-s.text(880,838,'DIO3 is unused with the onboard crystal.',17,MUTED)
-s.rect(70,890,1280,105);s.text(95,925,'Supply and antenna',22,weight=700);s.text(95,956,'3.3 V only. Reserve >200 mA for the radio branch, with 100 nF + 10 uF close to its supply pads.',17,MUTED);s.text(95,982,'ANT / pad 1 to a matched antenna. TXEN / pad 5 and RXEN / pad 11 stay unconnected for the reviewed V1.1 circuit.',16,MUTED)
+# Onboard connections from the Heltec V3.2 schematic.
+radio_pins={k:int(v) for k,v in re.findall(r'LORA_([A-Z0-9_]+)\s*=\s*(\d+)\b(?!\.)',board_pins)}
+s=SVG(1240,670,'Heltec onboard SX1262 connections')
+s.heading('Onboard SX1262 · 915 MHz default','Radio and OLED are routed on the board. Fit a high-band antenna to the LoRa U.FL port.')
+s.rect(55,150,325,430);s.text(85,195,'ESP32-S3',25,weight=700)
+s.rect(825,150,350,430);s.text(855,195,'Onboard SX1262',25,weight=700)
+radio_nets=[]
+for index,(signal,pin) in enumerate(radio_pins.items()):
+    y=240+index*47
+    s.port(380,y,f'GPIO{pin}',BLUE);s.wire([(380,y),(825,y)],BLUE)
+    s.port(825,y,signal,BLUE,'left')
+    radio_nets.append((f'ESP32.GPIO{pin}',f'SX1262.{signal}'))
+s.text(55,624,'DIO2 controls the RF switch. DIO3 powers the 1.8 V TCXO.',18,MUTED)
 s.save('wiring-lora.svg')
-radio_nets=[('ESP32.3V3','RA01SH.3/3V3'),('ESP32.GND','RA01SH.2/GND'),('ESP32.GND','RA01SH.9/GND'),('ESP32.GND','RA01SH.16/GND'),('ESP32.GPIO10','RA01SH.15/NSS'),('ESP32.GPIO12','RA01SH.12/SCK'),('ESP32.GPIO11','RA01SH.14/MOSI'),('ESP32.GPIO13','RA01SH.13/MISO'),('ESP32.GPIO14','RA01SH.4/RESET'),('ESP32.GPIO15','RA01SH.10/BUSY'),('ESP32.GPIO21','RA01SH.6/DIO1'),('ANTENNA.50ohm','RA01SH.1/ANT')]
-radio_csv=io.StringIO();writer=csv.writer(radio_csv,lineterminator='\n');writer.writerow(['from','to']);writer.writerows(radio_nets);write_generated(ROOT/'docs/wiring-lora.csv',radio_csv.getvalue())
+radio_nets.extend([('SX1262.DIO2','RF_SWITCH.control'),('SX1262.DIO3','TCXO.1V8'),
+                   ('SX1262.RF','LORA_UFL.antenna')])
+radio_csv=io.StringIO();writer=csv.writer(radio_csv,lineterminator='\n')
+writer.writerow(['from','to']);writer.writerows(radio_nets)
+write_generated(ROOT/'docs/wiring-lora.csv',radio_csv.getvalue())
 s=SVG(1400,690,'Half-duplex node and future gateway protocol','Protocol diagram. The separate ESP32-C3 gateway is not implemented or hardware-tested by this firmware.')
 s.heading('Energy Station v1 · each node addresses one gateway','Raw LoRa with addressed HMAC-SHA256 frames. Several nodes can share a receiver and its radio time.')
 s.rect(70,155,450,390);s.text(100,200,'ESP32-S3 meter node',26,weight=700);s.text(100,245,'UART → verified meter sample',20);s.text(100,290,'Core 1 → NVS + checkpoint files',20);s.text(100,335,'Core 0 → SX1262 link task',20);s.text(100,380,'Node ID + gateway ID + network ID',18,MUTED);s.text(100,425,'Local log survives a gateway outage',18,MUTED)

@@ -1,6 +1,6 @@
 # Perbaikan ADL400 berdasarkan scan lapangan
 
-Jalur pembacaan 3.5.0 mengikuti request diagnostik independen yang diberikan: kontak dan energi memakai FC03 `0x0000/2`, PT `0x008D/1`, dan CT `0x008E/1`. Arus opsional pada `0x0064` tidak lagi menjadi syarat pembacaan energi. UInt32 ABCD /100 dan PT × CT satu kali tetap dipakai. Instalasi lapangan tersebut tetap memerlukan slave 220, 9600 dan 8N1 disimpan pada Pengaturan meter.
+Jalur pembacaan Heltec mengikuti request diagnostik independen yang diberikan: kontak dan energi memakai FC03 `0x0000/2`, PT `0x008D/1`, dan CT `0x008E/1`. Arus opsional pada `0x0064` tidak lagi menjadi syarat pembacaan energi. UInt32 ABCD /100 dan PT × CT satu kali tetap dipakai. Instalasi lapangan tersebut tetap memerlukan slave 220, 9600 dan 8N1 disimpan pada Pengaturan meter.
 
 [English](../ADL400_FIX.md) · **Bahasa Indonesia** · [Profil meter](METER_PROFILES.md)
 
@@ -10,7 +10,7 @@ Versi 3.3.0 langsung mengikuti hasil scan pengguna. Tetap hanya ada satu pilihan
 
 Reader sebelumnya memakai forward `0x000A`, sementara raw 9798 yang dikonfirmasi scan berasal dari total `0x0000`. Jadi reader dapat menanyakan kuantitas berbeda dari pengujian yang berhasil. Skala energi 0,01 dan rumus PT/CT sebelumnya sudah benar. Tidak ada dasar untuk menyebut CRC rusak atau menambahkan faktor koreksi. Power `0x016A` pada reader lama memang tercantum dalam manual V1.3, tetapi pengujian lapangan memakai blok integer rendah `0x006A` dan float `0x53xx`. Reader baru mengikuti alamat hasil scan tersebut.
 
-Instalasi yang diuji memakai **ID 220, 9600, 8N1**, TX17, RX18 dan GPIO16 ke DE-/RE. ID 220 tetap konfigurasi per meter, bukan default seluruh ADL400. Atur ID aktual pada Meter setup. Scan rentang 1–16 tidak akan menemukan 220, dan scan tidak diperlukan jika alamat sudah diketahui.
+Pengujian pada DevKit sebelumnya memakai **ID 220, 9600, 8N1**, TX17, RX18 dan GPIO16 ke DE-/RE. ID 220 tetap konfigurasi per meter, bukan default seluruh ADL400. Atur ID aktual pada Meter setup. Scan rentang 1–16 tidak akan menemukan 220, dan scan tidak diperlukan jika alamat sudah diketahui.
 
 ## Mapping produksi
 

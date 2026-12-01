@@ -4,7 +4,7 @@
 
 ## Proven on the physical meter (6 November 2026)
 
-The owner tested a **Schneider Electric PM5110**, product ID `15270` (`0x3BA6`), with an ESP32-S3 using manual RS485 direction (GPIO17 TX, GPIO18 RX, GPIO16 DE and /RE). Slave **1**, **19200 baud**, **8E1**, Modbus RTU **FC03** returned correctly framed, CRC-validated replies. No Modbus writes are needed.
+The owner tested a **Schneider Electric PM5110**, product ID `15270` (`0x3BA6`), on the previous DevKit using manual RS485 direction (GPIO17 TX, GPIO18 RX, GPIO16 DE and /RE). Slave **1**, **19200 baud**, **8E1**, Modbus RTU **FC03** returned correctly framed, CRC-validated replies. No Modbus writes are needed.
 
 The field requirement is **active energy D+R (Delivered + Received)** as the **primary recorded kWh**. This is *not* reactive energy (kvarh) and *not* the legacy Delivered-only (D) counter. A CRC-valid read returned:
 
@@ -55,7 +55,7 @@ The production firmware now selects the existing **bounded CRC-validated raw FC0
 
 ## Commissioning and website integration
 
-1. Open ESP32 **Meter setup**. Choose **Schneider PM5110 (D+R kWh)** and set slave **1**, baud **19200**, parity **Even**, one stop bit, and manual GPIO16 direction according to the validated installation. Save the configuration.
+1. Open ESP32 **Meter setup**. Choose **Schneider PM5110 (D+R kWh)** and set slave **1**, baud **19200**, parity **Even**, one stop bit, and manual GPIO4 direction for the Heltec. Save the configuration.
 2. In **Meter setup → Diagnostic console**, type each of these commands separately in **web Command input**, click **Run command** after each (or use Arduino IDE Serial Monitor INPUT at 115200 baud, *Newline*, then Enter/Send):
 
    ```text

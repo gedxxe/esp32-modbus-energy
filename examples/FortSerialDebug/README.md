@@ -1,4 +1,4 @@
-# FortSerialDebug 3.5.0 / field diagnostic guide
+# FortSerialDebug 4.0.0-rc.1 / field diagnostic guide
 
 Habuer is selected with `profile habuer` in **Arduino IDE Serial Monitor INPUT at 115200 baud with Newline, then Enter/Send**, or the **web Command input + Run command** after entering diagnostics. Run `read` in the same input for the four required reference reads, or `deeper` for raw parameters and conversion. Habuer uses direct meter totals without an additional CT/PT multiplier. See [Habuer field-reference guide](../../docs/HABUER.md) for the exact map and rejection rules.
 
@@ -8,19 +8,19 @@ This sketch also supports Acrel ADL400 through `profile acrel-adl400`. See [Mete
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-This sketch runs the same FortMeter/ModbusMaster source used by firmware 3.5.0, with USB Serial instead of the web application. Its default is the confirmed manual transceiver: TX17→DI, RX18←RO and DIR16→DE+/RE, with 100 µs settling, 200 ms request spacing and a two-second response timeout. It sends FC03 reads only and keeps test configuration in RAM.
+This sketch runs the same FortMeter/ModbusMaster source used by firmware 4.0.0-rc.1, with the USB-C CP2102 console. Its default is the confirmed manual transceiver: TX47→DI, RX48←RO and DIR4→DE+/RE, with 100 µs settling, 200 ms request spacing and a two-second response timeout. It sends FC03 reads only and keeps test configuration in RAM.
 
 ## 1. Upload once
 
-In Arduino IDE, install the supplied **FortMeter-library-v3.5.0.zip** through **Sketch → Include Library → Add .ZIP Library**, then open `FortSerialDebug.ino`. The ZIP includes the documented ModbusMaster 2.0.1+fort.1 source. Installing only the stock ModbusMaster library does not supply its runtime service hooks. From a source checkout, copying the entire [FortMeter folder](../../firmware/lib/FortMeter) into your configured Sketchbook `libraries` folder is the equivalent installation.
+In Arduino IDE, install the supplied **FortMeter-library-v4.0.0-rc.1.zip** through **Sketch → Include Library → Add .ZIP Library**, then open `FortSerialDebug.ino`. The ZIP includes the documented ModbusMaster 2.0.1+fort.1 source. Installing only the stock ModbusMaster library does not supply its runtime service hooks. From a source checkout, copying the entire [FortMeter folder](../../firmware/lib/FortMeter) into your configured Sketchbook `libraries` folder is the equivalent installation.
 
-Select an ESP32-S3 board with 16 MB flash, OPI PSRAM and USB CDC enabled, then compile/upload with Arduino ESP32 3.3.11. PlatformIO is an alternative: from the repository-root **computer terminal**, run `pio run -d examples/FortSerialDebug`, or add `-t upload`. It resolves the same local library automatically. Neither route requires the React build to run this standalone sketch.
+Select an ESP32-S3 board with 8 MB flash, PSRAM disabled and USB CDC enabled, then compile/upload with Arduino ESP32 3.3.11. PlatformIO is an alternative: from the repository-root **computer terminal**, run `pio run -d examples/FortSerialDebug`, or add `-t upload`. It resolves the same local library automatically. Neither route requires the React build to run this standalone sketch.
 
 ## 2. Keep the installed wiring
 
 ![Manual transceiver direction sequence](../../docs/assets/rtu-timing.svg)
 
-TX17 connects to DI, RX18 receives from RO, and GPIO16 connects to DE and /RE joined together. The compatible module shares the ESP32's low-voltage supply/ground, with A going to Fort terminal 58/A and B to 59/B. Terminal 70/COM is a switch-input common rather than RS485 ground. Use `direction auto` only for a physical automatic-direction module, with no GPIO16 connection.
+TX47 connects to DI, RX48 receives from RO, and GPIO4 connects to DE and /RE joined together. The compatible module shares the ESP32's low-voltage supply/ground, with A going to Fort terminal 58/A and B to 59/B. Terminal 70/COM is a switch-input common rather than RS485 ground. Use `direction auto` only for a physical automatic-direction module, with no GPIO4 connection.
 
 ## 3. Type commands into Serial Monitor INPUT
 
@@ -49,7 +49,7 @@ In the standalone sketch, x stops work while retaining trial settings and resume
 
 | Setting or action | Example and meaning |
 | --- | --- |
-| Link | `id 1`, `baud 9600`, `parity N`, `pins 18 17` (RX then TX) |
+| Link | `id 1`, `baud 9600`, `parity N`, `pins 48 47` (RX then TX) |
 | Direction and settling | `direction manual`, `settle 100`, `gap 200`, times are µs then ms |
 | Response and poll timing | `timeout 2000`, `interval 2000`, milliseconds |
 | Contact probe | `probe 0058 2`, then `intermediate` |
@@ -72,7 +72,7 @@ Passive silence cannot identify a missing, unpowered or defective module. When A
 
 ## Boundaries and verification
 
-The host suite compiles this actual INO together with the vendored ModbusMaster source and runs every field recipe. PlatformIO also compiles the same library for the physical N16R8 target. Those checks establish software behavior, not the installed module's signal levels, DE-/RE waveform or meter-display agreement. Record those separately using [COMMISSIONING](../../docs/COMMISSIONING.md).
+The host suite compiles this actual INO together with the vendored ModbusMaster source and runs every field recipe. PlatformIO also compiles the same library for the Heltec target. Those checks establish software behavior, not the installed module's signal levels, DE-/RE waveform or meter-display agreement. Record those separately using [COMMISSIONING](../../docs/COMMISSIONING.md).
 
 For ACR/APM, enter `profile acrel-acr` or `profile acrel-apm` in **Arduino IDE Serial Monitor INPUT, 115200 baud, Newline, then Enter/Send**. The `read` result is a RAM-only candidate. [ACR/APM commissioning](../../docs/ACREL_ACR_APM.md) explains manual discrepancies and verification through the main firmware website.
 

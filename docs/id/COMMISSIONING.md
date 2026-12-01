@@ -4,7 +4,7 @@
 
 Contoh khusus Fort di bawah tetap berlaku untuk Fort. Untuk Acrel, simpan model yang dipilih terlebih dahulu lalu ikuti [Profil meter](METER_PROFILES.md) untuk register, terminal, konversi dan alur diagnostiknya.
 
-Pengguna melaporkan sketch ModbusMaster berhasil dengan transceiver manual dan DIR16. Jadikan koneksi tersebut baseline firmware 3.0.0, lalu catat pembacaan rilis terintegrasi secara terpisah dari tes software atau screenshot simulasi.
+Pengguna melaporkan sketch ModbusMaster berhasil dengan transceiver manual dan DIR4. Jadikan koneksi tersebut baseline firmware 3.0.0, lalu catat pembacaan rilis terintegrasi secara terpisah dari tes software atau screenshot simulasi.
 
 ## Penerimaan checkpoint
 
@@ -14,13 +14,13 @@ Setelah mengekspor rekaman hari uji, lakukan power-cycle terencana dan periksa b
 
 ## Uji meja sebelum ke panel
 
-Pastikan board boot tanpa Serial Monitor, menyediakan Midea Engineering-XXXXXXXXXXXX pada 192.168.4.1 dan menampilkan Firmware 3.0.0. Periksa orientasi OLED 180°, tiga tombol dengan debounce, buzzer opsional serta RGB setelah restart. OLED yang tidak ada tidak boleh menahan AP, sedangkan filesystem gagal hanya boleh diformat setelah konfirmasi fisik OK lima detik.
+Nyalakan Heltec tanpa Serial Monitor, masuk ke AP, lalu periksa versi firmware dan target pada footer. Uji OLED, USER dan buzzer pasif. Jika arsip gagal dimuat, ikuti prosedur fisik pada [pemulihan storage](POWER_LOSS.md).
 
 Saat A/B dilepas, jalankan diagnosis terbatas dan simpan output. RX pada kondisi itu berasal dari jalur lokal. Loopback UART sementara dapat dibuat setelah kabel TTL modul dilepas, dengan menghubungkan GPIO17 ke GPIO18. Hasilnya harus dikenali sebagai echo request dan ditolak sebagai energi. Lepas jumper serta pulihkan modul manual sebelum tes Fort.
 
 ## Meter Fort
 
-Gunakan TX17→DI, RX18←RO, DIR16→DE+/RE, A→58 dan B→59, lalu samakan menu CONi. Pada Command input web, masukkan `status` dan `intermediate` terpisah dengan Run command untuk setiap baris. Simpan TX/RX serta hasil 0x00 pada request manual 0x0058. Bandingkan `reg 0042 2`, `reg 006A 2` dan `reg 0080 1` dengan halaman tegangan, daya dan frekuensi yang sesuai.
+Gunakan TX47→DI, RX48←RO, DIR4→DE+/RE, A→58 dan B→59, lalu samakan menu CONi. Pada Command input web, masukkan `status` dan `intermediate` terpisah dengan Run command untuk setiap baris. Simpan TX/RX serta hasil 0x00 pada request manual 0x0058. Bandingkan `reg 0042 2`, `reg 006A 2` dan `reg 0080 1` dengan halaman tegangan, daya dan frekuensi yang sesuai.
 
 Periksa `reg 0082 2` terhadap counter impor sekunder dan validasi PT numerator/denominator serta CT sebelum menerima konversi primer. `primary` hanya menyediakan kandidat word order float untuk dibandingkan, bukan pilihan otomatis berdasarkan angka finite. Exception ber-CRC sah membuktikan kontak protokol dan belum meluluskan pembacaan data atau skala.
 

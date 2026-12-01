@@ -4,7 +4,7 @@
 
 ## Hasil pengujian perangkat pada 6 November 2026
 
-ESP32-S3 berhasil berkomunikasi dengan **Schneider Electric PM5110** (Product ID 15270 / `0x3BA6`) melalui Modbus RTU **FC03**, Slave ID **1**, **19200 baud**, **8E1**. Wiring tetap TX GPIO17, RX GPIO18, DE dan /RE digabung pada GPIO16.
+ESP32-S3 berhasil berkomunikasi dengan **Schneider Electric PM5110** (Product ID 15270 / `0x3BA6`) melalui Modbus RTU **FC03**, Slave ID **1**, **19200 baud**, **8E1**. Pada DevKit sebelumnya, wiring memakai TX GPIO17, RX GPIO18, DE dan /RE digabung pada GPIO16.
 
 **Nilai kWh utama untuk pencatatan adalah D+R (Delivered + Received), bukan Delivered-only (D) dan bukan energi reaktif (kvarh).**
 
@@ -44,7 +44,7 @@ Scanner LCD memakai arus rata-rata di register 3010 dan tegangan L-L rata-rata d
 
 ## Pengaturan dan debugging
 
-Pada dashboard ESP32, buka **Meter setup**, pilih **Schneider PM5110 (D+R kWh)**, isi ID **1**, baud **19200**, parity **Even**, arah **Manual GPIO16**, lalu simpan.
+Pada dashboard ESP32, buka **Meter setup**, pilih **Schneider PM5110 (D+R kWh)**, isi ID **1**, baud **19200**, parity **Even**, arah **Manual GPIO4**, lalu simpan.
 
 Di **Meter setup → Diagnostic console**, masukkan baris berikut **satu per satu** pada kolom **Command input**, tekan **Run command** setiap kali. Alternatifnya gunakan **Arduino IDE Serial Monitor INPUT** dengan baud **115200**, line ending **Newline**, lalu Enter/Send.
 

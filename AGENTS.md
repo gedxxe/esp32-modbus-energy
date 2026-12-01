@@ -2,18 +2,18 @@
 
 ## Purpose and confirmed hardware
 
-Maintain firmware and documentation for an ESP32-S3 N16R8 that reads a selected Fort, Acrel ADL400 Habuer, Acrel ACR10R-DxxTE or Acrel APM800/801/810 or Schneider PM5100 power meter over Modbus RTU and serves a local dashboard. The user's Fort RS485 port is unused: the ESP32 is the only master. The purchased RS485 module is confirmed compatible with ESP32 3.3 V TTL. Treat these as established facts. Do not repeatedly question them or invent a PLC/BMS connection.
+Maintain firmware and documentation for a Heltec WiFi LoRa 32 V3.4 (ESP32-S3FN8) that reads a selected Fort, Acrel ADL400 Habuer, Acrel ACR10R-DxxTE or Acrel APM800/801/810 or Schneider PM5100 power meter over Modbus RTU and serves a local dashboard. The user's Fort RS485 port is unused: the ESP32 is the only master. The purchased RS485 module is confirmed compatible with ESP32 3.3 V TTL. Treat these as established facts. Do not repeatedly question them or invent a PLC/BMS connection.
 
 The root Fort PDF is the primary meter reference. It is a scanned document. Verify the relevant page image before changing terminal assignments, registers, scaling, or protocol details. The documented meter communication terminals are 58/A and 59/B. Terminal 70/COM belongs to the switch inputs and is not an RS485 ground connection.
 
-The user now confirms a manual-direction transceiver: GPIO17 -> DI, GPIO18 <- RO, GPIO16 -> tied DE and /RE. This supersedes the earlier four-pin automatic-module baseline. Use 100 us settling before TX and after switching to RX, following the user's successful ModbusMaster sketch. Keep automatic direction as an explicit alternative, never the default or an inferred rewiring diagnosis.
+The Rev.3 perfboard uses manual RS485 direction: GPIO47 -> DI, GPIO48 <- RO and GPIO4 -> tied DE and /RE. Retain 100 µs settling before TX and after switching to RX. Automatic direction remains explicit. The DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 drives the three-pin passive buzzer with PWM. See [wiring](docs/WIRING.md) for onboard connections and pad coordinates.
 
-The only supported build/release target is `esp32s3` for the physical N16R8 board. Keep experimental tooling and generated caches out of the deployable source/package.
+The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, internal RAM, onboard OLED and high-band SX1262. Use the same pin map for the application and diagnostic sketch. Follow the [release naming policy](CHANGELOG.md#version-names).
 
 ## Sources of truth
 
-- `firmware/platformio.ini`: target, platform, pinned library versions, flash/PSRAM, core affinity.
-- `firmware/include/board.h`: GPIO, OLED address, AP credentials, timezone offset.
+- `firmware/platformio.ini`: target, platform, pinned library versions, flash, core affinity.
+- `firmware/include/board.h`: OLED address, AP credentials and timezone offset. The shared pin map lives in firmware/lib/FortMeter/src/HeltecBoardPins.h.
 - `firmware/include/device_identity.h`: full factory-MAC Device ID, unique AP/hostname defaults and explicit legacy AP switch. Never derive a LoRa Node ID automatically or publish real unit identities in fixtures.
 - `firmware/include/settings_bank.h`: core-1-only meter/Wi-Fi generation banks with exact readback, legacy import only before any bank exists, degraded-copy reporting and fail-closed recovery. Fresh units require an explicit meter-settings save.
 - `firmware/include/capture_archive.h`: version-aware staging promotion that preserves newer archives and conflicting immutable points. Call with the filesystem lock held.
@@ -39,16 +39,17 @@ The only supported build/release target is `esp32s3` for the physical N16R8 boar
 - `firmware/include/process_monitor.h`: bounded IRAM tick sampling. Do not present tick samples as exact instruction-time CPU accounting.
 - `firmware/include/trace.h`: fixed-size passive UART capture and diagnostic classification. Never bypass CRC/frame validation or silently strip echo bytes in the main firmware.
 - `examples/FortSerialDebug/`: standalone Arduino diagnostic. Keep it read-only and use the same FortMeter source library as production. Runtime options and the eight cases/*.txt recipes must match both language guides and the actual-INO host tests. Do not collapse transport detection into energy-profile acceptance.
-- `firmware/include/led.h`: RGB modes, brightness, rollover-safe animation and versioned CRC-protected NVS encoding. `rgb_driver.h` and `rgb_driver.cpp` own the IDF 5 asynchronous RMT adapter. Initialize it first on core 0, retain its persistent symbol buffer until completion, and never link the legacy RMT driver.
-- `firmware/include/screen_saver.h`, `firmware/assets/oled/` and `tools/build-oled.py`: first-frame boot artwork, idle policy, consumed wake press, versioned display preferences and lossless RLE frame generation. Keep the boot XBM in LSB-first format and its 3-second hold before the loading animation. Preserve artwork attribution and keep the original reference outside deployable source.
-- `firmware/include/oled_menu.h`: button-driven Wi-Fi modes, scan selection, masked password editor and custom AP IPv4 editor. Keep menu policy host-testable and writes queued through core 1.
+- The legacy RGB record and API remain readable. Heltec GPIO35 is a monochrome network status indicator. GPIO48 is UART1 RX.
+- The splash and idle animation use firmware/include/screen_saver.h, firmware/assets/oled and tools/build-oled.py. Retain the LSB-first splash image, three-second hold, wake press consumption and attribution.
+- The onboard USER button cycles pages. A long press changes the capture slot or toggles mute. Configure Wi-Fi and LoRa through the dashboard. Leave USER released during normal reset.
+
 - `web/components/EnergyCounter.jsx`: animate only accepted numeric kWh readings with three locale-aware decimals. Preserve the missing-value placeholder and reduced motion, and keep measured values separate from rolling numeral positions.
 - `web/components/DeviceClock.jsx`: monotonic presentation from a device UTC reference, re-anchored every five minutes or on a clock revision. Never synchronize RTC automatically from browser polling.
 - `firmware/include/enterprise_wifi.h` and `firmware/src/enterprise_wifi.cpp`: PEAP-only authentication, pinned ESP-IDF 5.5.5 MSCHAPv2 defaults, CA-chain/time validation using the full SDK public trust bundle by default or a pinned custom CA, with an optional explicit server-name constraint and immutable CA storage. Never disable validation or fall back to another authentication method. Keep the custom SDK date/key-usage checks and compile guards enabled. The verified shared SDK bootstrap cache avoids ESP-IDF whitespace limits without moving production source files. Provision Enterprise credentials only through the protected AP interface, and do not claim that stock NVS storage is encrypted.
 - `firmware/include/network_attempt.h` owns bounded preparation/authentication/DHCP stages and retained RAM failure evidence. Only a fresh matching GOT_IP event confirms a station connection. `firmware/src/enterprise_station.cpp` checks the production SDK adapter calls, while certificate parsing/storage and security guards remain in `enterprise_wifi.cpp`. New Enterprise credentials remain AP-only, but an unchanged saved login may be retried through the client interface without resending secrets. LoRa key configuration uses authorized dashboard commands on either local interface.
 - `firmware/include/network_settings.h` and `web/components/NetworkControls.jsx`: AP/client/dual configuration, versioned CRC record, retry/grace timing and local-address display. Wi-Fi driver calls belong to core 0 and credential Preferences to core 1. Never return stored client passwords through HTTP status.
 - `firmware/include/clock_guard.h`, `command_policy.h`, `bounded_write.h`: retained-day/queued-time protection, execution-mode arbitration and bounded HTTP writes.
-- `firmware/include/lora_protocol.h`, `lora_service.h` and `firmware/src/lora_service.cpp`: optional Ra-01SH SX1262 raw-LoRa node, disabled by default at editable 915 MHz. Keep SPI and IRQ processing on its core-0 task, Preferences/archive reads on core 1, bounded BUSY/startup waits, addressed HMAC/session/ACK validation, immutable retries and freshness limits. Never infer pairing from radio initialization or add over-air meter writes. The separate C3 gateway must follow docs/LORA_PROTOCOL.md.
+- `firmware/include/lora_protocol.h`, `lora_service.h` and `firmware/src/lora_service.cpp`: onboard Heltec SX1262 raw-LoRa node, disabled by default at editable 915 MHz. Keep SPI and IRQ processing on its core-0 task, Preferences/archive reads on core 1, bounded BUSY/startup waits, addressed HMAC/session/ACK validation, immutable retries and freshness limits. Never infer pairing from radio initialization or add over-air meter writes. The separate C3 gateway must follow docs/LORA_PROTOCOL.md.
 - `docs/LORA_PTMP.md` and `docs/GATEWAY_PROMPT.md`: shared-receiver topology, identifier scope, airtime planning and the separate C3 implementation handoff. Accept matching outstanding ACKs during retry backoff, retain bounded first-TX contention, and do not present polling as TDMA or claim physical multi-node acceptance from software tests.
 - `firmware/include/verified_record.h` and `recovery.h`: verified NVS writes and validated archive promotion. Preserve recoverable staging before truncation, quarantine corrupt canonical files before promotion, and pause production if saved meter settings fail recovery. See docs/POWER_LOSS.md.
 - `firmware/src/main.cpp`: hardware drivers, RTOS ownership, persistence and HTTP API.
@@ -67,7 +68,7 @@ Schneider PM5110 field test (6 Nov 2026): production **D+R (Delivered + Received
 5. Missing/invalid RTC, reboots, counter resets, changed CT/PT and excessive sample gaps must not yield a complete interval. Preserve completed intervals.
 6. Core 1 exclusively owns UART, Preferences and tracker mutation. Core 0 handles HTTP/UI. Exchange copies through RTOS queues. Lock I2C and filesystem access. Keep waits bounded and leave time for idle/Wi-Fi tasks.
 7. Do not automatically format a failed filesystem. Retain the documented physical confirmation procedure and preserve recoverable backup files on failed operations.
-8. Core 0 exclusively owns RGB RMT channel 0. Keep transmission asynchronous, skip busy frames and write LED Preferences only on core 1. GPIO48 is the confirmed onboard LED pin for this installation.
+8. Core 0 owns the OLED bus, buzzer PWM on GPIO5, SX1262 and monochrome LED on GPIO35. Core 1 owns the external RTC bus.
 9. Active diagnostics must interrupt interval continuity, keep trial settings/values out of production persistence and restore board pins/saved serial configuration on resume. Stop/resume stays bounded. Never drop an accepted queued command silently. Read-only report/status inspection must not pause recording.
 10. Checkpoint captures persist immediately through core 1 to explicit CRC records in NVS and LittleFS. Protect an unarchived previous day before rollover, block further rollover when both recovery slots are occupied, and preserve valid backups/temporary records. Never infer a captured checkpoint merely from a live browser value.
 11. Boot without waiting for USB Serial. An absent OLED must not prevent AP/measurement startup.
@@ -88,7 +89,7 @@ Write connected explanatory paragraphs with enough context for an embedded engin
 - Use repository-local SVGs for wiring, icons/badges, topology and OLED illustrations. No external image/CDN dependency for the README or embedded dashboard.
 - Generate vector assets with `tools/generate_docs.py`. Edit its data/layout rather than hand-diverging generated SVGs.
 - Label UI screenshots and OLED illustrations as simulated/representative. Never present them as hardware acceptance evidence.
-- The installed manual-direction full wiring diagram must show power/ground, shared I2C, RO/DI direction, tied DE-/RE, Fort A/B terminals, all three buttons and the buzzer driver. Explain repeated net labels and that logical port positions are not a board photograph.
+- The installed manual-direction full wiring diagram must show power and ground, external RTC I²C, RO/DI direction, tied DE and /RE, Fort A/B terminals and the passive buzzer module. Explain repeated net labels and that logical port positions are not a board photograph.
 - Keep uncertain physical package pin order explicit: a transistor's B/C/E locations depend on its part/package. Do not guess them.
 - Version badges must match the pinned build configuration. The user selected GNU GPL version 3 only (`GPL-3.0-only`). Preserve LICENSE/NOTICE and do not relicense third-party dependencies or the Fort manual. Do not invent a GitHub owner/repository URL, passing CI badge or hardware test result.
 - Markdown links used in repository files must be relative and case-correct. Chat links use absolute paths.
@@ -101,12 +102,12 @@ Run checks appropriate to the change. Do not broaden/repeat them after they pass
 - Native logic on Linux/macOS: `g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_energy.cpp firmware/src/oled_frames.cpp -o /tmp/fort-test && /tmp/fort-test`.
 - Documentation, assets, versions and relative links: `python tools/check_docs.py`.
 - Firmware: from `firmware`, `pio run`. Use the installed PlatformIO Python module if `pio` is absent from PATH.
-- Standalone sketch: `pio run -d examples/FortSerialDebug` (same ESP32-S3 N16R8 target and local FortMeter library).
+- Standalone sketch: `pio run -d examples/FortSerialDebug` (same Heltec target and local FortMeter library).
 - Enterprise browser checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel] --enterprise-only`.
 - Discovery browser checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel] --meter-lab-only`.
 - Browser/UI and SVG visual checks: `node tools/preview-test.cjs [playwright-module-path] [browser-channel]`. The script uses a localhost mock, not real hardware.
 
-After changing firmware, rebuild before copying binaries. Update `docs/VALIDATION.md` with actual outcomes and limitations, rebuild the release package, verify its manifest and ZIP integrity. Include all documentation/assets/tools in the ZIP. Never package `.pio`, temporary files or dependency directories. Follow `output/firmware/FLASHING.md` for image offsets.
+After changing firmware, rebuild before copying binaries. Update `docs/VALIDATION.md` with actual outcomes and limitations, rebuild the release package, verify its manifest and ZIP integrity. Include all documentation/assets/tools in the ZIP. Never package `.pio`, temporary files or dependency directories. Follow [the Heltec flashing guide](docs/FLASHING.md) for image offsets.
 
 ## GitHub readiness
 

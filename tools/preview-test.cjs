@@ -12,12 +12,8 @@ const root = path.resolve(__dirname, "..");
 const version = fs
   .readFileSync(path.join(root, "firmware/include/version.h"), "utf8")
   .match(/FIRMWARE_VERSION\[\] = "([^"]+)"/)[1];
-// Keep simulated labels/screenshots aligned with the installed board configuration.
-const rgbPin = Number(
-  fs
-    .readFileSync(path.join(root, "firmware/include/board.h"), "utf8")
-    .match(/RGB_LED_PIN\s*=\s*(\d+)/)[1],
-);
+// Legacy status fixture used only by the RGB compatibility checks.
+const rgbPin = 48;
 const manifest = JSON.parse(
   fs.readFileSync(path.join(root, "web/bundle.json")),
 );
@@ -85,8 +81,8 @@ const trace = {
   active: false,
   count: 0,
   capacity: 12,
-  txPin: 17,
-  rxPin: 18,
+  txPin: 47,
+  rxPin: 48,
   frames: [],
 };
 const calls = [],
@@ -102,6 +98,7 @@ const meterCatalog=[
 ];
 const state = {
   unit:{id:"020000123456",hostname:"energy-020000123456",identityValid:true,uniqueAP:true,meterConfigured:true,meterSettingsDegraded:false,networkSettingsDegraded:false,meterConfigGeneration:2,networkConfigGeneration:3},
+  hardwareTarget: "heltec-v3.4",
   version,profile:"fort",meter:meterCatalog[0],meterProfiles:meterCatalog,
   token: "test-session",
   display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false},
@@ -183,7 +180,7 @@ const diagnostic = {
   busy: false,
   discardedBytes: 0,
   pendingCommands:0,
-  settings:{slave:1,baud:9600,parity:"N",rx:18,tx:17,dir:16,direction:"manual",timeout:2000,gap:200,settle:100,probe:88,words:2,status:0xE2},
+  settings:{slave:1,baud:9600,parity:"N",rx:48,tx:47,dir:4,direction:"manual",timeout:2000,gap:200,settle:100,probe:88,words:2,status:0xE2},
   evidence: { requests: 0 },
   log: "",
 };
@@ -203,7 +200,7 @@ function appendFlow(outcome="valid") {
       seq: ++flowSequence,
       atUs: (now - offset) >>> 0,
       kind,
-      rxPin:18,txPin:17,dirPin:16,
+      rxPin:48,txPin:47,dirPin:4,
       baud: 9600,
       parity: "N",
       slave,
@@ -293,8 +290,8 @@ const server = http.createServer((req, res) => {
         heapMin: 122880,
         heapLargest: 102400,
         heapTotal: 250000,
-        psramFree: 8000000,
-        psramTotal: 8388608,
+        psramFree: 0,
+        psramTotal: 0,
         uiCycleMs: 5,
         acquisitionCycleMs: 101,
         commandQueue: 0,
@@ -466,7 +463,7 @@ const server = http.createServer((req, res) => {
               "[REPORT_BEGIN]\n[EVIDENCE] requests=8 valid_data=0\n[NO_RX_UNRESOLVED] No accepted reply.\n[REPORT_END]\n";
           } else
             diagnostic.log +=
-              "[SETTINGS] ID=1 baud=9600 8N1 RX=18 TX=17. RAM only\n";
+              "[SETTINGS] ID=1 baud=9600 8N1 RX=48 TX=47. RAM only\n";
         }
       }
       if (req.url === "/api/trace/start") {
@@ -995,8 +992,9 @@ async function checkVectors(browser, out) {
     }
     state.led.available = false;
     await refresh();
+    assert.match(await page.locator("footer").innerText(), /Heltec V3\.4/);
     await page.waitForFunction(
-      () => document.getElementById("led-save").disabled,
+      () => !document.getElementById("led-save"),
     );
     state.led.available = true;
     state.led.storageOK = false;
@@ -1079,7 +1077,7 @@ async function checkVectors(browser, out) {
     const rawText = fs.readFileSync(await rawDownload.path(), "utf8");
     assert(
       rawText.includes("result=echo") &&
-        rawText.includes("GPIO17 / RX GPIO18") &&
+        rawText.includes("GPIO47 / RX GPIO48") &&
         rawText.includes("RX (8 captured bytes)"),
     );
     malformedTrace = true;

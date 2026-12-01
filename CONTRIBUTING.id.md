@@ -15,7 +15,7 @@ python tools/check_docs.py
 npm run check:web
 npm run test:ui
 cd firmware
-pio run -e esp32s3
+pio run -e heltec_v3
 ```
 
 Pada Linux/macOS: `g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_energy.cpp firmware/src/oled_frames.cpp -o /tmp/fort-test && /tmp/fort-test`. Untuk Chromium gunakan `npx playwright install chromium`. Alternatif Edge adalah `node tools/preview-test.cjs playwright msedge`.

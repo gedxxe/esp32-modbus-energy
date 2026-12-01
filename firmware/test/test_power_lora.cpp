@@ -55,7 +55,7 @@ int main(){
  assert(!irqRecoveredFromLevel(0,false)&&!irqRecoveredFromLevel(1,true));
  assert(!irqRecoveredFromLevel(UINT32_MAX,true));
  lora::Settings base;assert(base.frequencyHz==915000000&&!base.enabled&&valid(base));base.enabled=true;assert(!valid(base));for(unsigned i=0;i<KEY_SIZE;++i)base.key[i]=uint8_t(i+1);assert(valid(base));
- {lora::Settings bad=base;bad.nodeId=bad.gatewayId;assert(!valid(bad));bad=base;bad.frequencyHz=802999999;assert(!valid(bad));bad.frequencyHz=921400000;assert(valid(bad));bad.bandwidthKHz=126;assert(!valid(bad));}
+ {lora::Settings bad=base;bad.nodeId=bad.gatewayId;assert(!valid(bad));bad=base;bad.frequencyHz=862999999;assert(!valid(bad));bad.frequencyHz=863000000;assert(valid(bad));bad.frequencyHz=928000000;assert(valid(bad));bad.frequencyHz=928000001;assert(!valid(bad));bad.frequencyHz=921400000;assert(valid(bad));bad.bandwidthKHz=126;assert(!valid(bad));}
  Store disk;SettingsStore first;assert(first.load(disk));assert(first.save(disk,base));lora::Settings next=base;next.frequencyHz=921400000;next.nodeId=77;
  for(int cut=0;cut<int(SETTINGS_SIZE);++cut){Store partial=disk;SettingsStore writer;assert(writer.load(partial));partial.cut=cut;assert(!writer.save(partial,next));SettingsStore reboot;assert(reboot.load(partial)&&same(reboot.settings,base));}
  {Store partial=disk;SettingsStore writer;writer.load(partial);partial.lie=true;assert(!writer.save(partial,next));SettingsStore reboot;assert(reboot.load(partial)&&same(reboot.settings,base));}

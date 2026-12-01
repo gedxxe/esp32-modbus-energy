@@ -6,7 +6,7 @@ The shared discovery controller, named flash registry, immutable checkpoint sour
 
 Meter-specific Fort examples below remain valid for Fort. For Acrel or Habuer, select the saved model first and use [Meter profiles](METER_PROFILES.md) and the [Habuer reference](HABUER.md) for the applicable map, conversion and diagnostic workflow.
 
-Firmware 3.5.0 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and the standalone sketch. The diagnostic console therefore tests the installed reading path rather than a separate parser. Its default connection is manual direction on TX17/RX18/DIR16, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
+Firmware 4.0.0-rc.1 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and the standalone sketch. The diagnostic console therefore tests the installed reading path rather than a separate parser. Its default connection is manual direction on TX47/RX48/DIR4, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
 
 
 The web console now also shows the current session settings and evidence counters, with structured register and trial-setting controls. The primary-float preset prepares the same `primary` command available to the standalone sketch. Use the [complete web guide](WEB.md) for the feature-to-API map and AP/client connection steps.
@@ -14,7 +14,7 @@ The web console now also shows the current session settings and evidence counter
 
 ## First run at the panel
 
-1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 3.5.0 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
+1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.0.0-rc.1 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
 2. Open **Diagnostic console**. Type `status` into the web **Command input**, then choose **Run command**. Read the printed ID, format, direction and timings before starting a test. These command lines are device input, not messages for a support chat.
 3. Enter `intermediate` as a new command and choose Run command. This sends the manual's phase-A current request at `0x0058`, two registers, and prints TX/RX plus the ModbusMaster result. At ID 1 the request bytes are `01 03 00 58 00 02 45 D8`.
 4. Enter `diagnose` separately when a wider record is needed. It first observes RX without TX for three seconds, then tries the selected probe and the configured raw register plan, including energy/ratio decoding when enabled. A silent first address does not prevent the later plan entries from running.
@@ -70,7 +70,7 @@ At the default two-second timeout, 16 silent IDs take roughly 35 seconds includi
 
 The communication view follows the device's queued/completed TX, first RX byte and completed/rejected transaction events. Its 32-event ring exposes sequence gaps, while the browser replays timestamp spacing at 1× with polling/network delay and no decorative movement during silence. These events record software observations, not measured propagation through A/B or confirmation that a remote device received the request.
 
-Device & records contains the process monitor, which samples non-idle core state and displays heap/PSRAM, task priority/state and stack high-water values. It polls only while open, as do the detailed log panels. Stack minima are historical headroom, and tick samples are not instruction-time accounting. Use them to find pressure before performing on-device load and endurance tests.
+Device & records contains the process monitor, which samples non-idle core state and displays heap, task priority/state and stack high-water values. It polls only while open, as do the detailed log panels. Stack minima are historical headroom, and tick samples are not instruction-time accounting. Use them to find pressure before performing on-device load and endurance tests.
 
 ## Serial Monitor alternative in the main firmware
 

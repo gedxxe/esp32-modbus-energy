@@ -380,7 +380,7 @@ export default function MeterSetup({ device }) {
         <summary>{t("wiring_title")}</summary>
         <p className="small muted">{t(s?.direction === "auto" ? "direction_auto_note" : "direction_manual_note")}</p>
         <div className="pins">
-          {s?.direction === "auto" ? <><code>GPIO17 / TX → TTL input</code><code>GPIO18 / RX ← TTL output</code><code>GPIO16: unconnected</code></> : <><code>GPIO17 / TX → DI</code><code>GPIO18 / RX ← RO</code><code>GPIO16 → DE + /RE</code></>}
+          {s?.direction === "auto" ? <><code>GPIO47 / TX → TTL input</code><code>GPIO48 / RX ← TTL output</code><code>GPIO4: unconnected</code></> : <><code>GPIO47 / TX → DI</code><code>GPIO48 / RX ← RO</code><code>GPIO4 → DE + /RE</code></>}
           <code>{profile.name}: {profile.terminals}</code>
         </div>
         <p className="small muted" style={{ marginTop: 12 }}>

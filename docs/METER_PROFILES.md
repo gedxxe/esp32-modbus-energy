@@ -4,7 +4,6 @@
 
 One station reads one configured meter through the shared FC03 transport. Select the installed model in **Meter setup → Meter model**, match its slave ID, baud and parity, then choose **Save settings**. The selection controls acquisition, the scan probe, supported scan rates, raw-register labels and the diagnostic plan. A scan finds a responding slave at the selected settings. It cannot establish the manufacturer or prove that a plausible register value represents the intended physical quantity.
 
-![Representative model selector with simulated device data](assets/ui-meter-profile.png)
 
 ADL400 production now follows the owner's field scan at total energy `0x0000`, with verified ABCD electrical floats. [ADL400 correction](ADL400_FIX.md) documents the single visible profile, migration and exact mapping. Historical ID 1 retains its earlier forward-counter meaning for archived records only.
 
@@ -39,7 +38,7 @@ Production reads total `0x0000` from the field scan. Historical ID 1 used forwar
 
 ![Complete Acrel wiring schematic](assets/wiring-acrel-adl400.svg)
 
-The local electronics stay unchanged: ESP32 GPIO17 goes to DI, GPIO18 receives RO and GPIO16 connects to tied DE and /RE. The direction callbacks allow 100 µs to settle before transmission and after switching to receive. The purchased transceiver is confirmed compatible with the ESP32's 3.3 V TTL signals.
+The local electronics stay unchanged: ESP32 GPIO47 goes to DI, GPIO48 receives RO and GPIO4 connects to tied DE and /RE. The direction callbacks allow 100 µs to settle before transmission and after switching to receive. The purchased transceiver is confirmed compatible with the ESP32's 3.3 V TTL signals.
 
 For **Acrel ADL400 V1.3**, connect transceiver A to meter **21/A1** and B to **22/B1**, as drawn on PDF page 9, figure 7. Meter terminals 17/Ep+ and 18/Ep− are pulse outputs. The communication drawing does not provide an RS485 ground terminal. For **Fort**, use **58/A and 59/B**. Fort 70/COM belongs to the switch inputs. These are signal-terminal assignments, not instructions for the meter's mains or CT circuits. Refer to the [Acrel signal netlist](wiring-acrel-adl400.csv) or the [Fort wiring guide](WIRING.md) for the other ESP32 peripherals.
 

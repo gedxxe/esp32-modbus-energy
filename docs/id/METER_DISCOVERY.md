@@ -21,7 +21,6 @@ Buka **Meter setup → Pencarian meter dan perangkat tersimpan**. Form koneksi m
 
 Registry menyediakan empat record. Ekspor record tidak aktif sebelum menghapusnya untuk memberi ruang. Record aktif tidak boleh dihapus. Memilih instalasi lain tetap memutus kontinuitas meskipun baud, ID dan profilnya sama, lalu checkpoint berikutnya menyimpan ID instalasi yang berbeda.
 
-![Pratinjau discovery dengan perangkat simulasi](../assets/ui-meter-lab-mobile.png)
 
 ## Batas pencarian dan interpretasi
 

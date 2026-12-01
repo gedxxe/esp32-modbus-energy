@@ -28,7 +28,7 @@ Kolom panjang energi sekunder tercetak 3 meski nilainya bertipe unsigned long da
 
 ![Urutan arah manual](../assets/rtu-timing.svg)
 
-Instalasi terkonfirmasi memakai TX17→DI, RX18←RO dan GPIO16→DE+/RE. ModbusMaster membuang RX lama dari buffer, memanggil preTransmission untuk HIGH serta settling 100 µs, menulis request, menunggu flush UART, kemudian memanggil postTransmission untuk LOW dan settling 100 µs sebelum menerima. Respons lengkap selesai berdasarkan panjang yang diharapkan dalam timeout, tanpa menunggu gap t3.5 yang diamati task.
+Instalasi terkonfirmasi memakai TX47→DI, RX48←RO dan GPIO4→DE+/RE. ModbusMaster membuang RX lama dari buffer, memanggil preTransmission untuk HIGH serta settling 100 µs, menulis request, menunggu flush UART, kemudian memanggil postTransmission untuk LOW dan settling 100 µs sebelum menerima. Respons lengkap selesai berdasarkan panjang yang diharapkan dalam timeout, tanpa menunggu gap t3.5 yang diamati task.
 
 Default timeout dua detik dan jarak request 200 ms mengikuti acuan. Penantian memberi waktu ke scheduler, watchdog dan pemeriksaan Stop/Resume. Pre-drain serta capture dibatasi agar RX kontinu tidak membuat loop tanpa batas. Pilihan arah otomatis tetap tersedia secara eksplisit dan tidak mengubah GPIO arah saat transaksi.
 
@@ -38,7 +38,7 @@ Patch pada source ModbusMaster menambah timeout runtime, pembatalan kooperatif d
 
 ![Kepemilikan task](../assets/architecture.svg)
 
-Core 1 memiliki UART1, ModbusMaster, GPIO arah, Preferences dan mutasi tracker. Core 0 menangani HTTP, tombol/OLED serta RMT RGB. Perintah dan snapshot dikirim sebagai salinan melalui antrean RTOS. Buffer log mempertahankan 8 KiB terbaru berikut hitungan byte terbuang, sehingga layanan web tidak membaca UART atau NVS langsung.
+Core 1 memiliki UART1, ModbusMaster, GPIO arah, Preferences dan mutasi tracker. Core 0 menangani HTTP, tombol/OLED serta PWM buzzer. Perintah dan snapshot dikirim sebagai salinan melalui antrean RTOS. Buffer log mempertahankan 8 KiB terbaru berikut hitungan byte terbuang, sehingga layanan web tidak membaca UART atau NVS langsung.
 
 Perintah biasa membawa ID, waktu antre serta revisi mode dan divalidasi lagi oleh core 1. Perubahan yang mengganggu akuisisi ditolak jika lebih tua dari sepuluh detik atau berasal dari revisi mode lain. LED/mute/capture dieksekusi pada batas transaksi agar penulisan NVS tidak disengaja terjadi saat mengoleksi respons. Satu putaran menangani maksimal enam kontrol dan enam belas input diagnostik nonaktif.
 
@@ -114,4 +114,4 @@ DeviceClock mempertahankan anchor UTC/sample-age dan memo Counter yang diberikan
 Pencatat sepuluh titik mentah terpisah dari Tracker interval lama. Aturan penerimaan, kontinuitas serta serialisasi eksplisit berada pada [checkpoint_log.h](../../firmware/include/checkpoint_log.h), sementara main.cpp memiliki bracket RTC, prioritas UART, commit NVS/LittleFS serta proyeksi antrean. Web tidak membuat capture. [CHECKPOINTS](CHECKPOINTS.md) menjelaskan format 426 byte, jendela penerimaan, perlindungan pergantian hari serta selisih turunan.
 
 
-Adapter RGB memakai API RMT TX dan copy encoder IDF 5. Inisialisasi di core 0 dilakukan sebelum konsumen RMT lain sehingga memakai channel TX pertama, yaitu channel 0 pada target ini. Buffer 25 simbol dipertahankan sampai polling completion tanpa waktu tunggu berhasil, lalu dikirim 24 bit GRB dengan resolusi 10 MHz dan reset low 100 us. Channel yang sibuk melewatkan frame animasi tersebut. Driver RMT lama tidak ditautkan karena berbenturan dengan driver HAL Arduino yang baru.
+GPIO35 menandakan AP atau station aktif. Buzzer pasif menggunakan LEDC PWM 2,4 kHz. Core 0 mengendalikan bunyi tanpa loop delay saat operasi normal.

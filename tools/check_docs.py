@@ -98,11 +98,13 @@ readme=(ROOT/'README.md').read_text(encoding='utf-8')
 need('Firmware '+version in readme,'README firmware version differs')
 for library,ver in re.findall(r'^\s+([^\n]+)@([\d.]+)\s*$',(ROOT/'firmware/platformio.ini').read_text(encoding='utf-8'),re.M):
     need(ver in readme,f'README missing pinned version {library}@{ver}')
-pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',(ROOT/'firmware/include/board.h').read_text(encoding='utf-8'))}
-expected={'PIN_SDA':8,'PIN_SCL':9,'PIN_RX':18,'PIN_TX':17,'PIN_RS485_DE':16,'PIN_PREV':4,'PIN_NEXT':5,'PIN_OK':6,'PIN_BUZZER':7}
+board_pins=(ROOT/'firmware/lib/FortMeter/src/HeltecBoardPins.h').read_text(encoding='utf-8')
+pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',board_pins)}
+expected={'PIN_SDA':6,'PIN_SCL':7,'PIN_RX':48,'PIN_TX':47,'PIN_RS485_DE':4,'PIN_BUZZER':5,
+          'PIN_USER':0,'PIN_OLED_SDA':17,'PIN_OLED_SCL':18,'PIN_OLED_RESET':21,'PIN_VEXT':36,'PIN_LED':35}
 need(pins==expected,'GPIO assignment changed: update schematic routes and expected pin map together')
-lora_pins={k:int(v) for k,v in re.findall(r'LORA_([A-Z0-9_]+)\s*=\s*(\d+)',(ROOT/'firmware/include/board.h').read_text())}
-need(lora_pins=={'NSS':10,'MOSI':11,'SCK':12,'MISO':13,'RESET':14,'BUSY':15,'DIO1':21},'Radio GPIO assignment differs from the documented netlist')
+lora_pins={k:int(v) for k,v in re.findall(r'LORA_([A-Z0-9_]+)\s*=\s*(\d+)\b(?!\.)',board_pins)}
+need(lora_pins=={'NSS':8,'SCK':9,'MOSI':10,'MISO':11,'RESET':12,'BUSY':13,'DIO1':14},'Radio GPIO assignment differs from the documented netlist')
 with (ROOT/'docs/wiring-lora.csv').open(encoding='utf-8') as f:lora_nets=list(csv.DictReader(f))
 for pin in lora_pins.values():need(any('ESP32.GPIO'+str(pin)==r['from'] for r in lora_nets),'Radio GPIO absent from netlist: '+str(pin))
 need(not set(lora_pins.values())&set(pins.values()),'Radio pin overlaps an installed peripheral')
@@ -114,7 +116,9 @@ need('FORT.58/A' in all_endpoints and 'FORT.59/B' in all_endpoints,'Fort termina
 need(not any('FORT.70' in x for x in all_endpoints),'Switch-input COM must not be wired as RS485 ground')
 need((ROOT/'AGENTS.md').exists(),'Root AGENTS.md missing')
 debug_source=(ROOT/'firmware/lib/FortMeter/src/FortDiagnostics.h').read_text(encoding='utf-8')
-debug_version=re.search(r'Meter diagnostics ([0-9.]+) \|',debug_source).group(1)
+debug_version=re.search(r'Meter diagnostics ([0-9a-z.-]+) \|',debug_source).group(1)
+library_version=re.search(r'^version=(.+)$',(ROOT/'firmware/lib/FortMeter/library.properties').read_text(),re.M).group(1)
+need(debug_version==library_version==version,'Firmware, FortMeter and diagnostic version differ')
 for name in ['README.md','README.id.md']:
     guide=(ROOT/'examples/FortSerialDebug'/name).read_text(encoding='utf-8')
     need('FortSerialDebug '+debug_version in guide,f'{name}: diagnostic version mismatch')

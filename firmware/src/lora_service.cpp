@@ -58,8 +58,8 @@ void initializeRadio(){
   if(!view.settings.enabled){view.phase=LORA_DISABLED;return;}
   if(!valid(view.settings)){view.code=-10002;view.phase=LORA_ERROR;return;}
   radioSPI.begin(LORA_SCK,LORA_MISO,LORA_MOSI,LORA_NSS);
-  // Ra-01SH V1.1 uses a crystal, not a DIO3-powered TCXO. DIO2 drives its internal RF switch.
-  ConfigLoRa_t config;config.frequency=view.settings.frequencyHz/1000000.0f;config.bandwidth=view.settings.bandwidthKHz;config.spreadingFactor=view.settings.sf;config.codingRate=view.settings.cr;config.syncWord=view.settings.syncWord;config.power=view.settings.powerDbm;config.preambleLength=view.settings.preamble;radio.tcxoVoltage=0;
+  // The Heltec's SX1262 powers its TCXO through DIO3 and drives the RF switch through DIO2.
+  ConfigLoRa_t config;config.frequency=view.settings.frequencyHz/1000000.0f;config.bandwidth=view.settings.bandwidthKHz;config.spreadingFactor=view.settings.sf;config.codingRate=view.settings.cr;config.syncWord=view.settings.syncWord;config.power=view.settings.powerDbm;config.preambleLength=view.settings.preamble;radio.tcxoVoltage=LORA_TCXO_VOLTS;
   // Bound every BUSY wait and avoid ten nested 1-second reset probes in begin().
   radioModule.spiConfig.timeout=100;radio.resetOnStartup=false;
   radio.reset(false);vTaskDelay(pdMS_TO_TICKS(10));

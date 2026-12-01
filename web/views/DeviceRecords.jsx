@@ -106,7 +106,7 @@ export default function DeviceRecords({ device }) {
         <NetworkControls device={device} />
         <LoRaControls device={device} />
         <DisplayControls device={device} />
-        <LedControls device={device} />
+        {s?.led?.available && <LedControls device={device} />}
         <section className="panel">
           <h2>{t("clock_title")}</h2>
           <p>{t("clock_intro")}</p>

@@ -50,10 +50,8 @@ The ten daily active-kWh checkpoints use the existing DS3231 UTC clock and WIB s
 
 ![Complete Habuer wiring schematic](assets/wiring-habuer.svg)
 
-The ESP32 connections stay TX17 to DI, RX18 from RO and GPIO16 to tied DE and /RE. The shared direction adapter settles for 100 µs before TX and after returning to RX. Connect the module A/B pair to the labels on the installed meter. Numeric Habuer terminal assignments were not provided, so the diagram does not borrow Fort or Acrel terminal numbers. The figure is a logical wiring representation, not a photograph of package pin positions.
+The ESP32 connections stay TX47 to DI, RX48 from RO and GPIO4 to tied DE and /RE. The shared direction adapter settles for 100 µs before TX and after returning to RX. Connect the module A/B pair to the labels on the installed meter. Numeric Habuer terminal assignments were not provided, so the diagram does not borrow Fort or Acrel terminal numbers. The figure is a logical wiring representation, not a photograph of package pin positions.
 
 Native tests execute the real ModbusMaster source with the exact four-request sequence, missing replies, invalid floats, complete-snapshot retention, direct conversion and checkpoint/registry round trips. Browser tests exercise the shipped gzip UI. The owner's working sketch is hardware evidence for the reference map, while this integrated release still requires comparison against the installed meter's LCD and physical timing checks.
 
 The live API exposes `meterEnergy` and `meterAge` as the generic register-value fields. The older `secondaryEnergy` and `secondaryAge` names remain compatibility aliases. Read `meter.energyBasis` to distinguish a meter-reported total from a secondary counter that needs transformer conversion.
-
-![Representative Habuer dashboard with simulated measurements](assets/ui-habuer-desktop.png)

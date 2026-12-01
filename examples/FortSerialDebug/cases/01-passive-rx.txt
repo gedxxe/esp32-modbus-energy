@@ -7,7 +7,7 @@ profile fort
 direction manual
 settle 100
 gap 200
-pins 18 17
+pins 48 47
 baud 9600
 parity N
 stats clear

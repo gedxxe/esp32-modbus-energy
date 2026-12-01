@@ -20,7 +20,6 @@
 #include <errno.h>
 #include <sys/time.h>
 #include <atomic>
-#include "rgb_driver.h"
 #include "board.h"
 #include "device_identity.h"
 #include "energy.h"
@@ -58,7 +57,6 @@
 #include "network_settings.h"
 #include "network_attempt.h"
 #include "enterprise_wifi.h"
-#include "oled_menu.h"
 #include "screen_saver.h"
 #include "oled_frames.h"
 
@@ -66,7 +64,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);
 using namespace fort;
 static_assert(ARDUINO_RUNNING_CORE==0,"UI must run on core 0");
 HardwareSerial bus(1);
-Adafruit_SSD1306 oled(128,64,&Wire,-1);
+Adafruit_SSD1306 oled(128,64,&Wire1,PIN_OLED_RESET);
 void serviceHTTP();
 BoundedWebServer server(80,serviceHTTP);
 SemaphoreHandle_t i2cMutex,fsMutex;
@@ -139,10 +137,10 @@ void applyNetwork(const NetworkSettings &settings){
   if(settings.mode==NETWORK_AP&&!stationDriver.reset())
     Serial.printf("[WiFi] EAP cleanup step=%s code=%ld\n",stationDriver.apiStep,(long)stationDriver.apiCode);
   WiFi.mode(settings.mode==NETWORK_AP?WIFI_AP:WIFI_AP_STA);WiFi.setSleep(false);
-  WiFi.setHostname(unitIdentity.hostname);apOK=startAP(settings.apIP);
+  apOK=startAP(settings.apIP);
   if(settings.mode!=NETWORK_AP)startStation();
 }
-void networkNotice(const char *message);
+void networkNotice(const char *message){Serial.printf("[WiFi] %s\n",message);}
 void syncNetworkCommandResult();
 void tickWiFiScan();
 bool wifiScanRunning();
@@ -298,28 +296,16 @@ struct Snapshot {
 LedSettings defaultLed() {
   LedSettings s{};s.brightness=RGB_LED_DEFAULT_BRIGHTNESS;s.periodMs=RGB_LED_DEFAULT_PERIOD_MS;return s;
 }
-// Core 0 owns the RMT driver and animation; core 1 owns persisted settings.
-LedSettings renderedLed=defaultLed();
-LedAnimation ledAnimation;
-bool ledDriverOK=false;
-RgbDriver rgbDriver;
-void initLED() {
-  if(!RGB_LED_ENABLED)return;
-  ledDriverOK=rgbDriver.begin(RGB_LED_PIN);
-  if(!ledDriverOK)Serial.println("Onboard LED: RMT initialization failed");
+// The Rev.3 three-pin passive buzzer needs an AC tone while the alarm is active.
+bool buzzerReady=false;
+void setBuzzer(bool active){
+  static bool playing=false;
+  if(!buzzerReady||active==playing)return;
+  if(active)ledcWriteTone(PIN_BUZZER,2400);
+  else ledcWrite(PIN_BUZZER,0);
+  playing=active;
 }
-void tickLED(const LedSettings *settings=nullptr) {
-  if(!ledDriverOK)return;
-  if(settings)renderedLed=*settings;
-  static uint32_t lastFrame=0;static bool written=false;
-  static LedColor previous{};
-  uint32_t now=millis();if(written&&uint32_t(now-lastFrame)<20)return;
-  lastFrame=now;LedColor color=ledAnimation.sample(renderedLed,now);
-  if(!written||color.red!=previous.red||color.green!=previous.green||color.blue!=previous.blue){
-    if(rgbDriver.write(color)){previous=color;written=true;}
-  }
-}
-void serviceHTTP(){esp_task_wdt_reset();tickLED();vTaskDelay(1);}
+void serviceHTTP(){esp_task_wdt_reset();vTaskDelay(1);}
 constexpr size_t DIAGNOSTIC_LOG_SIZE=8192;
 char diagnosticLog[DIAGNOSTIC_LOG_SIZE]{};
 DiagnosticEngine normalReader(bus),diagnostic(bus,diagnosticLog,sizeof(diagnosticLog));
@@ -909,7 +895,7 @@ void enterDiagnostic(){
   interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
   // Normal reader retains shared library defaults and register plans.
-  diagnostic.options=normalReader.options;diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;
+  diagnostic.options=normalReader.options;diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;
   memcpy(diagnostic.auditPlan,normalReader.auditPlan,sizeof(diagnostic.auditPlan));diagnostic.auditCount=normalReader.auditCount;
   memcpy(diagnostic.BAUDS,normalReader.BAUDS,sizeof(diagnostic.BAUDS));memcpy(diagnostic.PARITIES,normalReader.PARITIES,sizeof(diagnostic.PARITIES));
   diagnostic.baudCount=normalReader.baudCount;diagnostic.parityCount=normalReader.parityCount;diagnostic.firstID=normalReader.firstID;diagnostic.lastID=normalReader.lastID;
@@ -1033,7 +1019,7 @@ void processCommands(){
         if(state.trace.active)error="A raw capture is already running";else state.trace.begin();break;
       case STOP_TRACE:state.trace.stop();break;
       case SET_LED:{
-        if(!RGB_LED_ENABLED||!validLed(cmd.led)){error="Invalid or unavailable LED configuration";break;}
+        if(!validLed(cmd.led)){error="Invalid or unavailable LED configuration";break;}
         state.led=cmd.led;uint8_t bytes[LED_RECORD_SIZE];encodeLed(state.led,bytes);
         uint8_t verify[LED_RECORD_SIZE];state.ledStored=nvsOK&&verifiedPut(prefs,"led",bytes,verify,sizeof(bytes));state.ledStorageOK=state.ledStored;
         if(!state.ledStored)error="LED changed in RAM. Saving settings failed";break;
@@ -1226,7 +1212,7 @@ void acquisition(void *) {
     else checkpointOK=false;
   }
   loadCaptures();
-  diagnostic.pinReserved=[](unsigned pin){return (pin==LORA_NSS||pin==LORA_MOSI||pin==LORA_MISO||pin==LORA_SCK||pin==LORA_RESET||pin==LORA_BUSY||pin==LORA_DIO1)||(!RS485_AUTO_DIRECTION&&pin==PIN_RS485_DE);};
+  diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;bool previousRTC=false;
   while(true) {
@@ -1247,7 +1233,7 @@ void acquisition(void *) {
         if(next.generation!=diagnosticActiveGeneration)continue;
         bool passive=!strcmp(next.line,"report")||!strcmp(next.line,"status")||!strcmp(next.line,"help")||!strcmp(next.line,"compare")||!strcmp(next.line,"plan show")||!strcmp(next.line,"discoveryreport");
         if(passive){
-          if(!diagnosticView.generation){diagnostic.selectProfile(state.config.profile);diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;diagnostic.current=diagnosticLink(state.config);diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;}
+          if(!diagnosticView.generation){diagnostic.selectProfile(state.config.profile);diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;diagnostic.current=diagnosticLink(state.config);diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;}
           diagnostic.logf("[PRODUCTION_SETTINGS] ID=%u baud=%lu 8%c1 RX=%d TX=%d. Test settings below are RAM only\n",state.config.slave,(unsigned long)state.config.baud,state.config.parity,PIN_RX,PIN_TX);
           if(!strcmp(next.line,"discoveryreport"))diagnostic.showDiscovery(&normalReader.discovery);else diagnostic.command(next.line);publishDiagnostic();
         }else{haveNext=true;break;}
@@ -1455,7 +1441,7 @@ void serveAsset(const uint8_t *bytes,size_t length,const char *mime) {
   server.send(200,mime,"");
   WiFiClient client=server.client();size_t offset=0;uint32_t start=millis();
   while(client.connected()&&offset<length&&millis()-start<5000) {
-    esp_task_wdt_reset();tickLED();size_t amount=min(size_t(1024),length-offset);
+    esp_task_wdt_reset();size_t amount=min(size_t(1024),length-offset);
     int sent=::send(client.fd(),bytes+offset,amount,MSG_DONTWAIT);
     if(sent>0)offset+=sent;
     else if(sent<0&&errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)break;
@@ -1501,7 +1487,7 @@ void webSetup() {
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=s.commandError;control["pending"]=uxQueueMessagesWaiting(commandQueue);
     JsonArray outcomes=control["results"].to<JsonArray>();for(const auto &result:s.commandResults)if(result.id){JsonObject row=outcomes.add<JsonObject>();row["id"]=result.id;row["error"]=result.error;}
     JsonObject led=d["led"].to<JsonObject>();
-    led["available"]=RGB_LED_ENABLED&&ledDriverOK;led["pin"]=RGB_LED_PIN;led["mode"]=ledModeName(s.led.mode);
+    led["available"]=false;led["pin"]=PIN_LED;led["mode"]=ledModeName(s.led.mode);
     led["brightness"]=s.led.brightness;led["period"]=s.led.periodMs;
     led["red"]=s.led.red;led["green"]=s.led.green;led["blue"]=s.led.blue;
     led["stored"]=s.ledStored;led["storageOK"]=s.ledStorageOK;
@@ -1543,7 +1529,7 @@ void webSetup() {
     storageDiagnostic["retryResult"]=s.storageRetryResult;
     storageDiagnostic["restartRequired"]=s.storageRetrySucceeded;
     storageDiagnostic["oledAvailable"]=oledOK;
-    storageDiagnostic["physicalButtonGPIO"]=PIN_OK;
+    storageDiagnostic["physicalButtonGPIO"]=PIN_USER;
     storageDiagnostic["formatOverNetwork"]=false;
     storageDiagnostic["page"]="/storage-recovery";
     JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;
@@ -1571,7 +1557,7 @@ void webSetup() {
     if(s.lastCurrentMs)d["currentAge"]=double(uint32_t(millis()-s.lastCurrentMs))/1000.0;else d["currentAge"]=nullptr;
     if(isfinite(s.voltageA))d["voltageA"]=s.voltageA;if(isfinite(s.frequency))d["frequency"]=s.frequency;
     if(s.lastContactMs)d["contactAge"]=(millis()-s.lastContactMs)/1000;else d["contactAge"]=nullptr;
-    d["diagnosticActive"]=s.diagnosticActive;d["version"]=FIRMWARE_VERSION;d["token"]=apiToken;d["rtc"]=s.rtc;d["storage"]=s.storage;d["ratios"]=s.ratios;d["muted"]=s.muted;
+    d["diagnosticActive"]=s.diagnosticActive;d["version"]=FIRMWARE_VERSION;d["hardwareTarget"]=HARDWARE_TARGET;d["token"]=apiToken;d["rtc"]=s.rtc;d["storage"]=s.storage;d["ratios"]=s.ratios;d["muted"]=s.muted;
     JsonObject unit=d["unit"].to<JsonObject>();unit["id"]=unitIdentity.id;unit["hostname"]=unitIdentity.hostname;unit["identityValid"]=unitIdentity.valid;unit["uniqueAP"]=unitIdentity.uniqueAP;
     unit["meterConfigured"]=s.meterConfigured;unit["meterSettingsDegraded"]=s.meterSettingsDegraded;unit["networkSettingsDegraded"]=s.networkSettingsDegraded;unit["meterConfigGeneration"]=s.meterConfigGeneration;unit["networkConfigGeneration"]=s.networkConfigGeneration;
     bool online=s.online&&uint32_t(millis()-s.lastContactMs)<=15000;
@@ -1687,15 +1673,7 @@ void webSetup() {
   server.on("/api/trace/stop",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=STOP_TRACE;enqueueCommand(c);});
   server.on("/api/led",HTTP_POST,[]{
     if(!authorizePost())return;
-    if(!RGB_LED_ENABLED||!ledDriverOK){jsonReply(409,"Onboard LED is disabled or its RMT driver is unavailable","led_unavailable");return;}
-    uint32_t brightness=0,period=0,red=0,green=0,blue=0;LedMode mode=LED_OFF;
-    if(!parseLedMode(server.arg("mode").c_str(),mode)||!parseNumber(server.arg("brightness"),brightness)||brightness>255||
-       !parseNumber(server.arg("period"),period)||period<500||period>30000||
-       !parseNumber(server.arg("red"),red)||red>255||!parseNumber(server.arg("green"),green)||green>255||!parseNumber(server.arg("blue"),blue)||blue>255){
-      jsonReply(400,"Invalid LED mode, color, brightness or cycle duration","invalid_led");return;
-    }
-    Command c{};c.type=SET_LED;c.led.mode=mode;c.led.brightness=brightness;c.led.periodMs=period;
-    c.led.red=red;c.led.green=green;c.led.blue=blue;enqueueCommand(c);
+    jsonReply(409,"RGB controls are unavailable on Heltec V3.4","led_unavailable");
   });
   server.on("/api/display",HTTP_POST,[]{
     if(!authorizePost())return;uint32_t seconds=0;
@@ -1859,61 +1837,13 @@ void webSetup() {
   server.onNotFound([]{jsonReply(404,"Address not found","not_found");});server.begin();
 }
 
-struct Button {
-  int pin;Debouncer debounce;
-  explicit Button(int p):pin(p){}
-  // 35 ms stable debounce; events: 1 short release, 2 long press once at 900 ms.
-  uint8_t update(uint32_t now) {
-    return debounce.update(digitalRead(pin),now);
-  }
-};
-Button buttons[]={Button(PIN_PREV),Button(PIN_NEXT),Button(PIN_OK)};
-OledNetworkMenu networkMenu;NetworkSettings oledNetworkDraft;
-char oledNotice[24]={};uint32_t oledNoticeAt=0;
-void networkNotice(const char *message){strlcpy(oledNotice,message,sizeof(oledNotice));oledNoticeAt=millis();}
-bool saveOLEDNetwork(const NetworkSettings &settings,const Snapshot &snapshot){
-  if(snapshot.discoveryRunning||snapshot.diagnosticActive||snapshot.scan.phase==SCAN_RUNNING||networkPending||networkAwaitingSave||wifiScan.running){networkNotice("Busy. Finish work first");return false;}
-  if(settings.mode!=NETWORK_AP&&!settings.ssid[0]){networkNotice("Scan/select SSID first");return false;}
-  if(!validNetwork(settings)){networkNotice("Check SSID/key/AP IP");return false;}
-  Command c{};c.type=SET_NETWORK;c.network=settings;c.queuedAt=millis();c.modeRevision=snapshot.modeRevision;c.id=acceptedCommand+1;if(!c.id)c.id=1;
-  if(xQueueSend(commandQueue,&c,0)!=pdTRUE){networkNotice("Queue busy. Retry");return false;}
-  acceptedCommand=c.id;networkAwaitingSave=true;networkCommand=c.id;networkNotice("Saving. Apply in 8s");networkMenu.enter();return true;
-}
-void handleNetworkMenu(uint8_t button,uint8_t event,const Snapshot &snapshot){
-  auto action=networkMenu.handle(button,event,activeNetwork,wifiScan.count);
-  if(action==OledNetworkMenu::SCAN){if(!startWiFiScan()&&!wifiScan.running)networkNotice("Scan busy. Retry soon");}
-  if(action==OledNetworkMenu::SAVE_MODE){NetworkSettings s=activeNetwork;s.mode=networkMenu.selected;saveOLEDNetwork(s,snapshot);}
-  if(action==OledNetworkMenu::SAVE_IP){NetworkSettings s=activeNetwork;s.apIP=networkMenu.address();saveOLEDNetwork(s,snapshot);}
-  if(action==OledNetworkMenu::SELECT_SSID){
-    const auto &entry=wifiScan.rows[networkMenu.selected];
-    if(!supportedWiFiAuth(entry.auth)){networkNotice("Security unsupported");return;}
-    if(entry.auth==WIFI_AUTH_WPA2_ENTERPRISE){networkNotice("802.1X: setup via web");return;}
-    oledNetworkDraft=activeNetwork;clearEnterprise(oledNetworkDraft);oledNetworkDraft.auth=entry.auth==WIFI_AUTH_OPEN?NETWORK_OPEN:NETWORK_PERSONAL;if(oledNetworkDraft.mode==NETWORK_AP)oledNetworkDraft.mode=NETWORK_CLIENT;
-    bool reuse=!strcmp(entry.ssid,activeNetwork.ssid)&&activeNetwork.password[0];strlcpy(oledNetworkDraft.ssid,entry.ssid,sizeof(oledNetworkDraft.ssid));
-    if(entry.auth==WIFI_AUTH_OPEN){memset(oledNetworkDraft.password,0,sizeof(oledNetworkDraft.password));saveOLEDNetwork(oledNetworkDraft,snapshot);}
-    else if(reuse)saveOLEDNetwork(oledNetworkDraft,snapshot);
-    else networkMenu.enterKey();
-  }
-  if(action==OledNetworkMenu::SAVE_KEY){oledNetworkDraft.apIP=activeNetwork.apIP;strlcpy(oledNetworkDraft.password,networkMenu.key,sizeof(oledNetworkDraft.password));if(saveOLEDNetwork(oledNetworkDraft,snapshot)){memset(networkMenu.key,0,sizeof(networkMenu.key));networkMenu.length=0;}}
-}
-void drawNetworkMenu(){
-  using Menu=OledNetworkMenu;oled.setTextSize(1);oled.setCursor(0,0);oled.println("NETWORK OPTIONS");oled.drawLine(0,11,127,11,SSD1306_WHITE);oled.setCursor(0,16);
-  if(networkMenu.screen==Menu::MAIN){const char *items[]={"Wi-Fi mode","Scan / select SSID","AP IPv4 address","AP password","Back"};for(unsigned i=0;i<3;++i){unsigned n=(networkMenu.selected+i)%5;oled.print(i?"  ":"> ");oled.println(items[n]);}}
-  else if(networkMenu.screen==Menu::MODE){const char *items[]={"AP only","Client + AP recovery","AP + client"};for(unsigned i=0;i<3;++i){oled.print(networkMenu.selected==i?"> ":"  ");oled.println(items[i]);}}
-  else if(networkMenu.screen==Menu::NETWORKS){if(wifiScan.running)oled.println("Scanning Wi-Fi...");else if(!wifiScan.count)oled.println("No networks. Retry");else{const auto &e=wifiScan.rows[networkMenu.selected%wifiScan.count];oled.printf("%u/%u %ld dBm\n",networkMenu.selected+1,wifiScan.count,(long)e.rssi);oled.println(String(e.ssid).substring(0,21));oled.println(e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"802.1X: setup via web":e.auth==WIFI_AUTH_OPEN?"Open network":"Secured: key needed");}}
-  else if(networkMenu.screen==Menu::KEY){oled.printf("Key: %u/63 characters\n",networkMenu.length);for(unsigned i=0;i<networkMenu.length&&i<19;++i)oled.print('*');oled.println();oled.printf("Choose: [%c]\n",networkMenu.letter);oled.println("OK:add Hold:tools");}
-  else if(networkMenu.screen==Menu::KEY_TOOLS){const char *items[]={"Save and connect","Delete last","Clear password","Cancel"};oled.println(items[networkMenu.selected]);oled.println("PREV/NEXT to choose");}
-  else if(networkMenu.screen==Menu::IP){oled.println(ipv4Address(networkMenu.address()).toString());oled.printf("Edit octet %u / 4\n",networkMenu.octet+1);oled.println("OK:next Hold:save");}
-  else if(networkMenu.screen==Menu::IP_TOOLS){const char *items[]={"Save AP address","Reset 192.168.4.1","Cancel"};oled.println(items[networkMenu.selected]);oled.println("Private IPv4 /24");}
-  else if(networkMenu.screen==Menu::AP_PASSWORD){oled.println(unitIdentity.apSSID);oled.println(AP_PASSWORD);}
-  oled.setCursor(0,56);if(oledNotice[0]&&uint32_t(millis()-oledNoticeAt)<5000)oled.print(String(oledNotice).substring(0,21));else oled.print("Hold OK: tools/back");
-}
+Debouncer userButton;
+bool waitForUserRelease=false;
 uint8_t page=0,slotPage=0;uint32_t lastPaint=0;
 void drawOLED(const Snapshot &s) {
-  if(!oledOK||xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(30))!=pdTRUE)return;
+  if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
-  if(networkMenu.screen!=OledNetworkMenu::CLOSED){drawNetworkMenu();oled.display();xSemaphoreGive(i2cMutex);return;}
-  const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","NETWORK / WIFI","DIAGNOSTICS"};
+  const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
   oled.println(titles[page]);oled.drawLine(0,11,127,11,SSD1306_WHITE);oled.setCursor(0,16);
   if(page==0){
     if(s.haveEnergy){String v=String(s.energy,2);oled.setTextSize(v.length()>10?1:2);oled.println(v);oled.setTextSize(1);oled.print("kWh | ");oled.println(profiles::get(s.config.profile).name);}else oled.println("Waiting for meter");
@@ -1925,23 +1855,25 @@ void drawOLED(const Snapshot &s) {
     oled.setTextSize(2);oled.setCursor(0,29);if(point.status==CAPTURE_RECORDED){String value=String(point.energy,3);if(value.length()>10)oled.setTextSize(1);oled.print(value);}else oled.print("--.---");
     oled.setTextSize(1);oled.setCursor(0,49);if(point.status==CAPTURE_RECORDED){oled.print(captureClock(point.capturedUTC));oled.print(s.captureDurable?" saved":" UNSAVED");oled.setCursor(0,57);oled.print(profiles::get(point.source.profile).name);}else oled.print(captureStatusCode(point.status));
   }else if(page==3){
-    oled.println(networkModeName(activeNetwork.mode));oled.println(stationReady()?String(activeNetwork.ssid).substring(0,21):networkPolicy.fallback?"AP fallback":unitIdentity.apSSID);
-    oled.setCursor(0,42);oled.println(preferredAddress().length()?preferredAddress():"WIFI CONNECTING");oled.println("OK: network options");
+    const auto lora=readLoRaView();
+    oled.print("STA ");oled.println(stationReady()?WiFi.localIP().toString():"--");
+    oled.print("AP  ");oled.println(apOK?WiFi.softAPIP().toString():"--");
+    oled.print("LoRa ");oled.println(!lora.settings.enabled?"OFF":!lora.available?"NOT READY":lora.paired?"PAIRED":"WAITING FOR ACK");
+    oled.setCursor(0,56);oled.print("Setup via dashboard");
   }else{
-    if(s.diagnosticActive){oled.println("UART DIAGNOSTICS");oled.println("Recording paused");oled.println("Resume via web");oled.display();xSemaphoreGive(i2cMutex);return;}
+    if(s.diagnosticActive){oled.println("UART DIAGNOSTICS");oled.println("Recording paused");oled.println("Resume via web");oled.display();return;}
     oled.print("CRC:");oled.print(s.crcErrors);oled.print(" T/O:");oled.println(s.timeouts);
     oled.print("RTC:");oled.print(s.rtc?"OK":"ERR");oled.print(" FS:");oled.println(s.storage?"OK":"ERR");
     oled.print("ID:");oled.print(s.config.slave);oled.print(" ");oled.print(s.config.baud);oled.println(s.config.parity);
     oled.println(s.muted?"ALARM MUTED":"ALARM ENABLED");oled.println(profiles::get(s.config.profile).name);
   }
-  oled.display();xSemaphoreGive(i2cMutex);
+  oled.display();
 }
 void drawIdleFrame(uint32_t now){
   uint16_t frame=idleScreen.frame(now,OLED_FRAME_COUNT,OLED_FRAME_PERIOD_MS);if(frame==lastIdleFrame)return;
-  if(!oledOK||xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(2))!=pdTRUE)return;
+  if(!oledOK)return;
   static uint8_t bitmap[1024];
   if(loadOLEDFrame(frame,bitmap)){oled.clearDisplay();oled.drawBitmap(0,0,bitmap,OLED_FRAME_WIDTH,OLED_FRAME_HEIGHT,SSD1306_WHITE);oled.display();lastIdleFrame=frame;}
-  xSemaphoreGive(i2cMutex);
 }
 uint32_t showBootArtwork(){
   if(oledOK){
@@ -1955,29 +1887,41 @@ uint32_t showBootArtwork(){
 }
 void holdBootArtwork(uint32_t started){
   if(!oledOK)return;
-  while(uint32_t(millis()-started)<OLED_BOOT_SPLASH_MS){tickLED();delay(5);}
+  while(uint32_t(millis()-started)<OLED_BOOT_SPLASH_MS)delay(5);
 }
 void bootAnimation() {
   uint32_t start=millis();
   while(millis()-start<1500){
-    tickLED();uint32_t t=millis()-start;digitalWrite(PIN_BUZZER,(t<140||(t>=250&&t<390)||(t>=500&&t<700)||(t>=850&&t<1120))?HIGH:LOW);
+    uint32_t t=millis()-start;setBuzzer(t<140||(t>=250&&t<390)||(t>=500&&t<700)||(t>=850&&t<1120));
     if(oledOK){oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(15,7);oled.print("MIDEA ENGINEERING");oled.setTextSize(2);oled.setCursor(18,24);oled.print("ENERGY");
       int x=105;oled.drawLine(x,19,x-10,33,SSD1306_WHITE);oled.drawLine(x-10,33,x+1,33,SSD1306_WHITE);oled.drawLine(x+1,33,x-9,46,SSD1306_WHITE);oled.drawRect(10,53,108,6,SSD1306_WHITE);oled.fillRect(12,55,(t*104)/1500,2,SSD1306_WHITE);oled.display();}
     delay(35);
-  }digitalWrite(PIN_BUZZER,LOW);
+  }
+  setBuzzer(false);
 }
 void setup() {
-  Serial.begin(115200); // Native USB: never block waiting for a PC.
+  Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
+  Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
   uint8_t factoryMAC[6]={};esp_err_t identityResult=esp_efuse_mac_get_default(factoryMAC);
   if(identityResult!=ESP_OK)memset(factoryMAC,0,sizeof(factoryMAC));
   unitIdentity.initialize(factoryMAC,AP_FLEET_PREFIX,AP_SSID,AP_UNIQUE_NAME);
   if(identityResult!=ESP_OK||!unitIdentity.valid)Serial.println("[Boot] Factory identity unavailable. Verify unit identity before deployment");
   pinMode(PIN_RS485_DE,OUTPUT);digitalWrite(PIN_RS485_DE,LOW);
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,LOW);
-  for(auto &b:buttons)pinMode(b.pin,INPUT_PULLUP);
+  buzzerReady=ledcAttach(PIN_BUZZER,2400,8);
+  if(!buzzerReady)Serial.println("[Boot] Buzzer PWM allocation failed");
+  pinMode(PIN_USER,INPUT_PULLUP);
+  pinMode(PIN_LED,OUTPUT);digitalWrite(PIN_LED,LOW);
   Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);
-  Wire.beginTransmission(OLED_ADDRESS);bool present=Wire.endTransmission()==0;
-  oledOK=present&&oled.begin(SSD1306_SWITCHCAPVCC,OLED_ADDRESS,false,false);
+  // OLED on its own controller so a disconnected DS3231 cannot stall the display bus.
+  pinMode(PIN_VEXT,OUTPUT);digitalWrite(PIN_VEXT,LOW);
+  pinMode(PIN_OLED_RESET,OUTPUT);digitalWrite(PIN_OLED_RESET,LOW);
+  delay(10);digitalWrite(PIN_OLED_RESET,HIGH);delay(10);
+  if(Wire1.begin(PIN_OLED_SDA,PIN_OLED_SCL,100000)){
+    Wire1.setTimeOut(40);
+    Wire1.beginTransmission(OLED_ADDRESS);
+    oledOK=Wire1.endTransmission()==0&&oled.begin(SSD1306_SWITCHCAPVCC,OLED_ADDRESS,false,false);
+  }
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();
@@ -1985,7 +1929,7 @@ void setup() {
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
   state.flow.boot=esp_random();
   if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
-  initLED();holdBootArtwork(artworkStarted);bootAnimation();
+  holdBootArtwork(artworkStarted);bootAnimation();
   // A failed mount is not proof the partition is blank. Never auto-format.
   const esp_partition_t *fsPartition=esp_partition_find_first(
     ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
@@ -1999,19 +1943,20 @@ void setup() {
     if(!fsPartition)Serial.println("[Storage] Partition missing; check flash layout. DO NOT format.");
     else Serial.println("[Storage] Mount failure does not prove empty storage. Back up recoverable data before formatting.");
   }
-  // GPIO6 works without any OLED. Require a continuous five-second physical
-  // hold at boot; release early to cancel. Never expose a network format action.
-  if(!fsOK&&fsPartition&&digitalRead(PIN_OK)==LOW){
-    if(oledOK){oled.clearDisplay();oled.setTextSize(1);oled.setCursor(0,0);oled.println("Storage not ready");oled.println("Hold OK for 5 sec");oled.println("ERASES LittleFS");oled.display();}
-    Serial.println("[Storage] Physical ERASE request: hold OK (GPIO6) low for five seconds; release to cancel.");
+  // Press USER after reset, during the boot animation. GPIO0 is a boot strap.
+  // Require a continuous five-second hold after the mount failure; release to cancel.
+  if(!fsOK&&fsPartition&&digitalRead(PIN_USER)==LOW){
+    if(oledOK){oled.clearDisplay();oled.setTextSize(1);oled.setCursor(0,0);oled.println("Storage not ready");oled.println("Hold USER for 5 sec");oled.println("ERASES LittleFS");oled.display();}
+    Serial.println("[Storage] Physical ERASE request: hold USER (GPIO0) low for five seconds; release to cancel.");
     uint32_t t=millis(),lastSecond=0;
-    while(digitalRead(PIN_OK)==LOW&&uint32_t(millis()-t)<5000){
+    while(digitalRead(PIN_USER)==LOW&&uint32_t(millis()-t)<5000){
       uint32_t elapsed=uint32_t(millis()-t)/1000;
       if(elapsed!=lastSecond){lastSecond=elapsed;Serial.printf("[Storage] Hold %lu/5 seconds\n",(unsigned long)elapsed);}
-      tickLED();delay(20);
+      delay(20);
     }
-    if(uint32_t(millis()-t)>=5000&&digitalRead(PIN_OK)==LOW){
+    if(uint32_t(millis()-t)>=5000&&digitalRead(PIN_USER)==LOW){
       Serial.println("[Storage] PHYSICAL HOLD CONFIRMED. Formatting LittleFS archives (NOT NVS).");
+      waitForUserRelease=true;
       LittleFS.end();
       const bool formatted=LittleFS.format();
       fsOK=formatted&&LittleFS.begin(false);
@@ -2034,7 +1979,9 @@ void setup() {
     if(xQueueSend(networkEventQueue,&event,0)!=pdTRUE)++networkEventDrops;
   });
   WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){WiFiScanDone result;result.status=info.wifi_scan_done.status;result.atMs=millis();xQueueOverwrite(wifiScanDoneQueue,&result);},ARDUINO_EVENT_WIFI_SCAN_DONE);
-  WiFi.persistent(false);applyNetwork(NetworkSettings{});
+  WiFi.persistent(false);
+  if(!WiFi.setHostname(unitIdentity.hostname))Serial.println("[WiFi] Could not set station hostname");
+  applyNetwork(NetworkSettings{});
   char token[33];snprintf(token,sizeof(token),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());apiToken=token;
   state.led=defaultLed();state.power=NAN;xQueueOverwrite(snapshotQueue,&state);
   initProcessMonitor();webSetup();esp_task_wdt_config_t wdt{};wdt.timeout_ms=8000;wdt.idle_core_mask=3;wdt.trigger_panic=true;if(esp_task_wdt_status(nullptr)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wdt);else esp_task_wdt_reconfigure(&wdt);esp_task_wdt_add(nullptr);
@@ -2048,7 +1995,8 @@ void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
   static Snapshot s{};
-  esp_task_wdt_reset();server.handleClient();tickNetwork();readSnapshot(s);uint32_t now=millis();tickLED(&s.led);
+  esp_task_wdt_reset();server.handleClient();tickNetwork();readSnapshot(s);uint32_t now=millis();
+  digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);
   // Copies only: the HTTP worker never touches UART, Preferences or capture tracker.
   static uint32_t lastIotPublish=0;
   if(uint32_t(now-lastIotPublish)>=2000){lastIotPublish=now;
@@ -2062,26 +2010,19 @@ void loop() {
                 s.rtc,s.utc,s.lastEnergyUTC,fresh,s.energy,s.config.profile,
                 freshCurrent,s.currentA);
   }
-  uint8_t pressed=0;for(unsigned i=0;i<3;++i)if(digitalRead(buttons[i].pin)==LOW)pressed|=uint8_t(1<<i);
-  IdleResult idle=idleScreen.poll(now,pressed,s.display.idleSeconds,oledOK&&!networkPending&&!networkAwaitingSave&&!wifiScan.running);
-  if(idle.woke){page=0;networkMenu.screen=OledNetworkMenu::CLOSED;memset(networkMenu.key,0,sizeof(networkMenu.key));networkMenu.length=0;lastIdleFrame=0xffff;lastPaint=now-300;}
-  static uint32_t heldAt[2]={},repeatAt[2]={},suppressUntil[2]={};static bool repeated[2]={};
-  for(int i=0;i<3;++i){uint8_t event=buttons[i].update(now);
-    if(i<2&&networkMenu.repeating()){
-      if(digitalRead(buttons[i].pin)==LOW){if(!heldAt[i])heldAt[i]=now;if(uint32_t(now-heldAt[i])>=450&&uint32_t(now-repeatAt[i])>=80){repeatAt[i]=now;repeated[i]=true;handleNetworkMenu(i,1,s);}}
-      else{if(heldAt[i]&&repeated[i])suppressUntil[i]=now+100;heldAt[i]=0;repeated[i]=false;}
-      if(repeated[i]||int32_t(suppressUntil[i]-now)>0)event=0;
-    }else if(i<2){heldAt[i]=0;repeated[i]=false;}
-    if(!event||idle.consume)continue;
-    if(networkMenu.screen!=OledNetworkMenu::CLOSED){handleNetworkMenu(i,event,s);continue;}
-    if(i==0){page=(page+4)%5;}
-    if(i==1){page=(page+1)%5;}
-    if(i==2&&event==1){if(page==1||page==2)++slotPage;else if(page==3)networkMenu.enter();else{Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}}
-    if(i==2&&event==2&&page==3){networkMenu.enter();continue;}
-    if(i==2&&event==2){Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}
+  const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
+  if(physicalReleased)waitForUserRelease=false;
+  const bool released=physicalReleased||waitForUserRelease;
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
+  if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
+  const uint8_t event=userButton.update(released,now);
+  if(!idle.consume&&event==1){page=(page+1)%5;lastPaint=now-300;}
+  if(!idle.consume&&event==2){
+    if(page==1||page==2){++slotPage;lastPaint=now-300;}
+    else {Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}
   }
   bool alarm=!s.muted&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&esp_timer_get_time()>20000000&&(!s.rtc||!s.online||!s.storage);
-  digitalWrite(PIN_BUZZER,alarm&&now%10000<120?HIGH:LOW);
+  setBuzzer(alarm&&now%10000<120);
   if(idle.sleeping)drawIdleFrame(now);
   else if(now-lastPaint>=300){lastPaint=now;drawOLED(s);}
   delay(5); // Both idle tasks must run; Wi-Fi needs scheduler headroom.

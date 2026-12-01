@@ -8,9 +8,9 @@ The essential data is the ten-point daily cumulative-kWh log. Each capture keeps
 
 ![Verified storage and restart recovery](assets/power-recovery.svg)
 
-## Configuration and archive hardening in 3.5.0
+## Configuration and archive recovery
 
-Meter and Wi-Fi configuration now use generation banks with readback and explicit degraded-copy status. Fresh units wait for a confirmed meter save, and stale staging cannot roll back a newer archive or replace conflicting immutable points. The inner payloads and capture schema stay compatible. See [fleet readiness](FLEET_READINESS.md) for migration, downgrade and first-installation limits.
+Meter and Wi-Fi configuration now use generation banks with readback and explicit degraded-copy status. Fresh units wait for a confirmed meter save, and stale staging cannot roll back a newer archive or replace conflicting immutable points. The inner payloads and capture schema stay compatible. See [fleet readiness](VALIDATION.md) for migration, downgrade and first-installation limits.
 
 
 ## Findings corrected in 3.4.0
@@ -37,7 +37,6 @@ A capture is marked durable when at least one current saved copy passes this pat
 
 ## Restart and a multi-day outage
 
-Boot never formats a failed filesystem automatically. A failed mount now has Serial diagnostics and a standalone `/storage-recovery` browser page even without the OLED. Its safe retry probes the mount and requires a normal reboot before recovery or uploads. The physical GPIO6 hold-to-erase procedure remains deliberate and destructive. See [headless LittleFS recovery](IOT_HTTPS.md#headless-littlefs-recovery-without-an-oled).
 
 Recovery examines NVS, canonical files, backups and flushed staging. The boot index now checks up to 4,096 directory entries and keeps the newest 64 unique archive days irrespective of listing order; **a 65th distinct day is always reported as incomplete, including when it sorts newer than all indexed days**; an incomplete scan, more than 64 distinct production days or unavailable filesystem lock fails closed and blocks capture-day advancement **and archive file writes**, preserving files and independently verified NVS captures rather than guessing which archive is newest. It rejects truncation, bad CRC, non-finite energy, invalid source/ratio metadata and out-of-window timestamps. The newest valid day/revision/generation is restored with sampling continuity broken. Completed captures stay completed, while elapsed uncaptured windows become missed. Late readings cannot backfill a scheduled value.
 
@@ -49,7 +48,7 @@ A restored ACTIVE legacy interval becomes interrupted, not complete. Legacy inte
 
 The pinned SDK enables brownout detection, and the main build rejects a configuration that disables it. Boot output and the dashboard expose Espressif's reset reason. A reported brownout is that reset classification, not a calibrated voltage trace or a history of every dip. A fast power cut may appear as POWERON on the next boot. The DS3231 battery maintains the clock and does not power the ESP32 or finish a flash write.
 
-The confirmed board has no power-fail input or guaranteed hold-up energy. An interrupt cannot save data after usable energy has gone. Stronger protection requires a stable supply and a hardware supervisor/UPS with measured hold-up time at combined ESP32 Wi-Fi and radio load. A capacitor value alone does not prove sufficient hold-up. See [radio supply wiring](LORA.md#connect-the-ra-01sh) for SX1262 decoupling and current margin.
+The confirmed board has no power-fail input or guaranteed hold-up energy. An interrupt cannot save data after usable energy has gone. Stronger protection requires a stable supply and a hardware supervisor/UPS with measured hold-up time at combined ESP32 Wi-Fi and radio load. A capacitor value alone does not prove sufficient hold-up. See [radio supply wiring](LORA.md) for SX1262 decoupling and current margin.
 
 Espressif documents [NVS recovery after power loss](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-reference/storage/nvs_flash.html), including possible loss of the key being written. This does not remove flash wear, electrical failures or voltage limits. Local exports and a gateway that durably stores validated records add recovery options. A radio ACK alone does not prove a database commit.
 
@@ -64,3 +63,7 @@ No physical power-cut, endurance, regulator-transient or RF test was performed b
 ### Cloud ACK cursor and RTC backward-day repair
 
 When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the uploader to report `iot.cursorVerified=true`: the existing persisted ACK cursor must validate, or the normal boot scan must prove both ACK files absent. `archiveReady=true` alone only means LittleFS mounted, not that the ACK was verified. If the cursor is corrupt or temporarily unavailable, the repair fails with `rtc_recovery_ack_cursor_unverified`, leaving RTC and archives unchanged; normal forward/equal-day sync and data acquisition are unaffected. The guard prevents an unverified cloud ACK from being interpreted as day zero. It does not change any on-flash schema or radio protocol.
+
+## Physical initialization
+
+For a confirmed empty partition after a mount failure, reset with USER released. Press USER during the startup animation and keep holding through the five-second confirmation. Release before the timeout to cancel. Formatting erases LittleFS archives. NVS settings are stored separately.

@@ -47,7 +47,8 @@ bool EnterpriseWiFi::begin(const NetworkSettings &s,const char *ca,bool clockVal
   }
   wifi_config_t config{};
   if(!checked(esp_wifi_get_config(WIFI_IF_STA,&config),"get_config"))return false;
-  const size_t ssidLength=strnlen(s.ssid,sizeof(s.ssid));
+  const char *ssidEnd=static_cast<const char *>(memchr(s.ssid,0,sizeof(s.ssid)));
+  const size_t ssidLength=ssidEnd?size_t(ssidEnd-s.ssid):sizeof(s.ssid);
   if(!ssidLength||ssidLength>sizeof(config.sta.ssid)||
      memcmp(config.sta.ssid,s.ssid,ssidLength)||
      config.sta.bssid_set||config.sta.channel){

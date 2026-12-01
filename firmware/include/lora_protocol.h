@@ -13,13 +13,14 @@ inline uint32_t get32(const uint8_t *p){uint32_t n=0;for(unsigned i=0;i<4;++i)n|
 inline void put64(uint8_t *p,uint64_t n){for(unsigned i=0;i<8;++i)p[i]=uint8_t(n>>(8*i));}
 inline uint64_t get64(const uint8_t *p){uint64_t n=0;for(unsigned i=0;i<8;++i)n|=uint64_t(p[i])<<(8*i);return n;}
 inline uint16_t checksum(const uint8_t *p,size_t n){uint16_t c=0xffff;while(n--){c^=*p++;for(unsigned i=0;i<8;++i)c=(c>>1)^((c&1)?0xa001:0);}return c;}
+constexpr uint32_t MIN_FREQUENCY_HZ=863000000, MAX_FREQUENCY_HZ=928000000;
 struct Settings {
   bool enabled=false;uint32_t frequencyHz=915000000,intervalMs=60000,ackMs=10000;
   uint16_t bandwidthKHz=125,preamble=8,nodeId=2,gatewayId=1,networkId=1;
   uint8_t sf=7,cr=5,syncWord=0x12,retries=2;int8_t powerDbm=14;uint8_t key[KEY_SIZE]={};
 };
 inline bool hasKey(const Settings &s){for(uint8_t n:s.key)if(n)return true;return false;}
-inline bool valid(const Settings &s){return s.frequencyHz>=803000000&&s.frequencyHz<=930000000&&
+inline bool valid(const Settings &s){return s.frequencyHz>=MIN_FREQUENCY_HZ&&s.frequencyHz<=MAX_FREQUENCY_HZ&&
   (s.bandwidthKHz==125||s.bandwidthKHz==250||s.bandwidthKHz==500)&&s.sf>=7&&s.sf<=12&&s.cr>=5&&s.cr<=8&&
   s.powerDbm>=0&&s.powerDbm<=22&&s.preamble>=8&&s.preamble<=64&&s.nodeId&&s.nodeId<65535&&s.gatewayId&&s.gatewayId<65535&&s.nodeId!=s.gatewayId&&s.networkId&&
   s.intervalMs>=30000&&s.intervalMs<=3600000&&s.ackMs>=1000&&s.ackMs<=60000&&s.retries<=4&&(!s.enabled||hasKey(s));}

@@ -4,7 +4,7 @@
 
 Salin prompt di bawah ke **INPUT chat coding-agent baru yang dibuka pada repository gateway terpisah**. Isinya permintaan pengembangan, bukan perintah Serial Monitor maupun Command input pada web S3. Beri chat tersebut akses baca ke repository station ini atau ZIP source-nya. Repository node tetap menjadi referensi dan tidak ditimpa menjadi build receiver.
 
-Kontrak ini mengikuti station 3.5.0 dengan wire version Energy Station v1, tetap cocok dengan 3.4.0. Periksa source sebenarnya dan test vector ketika mengerjakan gateway. Teks firmware `3.4.0` pada fixture HELLO publik lama sengaja dipertahankan dan tidak mengubah versi protokol.
+Kontrak ini mengikuti station Heltec dengan wire version Energy Station v1, tetap cocok dengan 3.4.0. Periksa source sebenarnya dan test vector ketika mengerjakan gateway. Teks firmware `3.4.0` pada fixture HELLO publik lama sengaja dipertahankan dan tidak mengubah versi protokol.
 
 ## Prompt untuk disalin
 
@@ -20,7 +20,7 @@ Mulai dengan membaca source station berikut:
 - docs/lora-v1-vector.json dan tools/check_lora.py
 - docs/LORA.md dan docs/ENTERPRISE_WIFI.md
 
-Periksa board C3, modul radio, GPIO, SDK dan tooling sebenarnya sebelum menentukan wiring. Pin framework yang kompatibel serta RadioLib 7.8.1. Aplikasi C3 memakai satu core performa tinggi. Jangan menyalin affinity core 1, asumsi PSRAM, GPIO, polling Modbus, OLED atau RGB/RMT S3. Buat tabel pin serta SVG setelah memeriksa board/modul. TCXO dan RF switch mengikuti rangkaian modul gateway, bukan asumsi bahwa seluruh SX1262 sama dengan kristal dan switch DIO2 Ra-01SH.
+Periksa board C3, modul radio, GPIO, SDK dan tooling sebenarnya sebelum menentukan wiring. Pin framework yang kompatibel serta RadioLib 7.8.1. Aplikasi C3 memakai satu core performa tinggi. Jangan menyalin affinity core 1, asumsi PSRAM, GPIO, polling Modbus, OLED atau RGB/RMT S3. Buat tabel pin serta SVG setelah memeriksa board/modul. TCXO dan RF switch mengikuti rangkaian modul gateway, bukan asumsi bahwa seluruh SX1262 memakai TCXO dan sakelar RF yang sama.
 
 Topologi terdiri dari beberapa station S3 menuju satu gateway C3 di kantor, kemudian Wi-Fi menuju backend yang dapat dikonfigurasi. Gunakan raw LoRa, bukan LoRaWAN, mesh, receiver broadcast saja, teks atau JSON melalui RF. Default carrier 915 MHz dapat diedit. Default PHY ialah 125 kHz, SF7, CR4/5, preamble 8, sync logis 0x12, explicit header, IQ normal dan CRC LoRa. Ikuti semantik sync byte RadioLib pada node. Radio nonaktif sampai dikonfigurasi. Dokumentasikan batas wilayah instalasi tanpa mengganti default pemilik secara diam-diam.
 

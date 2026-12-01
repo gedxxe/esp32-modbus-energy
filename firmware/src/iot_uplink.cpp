@@ -65,8 +65,8 @@
 #if IOT_DEV_ENABLED && (!defined(CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS) || !CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS)
 #error "IoT HTTPS requires CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y"
 #endif
-#if IOT_DEV_ENABLED && (!defined(CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC) || !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC)
-#error "IoT HTTPS needs CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y in the compiled ESP32-S3 N16R8 SDK"
+#if IOT_DEV_ENABLED && !defined(CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC)
+#error "IoT HTTPS requires the internal Mbed TLS allocator on Heltec"
 #endif
 #if IOT_DEV_ENABLED
 static_assert(-MBEDTLS_ERR_SSL_ALLOC_FAILED==0x7F00,"Unexpected Mbed TLS allocation failure code");

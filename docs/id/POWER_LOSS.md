@@ -8,9 +8,9 @@ Data utama adalah sepuluh checkpoint kWh kumulatif harian dengan timestamp reque
 
 ![Penyimpanan dan pemulihan restart](../assets/power-recovery.svg)
 
-## Penguatan konfigurasi dan arsip pada 3.5.0
+## Pemulihan konfigurasi dan arsip
 
-Konfigurasi meter/Wi-Fi memakai bank generation dengan readback dan status salinan bermasalah. Unit baru menunggu save meter terkonfirmasi. Staging lama tidak boleh menurunkan versi arsip atau mengganti checkpoint immutable yang bertentangan. Payload dalam dan schema capture tetap mengikuti kontrak existing. Lihat [kesiapan fleet](FLEET_READINESS.md) untuk migrasi, downgrade dan batas instalasi pertama.
+Konfigurasi meter/Wi-Fi memakai bank generation dengan readback dan status salinan bermasalah. Unit baru menunggu save meter terkonfirmasi. Staging lama tidak boleh menurunkan versi arsip atau mengganti checkpoint immutable yang bertentangan. Payload dalam dan schema capture tetap mengikuti kontrak existing. Lihat [kesiapan fleet](VALIDATION.md) untuk migrasi, downgrade dan batas instalasi pertama.
 
 
 ## Temuan yang diperbaiki pada 3.4.0
@@ -51,7 +51,7 @@ Interval lama yang pulih dalam status ACTIVE diinterupsi dan tidak dinyatakan le
 
 SDK yang dipin mengaktifkan brownout detector dan build utama menolak konfigurasi yang mematikannya. Log boot dan dashboard menampilkan alasan reset Espressif. Brownout merupakan klasifikasi reset, bukan rekaman tegangan terkalibrasi atau daftar semua gangguan suplai. Padam cepat dapat terlihat sebagai POWERON pada boot berikutnya. Baterai DS3231 menjaga jam, bukan menyalakan ESP32 atau menyelesaikan penulisan flash.
 
-Board ini belum memiliki masukan power-fail atau energi cadangan dengan hold-up terjamin. Interrupt tidak dapat menyimpan setelah energi yang dibutuhkan habis. Perlindungan lebih kuat memerlukan suplai stabil dan supervisor/UPS hardware dengan hold-up yang diukur pada beban gabungan Wi-Fi/radio. Nilai kapasitor saja belum membuktikan hold-up cukup. Cabang SX1262 membutuhkan margin dan decoupling pada [panduan wiring](LORA.md#wiring-ra-01sh-ke-esp32-s3).
+Board ini belum memiliki masukan power-fail atau energi cadangan dengan hold-up terjamin. Interrupt tidak dapat menyimpan setelah energi yang dibutuhkan habis. Perlindungan lebih kuat memerlukan suplai stabil dan supervisor/UPS hardware dengan hold-up yang diukur pada beban gabungan Wi-Fi/radio. Nilai kapasitor saja belum membuktikan hold-up cukup. Cabang SX1262 membutuhkan margin dan decoupling pada [panduan wiring](LORA.md).
 
 Espressif mendokumentasikan [pemulihan NVS setelah kehilangan daya](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-reference/storage/nvs_flash.html), termasuk kemungkinan hilangnya key yang sedang ditulis. Hal ini tidak menghapus keausan flash, kerusakan elektris atau batas tegangan. Ekspor dan gateway yang benar-benar menyimpan record tervalidasi menambah pilihan recovery. ACK radio saja belum membuktikan commit database.
 
@@ -66,3 +66,7 @@ Pengujian software tidak melakukan pemutusan daya fisik, endurance, transien reg
 ### Cursor ACK HTTPS dan perbaikan RTC mundur
 
 Jika uplink HTTPS langsung aktif, perbaikan RTC menuju hari yang lebih awal hanya diizinkan ketika `iot.cursorVerified=true`: cursor ACK tersimpan sudah lulus validasi, atau kedua file ACK telah dipastikan tidak ada oleh pemindaian boot normal. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan bukti cursor ACK sehat. Bila ACK rusak atau gagal dibaca sementara, perbaikan diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah DS3231 maupun arsip. Sinkronisasi waktu biasa tidak terpengaruh; schema flash dan LoRa tidak berubah.
+
+## Inisialisasi fisik
+
+Untuk partisi kosong yang gagal dimuat, lakukan reset dengan USER terlepas. Tekan USER saat animasi mulai dan tahan sampai konfirmasi lima detik selesai. Lepaskan lebih awal untuk membatalkan. Format menghapus arsip LittleFS. Pengaturan NVS tersimpan terpisah.

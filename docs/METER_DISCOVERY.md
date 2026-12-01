@@ -21,7 +21,6 @@ Open **Meter setup → Meter discovery and saved devices** on the local dashboar
 
 The first four saved records fit the local registry. Remove an inactive record after exporting it when another slot is needed. The active reader cannot be removed. Selecting another saved reader, even with identical baud, ID and profile, interrupts continuity and stores that reader's distinct ID with subsequent checkpoints.
 
-![Representative discovery view with simulated devices](assets/ui-meter-lab-desktop.png)
 
 ## Search bounds and interpretation
 

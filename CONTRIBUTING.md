@@ -22,7 +22,7 @@ python tools/check_docs.py
 npm run check:web
 npm run test:ui
 cd firmware
-pio run -e esp32s3
+pio run -e heltec_v3
 ```
 
 On Linux/macOS, replace the native-test command with:

@@ -7,6 +7,9 @@
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/sha256.h>
 #include <sys/time.h>
+#if !defined(CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC) || defined(CONFIG_SPIRAM)
+#error "Heltec requires the internal Mbed TLS allocator and has no PSRAM"
+#endif
 #ifndef CONFIG_MBEDTLS_HAVE_TIME_DATE
 #error "Enterprise requires mbedTLS certificate date checks in the compiled SDK"
 #endif

@@ -4,7 +4,7 @@
 
 Copy the prompt below into the **INPUT of a new coding-agent chat opened in the separate gateway repository**. It is a development request, not a Serial Monitor command and not a command for the S3 web console. Give that chat read access to this station repository or its source ZIP. Keep the node repository available as a reference rather than overwriting it with receiver firmware.
 
-The prompt targets the station contract shipped in 3.5.0. Its wire version remains Energy Station v1, compatible with 3.4.0. Read the actual source and public vector when implementing the gateway. The older public HELLO fixture deliberately contains firmware text `3.4.0`, which does not change its protocol version.
+The prompt targets the Heltec station contract. Its wire version remains Energy Station v1, compatible with 3.4.0. Read the actual source and public vector when implementing the gateway. The older public HELLO fixture deliberately contains firmware text `3.4.0`, which does not change its protocol version.
 
 ## Prompt to copy
 
@@ -20,7 +20,7 @@ Start by reading these files from the supplied station source:
 - docs/lora-v1-vector.json and tools/check_lora.py
 - docs/LORA.md and docs/ENTERPRISE_WIFI.md
 
-Inspect the exact C3 development board, radio module, available GPIOs, installed SDK and build tools before selecting wiring. Pin a compatible supported framework and RadioLib 7.8.1. The C3 application has one high-performance application core. Do not copy S3 core-1 affinity, PSRAM assumptions, GPIO assignments, OLED, Modbus polling or RGB/RMT setup. Produce a C3 pin table and generated SVG after checking the actual board/module. Keep RF-switch/TCXO configuration specific to that module. Do not infer that every SX1262 module has the Ra-01SH crystal and DIO2 switch circuit.
+Inspect the exact C3 development board, radio module, available GPIOs, installed SDK and build tools before selecting wiring. Pin a compatible supported framework and RadioLib 7.8.1. The C3 application has one high-performance application core. Do not copy S3 core-1 affinity, PSRAM assumptions, GPIO assignments, OLED, Modbus polling or RGB/RMT setup. Produce a C3 pin table and generated SVG after checking the actual board/module. Keep RF-switch/TCXO configuration specific to that module. Do not infer that every SX1262 module has the same TCXO and RF switch circuit.
 
 The topology is several independent S3 meter stations to one office C3 gateway, then Wi-Fi to a configurable backend. Use raw LoRa, not a LoRaWAN server/concentrator, mesh, broadcast-only receiver, text payload or JSON over RF. Default carrier is editable 915 MHz. Default PHY is 125 kHz, SF7, CR4/5, preamble 8, logical sync 0x12, explicit header, normal IQ and LoRa CRC. Match the node's RadioLib sync-byte semantics. Keep radio disabled until configured. Document applicable regional limits without silently changing the owner-selected default.
 

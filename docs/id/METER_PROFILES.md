@@ -4,7 +4,6 @@
 
 Satu station membaca satu meter yang dipilih melalui transport FC03 bersama. Pilih model terpasang pada **Meter setup → Model meter**, samakan slave ID, baud serta parity, kemudian simpan pengaturan. Profil menentukan register produksi, probe scanner, baud rate pencarian, dekode rasio dan plan diagnostik. Scan menemukan perangkat yang membalas pada setting tertentu, tetapi tidak dapat membuktikan merek atau arti fisik angka hanya dari CRC yang benar.
 
-![Pemilih model representatif dengan data perangkat simulasi](../assets/ui-meter-profile.png)
 
 Produksi ADL400 kini mengikuti scan pengguna pada total energi `0x0000` dan float listrik ABCD. [Perbaikan ADL400](ADL400_FIX.md) menjelaskan satu profil yang terlihat, migrasi dan mapping lengkap. ID historis 1 mempertahankan arti forward pada arsip saja.
 
@@ -39,7 +38,7 @@ Produksi memakai total `0x0000` hasil scan. ID historis 1 memakai forward `0x000
 
 ![Diagram wiring Acrel lengkap](../assets/wiring-acrel-adl400.svg)
 
-Sisi ESP32 tetap sama: GPIO17 ke DI, GPIO18 menerima RO, dan GPIO16 ke DE serta /RE yang disatukan. Callback arah memberi waktu settling 100 µs sebelum TX dan sesudah beralih ke RX. Modul yang dibeli sudah dikonfirmasi kompatibel dengan TTL 3,3 V ESP32.
+Sisi ESP32 tetap sama: GPIO47 ke DI, GPIO48 menerima RO, dan GPIO4 ke DE serta /RE yang disatukan. Callback arah memberi waktu settling 100 µs sebelum TX dan sesudah beralih ke RX. Modul yang dibeli sudah dikonfirmasi kompatibel dengan TTL 3,3 V ESP32.
 
 Untuk Acrel ADL400 V1.3, sambungkan A transceiver ke **21/A1** dan B ke **22/B1**, sesuai gambar 7 pada halaman PDF 9. Terminal **17/Ep+ dan 18/Ep− adalah keluaran pulsa**, bukan RS485. Gambar komunikasi tidak menyediakan terminal ground RS485. Fort tetap memakai **58/A dan 59/B**, sedangkan 70/COM adalah common input switch. Penjelasan ini hanya membahas terminal sinyal, bukan rangkaian mains atau CT meter. [Netlist Acrel](../wiring-acrel-adl400.csv) mencatat sambungan periferal lainnya.
 

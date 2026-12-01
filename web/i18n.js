@@ -160,10 +160,10 @@ export const catalog = {
     register_note: "The main imported-energy counter applies CT/PT once to the secondary kWh counter. Values here show the direct register conversion. A missing or rejected reading is left blank rather than replaced with zero.",
     register_intro: "These readings use the same validated FC03 transport as diagnostics. Register addresses follow the saved meter model, and the secondary energy counter remains visible while CT/PT validation is pending.",
     register_title: "Live register readings",
-    direction_auto_note: "Choose this only for an automatic-direction module. Its TTL input connects to GPIO17, its TTL output connects to GPIO18, and GPIO16 stays disconnected. This selection is saved with the reader connection.",
-    direction_manual_note: "This installation uses manual direction. GPIO17 connects to DI, GPIO18 receives from RO, and GPIO16 drives DE and /RE together. The driver settles for 100 µs before transmission and the receiver settles for 100 µs after UART flush.",
+    direction_auto_note: "Choose this only for an automatic-direction module. Its TTL input connects to GPIO47, its TTL output connects to GPIO48, and GPIO4 stays disconnected. This selection is saved with the reader connection.",
+    direction_manual_note: "This installation uses manual direction. GPIO47 connects to DI, GPIO48 receives from RO, and GPIO4 drives DE and /RE together. The driver settles for 100 µs before transmission and the receiver settles for 100 µs after UART flush.",
     direction_auto: "Automatic module: no direction GPIO",
-    direction_manual: "Manual: GPIO16 drives DE and /RE",
+    direction_manual: "Manual: GPIO4 drives DE and /RE",
     direction_label: "RS485 direction control",
     diag_queued: "Command queued · waiting for the UART owner",
     scan_formats: "Serial formats",
@@ -217,7 +217,7 @@ export const catalog = {
     process_title: "Process monitor",
     process_intro: "This panel shows how work is divided between the two cores and how much memory remains available. Its task table and core samples refresh every 1.5 seconds while the panel is open.",
     process_failed: "Metrics are stale. Cannot reach the device.",
-    process_core0: "HTTP · OLED · buttons · RGB",
+    process_core0: "HTTP · OLED · Wi-Fi · LoRa",
     process_core1: "UART · tracker · storage",
     process_heap: "Free heap",
     process_lowheap: "Minimum free heap",
@@ -396,7 +396,7 @@ export const catalog = {
     scan_counts: "Timeout {timeouts} · CRC {crc} · Rejected {rejected}",
     wiring_title: "Connection reference",
     wiring_note:
-      "OLED and DS3231 share SDA GPIO8 and SCL GPIO9. All module VCC pins use 3V3 and share ESP32 GND.",
+      "Connect DS3231 SDA to GPIO6 and SCL to GPIO7. Power the RTC, RS485 transceiver and passive buzzer module from 3V3 and common ground. The Heltec OLED has its own bus.",
     wiring_direction:
       "Tie DE and /RE together. Fort terminal 70/COM is a switch-input common, not RS485 ground.",
     diagnostics: "Diagnostics",
@@ -420,7 +420,7 @@ export const catalog = {
     download_archive: "Download CSV",
     format_help: "Storage setup",
     format_note:
-      "On a new installation, if storage cannot mount, hold OK (GPIO6) during boot and keep holding for 5 seconds to format the archive partition. Formatting erases archives.",
+      "For an empty Heltec with a failed storage mount, press USER after reset during the startup animation and hold until the five-second confirmation finishes. Formatting erases archives.",
     footer_note: "Direct connection · No internet required",
     licenses: "Third-party notices",
     health_ok:
@@ -657,13 +657,13 @@ export const catalog = {
 
     register_title: "Pembacaan register langsung",
 
-    direction_auto_note: "Pilih ini hanya untuk modul dengan arah otomatis. Input TTL modul terhubung ke GPIO17, output TTL ke GPIO18, dan GPIO16 tidak dihubungkan. Pilihan ini disimpan bersama koneksi pembaca.",
+    direction_auto_note: "Pilih ini hanya untuk modul dengan arah otomatis. Input TTL modul terhubung ke GPIO47, output TTL ke GPIO48, dan GPIO4 tidak dihubungkan. Pilihan ini disimpan bersama koneksi pembaca.",
 
-    direction_manual_note: "Instalasi ini memakai arah manual. GPIO17 terhubung ke DI, GPIO18 menerima dari RO, dan GPIO16 mengendalikan DE serta /RE yang disatukan. Driver diberi waktu 100 µs sebelum TX dan receiver diberi waktu 100 µs setelah UART selesai mengirim.",
+    direction_manual_note: "Instalasi ini memakai arah manual. GPIO47 terhubung ke DI, GPIO48 menerima dari RO, dan GPIO4 mengendalikan DE serta /RE yang disatukan. Driver diberi waktu 100 µs sebelum TX dan receiver diberi waktu 100 µs setelah UART selesai mengirim.",
 
     direction_auto: "Modul otomatis: tanpa GPIO arah",
 
-    direction_manual: "Manual: GPIO16 mengendalikan DE dan /RE",
+    direction_manual: "Manual: GPIO4 mengendalikan DE dan /RE",
 
     direction_label: "Kontrol arah RS485",
 
@@ -720,7 +720,7 @@ export const catalog = {
     process_title: "Monitor proses",
     process_intro: "Panel ini menunjukkan pembagian pekerjaan antara dua core serta sisa memori yang tersedia. Tabel task dan sampel beban diperbarui setiap 1,5 detik selama panel terbuka.",
     process_failed: "Metrik sudah lama. Perangkat tidak terjangkau.",
-    process_core0: "HTTP · OLED · tombol · RGB",
+    process_core0: "HTTP · OLED · Wi-Fi · LoRa",
     process_core1: "UART · tracker · storage",
     process_heap: "Heap bebas",
     process_lowheap: "Heap bebas minimum",
@@ -901,7 +901,7 @@ export const catalog = {
     scan_counts: "Timeout {timeouts} · CRC {crc} · Ditolak {rejected}",
     wiring_title: "Referensi sambungan",
     wiring_note:
-      "OLED dan DS3231 berbagi SDA GPIO8 dan SCL GPIO9. VCC semua modul ke 3V3 dan GND ke GND ESP32.",
+      "Hubungkan SDA DS3231 ke GPIO6 dan SCL ke GPIO7. Gunakan 3V3 dan GND bersama untuk RTC, transceiver RS485, dan modul buzzer pasif. OLED Heltec memakai bus tersendiri.",
     wiring_direction:
       "Satukan DE dan /RE. Terminal 70/COM Fort adalah common switch input, bukan ground RS485.",
     diagnostics: "Diagnostik",
@@ -925,7 +925,7 @@ export const catalog = {
     download_archive: "Unduh CSV",
     format_help: "Inisialisasi penyimpanan",
     format_note:
-      "Pada pemasangan baru, jika storage gagal dimount, tahan OK (GPIO6) saat boot dan terus tahan 5 detik untuk memformat partisi arsip. Format menghapus arsip.",
+      "Pada Heltec baru dengan partisi kosong yang gagal dimuat, tekan USER setelah reset saat animasi mulai, lalu tahan sampai konfirmasi lima detik selesai. Format menghapus arsip.",
     footer_note: "Koneksi langsung · Tanpa internet",
     licenses: "Lisensi pihak ketiga",
     health_ok:

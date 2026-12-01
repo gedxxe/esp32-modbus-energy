@@ -38,7 +38,7 @@ The SSID picker starts a scan automatically when its cache is missing or older t
 
 The AP address field accepts a private IPv4 host and keeps the subnet fixed at /24. Save first persists the preferred address, then applies it after the eight-second transition. Rejoin the hotspot to renew DHCP and open the new IP. LAN overlap recovery may select a different runtime subnet, so the configured address and the actual AP address are shown separately. V1 Wi-Fi records remain readable with 192.168.4.1 as their default preference, and the next save writes the new record format.
 
-The OLED Network page now opens an options menu with modes, a scan/picker, masked password entry and an IP-octet editor. It uses the same core 1 save queue as the browser. Follow [OLED](OLED.md) for the three-button workflow and its long-press tools.
+The onboard OLED shows the current AP and station addresses and LoRa state. Change Wi-Fi and LoRa settings from Device & records. See [OLED controls](OLED.md).
 
 ## Clock presentation
 
@@ -50,7 +50,7 @@ The OLED similarly extrapolates its displayed seconds from the last validated RT
 
 Start in **Overview** to check current, voltage, frequency, the secondary counter and primary imported energy. Primary energy requires validated CT/PT applied once, whereas a valid secondary counter remains visible if ratio validation is pending. The sample age and recording quality identify stale or interrupted intervals, and the live communication view follows observed UART events rather than producing decorative traffic during silence.
 
-In **Meter setup**, match CONi ID/baud/parity and Manual direction for the installed GPIO16 circuit. Scan a known ID with the saved format before expanding the range. The initial probe is FC03 at 0x0058 with two words, and a candidate must reply twice with valid data or a CRC-verified exception. Apply result saves the reader connection only. An exception establishes protocol contact but does not validate the energy register or scale.
+In **Meter setup**, match CONi ID/baud/parity and Manual direction for the installed GPIO4 circuit. Scan a known ID with the saved format before expanding the range. The initial probe is FC03 at 0x0058 with two words, and a candidate must reply twice with valid data or a CRC-verified exception. Apply result saves the reader connection only. An exception establishes protocol contact but does not validate the energy register or scale.
 
 Open **Diagnostic console** when a connection needs investigation. Session settings show the UART owner's actual configuration, while Observed UART results separates valid data, exceptions, CRC, incomplete input, echoes, timeouts and local failures. Read-only `status`, `report` and `help` inspection does not pause production. A raw read, trial-setting change or active test enters maintenance and interrupts the current interval, keeping trial values outside recording.
 
@@ -68,11 +68,13 @@ For any other supported command, type one line into **Command input** and choose
 | Trial settings, raw reads, float comparison and diagnostic recipes | `/api/diagnostic` GET/POST | Core 1 FortDiagnostics, same FortTransport as acquisition and INO |
 | UART direction and frame replay | `/api/uart` | Bounded software event ring, including sequence gaps |
 | Passive raw transaction capture and export | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Bounded copied trace, without changing CRC acceptance |
-| Core/task/heap/PSRAM observations | `/api/system` | Tick sampling and owned/idle task metrics |
+| Core/task/heap observations | `/api/system` | Tick sampling and owned/idle task metrics |
 | Network modes, custom AP IP and credentials | `/api/network` | Core 1 persistence, one-entry message to core 0 Wi-Fi state machine |
 | Nearby SSID scan and picker | `/api/network/scan` GET/POST | Core 0 asynchronous radio scan and bounded visible-network cache |
 | OLED idle animation settings | `/api/display` | Core 1 CRC-protected display preferences, core 0 playback/wake policy |
-| LED, alarm mute and RTC synchronization | `/api/led`, `/api/mute`, `/api/time` | Queued controls with execution results |
+| RTC synchronization | `/api/time` | Explicit operator action |
+| Alarm mute | `/api/mute` | Toggle alarm on the device |
+| Legacy RGB API | `/api/led` | Reports unavailable on Heltec V3.4 |
 | Scheduled cumulative readings and checkpoint CSV | `/api/checkpoints` | Copied current/recovery day or CRC-checked bounded archive |
 | Completed records and CSV | `/api/history`, `/api/export` | Bounded filesystem access with existing recovery rules |
 | Headless LittleFS mount probe | `/api/storage/retry` POST | Flash-resident `/storage-recovery` page queues a non-destructive mount test on core 1; no HTTP formatting; normal reboot required on success |
@@ -85,7 +87,7 @@ After uploading 3.4.0, check the footer version, perform the manual 0x0058 read 
 
 The communication endpoint now sends at most eight events per page, with a backlog marker for catch-up. Browser polling targets 500 ms and retries failed requests after 1.2 seconds, retaining timestamped history and distinguishing timeout, invalid payload and endpoint failures. A failed HTTP event request does not establish whether a Modbus slave is present.
 
-OLED screensaver controls in Device & records select a 10–3600-second idle delay or disable playback. The default is 60 seconds. Any first physical button press wakes the dashboard without executing its ordinary action. See [OLED](OLED.md#idle-animation-and-wake-behavior) for playback and wake details.
+OLED screensaver controls in Device & records select a 10–3600-second idle delay or disable playback. The default is 60 seconds. Any first physical button press wakes the dashboard without executing its ordinary action. See [OLED](OLED.md) for playback and wake details.
 
 ### Scan progress and recovery
 
@@ -107,19 +109,15 @@ Only one replay and the newest pending transaction are retained. A burst replace
 
 The track rests as fixed-width 2 px dots, while movement raises a sound-wave envelope up to 36 px high. The wake broadens around its moving crest and settles back toward the dotted baseline as travel slows. A ResizeObserver adjusts each lane between 64 and 256 points, so dots stay small on wide screens and remain separated on phones. The primary kWh readout uses the supplied Counter with three decimal places, locale-aware separators and a 650 ms roll on accepted changes. The initial reading appears directly, missing energy remains unavailable, and reduced motion presents the current value without rolling. These are browser presentation effects and do not add samples or change the cumulative energy calculation.
 
-![Representative communication replay using simulated UART events](assets/ui-flow-desktop.png)
 
 The clock uses the supplied Counter component for its hour/minute/second pairs, with a 300 ms roll, no intro spin, no bounce and no blur. Its source remains the device UTC/RTC reference and five-minute presentation re-anchor. The browser does not add NTP or repeatedly write the RTC. An accessible timer label exposes the complete time while the repeated visual numerals remain hidden from assistive reading.
 
 Navigation uses the supplied StarBorder component around native buttons and an independent selection background that slides to the active page in about 320 ms. The old blue underline and the SVG transport taps are removed. Reduced motion disables packet replay and rolling digits, and renders static native navigation without the decorative canvas. The telemetry WakeSlider is inert and hidden from assistive control discovery, so it cannot be mistaken for a configurable meter value.
 
-![Representative rolling clock](assets/ui-clock.png)
 
-![Representative menu buttons](assets/ui-navigation.png)
 
 API fetches still share one socket slot through complete body reception with an eight-second active deadline. Queued waiting does not consume that deadline, and priority Stop/Resume can cancel an in-flight telemetry GET. Animation executes in the browser. The ESP32 serves the compiled offline bundle and does not execute React, Motion or canvas rendering.
 
-[Watch the primary kWh transition with simulated readings](assets/ui-energy-demo.mp4).
 
 
 ## Discovery and named-device API

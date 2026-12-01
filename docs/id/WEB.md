@@ -38,7 +38,7 @@ Pemilih SSID memulai scan otomatis ketika cache belum tersedia atau berumur lebi
 
 Kolom alamat AP menerima host IPv4 privat dengan subnet tetap /24. Simpan mempertahankan alamat pilihan sebelum menerapkannya sesudah delapan detik. Hubungkan ulang HP ke hotspot untuk memperbarui DHCP dan buka IP baru. Jika subnet LAN bertabrakan, alamat runtime AP dapat berbeda dan ditampilkan terpisah dari alamat pilihan. Record Wi-Fi v1 tetap terbaca dengan default 192.168.4.1, lalu simpan berikutnya memakai format record baru.
 
-Halaman Network OLED kini membuka opsi mode, scan/pemilih SSID, editor password tersamarkan dan editor oktet IP. Simpan memakai antrean core 1 yang sama dengan browser. [OLED](OLED.md) menjelaskan alur tiga tombol beserta tools long press.
+OLED bawaan menampilkan alamat AP dan station serta status LoRa. Ubah Wi-Fi dan LoRa dari Perangkat & arsip. Lihat [kontrol OLED](OLED.md).
 
 ## Tampilan jam
 
@@ -50,7 +50,7 @@ OLED juga memperkirakan detik tampilan dari sampel RTC valid terakhir. Perhitung
 
 Mulai dari **Ringkasan** untuk melihat arus, tegangan, frekuensi, counter sekunder dan energi impor primer. Nilai primer memerlukan CT/PT yang valid dan diterapkan sekali, sedangkan counter sekunder tetap dapat dilihat ketika validasi rasio belum selesai. Umur sampel serta kualitas interval menunjukkan data stale atau terputus, dan animasi komunikasi mengikuti event UART tanpa menciptakan paket ketika jalur diam.
 
-Pada **Koneksi meter**, cocokkan ID/baud/parity dengan CONi dan pilih arah manual untuk instalasi GPIO16. Uji ID yang diketahui dengan format tersimpan sebelum memperluas scanner. Probe awal memakai FC03 0x0058 sebanyak dua word, dengan dua balasan data atau exception ber-CRC sah sebelum kandidat ditawarkan. Terapkan hasil hanya menyimpan koneksi pembaca, sedangkan penerimaan register dan skala energi diperiksa tersendiri.
+Pada **Koneksi meter**, cocokkan ID/baud/parity dengan CONi dan pilih arah manual untuk instalasi GPIO4. Uji ID yang diketahui dengan format tersimpan sebelum memperluas scanner. Probe awal memakai FC03 0x0058 sebanyak dua word, dengan dua balasan data atau exception ber-CRC sah sebelum kandidat ditawarkan. Terapkan hasil hanya menyimpan koneksi pembaca, sedangkan penerimaan register dan skala energi diperiksa tersendiri.
 
 Buka **Konsol diagnostik** untuk melihat setting dari task pemilik UART dan hasil observasi yang memisahkan data sah, exception, CRC, input tidak lengkap, echo, timeout dan error lokal. Pemeriksaan `status`, `report` serta `help` tidak menghentikan produksi. Pembacaan aktif atau perubahan setting uji memasuki maintenance dan memutus kontinuitas interval berjalan, dengan nilai uji tetap di luar pencatatan.
 
@@ -68,11 +68,13 @@ Perintah lain tetap dapat diketik satu baris pada **Input perintah**, lalu klik 
 | Setting uji, raw read, float dan resep diagnostik | `/api/diagnostic` GET/POST | FortDiagnostics core 1, FortTransport sama dengan produksi dan INO |
 | Replay arah serta frame UART | `/api/uart` | Ring event software dengan informasi gap sequence |
 | Capture dan ekspor transaksi mentah | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Salinan trace terbatas tanpa melewati validasi CRC |
-| Core/task/heap/PSRAM | `/api/system` | Sampling tick dan metrik task milik aplikasi/idle |
+| Core/task/heap | `/api/system` | Sampling tick dan metrik task milik aplikasi/idle |
 | Mode jaringan, IP AP khusus dan kredensial | `/api/network` | Persistensi core 1 lalu pesan satu slot ke state machine Wi-Fi core 0 |
 | Scan SSID terdekat | `/api/network/scan` GET/POST | Scan radio asinkron core 0 dan cache jaringan terlihat terbatas |
 | Setting animasi idle OLED | `/api/display` | Preferensi layar ber-CRC di core 1 dan playback/bangun di core 0 |
-| LED, mute dan jam RTC | `/api/led`, `/api/mute`, `/api/time` | Kontrol antrean dengan hasil eksekusi |
+| Sinkronisasi RTC | `/api/time` | Aksi eksplisit operator |
+| Mute alarm | `/api/mute` | Ubah mute alarm perangkat |
+| API RGB lama | `/api/led` | Berstatus tidak tersedia pada Heltec V3.4 |
 | Angka kumulatif terjadwal dan CSV checkpoint | `/api/checkpoints` | Salinan hari berjalan/pemulihan atau arsip CRC terbatas |
 | Arsip dan CSV | `/api/history`, `/api/export` | Akses filesystem terbatas dengan aturan pemulihan |
 | Pemeriksaan mount LittleFS tanpa OLED | `/api/storage/retry` POST | Halaman `/storage-recovery` tersimpan di firmware dan mengantre pemeriksaan mount tanpa format pada core 1; reboot normal wajib jika berhasil |
@@ -85,7 +87,7 @@ Setelah upload 3.4.0, periksa versi footer, lakukan pembacaan manual 0x0058 dari
 
 Endpoint komunikasi mengirim maksimal delapan event per halaman dengan penanda backlog. Polling browser menargetkan 500 ms dan mencoba kembali permintaan gagal setelah 1,2 detik, sambil mempertahankan riwayat serta membedakan timeout, payload invalid dan endpoint tidak terjangkau. Kegagalan HTTP event tidak membuktikan ada atau tidaknya slave Modbus.
 
-Kontrol Screensaver OLED pada Perangkat & arsip memilih waktu idle 10–3600 detik atau mematikan animasi, dengan default 60 detik. Tekanan fisik pertama membangunkan dashboard tanpa menjalankan aksi tombolnya. [OLED](OLED.md#animasi-idle-dan-cara-bangun) menjelaskan playback dan perilaku bangun.
+Kontrol Screensaver OLED pada Perangkat & arsip memilih waktu idle 10–3600 detik atau mematikan animasi, dengan default 60 detik. Tekanan fisik pertama membangunkan dashboard tanpa menjalankan aksi tombolnya. [OLED](OLED.md) menjelaskan playback dan perilaku bangun.
 
 ### Progres scan dan pemulihan
 
@@ -107,19 +109,15 @@ Playback hanya menyimpan satu transaksi aktif dan transaksi terbaru yang menungg
 
 Saat diam, jalur berupa titik berukuran 2 px, sedangkan gerakan membentuk gelombang seperti sound wave dengan tinggi sampai 36 px. Gelombang melebar di sekitar puncaknya lalu kembali menuju garis titik ketika gerakan melambat. ResizeObserver menyesuaikan setiap jalur antara 64 dan 256 titik, sehingga titik tetap kecil di layar lebar serta terpisah di HP. Angka kWh utama memakai Counter yang diberikan dengan tiga desimal, pemisah sesuai bahasa dan transisi bergulir 650 ms saat pembacaan berubah. Nilai pertama tampil langsung, energi yang hilang tetap tidak tersedia dan reduced motion menampilkan nilai saat ini tanpa bergulir. Efek ini berjalan di browser tanpa menambah sampel atau mengubah perhitungan energi kumulatif.
 
-![Replay komunikasi representatif dengan UART simulasi](../assets/ui-flow-desktop.png)
 
 Jam memakai Counter yang diberikan untuk pasangan jam/menit/detik, dengan roll 300 ms tanpa putaran pembuka, bounce atau blur. Sumbernya tetap referensi UTC/RTC perangkat dan re-anchor presentasi lima menit. Browser tidak menambah NTP atau berulang kali menulis RTC. Label timer aksesibel menyampaikan waktu lengkap sementara numerik visual berulang disembunyikan dari pembaca bantu.
 
 Menu memakai StarBorder yang diberikan di sekitar tombol native serta latar seleksi terpisah yang bergeser ke halaman aktif dalam sekitar 320 ms. Underline biru lama dan tap transport SVG dihapus. Reduced-motion menonaktifkan replay paket dan roll angka serta memakai tombol navigasi statis tanpa canvas dekoratif. WakeSlider telemetry bersifat inert dan disembunyikan dari penemuan kontrol bantu agar tidak dianggap sebagai pengaturan nilai meter.
 
-![Jam bergulir representatif](../assets/ui-clock.png)
 
-![Tombol menu representatif](../assets/ui-navigation.png)
 
 Fetch API tetap berbagi satu slot sampai body respons diterima dengan deadline aktif delapan detik. Waktu antre tidak menghabiskan deadline dan Stop/Resume prioritas dapat membatalkan GET telemetry aktif. Animasi dijalankan browser. ESP32 menyajikan bundle offline yang dikompilasi tanpa mengeksekusi React, Motion atau rendering canvas.
 
-[Lihat transisi kWh utama dengan pembacaan simulasi](../assets/ui-energy-demo.mp4).
 
 
 ## API discovery dan meter bernama

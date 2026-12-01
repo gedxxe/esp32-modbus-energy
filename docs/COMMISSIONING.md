@@ -4,7 +4,7 @@
 
 Meter-specific Fort examples below remain valid for Fort. For Acrel, select the saved model first and use [Meter profiles](METER_PROFILES.md) for its register map, terminals, conversion and diagnostic workflow.
 
-The user reported a successful standalone ModbusMaster read with a manual transceiver and DIR16. Use that known connection as the baseline for firmware 3.0.0, then record integrated readings rather than treating a software test or screenshot as hardware acceptance.
+The user reported a successful standalone ModbusMaster read with a manual transceiver and DIR4. Use that known connection as the baseline for firmware 3.0.0, then record integrated readings rather than treating a software test or screenshot as hardware acceptance.
 
 ## Checkpoint acceptance
 
@@ -14,13 +14,13 @@ After exporting a test day's records, perform a planned power-cycle test and ver
 
 ## Bench checks
 
-Before going to the meter, verify that the board boots without a Serial Monitor, exposes Midea Engineering-XXXXXXXXXXXX at 192.168.4.1 and shows Firmware 3.0.0. Check the OLED's installed 180° orientation, all three debounced buttons, the optional buzzer and RGB settings across a restart. OLED absence must not prevent the AP from starting, and a failed filesystem must require the physical five-second OK confirmation before formatting.
+Boot the Heltec without a serial monitor, join its AP and confirm the firmware and target in the dashboard footer. Test the onboard OLED, USER button and passive buzzer. A failed archive mount requires the physical procedure in [storage recovery](POWER_LOSS.md).
 
 With A/B disconnected, run a bounded diagnostic and retain its output. Any RX in this condition is local circuitry activity, not a Fort response. A temporary UART-only loopback, with module TTL leads removed and GPIO17 joined to GPIO18, should produce an exact TX echo that the validator rejects as energy. Remove the jumper and restore the manual module before the meter test.
 
 ## Fort connection and scaling
 
-Connect TX17→DI, RX18←RO and DIR16→DE+/RE, with A→58 and B→59, then match CONi ID/baud/parity. In web Command input, run `status` and `intermediate` separately, choosing Run command after each. Save raw TX/RX and the 0x00 result for the manual 0x0058 request. Use `reg 0042 2`, `reg 006A 2` and `reg 0080 1` to compare voltage, power and frequency with the correct meter pages.
+Connect TX47→DI, RX48←RO and DIR4→DE+/RE, with A→58 and B→59, then match CONi ID/baud/parity. In web Command input, run `status` and `intermediate` separately, choosing Run command after each. Save raw TX/RX and the 0x00 result for the manual 0x0058 request. Use `reg 0042 2`, `reg 006A 2` and `reg 0080 1` to compare voltage, power and frequency with the correct meter pages.
 
 Compare `reg 0082 2` with the secondary import counter and inspect the PT numerator/denominator and CT values before accepting the primary calculation. The `primary` command prints float-order candidates for a separate comparison. Do not choose an order merely because the value is finite. A CRC-valid exception is protocol contact and does not pass data/scaling acceptance.
 

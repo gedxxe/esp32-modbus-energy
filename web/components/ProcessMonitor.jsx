@@ -41,7 +41,7 @@ function ProcessData() {
     };
   }, []);
   const kb = (value) =>
-    Number.isFinite(value) ? `${(value / 1024).toFixed(1)} KiB` : "—";
+    Number.isFinite(value) ? `${(value / 1024).toFixed(1)} KiB` : "â€”";
   return (
     <>
       <p>{t("process_intro")}</p>
@@ -55,7 +55,7 @@ function ProcessData() {
           <article key={core.id}>
             <span className="eyebrow">CORE {core.id}</span>
             <strong>
-              {Number.isFinite(core.load) ? `${core.load.toFixed(1)}%` : "—"}
+              {Number.isFinite(core.load) ? `${core.load.toFixed(1)}%` : "â€”"}
             </strong>
             <progress
               aria-label={`Core ${core.id}`}
@@ -73,7 +73,7 @@ function ProcessData() {
           ["process_heap", data?.heapFree],
           ["process_lowheap", data?.heapMin],
           ["process_largest", data?.heapLargest],
-          ["process_psram", data?.psramFree],
+          ...(data?.psramTotal > 0 ? [["process_psram", data.psramFree]] : []),
         ].map(([key, value]) => (
           <div key={key}>
             <span>{t(key)}</span>
@@ -111,12 +111,12 @@ function ProcessData() {
       </div>
       <p className="small muted">
         {t("process_runtime", {
-          tasks: data?.taskCount ?? "—",
-          mhz: data?.cpuMHz ?? "—",
-          ui: data?.uiCycleMs ?? "—",
-          uart: data?.acquisitionCycleMs ?? "—",
-          queue: data?.commandQueue ?? "—",
-          debug: data?.diagnosticQueue ?? "—",
+          tasks: data?.taskCount ?? "â€”",
+          mhz: data?.cpuMHz ?? "â€”",
+          ui: data?.uiCycleMs ?? "â€”",
+          uart: data?.acquisitionCycleMs ?? "â€”",
+          queue: data?.commandQueue ?? "â€”",
+          debug: data?.diagnosticQueue ?? "â€”",
         })}
       </p>
       <div className="hint">{t("process_limits")}</div>

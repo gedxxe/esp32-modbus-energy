@@ -14,7 +14,7 @@ Pembacaan APM memakai arus primer 1100, tegangan primer 1120, daya aktif primer 
 
 ## Aktivasi dari web lokal
 
-1. Pilih model pada **Meter setup → Meter model**, cocokkan slave ID/baud/parity dan simpan. GPIO tetap TX17→DI, RX18←RO, serta GPIO16→DE dan /RE yang disatukan. Firmware tidak mengubah setting meter. Kedua manual mendokumentasikan baud hingga 38400.
+1. Pilih model pada **Meter setup → Meter model**, cocokkan slave ID/baud/parity dan simpan. GPIO tetap TX47→DI, RX48←RO, serta GPIO4→DE dan /RE yang disatukan. Firmware tidak mengubah setting meter. Kedua manual mendokumentasikan baud hingga 38400.
 2. Buka **Pencarian meter dan perangkat tersimpan**. Plan awal ACR adalah `0064:1,0047:2`, sedangkan APM `00FC:1,0BB8:2`. Editor plan memakai **heksadesimal**, termasuk alamat yang dikonversi dari manual APM. Jalankan scan terbatas sesuai setting yang diketahui.
 3. Periksa dua respons terkonfirmasi dan kandidat Float32 ABCD/CDAB. Cocokkan energi aktif dan reaktif dengan halaman LCD yang sesuai melalui diagnostik di bawah. CRC sah belum membuktikan merek, unit atau urutan word. Bila ACR ternyata Wh/CDAB, atau APM hanya cocok pada 3050, jangan verifikasi profil ini.
 4. Isi nama instalasi dan model/revisi, pilih binding profil, lalu catat hasil perbandingan raw/LCD pada catatan atau report. Centang verifikasi hanya jika alamat, urutan word, unit kWh/kvarh dan konversi cocok. Simpan, lalu pilih **Gunakan untuk pengukuran** pada record tersebut. Langkah ini dilakukan operator dari web tanpa mengganti firmware lagi.

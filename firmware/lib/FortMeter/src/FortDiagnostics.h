@@ -40,7 +40,7 @@ void selectProfile(uint8_t id){
   for(auto b:defaults)if(b<=p.maxBaud)BAUDS[baudCount++]=b;
 }
 
-// Automatic-direction module: GPIO16 is deliberately unused.
+// Automatic transceivers do not use the direction pin.
 HardwareSerial &meter;
 FortTransport transport;
 uint8_t lastStatus=0xE2;
@@ -364,7 +364,7 @@ void captureCheck(bool connected){
 
 uint16_t scanTotal(){return uint16_t(lastID-firstID+1)*(options.scanCurrent?1:baudCount*parityCount);}
 bool validQuery(unsigned address,unsigned words){return address<=65535&&words>=1&&words<=3&&address+words<=65536UL;}
-bool allowedPin(unsigned pin){if(pinReserved&&pinReserved(pin))return false;if(options.manualDirection&&pin==unsigned(options.dir))return false;return (pin>=10&&pin<=18)||pin==21||(pin>=39&&pin<=42)||pin==47;}
+bool allowedPin(unsigned pin){if(pinReserved&&pinReserved(pin))return false;if(options.manualDirection&&pin==unsigned(options.dir))return false;return (pin>=10&&pin<=21)||(pin>=39&&pin<=42)||pin==47||pin==48;}
 void showPlan(){for(uint8_t i=0;i<auditCount;++i)LOG("[PLAN] %u address=0x%04X words=%u\n",i+1,auditPlan[i].address,auditPlan[i].words);}
 void showDiscovery(const MeterDiscovery *source=nullptr){
   const auto &survey=source?*source:discovery;
@@ -386,13 +386,13 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 3.5.0 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.0.0-rc.1 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");
   LOG("EVIDENCE: primary | report | rxcheck | check connected | check isolated | compare (connection labels are user supplied)\n");
   LOG("LAYERS: basic | listen 1..30 | intermediate | deeper | diagnose | read | poll | adl400 | status | help\n");
-  LOG("RUNTIME: id 1 | baud 9600 | parity N | pins 18 17 (RX TX) | timeout 2000 | interval 2000\n");
+  LOG("RUNTIME: id 1 | baud 9600 | parity N | pins <RX> <TX> | timeout 2000 | interval 2000\n");
   LOG("PROBES: probe HEX WORDS | reg HEX WORDS. HEX PDU address, 1..3 words, no offset added. Status shows the selected probe\n");
   LOG("SCAN: range 1 16 | scanmode current or matrix | bauds 9600 19200 | parities NEO | scan\n");
   LOG("AUDIT: stats clear | plan clear | plan add 0080 1 | plan show (8-query limit)\n");

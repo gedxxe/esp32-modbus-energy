@@ -2,37 +2,35 @@
 
 **English** · [Bahasa Indonesia](id/FLASHING.md)
 
-Firmware **3.5.0** targets the physical ESP32-S3 N16R8 with 16 MB flash and OPI PSRAM. Open `firmware/` in PlatformIO and select `esp32s3`. The local FortMeter library is part of the source checkout, so main polling and standalone diagnostics cannot silently select different registry versions.
+Firmware **4.0.0-rc.1** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and record its configuration on the old board before disconnecting it. Commission the new Heltec using the [README](../README.md#3-first-startup-and-meter-scan). The new factory MAC determines its own AP and hostname.
 
-For 3.5.0, read [fleet commissioning](FLEET_READINESS.md) before updating multiple units. The default AP name includes the full factory Device ID, and configuration banks are not read by older firmware during a downgrade.
+## Build and flash
 
-For an installed logger, use PlatformIO upload or the app-only image at 0x10000 with the unchanged partition layout. The merged factory image spans the NVS range at 0x9000–0xDFFF through padding, so it is not the preferred update path when preserving current settings and NVS recovery records. Export available checkpoint CSVs before maintenance, and do not use whole-chip erase or filesystem formatting for a routine update.
+From the repository-root **computer terminal**, run these commands. Close any monitor on the CP2102 port before uploading.
 
+```text
+python tools/setup-core.py
+pio run -d firmware -e heltec_v3
+pio run -d firmware -e heltec_v3 -t upload
+pio device monitor -d firmware -e heltec_v3
+```
 
-Version 3 requires the pinned pioarduino integration and Arduino-ESP32 3.3.11. From the repository-root **computer terminal**, run `python tools/setup-core.py` once to install pioarduino Core 6.1.19 into the managed environment used by SDK child builds. Restart the PlatformIO terminal afterward, or use the interpreter path printed by the setup tool. The first build downloads the SDK/compiler and builds the shared custom SDK cache. The partition layout is unchanged, but keep the previous image and export records before a major runtime update.
+Use the interpreter printed by the setup script to run `-m platformio` if the PIO command is unavailable. The SDK cache verifies internal Mbed TLS allocation and certificate date, bundle and key-usage settings. The first build needs time for SDK compilation.
 
-## Physical board
+The onboard USB-C connector is routed through CP2102. Use 115200 baud for the log. If entering the bootloader manually, hold USER while tapping RESET, then release USER. For a normal boot keep USER released through reset.
 
-Close Serial Monitor before upload and connect the board's USB port used for programming. From a **computer terminal in `firmware/`**, run `pio run -e esp32s3`, then `pio run -e esp32s3 -t upload`. Open `pio device monitor -e esp32s3` afterward. If automatic entry fails, hold BOOT while resetting/reconnecting and release it when the uploader begins communication.
+## Release images
 
-A v1 CRC-valid connection record preserves ID/baud/parity and migrates to the confirmed manual direction on DIR16. Existing day and LED records keep their formats. A whole-chip erase is not part of an ordinary update and would remove stored records. Filesystem initialization remains the physical boot-confirmation procedure in the [README](../README.md#3-first-startup-and-meter-scan).
-
-## Binary files
-
-| File | Offset | Use |
+| File | Offset | Purpose |
 | --- | --- | --- |
-| `midea-fort-factory.bin` | 0x0 | Combined bootloader, partitions, boot_app0 and app |
-| `midea-fort-app.bin` | 0x10000 | App-only update with the matching partition layout |
-| `bootloader.bin` | 0x0 | Separate component flashing |
-| `partitions.bin` | 0x8000 | Separate component flashing |
-| `boot_app0.bin` | 0xE000 | Initial app-selection metadata |
+| `energy-station-factory.bin` | 0x0000 | Complete image for first deployment |
+| `energy-station-app.bin` | 0x10000 | App-only image for the matching layout and app0 boot slot |
+| `bootloader.bin` | 0x0000 | Bootloader component |
+| `partitions.bin` | 0x8000 | Heltec 8 MB partition table |
+| `boot_app0.bin` | 0xE000 | Initial app selection |
 
-An app-only image does not contain a bootloader and must not be flashed at 0x0. Factory images include initial selection metadata but do not include the CSV filesystem, so prefer PlatformIO for normal development updates and retain backups before deliberate erase operations.
+The [partition source](../firmware/heltec_8mb.csv) reserves two 3 MiB app slots and places LittleFS at 0x610000. Prefer PlatformIO for routine updates on this layout. The merged factory image pads through NVS and can erase its saved settings. Store archive CSV backups before maintenance. When mounting a fresh archive partition fails, use the [physical confirmation procedure](POWER_LOSS.md).
 
-## Arduino diagnostic library
+## Rebuild a release
 
-Install `FortMeter-library-v3.5.0.zip` through Arduino IDE's Add .ZIP Library menu, then open the standalone INO. The same ZIP can be generated without a firmware build using `python tools/package-library.py` from the repository-root computer terminal, or the source FortMeter folder can be copied into the configured Sketchbook libraries directory. Follow the [standalone guide](../examples/FortSerialDebug/README.md) for board options and explicit Serial Monitor INPUT/OUTPUT instructions.
-
-## Rebuild browser assets
-
-A normal PlatformIO build uses committed assets and needs no Node. After editing browser inputs, run `npm ci`, `npm run build:web` and `npm run check:web` from the repository-root **computer terminal** with Node 24.22.1, then build firmware again. The header and manifest must be committed with the source changes. There is no separate filesystem upload for the dashboard.
+Run `npm ci`, `npm run build:web` and `npm run check:web` with Node 24.22.1 after changing dashboard sources. Build the firmware from a clean source tree without the local development IoT credentials header. From the repository-root **computer terminal**, run `python tools/package.py` after the build to generate a ZIP, binaries and a SHA-256 manifest under `output/releases`. The [standalone diagnostic](../examples/FortSerialDebug/README.md) uses the same hardware target and FortMeter library.

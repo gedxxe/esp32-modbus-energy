@@ -105,7 +105,7 @@ export default function LoRaControls({ device }) {
     <form id="lora-form" onSubmit={save} onChange={() => setFeedback(null)} noValidate>
       <label className="checkbox-line lora-toggle"><input id="lora-enabled" type="checkbox" disabled={blocked} checked={draft.enabled} onChange={e => set("enabled", e.target.checked)} /><span>{t("lora_enable")}</span></label>
       <label className="lora-field" htmlFor="lora-frequency"><span>{t("lora_frequency")}</span>
-        <input id="lora-frequency" type="number" min="803" max="930" step="0.001" required disabled={blocked}
+        <input id="lora-frequency" type="number" min="863" max="928" step="0.001" required disabled={blocked}
           value={draft.frequencyHz === "" ? "" : draft.frequencyHz / 1e6}
           onChange={e => set("frequencyHz", e.target.value === "" ? "" : Math.round(Number(e.target.value) * 1e6))} />
       </label>

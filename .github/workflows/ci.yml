@@ -73,7 +73,7 @@ jobs:
         run: |
           python tools/setup-core.py
           echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
-      - name: Build ESP32-S3 N16R8
+      - name: Build Heltec WiFi LoRa 32 V3.4
         working-directory: firmware
         shell: bash
         run: |
@@ -94,14 +94,14 @@ jobs:
         run: pio run -d examples/FortSerialDebug
       - uses: actions/upload-artifact@v7
         with:
-          name: esp32s3-build
+          name: heltec-v3-build
           include-hidden-files: true
           if-no-files-found: error
           path: |
-            firmware/.pio/build/esp32s3/firmware.bin
-            firmware/.pio/build/esp32s3/firmware.elf
-            firmware/.pio/build/esp32s3/bootloader.bin
-            firmware/.pio/build/esp32s3/partitions.bin
+            firmware/.pio/build/heltec_v3/firmware.bin
+            firmware/.pio/build/heltec_v3/firmware.elf
+            firmware/.pio/build/heltec_v3/bootloader.bin
+            firmware/.pio/build/heltec_v3/partitions.bin
       - name: Build opt-in HTTPS variant with synthetic credentials (never distributed)
         working-directory: firmware
         shell: bash

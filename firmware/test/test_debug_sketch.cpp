@@ -23,9 +23,12 @@ int main(){
  assert(Serial.output.find("VALID_RESPONSE")!=std::string::npos);
  submit("timeout 150");submit("range 1 1");submit("scanmode current");submit("discoverplan 0000:1,0064:1");submit("discover");assert(debug.discovery.phase==fort::DISCOVERY_COMPLETE&&debug.discovery.tested==2);
  submit("timeout 60");submit("direction auto");assert(!debug.options.manualDirection);submit("direction manual");assert(debug.options.manualDirection);
- debug.pinReserved=[](unsigned pin){return pin>=10&&pin<=15;};submit("pins 10 11");assert(debug.options.rx==18&&debug.options.tx==17);debug.pinReserved=nullptr;
- submit("pins 16 17");assert(debug.options.rx==18);submit("pins 17 18");assert(debug.options.rx==17);submit("pins 18 17");
- submit("reg FFFF 3");assert(debug.options.rx==18);
+ submit("pins 10 11");assert(debug.options.rx==48&&debug.options.tx==47);
+ submit("pins 4 47");assert(debug.options.rx==48);
+ submit("pins 47 48");assert(debug.options.rx==47&&debug.options.tx==48);
+ submit("pins 19 20");assert(debug.options.rx==19&&debug.options.tx==20);
+ submit("reg FFFF 3");assert(debug.options.rx==19);
+ submit("resume");assert(debug.options.rx==48&&debug.options.tx==47&&debug.options.dir==4);
  submit("probe 0080 1");submit("gap 20");submit("settle 120");assert(debug.options.probeAddress==0x80&&debug.options.gapMs==20&&debug.options.settleUs==120);
  submit("probe 0058 2");submit("stats clear");fortUART.replies.push_back(response({1,0x83,2}));submit("intermediate");assert(debug.evidence.exceptions==1&&debug.evidence.data==0);
  submit("decode off");submit("plan clear");submit("plan add 0080 1");fortUART.replies.push_back({});fortUART.replies.push_back(response({1,3,2,0x13,0x88}));submit("diagnose");assert(debug.evidence.data==1);

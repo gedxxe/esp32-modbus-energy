@@ -30,7 +30,7 @@ Direct current, voltage, frequency and power values follow the conversions in th
 
 ![Manual direction sequence](assets/rtu-timing.svg)
 
-The confirmed module uses TX17→DI, RX18←RO and GPIO16→DE+/RE. FortTransport configures the line in receive mode before beginning UART1. ModbusMaster drains the receive stream, calls preTransmission to assert direction and wait 100 µs, writes its eight-byte request, flushes the UART transmitter, and calls postTransmission to deassert direction and wait 100 µs. Reception then completes when the expected response length has been collected, or returns a status at the configured timeout. A complete reply does not need a task-observed t3.5 delimiter.
+The confirmed module uses TX47→DI, RX48←RO and GPIO4→DE+/RE. FortTransport configures the line in receive mode before beginning UART1. ModbusMaster drains the receive stream, calls preTransmission to assert direction and wait 100 µs, writes its eight-byte request, flushes the UART transmitter, and calls postTransmission to deassert direction and wait 100 µs. Reception then completes when the expected response length has been collected, or returns a status at the configured timeout. A complete reply does not need a task-observed t3.5 delimiter.
 
 The default inter-request spacing is 200 ms and the response timeout is 2000 ms, matching the successful sketch. The waiting path cooperates with the scheduler, services the watchdog and checks stop/resume. The adapter bounds pre-TX draining and capture storage so continuous input cannot turn a buffer operation into an unbounded loop. Automatic direction is an explicit connection setting, with no DE-/RE GPIO transitions in that mode.
 
@@ -42,7 +42,7 @@ Application code exposes only FC03 reads. A complete request echo is rejected an
 
 ![Core ownership](assets/architecture.svg)
 
-Core 1's acquisition task owns UART1, ModbusMaster, direction GPIO, Preferences and tracker mutation. Core 0 owns the synchronous WebServer, button/OLED UI and RGB RMT channel 0. Core 0 submits value-copy commands rather than entering the UART or NVS driver. Core 1 publishes snapshots through a single-element overwrite queue. The diagnostic log and view also cross bounded queues, with the log retaining the newest 8 KiB and a discard count.
+Core 1's acquisition task owns UART1, ModbusMaster, direction GPIO, Preferences and tracker mutation. Core 0 owns the synchronous WebServer, button/OLED UI and passive buzzer on the onboard target. Core 0 submits value-copy commands rather than entering the UART or NVS driver. Core 1 publishes snapshots through a single-element overwrite queue. The diagnostic log and view also cross bounded queues, with the log retaining the newest 8 KiB and a discard count.
 
 Ordinary controls carry a command ID, admission time and mode revision. Core 1 validates disruptive controls again at execution, rejecting requests older than ten seconds or belonging to another mode revision. LED/mute/raw-capture controls execute at transaction boundaries, so their NVS writes do not intentionally interrupt UART collection. At most six ordinary controls and sixteen inactive diagnostic inputs are handled per outer pass, leaving time for acquisition and idle/system tasks.
 
@@ -136,4 +136,4 @@ DeviceClock retains its existing UTC/sample-age anchor and memoizes the supplied
 The ten-point raw recorder is separate from the retained legacy Tracker. Its pure admission, continuity and explicit serialization live in [checkpoint_log.h](../firmware/include/checkpoint_log.h), while main.cpp owns the RTC bracket, urgent UART scheduling, NVS/LittleFS commits and queue projections. The web never creates a capture. [CHECKPOINTS](CHECKPOINTS.md) documents the 426-byte format, first-success window, rollover protection and derived differences.
 
 
-The RGB adapter uses the IDF 5 RMT TX and copy-encoder APIs. It is initialized before other RMT consumers on core 0 and takes the first TX channel, channel 0 on this target. It retains 25 symbols until a zero-time completion poll succeeds, then transmits 24 GRB bits at 10 MHz timing with a 100 us low reset. A busy channel skips that animation frame. The legacy RMT driver is not linked because it conflicts with the current Arduino HAL driver.
+GPIO35 indicates an active AP or station link. The passive buzzer uses LEDC PWM at 2.4 kHz. Core 0 switches the tone without delay loops during normal operation.

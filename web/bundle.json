@@ -1,7 +1,7 @@
 {
   "version": "4.1.0-rc.1",
   "transport": "gzip",
-  "compressed_total": 162538,
+  "compressed_total": 162558,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 491404,
-      "gzip": 149252,
-      "sha256": "768f1c325402ab103ab5e16c3b690dbafc236dfe8edf97636b1c672ad86f09c0"
+      "raw": 491458,
+      "gzip": 149272,
+      "sha256": "206e1c9c46a12e1f4831a390e1383dbf0f72df19cabfd167c24d489d01ce1e4e"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -57,7 +57,7 @@
     "web/components/LoRaControls.jsx": "b17b5f5c082d7557d2be2384e5de1ad4f1a4944f84b4dacc6aec043c2a271364",
     "web/components/MeterLab.jsx": "d99777c5d68fb888bba4e3b26635f7fdcc5b52b6f45b400a7220f9350824ecd0",
     "web/components/MeterMeasurements.jsx": "a1db54ce8e3908882b0134e8db57fcb03684b1cafe1e0443dce8d964aaafc540",
-    "web/components/MeterSource.jsx": "5cc71309fb5eaa327ab2bc498d10e471d5c2ea095d5f552c0256d777456b723e",
+    "web/components/MeterSource.jsx": "ad85b9127329503dc735ad992ef25084800ed0f87c2669b40d78c4d742e09f8f",
     "web/components/MideaLogo.jsx": "ce5000e3469bc47aaa00ac8a52c256bea915138785cf88fc8b56cb8bec9eda9a",
     "web/components/NavTabs.jsx": "a2d2d637938cce885823f4ee7c0920adca9cdcdb7318c9c00181917f85aa4957",
     "web/components/NetworkControls.jsx": "e4f42fe69e0efa2e608f86341432bf02aac455c0d6c15bd08a8de89b880815a0",
@@ -98,5 +98,5 @@
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "5e8c3f8bbc1fe1de4a862fa50bb7f09ff5bf9452b27e72fdc11e347b527010e1"
+  "header_sha256": "9a84c43ea93c243646d6264f9597c7c197ca0e3afd55428d63d16ad23aa18ff3"
 }

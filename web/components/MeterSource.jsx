@@ -20,9 +20,11 @@ const alarms = ["pressure_low", "pressure_high", "flow_high", "link_lost"];
 export default function MeterSource({ device }) {
   const { t } = useText();
   const saved = device.data?.meterSource;
-  const [mode, setMode] = useState("power");
-  const [gaugeMax, setGaugeMax] = useState(50);
-  const [settings, setSettings] = useState({});
+  // Start from the saved values so the form never shows Power for a
+  // flow device before the effect below has synchronised the draft.
+  const [mode, setMode] = useState(() => saved?.mode ?? "power");
+  const [gaugeMax, setGaugeMax] = useState(() => saved?.gaugeMax ?? 50);
+  const [settings, setSettings] = useState(() => (saved?.flow ? { ...saved.flow } : {}));
   const savedFlow = JSON.stringify(saved?.flow);
   useEffect(() => {
     if (saved) {

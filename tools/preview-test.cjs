@@ -688,7 +688,7 @@ async function checkVectors(browser, out) {
     }
     if(process.argv.includes("--design-only")){
       const context=await browser.newContext({viewport:{width:1440,height:1100}});
-      const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>document.querySelectorAll("#checkpoint-rows tr").length===5);await page.waitForSelector(".flow-train.tx");await page.waitForTimeout(350);
+      const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>document.querySelectorAll("#checkpoint-rows tr").length===5);await page.locator("#transport-details > summary").click();await page.waitForSelector(".flow-train.tx");await page.waitForTimeout(350);
       await page.locator("#uart-flow").screenshot({path:path.join(assets,"ui-flow-desktop.png"),style:".main-nav{visibility:hidden}"});
       await page.locator(".main-nav").screenshot({path:path.join(assets,"ui-navigation.png")});
       await page.locator("#clock").screenshot({path:path.join(assets,"ui-clock.png")});
@@ -820,6 +820,8 @@ async function checkVectors(browser, out) {
     await page.waitForFunction(()=>document.getElementById("energy")?.dataset.value==="128,432.728");
 
     assert.equal(await page.locator("#value-currentA").textContent(), "4.994 A");
+    assert.equal(await page.locator("#register-title").isVisible(), false);
+    await page.locator("#meter-details > summary").click();
     assert((await page.locator("#register-title").innerText()).includes("register"));
     malformedStatus = true;
     await refresh();
@@ -1347,6 +1349,9 @@ async function checkVectors(browser, out) {
       );
     }
     await page.locator("#language").selectOption("en");
+    assert.equal(await page.locator("#uart-flow").count(), 0);
+    await page.locator("#transport-details > summary").click();
+    await page.locator(".flow-playback").waitFor();
     await page.evaluate(() => {
       window.flowAdded = 0;window.flowRX = 0;
       const svg = document.querySelector(".flow-playback");
@@ -1434,7 +1439,8 @@ async function checkVectors(browser, out) {
     assert.equal(await page.locator(".flow-tap,.flow-lane").count(),0,"No intersecting SVG transport lines remain");
     assert(await page.locator("#clock .counter").count()===3,"Clock units use the supplied Counter component");
     assert.equal(await page.locator(".main-nav button").count(),3);
-    assert(await page.locator(".main-nav .star-border__light").count()===3,"Navigation uses supplied StarBorder components");
+    assert.equal(await page.locator('.nav-tab[aria-current="page"]').count(), 1, "Exactly one page is marked active");
+    assert(await page.locator(".main-nav button").evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().height >= 44)), "Navigation keeps 44 px touch targets");
     assert(await page.locator('.nav-tab[aria-current="page"]').evaluate(node=>getComputedStyle(node,"::after").content==="none"),"The old blue underline must be absent");
     assert(await page.locator(".flow-symbol path").count()>=4,"Device symbols must be drawn as vectors");
     assert((await page.locator("#flow-direction").innerText()).includes("/RE = 0"));
@@ -1613,17 +1619,19 @@ async function checkVectors(browser, out) {
     online = false;
     await refresh();
     await page.waitForFunction(() =>
-      document.getElementById("connection")?.textContent.includes("offline"),
+      document.querySelector(".energy-surface .status-chip")?.classList.contains("status_offline"),
     );
+    assert.equal(await page.locator("#connection").innerText(), "Terhubung");
     assert.equal(await page.locator("#power").textContent(), "—");
     fail = true;
     await refresh();
     await page.waitForFunction(() =>
-      document.getElementById("connection")?.textContent.includes("terputus"),
+      document.getElementById("connection")?.textContent.includes("Terputus"),
     );
+    assert.equal(await page.locator(".energy-surface .status-chip").innerText(), "Data lama");
     assert(
       (await page.locator("#health").innerText()).includes(
-        "bukan pembacaan langsung",
+        "berasal dari pembaruan terakhir",
       ),
     );
     await page.locator("#nav-setup").click();
@@ -1639,6 +1647,7 @@ async function checkVectors(browser, out) {
     const reduced = await browser.newPage({
       viewport: { width: 390, height: 844 },
       reducedMotion: "reduce",
+      colorScheme: "dark",
     });
     reduced.on("pageerror", (error) => errors.push(error.message));
     await reduced.addInitScript(() => {
@@ -1651,6 +1660,23 @@ async function checkVectors(browser, out) {
     await reduced.goto(origin);
     await reduced.waitForSelector("#energy");
     assert.equal(await reduced.locator("html").getAttribute("lang"), "en");
+    assert.notEqual(
+      await reduced.locator("html").evaluate(node => getComputedStyle(node).backgroundColor),
+      await page.locator("html").evaluate(node => getComputedStyle(node).backgroundColor),
+      "The dashboard must follow the preferred dark color scheme",
+    );
+    await reduced.screenshot({path:path.join(out,"power-dark-mobile.png")});
+    await reduced.locator("#nav-setup").click();
+    assert.equal(await reduced.locator("#nav-setup").getAttribute("aria-current"), "page");
+    await reduced.goBack();
+    await reduced.locator('#nav-overview[aria-current="page"]').waitFor();
+    await reduced.setViewportSize({ width: 320, height: 844 });
+    state.energy = 9876543210.125;
+    await reduced.locator("#refresh").click();
+    await reduced.waitForFunction(() => document.querySelector("#energy")?.dataset.value === "9,876,543,210.125");
+    assert(await reduced.locator("#energy").evaluate(node =>
+      node.getBoundingClientRect().right <= node.closest(".energy-surface").getBoundingClientRect().right),
+      "The full localized counter fits the reading card at 320 px");
     assert.equal(
       await reduced
         .locator(".energy-surface")

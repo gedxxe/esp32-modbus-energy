@@ -3,6 +3,7 @@ import UartFlow from "./components/UartFlow.jsx";
 import NavTabs from "./components/NavTabs.jsx";
 import Icon from "./components/Icon.jsx";
 import MideaLogo from "./components/MideaLogo.jsx";
+import StatusChip from "./components/StatusChip.jsx";
 import Overview from "./views/Overview.jsx";
 import MeterSetup from "./views/MeterSetup.jsx";
 import FlowOverview from "./views/FlowOverview.jsx";
@@ -24,7 +25,7 @@ function Health({ device }) {
   if (s && device.fresh && s.meterSource && !s.meterSource.ready) {
     key = "meter_source_storage_failed";
   } else if (s && device.fresh && s.meterSource?.mode === "flow") {
-    key = s.gas?.sample ? "gas_live" : "gas_waiting";
+    key = !s.storage ? "health_storage" : !s.rtc ? "health_rtc" : s.gas?.sample ? "gas_live" : "gas_waiting";
   } else if (s)
     key = !device.fresh
       ? "health_stale"
@@ -37,16 +38,13 @@ function Health({ device }) {
             : !s.rtc
               ? "health_rtc"
               : !s.online
-                ? "health_offline"
+                ? s.error_code === "modbus_timeout" ? "health_silent" : "health_offline"
                 : !s.ratios || s.energy == null || s.age > 15
                 ? "health_profile"
                 : "health_ok";
+  const warning = mismatch || skew !== null || !["health_ok", "gas_live", "connecting"].includes(key);
   return (
-    <div
-      id="health"
-      role="status"
-      className={`health ${mismatch || skew !== null || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
-    >
+    <div id="health" role="status" className="health warning" hidden={!warning}>
       <span className="dot" />
       <span>{t(key)}{mismatch && <> · {t("iot_profile_mismatch", {
         binding: s.iot.bindingProfile, active: s.iot.activeProfile,
@@ -67,6 +65,7 @@ export default function Application() {
       ? location.hash.slice(1)
       : "overview",
   );
+  const [transportOpen, setTransportOpen] = useState(false);
   const device = useDevice();
   const text = useMemo(
     () => ({
@@ -108,13 +107,7 @@ export default function Application() {
   const s = device.data;
   const status = !s
     ? "connecting"
-    : !device.fresh
-      ? "disconnected"
-      : s.discoveryRunning || s.scan?.phase === "running"
-        ? "scanning"
-        : s.online
-          ? "connected"
-          : "offline";
+    : device.fresh ? "status_connected" : "status_offline";
   const flow = s?.meterSource?.ready && s.meterSource.mode === "flow";
   const sourceReady = !s?.meterSource || s.meterSource.ready;
   const content =
@@ -131,8 +124,10 @@ export default function Application() {
       <Overview device={device} />
     );
   const navigate = (next) => {
+    if (next === view) return;
     setView(next);
-    history.replaceState(null, "", `#${next}`);
+    history.pushState(null, "", `#${next}`);
+    window.scrollTo(0, 0);
   };
   return (
     <Language.Provider value={text}>
@@ -140,19 +135,11 @@ export default function Application() {
         <div className="shell topbar-inner">
           <div className="identity">
             <span className="brand-logo"><MideaLogo /></span>
-            <div className="brand-copy">
-              <div className="brand-name">engineering</div>
-              <div className="brand-sub">MODBUS ENERGY STATION</div>
-            </div>
+            <span className="brand-copy">Energy Station</span>
           </div>
           <div className="top-actions">
-            <div
-              id="connection"
-              role="status"
-              className={`connection ${status === "disconnected" ? "off" : status === "offline" || status === "scanning" ? "warn" : ""}`}
-            >
-              <span className="dot" />
-              <span className="status-text">{t(status)}</span>
+            <div role="status" aria-label={t("device_connection")}>
+              <StatusChip id="connection" state={status} />
             </div>
             <button
               id="refresh"
@@ -170,8 +157,8 @@ export default function Application() {
               value={lang}
               onChange={(event) => setLang(event.target.value)}
             >
-              <option value="en">English</option>
-              <option value="id">Indonesia</option>
+              <option value="en">EN</option>
+              <option value="id">ID</option>
             </select>
           </div>
         </div>
@@ -179,20 +166,20 @@ export default function Application() {
       <main className="shell">
         <div className="page-heading">
           <div>
-            <div className="eyebrow">MIDEA / {flow ? "FLOW" : "ENERGY"}</div>
-            <h1>{t(flow ? "reader_flow" : "title")}</h1>
-            <p>{t(flow ? "flow_subtitle" : "subtitle")}</p>
+            <h1>{t(view === "overview" ? flow ? "reader_flow" : "title" : view)}</h1>
           </div>
           <div className="device-id mono">
-            {s?.hardwareTarget === "heltec-v3.4" ? "Heltec V3.4" : "ESP32-S3"}
-            <br />
-            {typeof s?.network?.address === "string" && s.network.address ? s.network.address : location.hostname}
+            <span>{s?.hardwareTarget === "heltec-v3.4" ? "Heltec V3.4" : "ESP32-S3"}</span>
+            <span>{typeof s?.network?.address === "string" && s.network.address ? s.network.address : location.hostname}</span>
           </div>
         </div>
         <NavTabs view={view} onNavigate={navigate} />
         <Health device={device} />
         <div className="page-content" key={view}>{content}</div>
-        <UartFlow device={device} />
+        <details id="transport-details" className="disclosure" onToggle={event => setTransportOpen(event.currentTarget.open)}>
+          <summary>{t("transport_details")}</summary>
+          {transportOpen && <UartFlow device={device} />}
+        </details>
         {device.notice && (
           <div id="message" className="notice" role="status" aria-live="polite">
             {device.notice.key ? t(device.notice.key) : device.notice.text}
@@ -210,8 +197,6 @@ export default function Application() {
           <div>
             <span id="version">Firmware {s?.version || "—"}</span> · {s?.hardwareTarget === "heltec-v3.4" ? "Heltec V3.4" : "ESP32-S3"} ·
             Modbus RTU
-            <br />
-            {t("footer_note")}
           </div>
           <a href="/assets/third-party.txt" target="_blank" rel="noopener">
             {t("licenses")}

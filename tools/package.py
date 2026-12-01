@@ -38,6 +38,8 @@ for folder in folders:
             continue
         if path.suffix in {".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
             continue
+        if relative.parts[:2] == ("docs", "assets") and path.match("ui-*.png"):
+            continue  # Browser test previews are local, ignored build artifacts.
         if relative.as_posix() == "firmware/src/idf_component.yml":
             continue
         if folder.startswith("examples/") and (path.name in {"CMakeLists.txt", "dependencies.lock", "FortSerialDebug.ino.cpp"} or path.name.startswith("sdkconfig.")):

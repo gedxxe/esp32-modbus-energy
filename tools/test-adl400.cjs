@@ -6,6 +6,7 @@ module.exports=async({page,origin,state,calls})=>{
  await page.waitForFunction(()=>document.querySelector('#slave')?.value==='220');
  Object.assign(state,{energy:7838.4,secondaryEnergy:97.98,meterEnergy:97.98,ratio:80,ratios:true,currentA:100,voltageA:235.54956,frequency:49.96,powerFactor:.95,power:1.234});
  await page.locator('#nav-overview').click();await page.waitForFunction(()=>document.querySelector('#energy')?.getAttribute('data-value')?.includes('7,838.400'));
+ await page.locator('#meter-details > summary').click();
  assert((await page.locator('#value-secondaryEnergy').innerText()).includes('97.980'));assert((await page.locator('#value-voltageA').innerText()).includes('235.550'));assert((await page.locator('#value-voltageA').locator('..').innerText()).includes('5300'));
  assert((await page.locator('#value-frequency').innerText()).includes('49.96'));
  await page.locator('#nav-setup').click();await page.locator('#meter-lab > summary').click();await page.waitForSelector('#lab-plan');assert.equal((await page.locator('#lab-plan').inputValue()).toUpperCase(),'0000:2,008D:1,008E:1');

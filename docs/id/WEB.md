@@ -28,7 +28,13 @@ Di **Perangkat & arsip → Koneksi Wi-Fi**, pilih mode dan jaringan 2,4 GHz atau
 | Client dengan pemulihan AP | Gunakan AP saat percobaan koneksi, lalu alamat DHCP setelah masa tenggang AP 15 detik. |
 | Access point + client | Gunakan salah satu antarmuka. Kanal AP mengikuti router. |
 
-Firmware menunggu delapan detik setelah penyimpanan berhasil sebelum menerapkan mode. Setelan aktif tetap dipakai jika penyimpanan gagal. AP kembali tersedia jika koneksi client gagal atau terputus, dan percobaan diulangi setiap 30 detik. Dashboard menggunakan HTTP lokal dan token perubahan per boot. Jaringan LAN harus mengizinkan akses antarklien.
+Firmware menunggu delapan detik setelah penyimpanan berhasil sebelum menerapkan mode. Setelan aktif tetap dipakai jika penyimpanan gagal. Jika koneksi client gagal atau terputus, AP pemulihan kembali tersedia. Jeda percobaan otomatis mulai dari sekitar 30 detik untuk jaringan Personal atau terbuka dan 60 detik untuk PEAP. Jeda bertambah saat kegagalan berulang hingga maksimal lima menit. Penolakan login PEAP atau perubahan sertifikat server dapat memerlukan tindakan operator. Dashboard menggunakan HTTP lokal dan token perubahan per boot. Gunakan LAN tepercaya yang mengizinkan akses antarklien.
+
+AP mulai pada kanal 6 dan mendukung empat perangkat terhubung. Secara bawaan, setiap unit memiliki SSID berbeda dan memakai kata sandi penyiapan yang sama. Batasi akses fisik ke perangkat selama konfigurasi. Jika perangkat kelima gagal bergabung, putuskan salah satu dari empat perangkat lalu coba lagi. Dashboard yang sudah terhubung dapat menampilkan pembacaan lama sementara ketika perangkat merespons dengan HTTP 503 karena memori menipis. Dashboard akan meminta data kembali secara otomatis.
+
+Pada mode gabungan, AP dan client berbagi satu radio. Saat client terhubung ke router, kanal AP dapat berpindah mengikuti kanal router. Jika ponsel gagal mengikuti perpindahan kanal, sambungkan kembali ke SSID perangkat dan buka dashboard di alamat AP pada OLED. Jika subnet router bertabrakan dengan subnet AP yang dikonfigurasi, periksa alamat AP terbaru pada OLED. Pada mode client atau gabungan, membuka **Perangkat & arsip** tanpa hasil pemindaian terbaru atau memilih **Pindai lagi** dapat mengganggu lalu lintas sesaat ketika radio memindai kanal lain. Gunakan halaman **Ringkasan** untuk pemantauan rutin.
+
+AP menyediakan akses lokal. Jika ponsel memberi peringatan bahwa jaringan tidak memiliki internet, pilih untuk tetap terhubung (pada iPhone atau iPad, pilih **Without Internet** jika opsi itu muncul), lalu masukkan alamat AP yang ditampilkan langsung di browser. Perangkat tidak mencegat pemeriksaan konektivitas sistem operasi.
 
 ![Mode Wi-Fi dan pemulihan](../assets/network-modes.svg)
 
@@ -79,6 +85,7 @@ Gunakan **Senyapkan alarm** di **Perangkat & arsip** untuk membisukan suara. Sta
 | Angka kumulatif terjadwal dan CSV checkpoint | `/api/checkpoints` | Salinan hari berjalan/pemulihan atau arsip CRC terbatas |
 | Arsip dan CSV | `/api/history`, `/api/export` | Akses filesystem terbatas dengan aturan pemulihan |
 | Muat ulang storage, format dari dashboard dan restart perangkat | `/api/storage/retry`, `/api/storage/format`, `/api/device/restart` | Format LittleFS mensyaratkan percobaan muat ulang yang gagal dan konfirmasi ketik `FORMAT`. Pemeliharaan menunggu sampai jendela perekaman listrik atau gas berakhir. |
+| Ringkasan crash, unduh dan hapus core dump | `/api/crash`, `/api/crash/download`, `/api/crash/erase` | Ringkasan dan riwayat boot dapat dibaca dari kedua antarmuka. Unduh dan hapus memerlukan token sesi dan klien yang terhubung ke access point stasiun, karena dump berisi isi RAM. Lihat [diagnosis crash](CRASH_DIAGNOSIS.md). |
 
 HTTP 202 menandai perintah masuk antrean. Tunggu hasil dengan ID yang sama untuk memastikan penyimpanan. Pemilik UART memeriksa kembali mode saat eksekusi. Hentikan dan Lanjutkan memakai jalur prioritas. Polling berhenti saat panel detail ditutup. Browser berbagi satu slot API sampai seluruh respons diterima, dengan batas aktif delapan detik.
 

@@ -17,6 +17,10 @@ constexpr uint32_t HOUR_RETRY_GAP_MS = 500;
 
 inline uint32_t wholeHour(uint32_t utc) { return utc - utc % HOUR_SECONDS; }
 
+inline bool retryPendingHourOutsideFlow(uint32_t pendingHour, bool flowActive, bool powerWindow) {
+    return pendingHour && !flowActive && !powerWindow;
+}
+
 // Same margin as the power checkpoint hold: keep archive uploads, which save
 // the ACK cursor to flash, away from the boundary read. Live posts write no
 // flash and are not held.

@@ -74,6 +74,28 @@ int main(){
   assert(!iot::checkpoint(bad,4,b,e)); // cannot substitute a late sample
   bad=tracker.day;bad.points[4].startedUTC=scheduled-1;
   assert(!iot::checkpoint(bad,4,b,e));
+  {
+    CaptureTracker archive;
+    archive.newDay(20762);
+    auto direct=src;
+    direct.profile=profiles::SCHNEIDER_PM5100_DR;
+    const char *profile=profiles::get(direct.profile).key;
+    const float huge=2e12f;
+    uint32_t raw;
+    memcpy(&raw,&huge,sizeof(raw));
+    assert(archive.sample(scheduled,scheduled,raw,direct));
+    const uint32_t next=captureTarget(archive.day.number,5);
+    assert(archive.sample(next,next,0x48C98260UL,direct)); // Meter counter may reset.
+    uint8_t bytes[CAPTURE_RECORD_SIZE];
+    encodeCaptureDay(archive.day,bytes);
+    CaptureDay queued;
+    assert(decodeCaptureDay(bytes,sizeof(bytes),queued));
+    assert(iot::checkpointUpload(queued,4,profile)==iot::CheckpointUpload::Blocked);
+    assert(iot::checkpointUpload(queued,4)==iot::CheckpointUpload::Blocked); // Adaptive-LoRa.
+    assert(iot::checkpointUpload(queued,4,b.profile)==iot::CheckpointUpload::Skip);
+    assert(iot::checkpointUpload(queued,5,profile)==iot::CheckpointUpload::Ready);
+    assert(iot::checkpointUpload(queued,6,profile)==iot::CheckpointUpload::Skip);
+  }
   bad=tracker.day;bad.points[4].energy=NAN;
   assert(!iot::checkpoint(bad,4,b,e));
   assert(iot::later(20762,4,20762,3)&&!iot::later(20762,4,20762,4));
@@ -289,6 +311,15 @@ int main(){
   {
     using namespace flow_meter;
     const uint32_t previousHour=scheduled-HOUR_SECONDS;
+    assert(retryPendingHourOutsideFlow(scheduled,false,false));
+    assert(!retryPendingHourOutsideFlow(scheduled,false,true));
+    assert(!retryPendingHourOutsideFlow(scheduled,true,false));
+    assert(!retryPendingHourOutsideFlow(0,false,false));
+    const uint32_t today=scheduled/86400;
+    assert(!iot::gasBackfillWindowExceeded(today,0));
+    assert(!iot::gasBackfillWindowExceeded(today,today-RETENTION_DAYS+1));
+    assert(iot::gasBackfillWindowExceeded(today,today-RETENTION_DAYS));
+    assert(!iot::gasBackfillWindowExceeded(today,today+1));
     HourGate gate;
     assert(!gate.due(scheduled+1)); // Reboot or mode entry in the window.
     assert(!gate.due(scheduled+HOUR_SECONDS-1));
@@ -322,6 +353,13 @@ int main(){
     assert(!admitted(scheduled,scheduled,scheduled+REQUEST_WINDOW_SECONDS+1));
     assert(!admitted(scheduled,scheduled+CAPTURE_WINDOW_SECONDS,scheduled+CAPTURE_WINDOW_SECONDS+1));
     assert(admitted(scheduled,scheduled+3,scheduled+5));
+    uint8_t optionalReadings[WORD_COUNT*2]={};
+    const uint8_t minusOne[]={0,0,0xbf,0x80}; // Float32 CDAB.
+    for(unsigned field=0;field<4;++field)
+      memcpy(optionalReadings+4*field,minusOne,sizeof(minusOne));
+    Sample optional;
+    assert(decodeSample(optionalReadings,optional)&&optional.total==0);
+    assert(optional.temperature==-1&&isnan(optional.pressure)&&isnan(optional.actual)&&isnan(optional.standard));
     HourlyRecord first,second;
     first.started=previousHour;first.captured=previousHour+1;first.sample.total=99999999;
     second.started=scheduled+1;second.captured=scheduled+2;second.sample.total=4;

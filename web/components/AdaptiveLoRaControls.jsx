@@ -57,6 +57,7 @@ export default function AdaptiveLoRaControls({ device }) {
   const gateway = l?.gatewaySeen ? [`${number(l.gatewayAgeMs / 1000, 1)} s`, Number.isFinite(l.rssi) ? `${number(l.rssi, 1)} dBm` : "—",
     Number.isFinite(l.snr) ? `${number(l.snr, 1)} dB` : "—", l.dataSf ? `SF${l.dataSf}` : "—"].join(" / ") : "—";
   const delivery = d ? `${d.cursorKnown ? `${d.cursorDay}/${d.cursorIndex}` : "—"} · ${d.offered} / ${d.accepted} / ${d.retried}` : "—";
+  const deliveryError = v?.active && device.data?.storageRecovery?.mounted === false ? "storage_failed" : d?.error;
 
   return <section className="panel" id="adaptive-lora-panel" aria-labelledby="adaptive-lora-title">
     <h2 id="adaptive-lora-title" className="panel-title"><Icon name="radio" size={23}/>{t("alora_title")}</h2>
@@ -67,7 +68,7 @@ export default function AdaptiveLoRaControls({ device }) {
     </div>
     {v?.rebootRequired && <p id="adaptive-lora-reboot" className="hint lora-warning" role="status">{t("alora_reboot_required")}</p>}
     {v?.stackCorrupt && <p className="hint lora-blocking">{t("alora_stack_corrupt")}</p>}
-    {[v?.active && l.error, d?.error].filter(Boolean).map(code =>
+    {[v?.active && l.error, deliveryError].filter(Boolean).map(code =>
       <p key={code} id="adaptive-lora-error" className="hint lora-blocking" role="status">{catalog.en[code] ? t(code) : t("alora_error", { code })}</p>)}
     <dl className="metrics">
       <div><dt>{t("alora_gateway")}</dt><dd>{gateway}</dd></div>

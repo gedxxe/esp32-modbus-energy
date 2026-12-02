@@ -644,6 +644,10 @@ const server = http.createServer((req, res) => {
         Object.assign(state.storageRecovery,{retryAttempts:1,retryResult:"mount_probe_failed"});
         commandError="storage_retry_failed";
       }
+      if (req.url === "/api/crash/erase") {
+        assert.equal(data.get("confirm"),"erase");
+        delete state.recovery.crash;
+      }
       if (req.url === "/api/storage/format") {
         assert.equal(data.get("confirm"),"FORMAT");
         assert.equal(state.storageRecovery.retryResult,"mount_probe_failed");
@@ -731,33 +735,80 @@ async function checkVectors(browser, out) {
     });
     if(process.argv.includes("--storage-only")){
       const page=await browser.newPage({viewport:{width:390,height:844}});
-      const confirm={headless:"FORMAT",dashboard:"FORMAT"};
-      state.storageRecovery.mounted=false;
+      state.adaptiveLora.active=true;
+      state.adaptiveLora.activeStack="adaptive";
       for(const [name, url] of Object.entries({headless:"/storage-recovery",dashboard:"/#device"})){
-        Object.assign(state.storageRecovery,{retryAttempts:0,retrySucceeded:false,retryResult:"not_requested"});
-        await page.goto(origin+url);
         const id=(headless,dashboard)=>page.locator(name==="headless"?headless:dashboard);
         const retry=id("#retry","#storage-remount"),format=id("#format","#storage-format");
-        await retry.waitFor();
-        if(name==="headless")assert(await format.isDisabled());
-        else assert.equal(await format.count(),0);
+        const restart=id("#restart","#device-restart");
+        const count=path=>calls.filter(call=>call.url===path).length;
+        const assertHidden=async(mounted,partitionFound,retryResult,retryAttempts,retrySucceeded,retryAvailable)=>{
+          Object.assign(state.storageRecovery,{mounted,partitionFound,retryResult,retryAttempts,retrySucceeded});
+          const status=page.waitForResponse(response=>response.url()===origin+"/api/status");
+          await page.goto(origin+url);
+          await status;
+          await id("#details","#storage-state").getByText(retryResult==="not_requested"?
+            (name==="headless"?"not_requested":mounted?"LittleFS mounted":"LittleFS not mounted"):
+            (name==="headless"?retryResult:retryResult==="format_failed"?"Format failed":"Restart"),{exact:false}).first().waitFor();
+          assert.equal(await format.isVisible(),false,`${name}: ${retryResult} must not show Format`);
+          assert.equal(await retry.count()>0&&await retry.isEnabled(),retryAvailable);
+        };
+        await assertHidden(false,true,"format_failed",2,false,true);
+        await assertHidden(false,true,"probe_ok_reboot_required",1,true,false);
+        await assertHidden(true,true,"not_requested",0,false,false);
+        await assertHidden(false,false,"not_requested",0,false,false);
+        await assertHidden(false,true,"not_requested",0,false,true);
+        if(name==="dashboard")
+          await page.locator("#adaptive-lora-panel").getByText("LittleFS not mounted").waitFor();
         await retry.click();
-        await page.waitForFunction(headless=>!document.querySelector(headless?"#format":"#storage-format")?.disabled&&
-          document.querySelector(headless?"#format":"#storage-format")!==null,name==="headless");
-        const count=()=>calls.filter(call=>call.url==="/api/storage/format").length;
-        const before=count();
-        page.once("dialog",dialog=>dialog.accept("cancel"));
+        await format.waitFor();
+        const before=count("/api/storage/format");
+        page.once("dialog",dialog=>dialog.dismiss());
         await format.click();
-        assert.equal(count(),before);
-        page.once("dialog",dialog=>dialog.accept(confirm[name]));
+        page.once("dialog",dialog=>dialog.accept("format"));
+        await format.click();
+        assert.equal(count("/api/storage/format"),before);
+        page.once("dialog",dialog=>dialog.accept("FORMAT"));
         await format.click();
         await page.getByText("Formatted. Restart the device", {exact:false}).waitFor();
-        assert.equal(count(),before+1);
+        assert.equal(count("/api/storage/format"),before+1);
+        assert.equal(await format.isVisible(),false);
+        const beforeRestart=count("/api/device/restart");
+        page.once("dialog",dialog=>dialog.dismiss());
+        await restart.click();
+        assert.equal(count("/api/device/restart"),beforeRestart);
         page.once("dialog",dialog=>dialog.accept());
-        await id("#restart","#device-restart").click();
+        await restart.click();
         await page.getByText("Restarting.",{exact:false}).waitFor();
+        assert.equal(count("/api/device/restart"),beforeRestart+1);
       }
       console.log("PASS: dashboard and flash recovery page require a failed probe and typed confirmation, await format completion, and request restart separately");
+      return;
+    }
+    if(process.argv.includes("--crash-only")){
+      const page=await browser.newPage({viewport:{width:390,height:844}});
+      const count=path=>calls.filter(call=>call.url===path).length;
+      // No crash stored: the panel stays hidden and only the history link shows.
+      await page.goto(origin+"/#device");
+      await page.locator("#boot-history").waitFor();
+      assert.equal(await page.locator("#boot-history").getAttribute("href"),"/api/crash");
+      assert.equal(await page.locator("#crash-report").count(),0);
+      state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",
+        pc:"0x4037a1b2",cause:29,vaddr:"0x00000000",backtrace:"0x4037a1b2 0x42034e2b 0x4200f00d",backtraceCorrupted:false};
+      await page.reload();
+      await page.locator("#crash-report").getByText("loopTask",{exact:false}).waitFor();
+      await page.locator("#crash-report").getByText("0x4037a1b2 0x42034e2b 0x4200f00d").waitFor();
+      const href=await page.locator("#crash-download").getAttribute("href");
+      assert(href.startsWith("/api/crash/download?token=")&&href.length>"/api/crash/download?token=".length,"download link must carry the session token");
+      const before=count("/api/crash/erase");
+      page.once("dialog",dialog=>dialog.dismiss());
+      await page.locator("#crash-erase").click();
+      assert.equal(count("/api/crash/erase"),before,"cancelled erase must not send a request");
+      page.once("dialog",dialog=>dialog.accept());
+      await page.locator("#crash-erase").click();
+      await page.locator("#crash-report").waitFor({state:"detached"});
+      assert.equal(count("/api/crash/erase"),before+1);
+      console.log("PASS: crash panel shows the stored summary, carries the session token on download and erases only after confirmation");
       return;
     }
     if(process.argv.includes("--flow-meter-only")){

@@ -32,13 +32,15 @@ The register map was identified from field responses and compared with the meter
 | 6 | Standard flow | Nm³/h |
 | 8 and 10 | Total high and low components | Reconstructed as Nm³ |
 
-The standard conditions are 293.15 K (20 °C) and 101.325 kPa. The decoder computes `double(high) × 100 + double(low)`. It rejects non-finite total components, a non-integer or out-of-range high component, and low outside [0, 100). A frame with a valid total and an unavailable optional reading still supplies the total. The missing reading is blank in the dashboard and omitted from HTTPS. The response timeout is 450 ms. After three failures the gap between attempts is at least five seconds. A sample expires at 3.5 seconds.
+The standard conditions are 293.15 K (20 °C) and 101.325 kPa. The decoder computes `double(high) × 100 + double(low)`. It rejects non-finite total components, a non-integer or out-of-range high component, and low outside [0, 100). A frame with a valid total still supplies it when individual readings are unavailable. Non-finite values and negative pressure or flow values remain blank in the dashboard, do not count toward threshold alarms, and are omitted from HTTPS. Finite negative temperatures are accepted. The response timeout is 450 ms. After three failures the gap between attempts is at least five seconds. A sample expires at 3.5 seconds.
 
 ## Hourly records and alarms
 
 The DS3231 stores UTC and supplies the clock when valid. A fresh NTP sync can supply UTC while the RTC is unavailable. Flow mode schedules a new request at each whole hour and records the result if it arrived within two seconds of the request and five seconds of the hour. A failed boundary reading is retried after 500 ms while the five-second window is still open. A missing clock, an interrupted window or no valid reading inside the window leaves a gap. LittleFS retains the 62-day ring of immutable CRC-verified records, with staging recovery after power loss. The dashboard shows 24 or 48 hours of consumption and the OLED shows 24 hourly bars, with time labels in WIB.
 
 Consumption for an hour is the difference between the total at its start and at the start of the next hour. When a total within the configured range drops from above 90% of the rollover modulus to below 10%, the calculation adds the remaining volume before rollover to the new total. An absent endpoint or another decrease leaves the hour empty.
+
+If the archive write encounters a busy filesystem, the logger retries the pending hour even after a switch to Power mode. An hour waiting in RAM remains at risk until verified staging on flash. Recording needs a usable DS3231 or an NTP sync less than six hours old. The dashboard reports the missing clock while live readings can still be available.
 
 For a non-default modulus, use the same value in the dashboard and the website's `IOT_GAS_ROLLOVER_NM3` deployment setting so they calculate the same hourly consumption. The website setting applies to the deployment.
 
@@ -51,6 +53,8 @@ Active alarms appear on the OLED and dashboard. Transitions also go to the seria
 The existing HTTPS worker requires a source registered as `gas-turbine` for Flow mode. A profile mismatch blocks uploads and appears in IoT status. Hourly records are queued after verified flash storage and acknowledged by their UTC event ID, such as `gas_20261201T05Z`. The local copy remains after upload. Hourly uploads, which save the acknowledgement cursor to flash, pause from 15 seconds before each whole hour until 20 seconds after it. Live posts continue in that period. The worker sends a heartbeat every 15 seconds by default and follows the server's 10 to 60 second interval. A viewer on the website opens a short live window. During that window the worker posts fresh readings at the requested interval of 1 to 10 seconds, typically two seconds. A rate-limit response suspends live uploads until the next authenticated acknowledgement. The live stream carries active alarms when it has a fresh sample.
 
 Each accepted heartbeat compares the active device clock with the website `server_time`. `/api/status` reports the difference as `iot.clockSkewSeconds` (null before the first accepted heartbeat). The live window is measured on the website clock, so a few seconds of RTC drift do not cut it short. When the difference exceeds 10 seconds the dashboard shows a warning. Use **Sync RTC from this browser** on a computer with correct time. Only a present, invalid RTC may be repaired from NTP, with a protected-day check and one attempt per boot.
+
+If the last verified HTTPS acknowledgement is older than the 62-day ring, the hours in between no longer exist on the station. The uploader reports `gas_archive_window_exceeded` and continues from the oldest retained hour, so delivery resumes instead of stalling. Adaptive-LoRa follows the same rule. Export or upload records before a station stays offline for more than 61 days.
 
 ### Provision a website node
 

@@ -27,12 +27,16 @@ inline float decodeCDAB(const uint8_t *bytes) {
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+inline float decodeOptional(const uint8_t *bytes, bool signedValue) {
+    const float value = decodeCDAB(bytes);
+    return isfinite(value) && (signedValue || value >= 0) ? value : float(NAN);
+}
 inline bool decodeSample(const uint8_t (&bytes)[WORD_COUNT * 2], Sample &sample) {
     Sample next;
-    next.temperature = decodeCDAB(bytes);
-    next.pressure = decodeCDAB(bytes + 4);
-    next.actual = decodeCDAB(bytes + 8);
-    next.standard = decodeCDAB(bytes + 12);
+    next.temperature = decodeOptional(bytes, true);
+    next.pressure = decodeOptional(bytes + 4, false);
+    next.actual = decodeOptional(bytes + 8, false);
+    next.standard = decodeOptional(bytes + 12, false);
     const float high = decodeCDAB(bytes + 16), low = decodeCDAB(bytes + 20);
     if (!isfinite(high) || !isfinite(low) || high < 0 || high > TOTAL_HIGH_MAX ||
         floorf(high) != high || low < 0 || low >= TOTAL_COMPONENT_SCALE) return false;

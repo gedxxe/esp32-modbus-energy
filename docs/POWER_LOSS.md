@@ -68,9 +68,13 @@ When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the 
 
 When LittleFS fails to mount, the station redirects its home page to `/storage-recovery`, which works without an OLED or buttons. The same controls are under **Device & records → Storage and restart** on `/dashboard`. Use **Retry mount** first. If it succeeds, use **Restart device** to mount normally and reconcile the archives with NVS before delivery resumes.
 
-If the probe fails, check the partition table and back up any recoverable archives before choosing **Format** and typing `FORMAT`. Wait for the confirmed format result before restarting. Formatting removes LittleFS power and gas history and delivery cursors. It preserves settings, credentials and verified power checkpoints stored in NVS. The firmware blocks maintenance near the active meter’s scheduled capture window. A missing partition requires checking the flashed layout.
+If the probe fails, check the partition table and back up any recoverable archives before choosing **Format** and typing `FORMAT`. Format is available only after a failed mount probe. If formatting fails, run **Retry mount** again before requesting another format. Wait for a successful format result before restarting. Formatting removes LittleFS power and gas history and delivery cursors. It preserves settings, credentials and verified power checkpoints stored in NVS. The firmware blocks maintenance near the active meter’s scheduled capture window. A missing partition requires checking the flashed layout.
 
 A partition that reads entirely as `0xFF`, which is what a full chip erase before flashing leaves, holds no filesystem and no data. From 4.2.0-rc.3 the firmware checks the whole partition at boot and initialises it automatically in that case. The boot log reports `initialized_blank_partition`. Any other failed mount keeps the confirmed procedure above.
+
+On a matching Heltec partition table, the regular PlatformIO upload writes below the LittleFS range. A full erase, a filesystem upload, or a change in the location of the filesystem can explain a mount failure after flashing. An interrupted normal app upload cannot partially erase the separate LittleFS region. The reported repeated mount failures could not be tied to a particular upload without a field log and flash evidence. Follow the [archive-preserving flash procedure](FLASHING.md#build-and-flash).
+
+When LittleFS is unavailable, power checkpoint writes to NVS can continue subject to the rollover limits above. Gas history cannot be saved to flash, and a pending hourly record held in RAM is lost on reboot. A configured HTTPS uploader can still report authenticated presence when connected, with archive delivery paused. Adaptive-LoRa pauses durable history and cursor updates while its configured live telemetry policy still applies.
 
 ## Physical initialization
 

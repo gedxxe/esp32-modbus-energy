@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/FLASHING.md)
 
-Firmware **4.2.0-rc.1** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and record its configuration on the old board before disconnecting it. Commission the new Heltec using the [README](../README.md#3-first-startup-and-meter-scan). The new factory MAC determines its own AP and hostname.
+Firmware **4.2.0-rc.2** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and record its configuration on the old board before disconnecting it. Commission the new Heltec using the [README](../README.md#3-first-startup-and-meter-scan). The new factory MAC determines its own AP and hostname.
 
 ## Build and flash
 
@@ -29,7 +29,7 @@ The onboard USB-C connector is routed through CP2102. Use 115200 baud for the lo
 | `partitions.bin` | 0x8000 | Heltec 8 MB partition table |
 | `boot_app0.bin` | 0xE000 | Initial app selection |
 
-The [partition source](../firmware/heltec_8mb.csv) reserves two 3 MiB app slots and places LittleFS at 0x610000. Prefer PlatformIO for routine updates on this layout. The merged factory image pads through NVS and can erase its saved settings. Store archive CSV backups before maintenance. When mounting a fresh archive partition fails, use the [physical confirmation procedure](POWER_LOSS.md).
+The [partition source](../firmware/heltec_8mb.csv) reserves two 3 MiB app slots and places LittleFS at 0x610000. Prefer PlatformIO for routine updates on this layout. The merged factory image pads through NVS and can erase its saved settings. Store archive CSV backups before maintenance. When LittleFS fails to mount, use the [storage recovery procedure](POWER_LOSS.md#dashboard-storage-recovery).
 
 ## Rebuild a release
 

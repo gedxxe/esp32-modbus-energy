@@ -4,21 +4,94 @@
 #include <Arduino.h>
 #include <lwip/sockets.h>
 #include <errno.h>
+#include <new>
 
 namespace fort {
+namespace {
+// Arduino's parser reads from NetworkClient. Supply the already received bytes
+// so its per-character Stream timeout never runs on a live socket.
+class BufferedRequest final : public NetworkClient {
+ public:
+  BufferedRequest(const char *bytes,size_t size)
+    : nextByte_(bytes),remaining_(size){setTimeout(0);}
+  int available() override {return int(remaining_);}
+  int read() override {
+    if(!remaining_)return -1;
+    --remaining_;
+    return uint8_t(*nextByte_++);
+  }
+  int read(uint8_t *bytes,size_t count) override {
+    if(count>remaining_)count=remaining_;
+    std::memcpy(bytes,nextByte_,count);
+    nextByte_+=count;
+    remaining_-=count;
+    return int(count);
+  }
+  size_t readBytes(char *bytes,size_t count) override {
+    return size_t(read(reinterpret_cast<uint8_t *>(bytes),count));
+  }
+ private:
+  const char *nextByte_;
+  size_t remaining_;
+};
+}
+
 BoundedWebServer::BoundedWebServer(uint16_t port,void (*idlePump)())
   : WebServer(port),idlePump_(idlePump){}
 
+void BoundedWebServer::closeRequest(){
+  _currentClient.stop();
+  _currentStatus=HC_NONE;
+  _currentUpload.reset();
+  _currentRaw.reset();
+  std::memset(header_,0,sizeof(header_));
+  if(request_)std::memset(request_.get(),0,received_);
+  request_.reset();
+  frame_=WebRequestFrame{};
+  received_=0;
+}
+
 void BoundedWebServer::handleClient(){
-  // Preserve the previous 250ms speculative-socket policy. This does NOT
-  // impose a timeout on an incomplete header inside WebServer::_parseRequest().
-  if(_currentStatus==HC_WAIT_READ&&!_currentClient.available()&&
-     uint32_t(millis()-_statusChange)>250&&_server.hasClient()){
-    _currentClient.stop();
-    _currentStatus=HC_NONE;
+  if(_currentStatus==HC_NONE){
+    _currentClient=_server.accept();
+    if(!_currentClient)return;
+    _currentStatus=HC_WAIT_READ;
+    _statusChange=millis();
   }
+  const uint32_t age=millis()-_statusChange;
+  const int available=_currentClient.available();
+  if(age>=5000||(!available&&!_currentClient.connected())||
+     (!received_&&!available&&age>250&&_server.hasClient())){
+    closeRequest();
+    return;
+  }
+  if(available<=0)return;
+  char *bytes=request_?request_.get():header_;
+  const size_t capacity=frame_.length?frame_.length:sizeof(header_);
+  const size_t room=capacity-received_;
+  const size_t chunk=room<1024?room:1024;
+  const int count=_currentClient.read(reinterpret_cast<uint8_t *>(bytes)+received_,chunk);
+  if(count<=0)return;
+  received_+=size_t(count);
+  if(!frame_.inspect(bytes,received_)){closeRequest();return;}
+  if(!frame_.complete(received_)){
+    if(!request_&&frame_.length>sizeof(header_)){
+      request_.reset(new(std::nothrow) char[frame_.length]);
+      if(!request_){closeRequest();return;}
+      std::memcpy(request_.get(),header_,received_);
+    }
+    return;
+  }
+  BufferedRequest buffered(bytes,frame_.length);
+  _clientContentLength=0;
   requestStarted_=millis();
-  WebServer::handleClient();
+  if(_parseRequest(buffered)&&!buffered.available()){
+    _contentLength=CONTENT_LENGTH_NOT_SET;
+    _responseCode=0;
+    _clearResponseHeaders();
+    _handleRequest();
+  }
+  closeRequest();
 }
 
 size_t BoundedWebServer::_currentClientWrite(const char *data,size_t size){

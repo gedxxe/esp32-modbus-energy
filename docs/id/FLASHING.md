@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](../FLASHING.md) · **Bahasa Indonesia**
 
-Firmware **4.2.0-rc.1** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari board lama sebelum mencabutnya. Lakukan [konfigurasi awal](../../README.id.md#3-menyalakan-pertama-kali) pada Heltec. MAC pabrik menentukan SSID AP dan hostname baru.
+Firmware **4.2.0-rc.2** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari board lama sebelum mencabutnya. Lakukan [konfigurasi awal](../../README.id.md#3-menyalakan-pertama-kali) pada Heltec. MAC pabrik menentukan SSID AP dan hostname baru.
 
 ## Build dan flash
 
@@ -29,7 +29,7 @@ USB-C bawaan melalui CP2102. Baca log di 115200 baud. Untuk masuk bootloader man
 | `partitions.bin` | 0x8000 | Tabel partisi Heltec 8 MB |
 | `boot_app0.bin` | 0xE000 | Pemilihan slot awal |
 
-[Layout partisi](../../firmware/heltec_8mb.csv) menyediakan dua slot aplikasi 3 MiB dan menempatkan LittleFS di 0x610000. Untuk update rutin pada layout tersebut gunakan PlatformIO. Area padding image factory melintasi NVS dan dapat menghapus pengaturan tersimpan. Cadangkan CSV sebelum perawatan. Jika partisi arsip baru gagal dimuat, ikuti [konfirmasi fisik](POWER_LOSS.md).
+[Layout partisi](../../firmware/heltec_8mb.csv) menyediakan dua slot aplikasi 3 MiB dan menempatkan LittleFS di 0x610000. Untuk update rutin pada layout tersebut gunakan PlatformIO. Area padding image factory melintasi NVS dan dapat menghapus pengaturan tersimpan. Cadangkan CSV sebelum perawatan. Jika LittleFS gagal dimuat, ikuti [prosedur pemulihan penyimpanan](POWER_LOSS.md#pemulihan-penyimpanan-dari-dashboard).
 
 ## Membuat paket rilis
 

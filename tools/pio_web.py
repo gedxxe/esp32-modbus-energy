@@ -11,6 +11,7 @@ if result.returncode:
     print("Then build again from firmware/: pio run -e heltec_v3")
     env.Exit(result.returncode)
 
+subprocess.run([sys.executable, str(root / "tools/build_fonts.py"), "--check"], check=True)
 subprocess.run([sys.executable, str(root / "tools/build-diagnostic.py"), "--check"], check=True)
 
 subprocess.run([sys.executable, str(root / "tools/build-oled.py"), "--check"], check=True)

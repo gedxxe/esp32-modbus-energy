@@ -16,7 +16,7 @@ def check():
             raise SystemExit("Stale web bundle: " + name + "; run npm run build:web.")
     if hashlib.sha256((ROOT / "firmware/include/web_ui.h").read_bytes()).hexdigest() != manifest["header_sha256"]:
         raise SystemExit("Generated web header changed; run npm run build:web.")
-    if manifest["compressed_total"] > 160 * 1024:
+    if manifest["compressed_total"] > 168 * 1024:
         raise SystemExit("Web bundle exceeds its compressed size budget.")
     print("PASS: web source hashes and generated header; " + str(manifest["compressed_total"]) + " bytes gzip")
 

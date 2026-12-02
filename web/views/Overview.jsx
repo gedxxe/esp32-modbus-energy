@@ -4,8 +4,8 @@ import CheckpointRecords from "../components/CheckpointRecords.jsx";
 import EnergyCounter from "../components/EnergyCounter.jsx";
 import DeviceClock from "../components/DeviceClock.jsx";
 import { useState } from "react";
+import SpotlightCard from "../vendor/react-bits/SpotlightCard.jsx";
 import Icon from "../components/Icon.jsx";
-import StatusChip from "../components/StatusChip.jsx";
 import { useText, isNumber, qualityOf, timeOf } from "../ui.js";
 
 function IntervalChart({ rows }) {
@@ -115,26 +115,35 @@ export default function Overview({ device }) {
   const { t, number } = useText();
   const [shift, setShift] = useState(0);
   const s = device.data;
-  const profile = meterProfile(s);
+  const profile=meterProfile(s);
   const rows = s?.slots.filter((_, i) => (shift === 0 ? i < 6 : i >= 6)) || [];
   const live = device.fresh && s?.online;
-  const energyFresh = live && s.ratios && isNumber(s.energy) && s.age != null && s.age <= 15;
-  const energyState = !s ? "connecting" : !device.fresh ? "status_stale"
-    : s.diagnosticActive || s.discoveryRunning || s.scan?.phase === "running" ? "status_paused"
-    : !s.online ? "status_offline" : energyFresh ? "status_live" : "status_stale";
-  let energyLabel = directEnergy(profile) ? "meter_active_energy" : "energy";
-  if (profile.adl400) energyLabel = "adl400_total_energy";
-  if (profile.key === "schneider-pm5100-dr") energyLabel = "pm5110_dr_energy";
-  const readingLength = Math.max(9, number(s?.energy).length);
+  const energyFresh = live && s?.ratios && s?.energy != null && s?.age <= 15;
   return (
     <>
       <div className="summary">
-        <section className="reading-panel energy-surface" aria-labelledby="energy-heading">
+        <SpotlightCard
+          className="energy-surface"
+          theme="dark"
+          spotlightColor="#b4efe2"
+          intensity={0.12}
+          borderGlow={0.3}
+          ambient={false}
+          flare={false}
+          proximity={0}
+          style={{
+            "--spotlight-card-surface": "#103d40",
+            "--spotlight-card-border": "#42676a",
+          }}
+        >
           <div className="summary-top">
-            <h2 id="energy-heading">{t(energyLabel)}</h2>
-            <StatusChip state={energyState} />
+            <span className="label">{t(profile.adl400?"adl400_total_energy":"energy")}</span>
+            <span className="live-stamp">
+              <span className="dot" />
+              {energyFresh ? "MODBUS RTU" : t("counter")}
+            </span>
           </div>
-          <div className="reading" style={{ "--reading-length": readingLength }}>
+          <div className="reading">
             <EnergyCounter value={s?.energy} />
             <span className="unit">kWh</span>
           </div>
@@ -148,16 +157,8 @@ export default function Overview({ device }) {
               {s?.meterName||profile.name} / {String(s?.slave || 1).padStart(2, "0")}
             </span>
           </div>
-        </section>
+        </SpotlightCard>
         <div className="secondary-readings">
-          {profile.currentA && <div>
-            <div className="secondary-label">
-              {t("current_a")}
-              <div className="secondary-number">{live ? number(s.currentA) : "—"}<small>A</small></div>
-              {live && isNumber(s.currentA) && isNumber(s.currentAge) &&
-                <small className="secondary-age">{t("sample", { seconds: Math.floor(s.currentAge) })}</small>}
-            </div>
-          </div>}
           <div>
             <div className="secondary-label">
               {t(profile.power?"power":"power_factor")}
@@ -166,6 +167,7 @@ export default function Overview({ device }) {
                 <small>{profile.power?"kW":"cos φ"}</small>
               </div>
             </div>
+            <Icon name="overview" size={21} />
           </div>
           <div>
             <div className="secondary-label">
@@ -180,21 +182,9 @@ export default function Overview({ device }) {
           </div>
         </div>
       </div>
-      {profile.commissioningRequired && !s?.profileReady &&
-        <p id="commissioning-note" className="hint" role="status">{t("commissioning_required")}</p>}
       <CheckpointRecords device={device} />
-      <details id="meter-details" className="disclosure">
-        <summary>{t("meter_details")}</summary>
-        <MeterMeasurements profile={profile} status={s} live={live} />
-        <div className="status-strip">
-          <span>{t("rtc")} <b className={s?.rtc ? "good" : "bad"}>{t(s?.rtc ? "ok" : "attention")}</b></span>
-          <span>{t("storage")} <b className={s?.storage ? "good" : "bad"}>{t(s?.storage ? "ok" : "attention")}</b></span>
-          <span>{t(directEnergy(profile) ? "energy_conversion" : "ratio")} <b>{directEnergy(profile) ? t("no_extra_ratio") : s?.ratios ? number(s.ratio, 0) : "—"}</b></span>
-          <span className="mono">ID {s?.slave || "—"} / {s?.baud || "—"} / 8{s?.parity || "N"}{s?.stopBits ?? 1}</span>
-          <span className="mono">{s?.dayDate || "—"}</span>
-        </div>
-      </details>
-      <details id="legacy-intervals" className="disclosure"><summary>{t("cp_legacy")}</summary>
+      <MeterMeasurements profile={profile} status={s} live={live}/>
+      <details id="legacy-intervals" className="legacy-intervals"><summary>{t("cp_legacy")}</summary>
       <section aria-labelledby="interval-title">
         <div className="section-heading">
           <div>
@@ -252,6 +242,28 @@ export default function Overview({ device }) {
         </div>
       </section>
       </details>
+      <div className="status-strip">
+        <span>
+          {t("rtc")}
+          <b className={s?.rtc ? "good" : "bad"}>
+            {t(s?.rtc ? "ok" : "attention")}
+          </b>
+        </span>
+        <span>
+          {t("storage")}
+          <b className={s?.storage ? "good" : "bad"}>
+            {t(s?.storage ? "ok" : "attention")}
+          </b>
+        </span>
+        <span>
+          {t(directEnergy(profile)?"energy_conversion":"ratio")}
+          <b>{directEnergy(profile)?t("no_extra_ratio"):s?.ratios ? number(s.ratio, 0) : "—"}</b>
+        </span>
+        <span className="mono">
+          ID {s?.slave || "—"} / {s?.baud || "—"} / 8{s?.parity || "N"}1
+        </span>
+        <span className="mono">{s?.dayDate || "—"}</span>
+      </div>
     </>
   );
 }

@@ -14,6 +14,7 @@ const fields = Object.keys(initial);
 export default function LoRaControls({ device }) {
   const { t, number } = useText();
   const v = validLoRaView(device.data?.lora) ? device.data.lora : null;
+  const adaptiveActive = device.data?.adaptiveLora?.activeStack === "adaptive";
   const [draft, setDraft] = useState(initial);
   const [key, setKey] = useState("");
   const [keepKey, setKeepKey] = useState(false);
@@ -31,7 +32,7 @@ export default function LoRaControls({ device }) {
     setShowKey(false);
   }, [v]);
 
-  const blocked = !v?.ready || !device.fresh || device.pending;
+  const blocked = adaptiveActive || !v?.ready || !device.fresh || device.pending;
   const dirty = Boolean(v && (fields.some(f => draft[f] !== v[f]) || key || keepKey !== v.hasKey));
   const actionBlocked = blocked || dirty || !v?.enabled || !v?.available;
   const keyReady = (keepKey && v?.hasKey) || (/^[0-9a-f]{64}$/i.test(key) && !/^0{64}$/.test(key));
@@ -90,7 +91,9 @@ export default function LoRaControls({ device }) {
     </label>;
   }
   return <section className="panel" id="lora-panel" aria-labelledby="lora-title">
-    <h2 id="lora-title" className="panel-title"><Icon name="radio" size={23}/>{t("lora_title")}</h2><p>{t("lora_intro")}</p>
+    <h2 id="lora-title" className="panel-title"><Icon name="radio" size={23}/>{t("lora_title")}</h2>
+    <p>{t(adaptiveActive ? "lora_adaptive_active" : "lora_intro")}</p>
+    {!adaptiveActive && <>
     <div className="network-state" role="status"><strong id="lora-status">{v ? t(`lora_phase_${v.phase}`) : t("lora_unavailable")}</strong><span>{v?.paired ? t("lora_paired") : t("lora_unpaired")}</span></div>
     {v?.code !== 0 && v?.code !== undefined && <p className="hint" id="lora-error">{t("lora_driver_error", { code: v.code })}</p>}
     <dl className="metrics">
@@ -138,5 +141,6 @@ export default function LoRaControls({ device }) {
       </div>
       {feedback && <p id="lora-feedback" className="hint" role="status" aria-live="polite">{t(feedback.key, feedback.values)}</p>}
     </form><p className="hint">{t("lora_gateway_note")}</p>
+    </>}
   </section>;
 }

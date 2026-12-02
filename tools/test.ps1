@@ -42,5 +42,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python (Join-Path $taskRoot 'tools/check_adaptive_lora.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& python (Join-Path $taskRoot 'tools/build_fonts.py') --check
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python (Join-Path $taskRoot 'tools/check_adaptive_lora.py') --self-test
 exit $LASTEXITCODE

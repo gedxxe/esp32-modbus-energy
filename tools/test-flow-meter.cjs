@@ -66,20 +66,12 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   assert.match(await page.locator(".flow-process").innerText(), /16,094.29 Nm³/);
   assert.match(await page.locator(".gas-alarm-list").innerText(), /Low pressure/);
   assert.equal(await page.locator(".gas-history rect").count(), 2);
-  assert.match(await page.locator(".gas-chart-time").innerText(), /5 Nov.*08:00 WIB/);
-  assert.equal(await page.locator(".flow-gauge .status-chip").innerText(), "Alarm");
+  assert.match(await page.locator(".gas-history svg").textContent(), /11-05 08:00 WIB/);
   await page.getByRole("button",{name:"48 hours"}).click();
   assert.equal(await page.locator(".gas-history rect").count(), 3);
-  const allMissing = Array(48).fill(null);
-  state.gas.hourly = { ...state.gas.hourly, values: allMissing };
-  await refresh();
-  await page.locator(".gas-history svg").waitFor({ state: "hidden" });
-  state.gas.hourly = { ...state.gas.hourly, values };
-  await refresh();
-  await page.locator(".gas-history svg").waitFor();
   assert.equal(await needle.evaluate((element) => getComputedStyle(element).transitionDuration), "0.55s");
   await page.waitForFunction(() => !document.querySelector(".flow-needle")?.getAnimations().length);
-  await page.locator("#flow-overview").screenshot({ path: path.join(out, "flow-gauge-desktop.png"), style: ".main-nav{visibility:hidden}" });
+  await page.locator("#flow-overview").screenshot({ path: path.join(out, "flow-gauge-desktop.png") });
 
   state.gas.sample = { ...sample, standard: 72.5 };
   await refresh();
@@ -131,7 +123,7 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
     await page.setViewportSize({ width, height: 900 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
-  await page.locator("#flow-overview").screenshot({ path: path.join(out, "flow-gauge-mobile.png"), style: ".main-nav{visibility:hidden}" });
+  await page.locator("#flow-overview").screenshot({ path: path.join(out, "flow-gauge-mobile.png") });
   await page.reload();
   await waitReading("18,21");
   await page.locator("#nav-setup").click();

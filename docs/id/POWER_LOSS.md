@@ -67,6 +67,12 @@ Pengujian software tidak melakukan pemutusan daya fisik, endurance, transien reg
 
 Jika uplink HTTPS langsung aktif, perbaikan RTC menuju hari yang lebih awal hanya diizinkan ketika `iot.cursorVerified=true`: cursor ACK tersimpan sudah lulus validasi, atau kedua file ACK telah dipastikan tidak ada oleh pemindaian boot normal. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan bukti cursor ACK sehat. Bila ACK rusak atau gagal dibaca sementara, perbaikan diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah DS3231 maupun arsip. Sinkronisasi waktu biasa tidak terpengaruh; schema flash dan LoRa tidak berubah.
 
+## Pemulihan penyimpanan dari dashboard
+
+Jika LittleFS gagal dimuat, stasiun mengarahkan beranda ke `/storage-recovery` yang dapat dibuka tanpa OLED atau tombol. Kontrol yang sama ada di **Perangkat & arsip → Penyimpanan dan restart** pada `/dashboard`. Pilih **Muat ulang** dahulu. Jika berhasil, pilih **Restart perangkat** agar stasiun memuat filesystem dan menyelaraskan arsip dengan NVS sebelum melanjutkan pengiriman.
+
+Jika percobaan gagal, periksa tabel partisi dan cadangkan arsip yang masih bisa dipulihkan sebelum memilih **Format** dan mengetik `FORMAT`. Tunggu konfirmasi hasil sebelum restart. Format menghapus riwayat listrik dan gas serta posisi pengiriman di LittleFS. Pengaturan, kredensial, dan checkpoint listrik terverifikasi yang disimpan di NVS tetap ada. Firmware memblokir pemeliharaan di sekitar jadwal perekaman meter aktif. Jika partisi hilang, periksa layout flash.
+
 ## Inisialisasi fisik
 
 Untuk partisi kosong yang gagal dimuat, lakukan reset dengan USER terlepas. Tekan USER saat animasi mulai dan tahan sampai konfirmasi lima detik selesai. Lepaskan lebih awal untuk membatalkan. Format menghapus arsip LittleFS. Pengaturan NVS tersimpan terpisah.

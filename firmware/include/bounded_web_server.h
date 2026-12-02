@@ -2,6 +2,7 @@
 #pragma once
 #include <WebServer.h>
 #include <cstdint>
+#include "web_request_frame.h"
 
 namespace fort {
 // Keeps the existing synchronous WebServer transport behavior isolated from
@@ -15,6 +16,11 @@ class BoundedWebServer final : public WebServer {
   size_t _currentClientWrite(const char *data,size_t size) override;
   size_t _currentClientWrite_P(PGM_P data,size_t size) override;
  private:
+  void closeRequest();
+  char header_[WebRequestFrame::HEADER_LIMIT]{};
+  std::unique_ptr<char[]> request_;
+  WebRequestFrame frame_;
+  size_t received_=0;
   uint32_t requestStarted_=0;
   void (*idlePump_)()=nullptr;
 };

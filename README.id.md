@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.2.0-rc.1](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.2](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![Lisensi](docs/assets/badges/license.svg)
 
 Heltec WiFi LoRa 32 V3.4 membaca satu meter RS485 melalui Modbus RTU. Mode listrik mencatat sepuluh angka kWh kumulatif setiap hari. Mode gas menampilkan debit, tekanan, dan suhu, mengaktifkan alarm yang dipilih, serta mencatat angka totalizer setiap pergantian jam. Pencatatan lokal tetap berjalan saat router atau browser terputus.
 
@@ -27,7 +27,7 @@ Gunakan environment PlatformIO `heltec_v3` atau image rilis yang sesuai untuk He
 1. Sambungkan HP ke **Midea Engineering-XXXXXXXXXXXX** dengan kata sandi **betahdijre12345**, lalu buka **http://192.168.4.1**. Akhiran SSID adalah ID perangkat dari pabrik. Pilih **EN / ID** di bagian atas dashboard untuk mengganti bahasa.
 2. Buka **Koneksi meter → Mode meter**, pilih jenis meter, lalu simpan. Untuk **Meter listrik**, pilih model yang terpasang, isi alamat dan format serial dari menu meter, pilih **Arah manual** untuk Rev.3, lalu simpan koneksinya. Unit baru memerlukan penyimpanan ini sebelum mulai membaca. ACR dan APM juga perlu ikatan ke perangkat tersimpan yang sudah diverifikasi. [Profil meter](docs/id/METER_PROFILES.md) · [Pencarian dan pengikatan perangkat](docs/id/METER_DISCOVERY.md)
 3. Untuk **Flow meter turbin gas**, isi ID, baud, dan interval polling. Simpan, lalu bandingkan debit serta total di dashboard dengan tampilan meter. Atur skala dial dan aktifkan alarm sesuai kebutuhan instalasi. [Pengaturan flow meter](docs/id/FLOW_METER.md#pilih-dan-baca-meter)
-4. Periksa waktu dan status penyimpanan sebelum mengandalkan pencatatan terjadwal. Ikuti [prosedur penyimpanan](docs/id/POWER_LOSS.md) jika arsip tidak dapat dimuat. Format memerlukan konfirmasi fisik dan menghapus arsip.
+4. Periksa waktu dan status penyimpanan sebelum mengandalkan pencatatan terjadwal. Jika arsip gagal dimuat, coba muat ulang dan restart dari dashboard. Format menghapus arsip LittleFS dan memerlukan percobaan muat ulang yang gagal serta konfirmasi dengan mengetik di dashboard, atau konfirmasi fisik. [Pemulihan penyimpanan](docs/id/POWER_LOSS.md#pemulihan-penyimpanan-dari-dashboard)
 
 ## Penggunaan harian
 

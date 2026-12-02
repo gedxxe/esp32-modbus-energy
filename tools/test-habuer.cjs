@@ -6,7 +6,7 @@ module.exports=async({page,origin,state,calls,root})=>{
  await page.waitForFunction(()=>document.querySelector("#scan-probe")?.value==="0030");
  assert(calls.some(c=>c.url==="/api/config"&&c.data.get("profile")==="habuer"));
  Object.assign(state,{energy:12345.6,power:null,currentA:null,voltageA:null,powerFactor:.875,frequency:50,meterEnergy:12345.6,secondaryEnergy:12345.6,reactiveEnergy:65432.1,ratio:1,ratios:true,readingQuality:{required:15,transportFailed:0,invalid:0,complete:true}});
- await page.locator("#nav-overview").click();await page.locator("#meter-details > summary").click();await page.waitForSelector("#value-reactiveEnergy");await page.waitForFunction(()=>document.querySelector("#power-factor")?.textContent.includes("0.875"));
+ await page.locator("#nav-overview").click();await page.waitForSelector("#value-reactiveEnergy");await page.waitForFunction(()=>document.querySelector("#power-factor")?.textContent.includes("0.875"));
  assert.equal(await page.locator("#value-currentA").count(),0);assert.equal(await page.locator("#value-voltageA").count(),0);assert.equal(await page.locator("#power").count(),0);
  assert((await page.locator("#power-factor").innerText()).includes("0.875"));assert((await page.locator("#value-frequency").innerText()).includes("50.00"));
  const accepted=await page.locator("#energy").getAttribute("data-value");assert(accepted.includes("12,345.600"));

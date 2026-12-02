@@ -62,9 +62,20 @@ void initializeRadio(){
   ConfigLoRa_t config;config.frequency=view.settings.frequencyHz/1000000.0f;config.bandwidth=view.settings.bandwidthKHz;config.spreadingFactor=view.settings.sf;config.codingRate=view.settings.cr;config.syncWord=view.settings.syncWord;config.power=view.settings.powerDbm;config.preambleLength=view.settings.preamble;radio.tcxoVoltage=LORA_TCXO_VOLTS;
   // Bound every BUSY wait and avoid ten nested 1-second reset probes in begin().
   radioModule.spiConfig.timeout=100;radio.resetOnStartup=false;
-  radio.reset(false);vTaskDelay(pdMS_TO_TICKS(10));
+  radio.reset(false);
   pinMode(LORA_BUSY,INPUT);
-  if(digitalRead(LORA_BUSY)==HIGH){view.code=RADIOLIB_ERR_SPI_CMD_TIMEOUT;view.phase=LORA_ERROR;return;}
+  // Give the chip its normal reset settling time, then wait for BUSY to
+  // release within the same bounded budget used for SPI commands.
+  vTaskDelay(pdMS_TO_TICKS(10));
+  const uint32_t busyStarted=millis();
+  while(digitalRead(LORA_BUSY)==HIGH){
+    if(uint32_t(millis()-busyStarted)>=radioModule.spiConfig.timeout){
+      view.code=RADIOLIB_ERR_SPI_CMD_TIMEOUT;view.phase=LORA_ERROR;
+      Serial.println("[LoRa] SX1262 BUSY did not release after reset");
+      return;
+    }
+    vTaskDelay(1);
+  }
   int16_t code=radio.begin(config);
   if(code==RADIOLIB_ERR_NONE)code=radio.setCurrentLimit(140.0);
   if(code==RADIOLIB_ERR_NONE)code=radio.setDio2AsRfSwitch(true);

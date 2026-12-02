@@ -16,6 +16,7 @@
 #include "archive_retention.h"
 #include "command_policy.h"
 #include "bounded_write.h"
+#include "web_request_frame.h"
 #include <set>
 #include <assert.h>
 #include <iostream>
@@ -125,6 +126,31 @@ void testStrictArchiveRetention(){
 }
 
 void testBoundedHTTP(){
+  const std::string header="POST /api/network HTTP/1.1\r\nHost: station\r\nContent-Length: 4096\r\n\r\n";
+  const std::string request=header+std::string(4096,'x');
+  WebRequestFrame frame;
+  for(size_t received=1;received<=header.size();++received){
+    assert(frame.inspect(request.data(),received)&&!frame.complete(received));
+  }
+  assert(frame.length==request.size()&&!frame.complete(request.size()-1));
+  assert(frame.inspect(request.data(),request.size())&&frame.complete(request.size()));
+  const char get[]="GET /api/status HTTP/1.1\r\nHost: station\r\n\r\n";
+  frame=WebRequestFrame{};
+  assert(frame.inspect(get,sizeof(get)-1)&&frame.complete(sizeof(get)-1));
+  for(const char *invalid:{
+    "POST /api/time HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n",
+    "POST /api/time HTTP/1.1\r\nContent-Length: 1\r\ncontent-length: 2\r\n\r\n",
+    "POST /api/time HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+    "POST /api/time HTTP/1.1\r\nContent-Type: multipart/form-data\r\n\r\n",
+    "GET /api/status HTTP/1.1\n\r\n"
+  }){
+    frame=WebRequestFrame{};
+    assert(!frame.inspect(invalid,std::strlen(invalid)));
+  }
+  const std::string oversized(WebRequestFrame::HEADER_LIMIT,'x');
+  frame=WebRequestFrame{};
+  assert(!frame.inspect(oversized.data(),oversized.size()));
+
   char bytes[3000]={};uint32_t time=0;unsigned calls=0,feeds=0;
   auto clock=[&](){return time;};auto ready=[](){return true;};
   auto service=[&](){++feeds;++time;};

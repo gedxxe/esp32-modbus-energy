@@ -71,8 +71,10 @@ module.exports = async ({ page, origin, state, calls }) => {
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-panel")?.innerText.includes("Synchronised"));
   assert((await panel.innerText()).includes("SF8"));
   assert.equal(await page.locator("#adaptive-lora-reboot").count(), 0);
+  assert.equal(await page.locator("#lora-enabled").count(), 0, "Wire v1 cannot be enabled while Adaptive-LoRa owns the radio");
+  assert((await page.locator("#lora-panel").innerText()).includes("Adaptive-LoRa v7 owns the radio"));
   state.adaptiveLora.delivery.error = "payload_not_admitted";
-  await page.waitForSelector("#adaptive-lora-delivery-error");
+  await page.waitForSelector("#adaptive-lora-error");
 
   await page.locator("#language").selectOption("id");
   assert((await panel.innerText()).includes("Tersinkron dengan gateway"));

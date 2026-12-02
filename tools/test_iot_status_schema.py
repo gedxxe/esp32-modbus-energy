@@ -22,9 +22,8 @@ assert 'uplink.lastAckDay?uplink.lastAckSlot:-1' in source
 assert 'boundedWrite(data,size,requestStarted_,5000' in (
     ROOT / "firmware/src/bounded_web_server.cpp"
 ).read_text()
-assert 'WebServer::handleClient();' in (
-    ROOT / "firmware/src/bounded_web_server.cpp"
-).read_text()
+http = (ROOT / "firmware/src/bounded_web_server.cpp").read_text()
+assert http.index("frame_.complete(received_)") < http.index("_parseRequest(buffered)")
 
 # Post-PR#29 composition: main.cpp must preserve both independent JSON
 # adapters. In particular the IRQ counters from the merged LoRa fix must not
@@ -45,4 +44,4 @@ platform = (ROOT / "firmware/platformio.ini").read_text()
 requirements = (ROOT / "requirements-dev.txt").read_text()
 assert "releases/download/55.03.311/platform-espressif32.zip" in platform
 assert "pioarduino==6.1.19" in requirements
-print(f"PASS: {len(EXPECTED)} existing IoT fields, clock skew field, two conditional profile fields, PR#29 LoRa ISR/JSON integration, unchanged HTTP bounds and pinned framework")
+print(f"PASS: {len(EXPECTED)} existing IoT fields, clock skew field, two conditional profile fields, PR#29 LoRa ISR/JSON integration, bounded HTTP intake and writes, and pinned framework")

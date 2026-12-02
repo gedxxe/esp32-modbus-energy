@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.2
 
-- Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Tahan pembacaan langsung dan arsip sampai heartbeat memberikan acuan waktu yang dapat digunakan dan jam perangkat paling banyak 240 detik lebih cepat dari jam situs. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
+- Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Setelah perangkat menyala atau jam perangkat berubah, tahan pembacaan langsung dan arsip sampai heartbeat baru memberikan acuan waktu yang dapat digunakan dan menunjukkan bahwa jam perangkat mendahului jam situs paling banyak 240 detik. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
 
 ## 4.2.0-rc.1
 

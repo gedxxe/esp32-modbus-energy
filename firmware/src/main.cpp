@@ -2578,10 +2578,10 @@ void loop() {
                                               s.currentA,s.lastCurrentMs,now);
     iot::FlowInput flow;
     flow.active=gas;flow.sourceReady=s.sourceReady;
+    flow.clockSampleMs=s.utcSampleMs;flow.clockRevision=s.clockRevision;
     if(gas){
       flow.sample=s.gas.sample;flow.receivedAtMs=s.gas.receivedAt;
       if(!s.diagnosticActive&&s.gas.fresh(now))flow.capturedUTC=s.gas.capturedUTC;
-      flow.clockSampleMs=s.utcSampleMs;flow.clockRevision=s.clockRevision;
       flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveOK;
       flow.alarms=s.gasAlarms;
     }

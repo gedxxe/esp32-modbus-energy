@@ -754,6 +754,12 @@ void worker(void *){
       lastHeartbeatAttempt=lastGasLiveAttempt=0;
       report("waiting_for_wifi_rtc",1);
     }
+    if(observedClockRevision!=input.flow.clockRevision){
+      observedClockRevision=input.flow.clockRevision;
+      rawSkewKnown=false;
+      lastHeartbeatAttempt=0;
+      if(gas)gasLiveUntil=0;
+    }
     const bool clockSafe=readingClockSafe(heartbeatAcceptedThisBoot,rawSkewKnown,rawSkew);
     if(status.readingClockSafe!=clockSafe){
       status.readingClockSafe=clockSafe;
@@ -779,11 +785,6 @@ void worker(void *){
     if(gas){
       const uint32_t clockAge=now-input.flow.clockSampleMs;
       if(clockAge>=5000)continue;
-      if(observedClockRevision!=input.flow.clockRevision){
-        observedClockRevision=input.flow.clockRevision;
-        gasLiveUntil=0;
-        lastHeartbeatAttempt=0;
-      }
       const uint32_t utc=input.utc+clockAge/1000;
       if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
          !retryDelayPending(monotonic,heartbeatNotBefore)){
@@ -812,7 +813,8 @@ void worker(void *){
         const auto attempt=uploadNextHourly(utc);
         nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;
       }
-      if(!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))reportClockHold();
+      if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
+        reportClockHold();
       continue;
     }
     // A new captured checkpoint should be offered immediately; with no records,
@@ -876,7 +878,7 @@ void worker(void *){
       transmitHeartbeat(input.utc);
       continue;
     }
-    if(!readingsBlocked&&!clockSafe&&
+    if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&
        ((archiveDue&&input.active.number&&input.durable)||liveDue||(hasOutstandingLive&&!readingPaused)))
       reportClockHold();
     if(status.phase==1){

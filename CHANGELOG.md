@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.2
 
-- Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. Hold live and archived readings until a heartbeat provides a usable clock reference and the station is at most 240 seconds ahead of the website. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)
+- Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. After boot or a station clock change, hold live and archived readings until a fresh heartbeat provides a usable clock reference and shows the station is at most 240 seconds ahead. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)
 
 ## 4.2.0-rc.1
 

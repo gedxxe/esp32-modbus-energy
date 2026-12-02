@@ -30,6 +30,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_lora_app_payload.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_adaptive_lora_store.cpp') -o (Join-Path $testOut 'test_adaptive_lora_store.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_adaptive_lora_store.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python (Join-Path $taskRoot 'tools/check_lora.py')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & python (Join-Path $taskRoot 'tools/check_adaptive_lora.py')

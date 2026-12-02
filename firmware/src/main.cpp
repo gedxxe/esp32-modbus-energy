@@ -65,6 +65,7 @@
 #include <MeterReadings.h>
 #include "clock_guard.h"
 #include "clock_source.h"
+#include "rtc_bus_policy.h"
 #include "rtc_repair.h"
 #include "command_policy.h"
 #include "bounded_web_server.h"
@@ -394,6 +395,7 @@ struct Snapshot {
   ClockSource clockSource=ClockSource::NONE;
   NtpSync lastNtp{};
   char rtcIssue[32]="not_checked";
+  RtcBusPolicy rtcBus{};
   char error[64]="Waiting for a response";
   char errorCode[32]="waiting_for_meter";
 };
@@ -708,40 +710,80 @@ void scanStep() {
   if(!scanner.running())restoreAfterScan();
 }
 
+// Only the acquisition task owns Wire and the RTC bus policy.
+bool wireReady=false;
+constexpr uint8_t RTC_ADDRESS=0x68;
+constexpr uint16_t RTC_I2C_TIMEOUT_MS=40;
+
+const char *rtcBusIssue(RtcBusOutcome outcome) {
+  switch(outcome) {
+    case RtcBusOutcome::Nack: return "rtc_not_responding";
+    case RtcBusOutcome::ReadFailed: return "i2c_read_failed";
+    case RtcBusOutcome::BusUnavailable: return "i2c_bus_unavailable";
+    case RtcBusOutcome::Ok: return "ok";
+  }
+  return "not_checked";
+}
+
+void recordRtcBusOutcome(RtcBusOutcome outcome) {
+  const uint32_t now=millis();
+  if(!state.rtcBus.record(now,outcome))return;
+  if(outcome==RtcBusOutcome::Ok) {
+    Serial.println("[RTC] DS3231 register reads restored at 0x68.");
+  }else{
+    Serial.printf("[RTC] %s at 0x68. Next probe in %lu s. Check 3.3 V VCC, GND, SDA=GPIO%d, SCL=GPIO%d and pull-ups.\n",
+        rtcBusIssue(outcome),(unsigned long)(state.rtcBus.nextProbeInMs(now)/1000),PIN_SDA,PIN_SCL);
+  }
+}
+
+void startRtcBus() {
+  wireReady=Wire.begin(PIN_SDA,PIN_SCL,100000);
+  if(wireReady)Wire.setTimeOut(RTC_I2C_TIMEOUT_MS);
+  else recordRtcBusOutcome(RtcBusOutcome::BusUnavailable);
+}
+
+// Arduino-ESP32 maps a zero-byte write to i2c_master_probe with verbose-only logging.
+bool rtcAcknowledges() {
+  if(!wireReady)return false;
+  Wire.beginTransmission(RTC_ADDRESS);
+  return Wire.endTransmission(true)==0;
+}
+
 // Check every I2C transaction, OSF, BCD range and calendar round trip.
-// Arduino-ESP32 3.x i2c-ng keeps returning ESP_ERR_INVALID_STATE after a
-// timeout or NACK until the bus is reinitialised, and a missing DS3231 made
-// every acquisition cycle wait for timeouts and flood Serial. After three
-// consecutive failures the bus is restarted and the RTC is probed every 5 s.
-constexpr uint8_t RTC_FAILURES_BEFORE_BACKOFF=3;
-constexpr uint32_t RTC_PROBE_BACKOFF_MS=5000;
-uint8_t rtcFailures=0;
-uint32_t rtcProbeAt=0,rtcBusRestarts=0;
 bool rtcRead(uint32_t &utc,const char **issue,bool *present) {
   if(present)*present=false;
   if(issue)*issue="not_checked";
-  if(rtcFailures>=RTC_FAILURES_BEFORE_BACKOFF&&int32_t(millis()-rtcProbeAt)<0){
-    if(issue)*issue="i2c_read_failed";return false;
+  if(!state.rtcBus.probeDue(millis())){
+    if(issue)*issue=rtcBusIssue(state.rtcBus.lastOutcome);
+    return false;
   }
   if(xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(80))!=pdTRUE){
     if(issue)*issue="i2c_mutex_busy";return false;
   }
+  if(!wireReady)startRtcBus();
+  if(!wireReady){
+    xSemaphoreGive(i2cMutex);
+    if(issue)*issue=rtcBusIssue(RtcBusOutcome::BusUnavailable);
+    return false;
+  }
+  if(!rtcAcknowledges()) {
+    xSemaphoreGive(i2cMutex);
+    recordRtcBusOutcome(RtcBusOutcome::Nack);
+    if(issue)*issue=rtcBusIssue(RtcBusOutcome::Nack);
+    return false;
+  }
   uint8_t b[7]={},status=0;bool ok=false;
-  Wire.beginTransmission(0x68);Wire.write(0x0f);
-  if(Wire.endTransmission(false)==0&&Wire.requestFrom(uint8_t(0x68),uint8_t(1))==1) {
-    status=Wire.read();Wire.beginTransmission(0x68);Wire.write(0);
-    if(Wire.endTransmission(false)==0&&Wire.requestFrom(uint8_t(0x68),uint8_t(7))==7) {
+  Wire.beginTransmission(RTC_ADDRESS);Wire.write(0x0f);
+  if(Wire.endTransmission(false)==0&&Wire.requestFrom(RTC_ADDRESS,uint8_t(1))==1) {
+    status=Wire.read();Wire.beginTransmission(RTC_ADDRESS);Wire.write(0);
+    if(Wire.endTransmission(false)==0&&Wire.requestFrom(RTC_ADDRESS,uint8_t(7))==7) {
       for(auto &v:b)v=Wire.read();ok=true;
     }
   }
-  if(!ok&&rtcFailures<255)++rtcFailures;
-  if(!ok&&rtcFailures>=RTC_FAILURES_BEFORE_BACKOFF){
-    Wire.end();Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);++rtcBusRestarts;
-    rtcProbeAt=millis()+RTC_PROBE_BACKOFF_MS;
-  }
-  if(ok)rtcFailures=0;
   xSemaphoreGive(i2cMutex);
-  if(!ok){if(issue)*issue="i2c_read_failed";return false;}
+  const RtcBusOutcome outcome=ok?RtcBusOutcome::Ok:RtcBusOutcome::ReadFailed;
+  recordRtcBusOutcome(outcome);
+  if(!ok){if(issue)*issue=rtcBusIssue(outcome);return false;}
   if(present)*present=true;
   if(status&0x80){if(issue)*issue="oscillator_stop_flag";return false;}
   if(b[2]&0x40){if(issue)*issue="rtc_12h_mode";return false;}
@@ -762,15 +804,21 @@ bool readActiveClock(uint32_t &utc){
   return false;
 }
 bool rtcWrite(uint32_t utc) {
+  if(!wireReady||!state.rtcBus.probeDue(millis()))return false;
   if(utc<1704067200UL||utc>4102444799UL)return false;
   DateTime d(utc); auto bcd=[](uint8_t v){return uint8_t((v/10)*16+v%10);};
   if(xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Wire.beginTransmission(0x68);Wire.write(0);
+  if(!rtcAcknowledges()) {
+    xSemaphoreGive(i2cMutex);
+    recordRtcBusOutcome(RtcBusOutcome::Nack);
+    return false;
+  }
+  Wire.beginTransmission(RTC_ADDRESS);Wire.write(0);
   uint8_t data[]={bcd(d.second()),bcd(d.minute()),bcd(d.hour()),bcd(d.dayOfTheWeek()+1),bcd(d.day()),bcd(d.month()),bcd(d.year()-2000)};
   Wire.write(data,sizeof(data));bool ok=Wire.endTransmission()==0;
-  Wire.beginTransmission(0x68);Wire.write(0x0f);
-  if(Wire.endTransmission(false)!=0||Wire.requestFrom(uint8_t(0x68),uint8_t(1))!=1)ok=false;
-  else { uint8_t v=Wire.read()&~0x80;Wire.beginTransmission(0x68);Wire.write(0x0f);Wire.write(v);ok=Wire.endTransmission()==0&&ok; }
+  Wire.beginTransmission(RTC_ADDRESS);Wire.write(0x0f);
+  if(Wire.endTransmission(false)!=0||Wire.requestFrom(RTC_ADDRESS,uint8_t(1))!=1)ok=false;
+  else { uint8_t v=Wire.read()&~0x80;Wire.beginTransmission(RTC_ADDRESS);Wire.write(0x0f);Wire.write(v);ok=Wire.endTransmission()==0&&ok; }
   xSemaphoreGive(i2cMutex);uint32_t check=0;
   return ok&&rtcRead(check)&&check>=utc&&check-utc<=2;
 }
@@ -1854,7 +1902,7 @@ void processCommands(){
 }
 
 void acquisition(void *) {
-  Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);
+  startRtcBus();
   esp_task_wdt_add(nullptr);
   nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
   recordBootHistory();
@@ -1959,7 +2007,7 @@ void acquisition(void *) {
     const bool ntpOK=state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,recordedDay,ntpUTC);
     const bool rtcAccepted=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
     const char *rtcIssue=rtcReadable?(rtcAccepted?"ok":"before_retained_records"):readIssue;
-    if(strcmp(state.rtcIssue,rtcIssue)){
+    if(strcmp(state.rtcIssue,rtcIssue)&&state.rtcBus.lastOutcome==RtcBusOutcome::Ok&&strcmp(rtcIssue,"ok")){
       if(rtcReadable)
         Serial.printf("[RTC] state=%s rawUTC=%lu retainedDay=%lu. No automatic archive erase.\n",
           rtcIssue,(unsigned long)rtcUTC,(unsigned long)recordedDay);
@@ -2505,6 +2553,9 @@ void webSetup() {
     if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
     JsonObject rtcInfo=d["rtcDiagnostic"].to<JsonObject>();
     rtcInfo["state"]=s.rtcIssue;
+    rtcInfo["consecutiveFailures"]=s.rtcBus.consecutiveFailures;
+    rtcInfo["nextProbeInMs"]=s.rtcBus.nextProbeInMs(millis());
+    rtcInfo["outcome"]=s.rtcBus.probes?rtcBusOutcomeName(s.rtcBus.lastOutcome):"not_checked";
     rtcInfo["hardwareReadable"]=s.rtcReadable;
     if(s.rtcReadable)rtcInfo["rawUTC"]=s.rtcRawUTC;else rtcInfo["rawUTC"]=nullptr;
     rtcInfo["rawDate"]=s.rtcReadable?dateForDay((s.rtcRawUTC+LOCAL_OFFSET)/86400):"";

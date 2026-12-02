@@ -24,6 +24,8 @@ Use the confirmed 3.3 V-compatible RS485 transceiver and a three-pin passive buz
 
 At the Fort meter, connect A to terminal **58/A** and B to **59/B**. Leave **70/COM** out of the RS485 circuit. It is the switch-input common. For other meters use the [terminal references](METER_PROFILES.md).
 
+An `rtc_not_responding` status means the DS3231 did not acknowledge its address (0x68). Check for 3.3 V at VCC, a shared GND, SDA on GPIO6, SCL on GPIO7 and the module's pull-up resistors. `i2c_bus_unavailable` indicates that the station could not start the RTC bus. `i2c_read_failed` indicates that the module acknowledged the probe and the register read failed. After a failure the station waits 5, 10, 20, 40, 80, 160 and then 300 seconds between attempts. A successful read restores normal polling. The station can record using a fresh network time sync while the RTC is unavailable. Scheduled recording pauses if neither clock is usable.
+
 For the gas turbine meter, use the same Rev.3 circuit and match A to A and B to B. The separate flow prototype pinout puts serial on pins used by the RTC and buzzer in Rev.3. [Flow meter guide](FLOW_METER.md)
 
 The manual driver allows 100 µs before TX and 100 µs after it switches back to RX, with a UART flush before releasing the line. For an [automatic transceiver](assets/rs485-auto.svg), select Automatic and leave GPIO4 disconnected.

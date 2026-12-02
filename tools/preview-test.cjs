@@ -644,6 +644,10 @@ const server = http.createServer((req, res) => {
         Object.assign(state.storageRecovery,{retryAttempts:1,retryResult:"mount_probe_failed"});
         commandError="storage_retry_failed";
       }
+      if (req.url === "/api/crash/erase") {
+        assert.equal(data.get("confirm"),"erase");
+        delete state.recovery.crash;
+      }
       if (req.url === "/api/storage/format") {
         assert.equal(data.get("confirm"),"FORMAT");
         assert.equal(state.storageRecovery.retryResult,"mount_probe_failed");
@@ -779,6 +783,32 @@ async function checkVectors(browser, out) {
         assert.equal(count("/api/device/restart"),beforeRestart+1);
       }
       console.log("PASS: dashboard and flash recovery page require a failed probe and typed confirmation, await format completion, and request restart separately");
+      return;
+    }
+    if(process.argv.includes("--crash-only")){
+      const page=await browser.newPage({viewport:{width:390,height:844}});
+      const count=path=>calls.filter(call=>call.url===path).length;
+      // No crash stored: the panel stays hidden and only the history link shows.
+      await page.goto(origin+"/#device");
+      await page.locator("#boot-history").waitFor();
+      assert.equal(await page.locator("#boot-history").getAttribute("href"),"/api/crash");
+      assert.equal(await page.locator("#crash-report").count(),0);
+      state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",
+        pc:"0x4037a1b2",cause:29,vaddr:"0x00000000",backtrace:"0x4037a1b2 0x42034e2b 0x4200f00d",backtraceCorrupted:false};
+      await page.reload();
+      await page.locator("#crash-report").getByText("loopTask",{exact:false}).waitFor();
+      await page.locator("#crash-report").getByText("0x4037a1b2 0x42034e2b 0x4200f00d").waitFor();
+      const href=await page.locator("#crash-download").getAttribute("href");
+      assert(href.startsWith("/api/crash/download?token=")&&href.length>"/api/crash/download?token=".length,"download link must carry the session token");
+      const before=count("/api/crash/erase");
+      page.once("dialog",dialog=>dialog.dismiss());
+      await page.locator("#crash-erase").click();
+      assert.equal(count("/api/crash/erase"),before,"cancelled erase must not send a request");
+      page.once("dialog",dialog=>dialog.accept());
+      await page.locator("#crash-erase").click();
+      await page.locator("#crash-report").waitFor({state:"detached"});
+      assert.equal(count("/api/crash/erase"),before+1);
+      console.log("PASS: crash panel shows the stored summary, carries the session token on download and erases only after confirmation");
       return;
     }
     if(process.argv.includes("--flow-meter-only")){

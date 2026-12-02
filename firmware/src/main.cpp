@@ -12,6 +12,8 @@
 #include <esp_mac.h>
 #include <esp_partition.h>
 #include <esp_littlefs.h>
+#include <esp_core_dump.h>
+#include <esp_flash.h>
 #ifndef CONFIG_ESP_BROWNOUT_DET
 #error "Brownout detection must remain enabled for the physical logger"
 #endif
@@ -69,6 +71,7 @@
 #include "network_settings.h"
 #include "network_attempt.h"
 #include "wifi_scan_radio.h"
+#include "crash_report.h"
 #include "enterprise_wifi.h"
 #include "screen_saver.h"
 #include "buzzer.h"
@@ -81,6 +84,10 @@ HardwareSerial bus(1);
 Adafruit_SSD1306 oled(128,64,&Wire1,PIN_OLED_RESET);
 void serviceHTTP();
 BoundedWebServer server(80,serviceHTTP);
+extern crash::Summary crashSummary;
+void addCrashJSON(JsonObject d,bool history);
+bool requestFromProtectedAP();
+void recordBootHistory();
 SemaphoreHandle_t i2cMutex,fsMutex;
 QueueHandle_t snapshotQueue,commandQueue,networkQueue;
 bool oledOK=false,apOK=false;
@@ -335,7 +342,6 @@ void tickWiFiScan(){
   if(completion.status){wifiScan.driverCode=int32_t(completion.status);clearWiFiScanRadio();wifiScan.retry(now,"radio_failed");if(!wifiScan.running)finishWiFiScan(false,"radio_failed");return;}
   WiFiEntry rows[16]{};
   uint8_t count=0;
-  unsigned inspected=0;
   wifiScan.driverCode=readWiFiScanRecords([&](const wifi_ap_record_t &record){
     size_t length=strnlen(reinterpret_cast<const char*>(record.ssid),sizeof(record.ssid));
     if(!length||length>32)return;
@@ -345,7 +351,7 @@ void tickWiFiScan(){
       else if(entry.rssi>rows[count-1].rssi)rows[count-1]=entry;}
     for(unsigned a=0;a<count;++a)for(unsigned b=a+1;b<count;++b)if(rows[b].rssi>rows[a].rssi){WiFiEntry swap=rows[a];rows[a]=rows[b];rows[b]=swap;}
   },[&](){
-    if((++inspected&15u)==0)serviceHTTP();
+    // Copying records is fast. Do not re-enter the HTTP server from here.
     return uint32_t(millis()-now)<1000;
   });
   if(wifiScan.driverCode!=ESP_OK){finishWiFiScan(false,"radio_failed");return;}
@@ -1316,12 +1322,12 @@ void selectAdaptiveDurable(){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto candidate=iot::checkpointUpload(record,i);
         if(candidate==iot::CheckpointUpload::Skip)continue;
-        if(candidate==iot::CheckpointUpload::Blocked){adaptiveDeliveryError="power_checkpoint_payload_invalid";return;}
+        if(candidate==iot::CheckpointUpload::Blocked){++state.adaptive.skippedInvalid;continue;} // the website rejects it permanently
         const MeterCapture &p=record.points[i];
         lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
         r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
         const size_t length=lora_app::encode(r,bytes);
-        if(!length){adaptiveDeliveryError="power_checkpoint_payload_invalid";return;}
+        if(!length){++state.adaptive.skippedInvalid;continue;}
         adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
         adaptiveDeliveryError="";return;
       }
@@ -1329,9 +1335,6 @@ void selectAdaptiveDurable(){
   }else if(adaptiveStream==adaptive::STREAM_GAS){
     if(!state.utc)return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
-    if(adaptiveCursorKnown&&iot::gasBackfillWindowExceeded(latest,adaptiveCursor.day)){
-      adaptiveDeliveryError="gas_archive_window_exceeded";return;
-    }
     const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
     for(uint32_t day=earliest;day<=latest;++day){
       flow_meter::HourlyDay record;
@@ -1346,7 +1349,7 @@ void selectAdaptiveDurable(){
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
         r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
         const size_t length=lora_app::encode(r,bytes);
-        if(!length){adaptiveDeliveryError="gas_hourly_payload_invalid";return;}
+        if(!length){++state.adaptive.skippedInvalid;continue;}
         adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
         adaptiveDeliveryError="";return;
       }
@@ -1854,6 +1857,7 @@ void acquisition(void *) {
   Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);
   esp_task_wdt_add(nullptr);
   nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
+  recordBootHistory();
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
   const bool legacyConfig=nvsOK&&prefs.isKey("config");
   configMissing=!meterSettingsBank.present&&!legacyConfig;
@@ -2418,7 +2422,7 @@ void webSetup() {
     storageDiagnostic["physicalButtonGPIO"]=PIN_USER;
     storageDiagnostic["formatOverNetwork"]=true;storageDiagnostic["restartOverNetwork"]=true;
     storageDiagnostic["page"]="/storage-recovery";
-    JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;
+    JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;addCrashJSON(recovery,false);
     JsonObject display=d["display"].to<JsonObject>();display["available"]=oledOK;display["idleSeconds"]=s.display.idleSeconds;display["stored"]=s.displayStored;display["storageOK"]=s.displayStorageOK;display["sleeping"]=idleScreen.active();display["startupSound"]=s.display.startupSound;
     d["savedMeterId"]=s.savedMeterId;d["meterName"]=s.meterName;d["discoveryRunning"]=s.discoveryRunning;d["profile"]=profiles::get(s.config.profile).key;
     auto describeProfile=[](JsonObject info,const profiles::Profile &profile){
@@ -2578,6 +2582,37 @@ void webSetup() {
       jsonReply(409,"Retry mounting LittleFS before requesting a format","storage_probe_required");return;
     }
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
+  });
+  server.on("/api/crash",HTTP_GET,[]{
+    if(!webMemoryReady())return;
+    JsonDocument d;addCrashJSON(d.to<JsonObject>(),true);sendJson(200,d);
+  });
+  // The raw dump holds RAM contents (task stacks, possibly credentials in
+  // transit), so it leaves the station only through the protected AP.
+  server.on("/api/crash/download",HTTP_GET,[]{
+    if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
+    if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
+    if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    size_t address=0,size=0;
+    if(esp_core_dump_image_get(&address,&size)!=ESP_OK||!size){jsonReply(409,"Crash dump could not be located","crash_unreadable");return;}
+    char name[64];snprintf(name,sizeof(name),"attachment; filename=\"coredump-%s.bin\"",crashSummary.elfSha[0]?crashSummary.elfSha:"unknown");
+    server.sendHeader("Content-Disposition",name);server.sendHeader("Cache-Control","no-store");
+    server.setContentLength(size);server.send(200,"application/octet-stream","");
+    uint8_t chunk[1024];
+    for(size_t offset=0;offset<size;){
+      const size_t length=size-offset<sizeof(chunk)?size-offset:sizeof(chunk);
+      if(esp_flash_read(nullptr,chunk,address+offset,length)!=ESP_OK)break; // the client sees a short body
+      server.sendContent(reinterpret_cast<const char*>(chunk),length);offset+=length;
+      esp_task_wdt_reset();
+    }
+  });
+  server.on("/api/crash/erase",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to erase the crash dump","ap_required");return;}
+    if(server.arg("confirm")!="erase"){jsonReply(400,"Confirm erasing the crash dump","confirmation_required");return;}
+    if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    if(esp_core_dump_image_erase()!=ESP_OK){jsonReply(500,"Crash dump erase failed","crash_erase_failed");return;}
+    crashSummary=crash::Summary{};jsonReply(200,"Crash dump erased","crash_erased");
   });
   server.on("/api/device/restart",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -2938,12 +2973,85 @@ void bootAnimation() {
     delay(35);
   }
 }
+// Crash forensics. The summary is copied once in setup() and later changed
+// only by the AP-only erase route, both on the loopTask. Core 1 writes the boot
+// history once and then publishes it through bootHistoryReady.
+crash::Summary crashSummary;
+crash::BootHistory bootHistory;
+std::atomic<bool> bootHistoryReady{false};
+uint8_t bootResetReason=0;
+void readCrashSummary(){
+  crashSummary=crash::Summary{};
+  const esp_err_t check=esp_core_dump_image_check();
+  crashSummary.checkCode=int32_t(check);
+  if(check!=ESP_OK)return; // ESP_ERR_NOT_FOUND / ESP_ERR_INVALID_SIZE: nothing stored
+  size_t address=0,size=0;
+  if(esp_core_dump_image_get(&address,&size)!=ESP_OK||!size)return;
+  crashSummary.present=true;crashSummary.size=uint32_t(size);
+  // The SDK summary is large; keep it off static RAM and copy what matters.
+  auto *summary=static_cast<esp_core_dump_summary_t*>(malloc(sizeof(esp_core_dump_summary_t)));
+  if(summary&&esp_core_dump_get_summary(summary)==ESP_OK){
+    crashSummary.summaryValid=true;
+    strlcpy(crashSummary.task,summary->exc_task,sizeof(crashSummary.task));
+    crash::copyElfPrefix(summary->app_elf_sha256,sizeof(summary->app_elf_sha256),crashSummary.elfSha);
+    crashSummary.pc=summary->exc_pc;crashSummary.cause=summary->ex_info.exc_cause;crashSummary.vaddr=summary->ex_info.exc_vaddr;
+    const uint32_t depth=summary->exc_bt_info.depth<16?summary->exc_bt_info.depth:16;
+    for(uint32_t i=0;i<depth;++i)crashSummary.backtrace[i]=summary->exc_bt_info.bt[i];
+    crashSummary.depth=uint8_t(depth);crashSummary.backtraceCorrupted=summary->exc_bt_info.corrupted;
+  }
+  free(summary);
+  if(esp_core_dump_get_panic_reason(crashSummary.reason,sizeof(crashSummary.reason))!=ESP_OK)crashSummary.reason[0]=0;
+  for(char &c:crashSummary.reason)if(c&&(c<32||c>126))c='?';
+}
+// Core 1 only: Preferences belong to the acquisition task.
+void recordBootHistory(){
+  crash::BootHistory history;
+  uint8_t bytes[crash::HISTORY_BYTES]={};
+  if(nvsOK&&prefs.getBytesLength("boot_hist")==sizeof(bytes)&&prefs.getBytes("boot_hist",bytes,sizeof(bytes))==sizeof(bytes))
+    crash::decodeHistory(bytes,sizeof(bytes),history); // a damaged record restarts the history
+  history.push(bootResetReason,crashSummary.present);
+  crash::encodeHistory(history,bytes);
+  if(nvsOK&&prefs.putBytes("boot_hist",bytes,sizeof(bytes))!=sizeof(bytes))Serial.println("[Boot] Boot history write failed");
+  bootHistory=history;bootHistoryReady.store(true,std::memory_order_release);
+}
+bool requestFromProtectedAP(){
+  return apOK&&server.client().localIP()==WiFi.softAPIP();
+}
+void addCrashJSON(JsonObject d,bool history){
+  d["resetReason"]=crash::resetReasonName(bootResetReason);
+  d["abnormalReset"]=crash::abnormalReset(bootResetReason);
+  d["coreDump"]=crashSummary.present;
+  if(history&&bootHistoryReady.load(std::memory_order_acquire)){
+    d["boots"]=bootHistory.boots;
+    JsonArray recent=d["recentResets"].to<JsonArray>();
+    for(unsigned i=0;i<bootHistory.count;++i){
+      JsonObject e=recent.add<JsonObject>();
+      e["reason"]=crash::resetReasonName(bootHistory.entries[i].reason);e["coreDump"]=bootHistory.entries[i].coreDump==1;
+    }
+  }
+  if(!crashSummary.present)return;
+  JsonObject c=d["crash"].to<JsonObject>();
+  c["size"]=crashSummary.size;c["task"]=crashSummary.task;c["reason"]=crashSummary.reason;c["elf"]=crashSummary.elfSha;
+  char hex[11];
+  snprintf(hex,sizeof(hex),"0x%08lx",(unsigned long)crashSummary.pc);c["pc"]=hex;
+  c["cause"]=crashSummary.cause;
+  snprintf(hex,sizeof(hex),"0x%08lx",(unsigned long)crashSummary.vaddr);c["vaddr"]=hex;
+  // One string ready for: xtensa-esp32s3-elf-addr2line -pfiaC -e firmware.elf <backtrace>
+  char trace[16*11+1]={};size_t used=0;
+  for(unsigned i=0;i<crashSummary.depth&&used+11<sizeof(trace);++i)
+    used+=snprintf(trace+used,sizeof(trace)-used,"%s0x%08lx",i?" ":"",(unsigned long)crashSummary.backtrace[i]);
+  c["backtrace"]=trace;c["backtraceCorrupted"]=crashSummary.backtraceCorrupted;
+}
+
 void setup() {
   // First action after reset: hold the low-level-triggered buzzer input at its
   // silent level. Before this line the pin floats (ESP32-S3 reset state).
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
   Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
+  bootResetReason=uint8_t(esp_reset_reason());readCrashSummary();
+  Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
+  if(crashSummary.present)Serial.printf("[Boot] Last crash task=%s pc=0x%08lx reason=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.reason);
   uint8_t factoryMAC[6]={};esp_err_t identityResult=esp_efuse_mac_get_default(factoryMAC);
   if(identityResult!=ESP_OK)memset(factoryMAC,0,sizeof(factoryMAC));
   unitIdentity.initialize(factoryMAC,AP_FLEET_PREFIX,AP_SSID,AP_UNIQUE_NAME);
@@ -3051,7 +3159,6 @@ void setup() {
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",12288,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
-  Serial.printf("[Boot] reset reason=%u (brownout=%u)\n",unsigned(esp_reset_reason()),unsigned(ESP_RST_BROWNOUT));
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
 }
 void loop() {

@@ -54,7 +54,7 @@ The existing HTTPS worker requires a source registered as `gas-turbine` for Flow
 
 Each accepted heartbeat compares the active device clock with the website `server_time`. `/api/status` reports the difference as `iot.clockSkewSeconds` (null before the first accepted heartbeat). The live window is measured on the website clock, so a few seconds of RTC drift do not cut it short. When the difference exceeds 10 seconds the dashboard shows a warning. Use **Sync RTC from this browser** on a computer with correct time. Only a present, invalid RTC may be repaired from NTP, with a protected-day check and one attempt per boot.
 
-If the last verified HTTPS or Adaptive-LoRa acknowledgement falls outside the 62-day scan range, hourly delivery pauses and reports `gas_archive_window_exceeded`. The cursor stays at the last acknowledged hour so a surviving older record cannot be silently passed.
+If the last verified HTTPS acknowledgement is older than the 62-day ring, the hours in between no longer exist on the station. The uploader reports `gas_archive_window_exceeded` and continues from the oldest retained hour, so delivery resumes instead of stalling. Adaptive-LoRa follows the same rule. Export or upload records before a station stays offline for more than 61 days.
 
 ### Provision a website node
 

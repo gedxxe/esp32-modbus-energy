@@ -58,7 +58,7 @@ Record yang berubah segera ditulis ke key NVS `captures` serta `/c<day>.bin` pad
 
 Jika filesystem gagal mengarsipkan satu hari, satu hari sebelumnya dapat dilindungi lewat `capture_prev` sementara hari berjalan memakai `captures`. Pergantian berikutnya diblokir bila akan menimpa hari lama yang belum berhasil diarsipkan. UI menampilkan kebutuhan pemeriksaan storage dan mempertahankan data yang tersedia untuk diunduh. Storage gagal dicoba kembali, sementara record NVS yang sudah tersimpan identik tidak ditulis ulang pada setiap retry. Arsip yang berhasil mengikuti rentang retensi 31 hari.
 
-Jika checkpoint tersimpan melampaui batas kontrak unggahan, HTTPS atau Adaptive-LoRa menjeda pengiriman checkpoint pada catatan itu dan melaporkan `power_checkpoint_payload_invalid`. Catatan lokal masih dapat diekspor dan kursor konfirmasi tetap di catatan terakhir yang diterima.
+Jika checkpoint tersimpan melampaui batas kontrak unggahan, website akan menolaknya secara permanen. Karena itu HTTPS dan Adaptive-LoRa menyimpan catatan tersebut hanya secara lokal, melaporkan `power_checkpoint_payload_invalid` (HTTPS) atau menambah `skippedInvalid` (Adaptive-LoRa), lalu melanjutkan ke checkpoint berikutnya agar catatan selanjutnya tidak tertahan. Catatan lokal tetap tersedia untuk ekspor CSV.
 
 Upgrade mempertahankan key NVS `day` serta `/d<day>.csv` milik interval lama. Konfirmasi format fisik setelah mount gagal menghapus arsip filesystem, termasuk hari checkpoint, sehingga unduh data yang masih tersedia terlebih dahulu. Perilaku putus daya NVS serta filesystem masih perlu diterima pada perangkat melalui [COMMISSIONING](COMMISSIONING.md).
 

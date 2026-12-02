@@ -805,6 +805,13 @@ progress::-moz-progress-bar{
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+.crash-trace{
+  display: block;
+  margin: 6px 0 10px;
+  font-size: 11px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 footer{
   display: flex;
   justify-content: space-between;

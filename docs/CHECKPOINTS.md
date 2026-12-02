@@ -58,7 +58,7 @@ A changed record is written immediately to the `captures` NVS key and `/c<day>.b
 
 If the filesystem cannot archive a completed day, one previous day can be pinned under `capture_prev` while a new current day uses `captures`. A further rollover is blocked if it would overwrite that unarchived previous day. The UI reports storage attention and retains available records for download. Failed storage is retried, while identical successful NVS records are not rewritten on each retry. Successful archival applies the documented 31-day retention range.
 
-If a stored checkpoint exceeds the upload contract's limits, HTTPS or Adaptive-LoRa pauses checkpoint delivery at that record and reports `power_checkpoint_payload_invalid`. The local record remains available for export and the acknowledgement cursor stays on the last accepted record.
+If a stored checkpoint exceeds the upload contract's limits, the website would reject it permanently. HTTPS and Adaptive-LoRa therefore leave that record local, report `power_checkpoint_payload_invalid` (HTTPS) or increment `skippedInvalid` (Adaptive-LoRa), and continue with the next checkpoint so later records are not blocked. The local record remains available for CSV export.
 
 An upgrade preserves the legacy `day` NVS record and `/d<day>.csv` files. The physical format confirmation after a filesystem mount failure erases filesystem archives, including checkpoint days, so export available records before using it. NVS and filesystem power-loss behavior still require the on-board acceptance checks in [COMMISSIONING](COMMISSIONING.md).
 

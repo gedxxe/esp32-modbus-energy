@@ -85,6 +85,7 @@ Use **Mute alarm** in **Device & records** to silence the sound. Alarm states re
 | Scheduled cumulative readings and checkpoint CSV | `/api/checkpoints` | Copied current/recovery day or CRC-checked bounded archive |
 | Completed records and CSV | `/api/history`, `/api/export` | Bounded filesystem access with existing recovery rules |
 | Storage re-mount, dashboard format and device restart | `/api/storage/retry`, `/api/storage/format`, `/api/device/restart` | A failed mount probe and typed `FORMAT` confirmation are required to erase LittleFS. Maintenance waits for power or gas capture windows to pass. |
+| Crash summary, core dump download and erase | `/api/crash`, `/api/crash/download`, `/api/crash/erase` | The summary and boot history are readable from either interface. Download and erase require the session token and a client joined to the station access point, because the dump holds RAM contents. See [crash diagnosis](CRASH_DIAGNOSIS.md). |
 
 HTTP 202 means the command was queued. Wait for the matching execution result to confirm the save. UART ownership checks still apply at execution. Stop/Resume use a priority mailbox. Closing a detail panel stops its polling. The browser shares one API socket through complete body reception with an eight-second active deadline.
 

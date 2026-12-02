@@ -1,7 +1,7 @@
 {
-  "version": "4.2.0-rc.3",
+  "version": "4.2.0-rc.4",
   "transport": "gzip",
-  "compressed_total": 168969,
+  "compressed_total": 169704,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,16 +21,16 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 509476,
-      "gzip": 156138,
-      "sha256": "17085edaf33cdd6ec6cda7aa115adbc22dd02ed0470aecd0680e07e97e8f3497"
+      "raw": 512410,
+      "gzip": 156860,
+      "sha256": "dd865a33d571b4fcf22393ee1bf78416e20043e19eacdef4f62da032f41b156f"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
       "mime": "text/css; charset=utf-8",
-      "raw": 46713,
-      "gzip": 10759,
-      "sha256": "cc13b0b056232113c46a49f5076116a562525ed44235c24ed2241ce51ca21b03"
+      "raw": 46813,
+      "gzip": 10772,
+      "sha256": "6492c74df570a9dc522f54f6e73a057276ab677bfeb5697c24c18bfa294619d7"
     },
     "/assets/third-party.txt": {
       "symbol": "WEB_NOTICES_GZIP",
@@ -41,8 +41,8 @@
     }
   },
   "inputs": {
-    "package-lock.json": "266c36fb1989c4125c3cfdca0eb7e833e0c2519106e253e4e8e669e8187bd717",
-    "package.json": "ffcafb5a44be2daa99f774f3804617098927c758973da6da3f9ea14a46bc3092",
+    "package-lock.json": "69533680341a59919e180aa4d32ca764ed853f34261311bb0f3daf19f9160595",
+    "package.json": "f22078e9557e4c2c1bbe857d4e48bfd2393d800f07ec1bc1e035c2f7ac2a1a87",
     "tools/build-web.cjs": "ec6e8373a80b6933660a947a4e9a0e67264e72ea8bf9d4fc6562e5b107a7eeb4",
     "web/Application.jsx": "b2ccb93e97532d4e61fd5318abde72b46261dcc36f15db156699e19c46543266",
     "web/adaptive-lora-i18n.js": "4ad408ab234bdd09a458cf28e6f31aef92c7213659ec361a93a9788d3b7fc436",
@@ -74,12 +74,12 @@
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
     "web/i18n.js": "d8de75247f459637fb3a9929a25cdd237595d11b2468c7263c611341520c2265",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
-    "web/lora-i18n.js": "e119d7d544e84f8d4f4fd081774d2a6b2591e18069ff4af739e02e7690fd5af0",
+    "web/lora-i18n.js": "d223c9c59d387e61227a1e32cfeb21d5c20010b61191a6f129ea27d7c04137ae",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
     "web/meter-lab.js": "bdb341dd355c5fb93310a01b984088a99f5bd76a02a972991922f3398b372586",
     "web/meter-profile.js": "95fdf72684f51ffd1961e11ed39e2714ceecc9af77df5b42be78db57c23a286f",
     "web/request.js": "0a16a1613f625ea348c7604988f0d057292c3a4a18a1f8d5c0dc6753c70409bc",
-    "web/styles.css": "cfc672e21e8f8c1b870f4f0098ff6a3bb99e47af3fe909f45bc914c7a3403b36",
+    "web/styles.css": "b6df520bf7701807a532d26850da43ac8b7cfd81e1b1f57c52015f93b4e4008d",
     "web/ui.js": "067f1d1b28390798b0419311d2c08564e796fcf5bee0e68cd2725782f3384014",
     "web/validation.js": "1f006cbfe0f6285af09a9ae6eb0a51aaa09991df00474be29d05e0f89774545d",
     "web/vendor/gsap-NOTICE.txt": "88afbbbbb61a9bd42e18193e251e9969f6d93a6638adff285cd89b236645ab67",
@@ -95,10 +95,10 @@
     "web/vendor/react-bits/WakeSlider.css": "2b8153f1bc069ef6974e0ba6cd5bba6e88641097562f28f0e21317d1c31106e4",
     "web/vendor/react-bits/WakeSlider.jsx": "f0184a8248b78ef359e088ae24a6565faf09e867bdacb96761d48f02b3badc32",
     "web/vendor/react-bits/upstream.json": "365e1a35fb29bbd42aa7fa5d39461bac789d67c533c274e3d52d5eb1596d517c",
-    "web/views/DeviceRecords.jsx": "5294be81431dada8bf50c628b31223a164812706d1e063135cb8b8a824440fc2",
+    "web/views/DeviceRecords.jsx": "953fca908bc4b22bbf95f58c3d86d4ed33438994fdc1664faf34e6c6928ff8d4",
     "web/views/FlowOverview.jsx": "b2a331a8995e9583d42b2543480ce9004ab0da03855f56a02abf291155e7ff8b",
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "b4ef7d59f3e592723958659afda20c371e0864320a549d98ef3536504d9fab24"
+  "header_sha256": "cf3cb1ebc4e6f8b033216fa80fb5e8bd3fff264d4e0795b004aa457e64a50f32"
 }

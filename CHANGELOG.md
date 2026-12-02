@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.4
+
+- Keep restart evidence without a serial cable. The boot reads the reset reason and the ESP-IDF core dump summary, keeps the last eight reset reasons in a CRC-protected NVS record, and shows the faulting task, program counter and backtrace on the Device page. The raw core dump can be downloaded or erased only from a client joined to the station access point with the session token, because it contains RAM. [Crash diagnosis](docs/CRASH_DIAGNOSIS.md)
+- Read Wi-Fi scan results directly from the driver instead of letting the Arduino scan callback allocate a copy of the whole access point list on the heap. The scan no longer re-enters the HTTP server while it copies results.
+- Require a failed mount probe from the current boot before the dashboard or the headless recovery page offers or accepts a LittleFS format. The blank-partition check is a native-tested helper, and the format call targets the verified `spiffs` partition directly.
+- Retry a gas hourly record that is still waiting in RAM after a switch to Power mode. Negative pressure and flow values decode as unavailable, as the flow meter guide already described.
+- Keep checkpoint and hourly delivery moving when one stored record can never be accepted. HTTPS and Adaptive-LoRa leave that record local, report it, and continue with the next one. When an acknowledgement is older than the 62-day gas ring, delivery reports the gap and continues from the oldest retained hour.
+
 ## 4.2.0-rc.3
 
 - Fix the restart when the dashboard opens. A field crash log showed `operator new` failing in `WebServer::sendHeader` while `/api/status` held its whole JSON document and a full `String` copy. Large JSON responses now stream in 512-byte pieces with a precomputed length, the status checkpoints are built in place, large polled routes answer `503 low_memory` when contiguous heap is short, and the server drops a request instead of parsing it when the heap cannot hold its arguments.

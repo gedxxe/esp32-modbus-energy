@@ -4,7 +4,7 @@
 
 Mulai dari model terpasang dan setelan serial tersimpan. Gunakan konsol untuk membandingkan register yang diketahui dengan tampilan meter, memeriksa timeout, atau menangkap byte dari request yang gagal. Untuk scan read-only yang lebih luas atau menyimpan nama instalasi, buka [Pencarian meter](METER_DISCOVERY.md). Contoh di bawah memakai register Fort. [Profil meter](METER_PROFILES.md) · [Peta Habuer](HABUER.md)
 
-Firmware 4.2.0-rc.3 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan default manual pada TX47/RX48/DIR4, timeout 2000 ms, settling driver/receiver 100 µs dan jarak request 200 ms.
+Firmware 4.2.0-rc.4 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan default manual pada TX47/RX48/DIR4, timeout 2000 ms, settling driver/receiver 100 µs dan jarak request 200 ms.
 
 
 Konsol web juga menampilkan setting sesi serta counter bukti, dengan kontrol register dan setting uji terstruktur. Preset float primer menyiapkan perintah `primary` yang sama dengan sketch mandiri. [Panduan web terpadu](WEB.md) memuat peta fitur ke API beserta langkah koneksi AP/client.
@@ -12,7 +12,7 @@ Konsol web juga menampilkan setting sesi serta counter bukti, dengan kontrol reg
 
 ## Langkah awal di panel
 
-1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.3. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
+1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.4. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
 2. Buka **Diagnostic console**, ketik `status` pada **Command input web**, lalu pilih **Run command**. Periksa ID, format, direction serta timing yang tercetak sebelum memulai tes. Baris ini merupakan input perangkat, bukan pesan ke chat dukungan.
 3. Ketik `intermediate` sebagai perintah baru dan pilih Run command untuk mengirim contoh arus fasa A pada `0x0058`, dua register. Pada ID 1, TX harus `01 03 00 58 00 02 45 D8`. Output memuat RX mentah dan status ModbusMaster.
 4. Masukkan `diagnose` secara terpisah jika memerlukan catatan lebih luas. Tes mengamati RX pasif tiga detik, mencoba probe dan melanjutkan plan register mentah, termasuk energi/rasio ketika decode aktif. Alamat pertama yang diam tidak menghentikan seluruh plan.

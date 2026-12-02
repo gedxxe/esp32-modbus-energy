@@ -625,9 +625,10 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
       if(candidate==CheckpointUpload::Skip)continue;
       Event event{};
       if(candidate==CheckpointUpload::Blocked||!checkpoint(record,i,binding,event)){
+        // The website rejects this record permanently. Pausing here would stop
+        // every later checkpoint forever, so keep it local and report it.
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","power_checkpoint_payload_invalid");
-        report("power_checkpoint_payload_invalid",3);
-        return ArchiveAttempt::Paused;
+        continue;
       }
       transmit(event,true);
       return ArchiveAttempt::Sent; // at most one HTTP request per cycle
@@ -639,11 +640,9 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
 ArchiveAttempt uploadNextHourly(uint32_t utc){
   using namespace flow_meter;
   const uint32_t latest=utc/86400;
-  if(gasBackfillWindowExceeded(latest,ack.day)){
-    snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
-    report("gas_archive_window_exceeded",3);
-    return ArchiveAttempt::Paused;
-  }
+  // Hours older than the 62-day ring no longer exist. Report the gap and
+  // continue from the oldest retained hour instead of stalling forever.
+  const bool windowExceeded=gasBackfillWindowExceeded(latest,ack.day);
   const uint32_t retained=latest-RETENTION_DAYS+1;
   const uint32_t earliest=ack.day>retained?ack.day:retained;
   for(uint32_t day=earliest;day<=latest;++day){
@@ -667,7 +666,8 @@ ArchiveAttempt uploadNextHourly(uint32_t utc){
       return ArchiveAttempt::Sent;
     }
   }
-  status.archiveError[0]=0;
+  if(windowExceeded)snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
+  else status.archiveError[0]=0;
   return ArchiveAttempt::None;
 }
 

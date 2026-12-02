@@ -2,6 +2,14 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.4
+
+- Simpan bukti restart tanpa kabel serial. Saat boot firmware membaca alasan reset dan ringkasan core dump ESP-IDF, menyimpan delapan alasan reset terakhir dalam catatan NVS ber-CRC, dan menampilkan task yang mengalami fault, program counter serta backtrace di halaman Device. Core dump mentah hanya dapat diunduh atau dihapus dari klien yang terhubung ke access point stasiun dengan token sesi, karena berisi RAM. [Diagnosis crash](docs/id/CRASH_DIAGNOSIS.md)
+- Baca hasil scan Wi-Fi langsung dari driver, tanpa membiarkan callback scan Arduino mengalokasikan salinan seluruh daftar access point di heap. Scan tidak lagi memanggil ulang server HTTP saat menyalin hasil.
+- Wajibkan percobaan mount yang gagal pada boot saat ini sebelum dashboard atau halaman pemulihan headless menawarkan atau menerima format LittleFS. Pemeriksaan partisi kosong kini berupa helper yang diuji secara native, dan format langsung menargetkan partisi `spiffs` yang sudah diverifikasi.
+- Coba ulang catatan gas per jam yang masih menunggu di RAM setelah beralih ke mode Power. Nilai tekanan dan aliran negatif didekode sebagai tidak tersedia, sesuai yang sudah dijelaskan panduan flow meter.
+- Jaga pengiriman checkpoint dan catatan per jam tetap berjalan ketika satu catatan tersimpan tidak mungkin diterima. HTTPS dan Adaptive-LoRa menyimpan catatan itu secara lokal, melaporkannya, lalu melanjutkan ke catatan berikutnya. Jika konfirmasi lebih tua dari ring gas 62 hari, pengiriman melaporkan celah tersebut dan melanjutkan dari jam tertua yang masih tersimpan.
+
 ## 4.2.0-rc.3
 
 - Perbaiki restart saat dashboard dibuka. Log crash di lapangan menunjukkan `operator new` gagal di `WebServer::sendHeader` ketika `/api/status` memegang seluruh dokumen JSON beserta salinan `String` penuh. Respons JSON besar kini dialirkan per 512 byte dengan panjang yang dihitung lebih dulu, checkpoint status dibangun langsung di tempat, route besar yang dipolling menjawab `503 low_memory` jika heap bersambung tidak cukup, dan server menolak request alih-alih mem-parse-nya saat heap tidak cukup untuk argumennya.

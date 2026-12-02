@@ -86,7 +86,17 @@ export default function DeviceRecords({ device }) {
             </div>
           ))}
         </dl>
-        {validRecoveryView(s?.recovery)&&<div className="hint"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("recovery_title")}</h3><p>{t("recovery_summary",{code:`${s.recovery.resetCode} (${RESET_NAMES[s.recovery.resetCode]||"?"})`,source:s.recovery.source,nvs:t(s.recovery.nvsVerified?"recovery_yes":"recovery_no"),fs:t(s.recovery.fsVerified?"recovery_yes":"recovery_no")})}</p></div>}
+        {validRecoveryView(s?.recovery)&&<div className="hint"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("recovery_title")}</h3><p>{t("recovery_summary",{code:`${s.recovery.resetCode} (${RESET_NAMES[s.recovery.resetCode]||"?"})`,source:s.recovery.source,nvs:t(s.recovery.nvsVerified?"recovery_yes":"recovery_no"),fs:t(s.recovery.fsVerified?"recovery_yes":"recovery_no")})}</p><p><a id="boot-history" href="/api/crash" target="_blank" rel="noopener">{t("crash_history")}</a></p></div>}
+        {s?.recovery?.crash&&<div className="hint" id="crash-report"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("crash_title")}</h3>
+          <p>{t("crash_summary",{task:s.recovery.crash.task||"?",pc:s.recovery.crash.pc,reason:s.recovery.crash.reason||""})}</p>
+          {s.recovery.crash.backtrace&&<><p>{t("crash_trace_hint",{elf:s.recovery.crash.elf||"?"})}</p><code className="crash-trace">{s.recovery.crash.backtrace}</code></>}
+          <p>{t("crash_ap_note")}</p>
+          <div className="actions">
+            <a id="crash-download" className="button" href={`/api/crash/download?token=${encodeURIComponent(s.token||"")}`} download>{t("crash_download")}</a>
+            <button id="crash-erase" className="button" disabled={blocked}
+              onClick={() => window.confirm(t("crash_erase_confirm")) && device.act("/api/crash/erase", { confirm: "erase" })}>{t("crash_erase")}</button>
+          </div>
+        </div>}
         <div className="error-detail">
           {t("last_error")}
           <code>{s?.error_code ? t(s.error_code) : s?.error || "—"}</code>

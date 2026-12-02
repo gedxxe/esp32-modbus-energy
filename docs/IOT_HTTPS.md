@@ -2,6 +2,8 @@
 
 **English** · [Bahasa Indonesia](id/IOT_HTTPS.md)
 
+For the complete order of work, naming rules and status codes, follow [Connect a station to the website](WEBSITE_CONNECTION.md).
+
 ## Provision a device
 
 1. In the website's admin IoT Devices page, register the installed meter and select the profile used in the local dashboard. Gas also needs the site's gas feature and migration. [Gas provisioning](FLOW_METER.md#provision-a-website-node)

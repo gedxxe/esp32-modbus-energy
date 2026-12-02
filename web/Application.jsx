@@ -20,6 +20,8 @@ function Health({ device }) {
   // Same threshold as firmware clock_skew.h; the RTC is never set automatically.
   const skew = device.fresh && Number.isInteger(s?.iot?.clockSkewSeconds) &&
     Math.abs(s.iot.clockSkewSeconds) > 10 ? s.iot.clockSkewSeconds : null;
+  const rtcState = device.fresh && s?.rtcDiagnostic?.state;
+  const rtcWarning = rtcState === "rtc_not_responding" || rtcState === "i2c_bus_unavailable";
   let key = "connecting";
   if (s && device.fresh && s.meterSource && !s.meterSource.ready) {
     key = "meter_source_storage_failed";
@@ -45,12 +47,13 @@ function Health({ device }) {
     <div
       id="health"
       role="status"
-      className={`health ${mismatch || skew !== null || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
+      className={`health ${rtcWarning || mismatch || skew !== null || !["health_ok", "gas_live", "connecting"].includes(key) ? "warning" : ""}`}
     >
       <span className="dot" />
       <span>{t(key)}{mismatch && <> · {t("iot_profile_mismatch", {
         binding: s.iot.bindingProfile, active: s.iot.activeProfile,
-      })}</>}{skew !== null && <> · {t("iot_clock_skew", { seconds: skew })}</>}</span>
+      })}</>}{skew !== null && <> · {t("iot_clock_skew", { seconds: skew })}</>}
+      {rtcWarning && <>{!s.rtc && key !== "health_rtc" && <> · {t("health_rtc")}</>} · {t(rtcState)}</>}</span>
     </div>
   );
 }

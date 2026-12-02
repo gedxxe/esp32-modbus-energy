@@ -24,6 +24,8 @@ Gunakan transceiver RS485 yang sudah dikonfirmasi kompatibel dengan 3,3 V dan mo
 
 Pada Fort, sambungkan A ke terminal **58/A** dan B ke **59/B**. Jangan sambungkan **70/COM** ke jalur RS485 karena terminal itu merupakan common input sakelar. Gunakan [referensi terminal](METER_PROFILES.md) untuk meter lain.
 
+Status `rtc_not_responding` berarti DS3231 tidak mengirim ACK untuk alamat 0x68. Periksa tegangan 3,3 V pada VCC, GND bersama, SDA di GPIO6, SCL di GPIO7, dan resistor pull-up modul. `i2c_bus_unavailable` menunjukkan bahwa stasiun tidak dapat menginisialisasi bus RTC. `i2c_read_failed` menunjukkan bahwa modul mengirim ACK, tetapi pembacaan register gagal. Setelah gagal, stasiun menunggu 5, 10, 20, 40, 80, 160, lalu 300 detik sebelum mencoba lagi. Pembacaan yang berhasil mengembalikan interval normal. Stasiun dapat mencatat dengan sinkronisasi waktu jaringan terbaru saat RTC tidak tersedia. Pencatatan terjadwal dijeda jika kedua sumber waktu tidak dapat digunakan.
+
 Untuk flow meter turbin gas, gunakan rangkaian Rev.3 yang sama. Hubungkan A ke A dan B ke B. Pin serial prototipe flow terpisah bertabrakan dengan pin RTC dan buzzer Rev.3. [Panduan flow meter](FLOW_METER.md)
 
 Driver manual memberi waktu 100 µs sebelum TX, menunggu UART selesai sebelum melepas jalur, lalu memberi waktu 100 µs setelah kembali ke RX. Untuk [modul otomatis](../assets/rs485-auto.svg), pilih Automatic dan biarkan GPIO4 terbuka.

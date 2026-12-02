@@ -4,6 +4,7 @@
 
 ## 4.2.0-rc.2
 
+- Tetapkan [payload aplikasi LoRa v1](docs/id/LORA_APP_PAYLOAD.md) dalam batas 32 byte pada link adaptive. Pengujian di komputer memverifikasi JSON HTTPS yang identik untuk checkpoint listrik dan gas per jam, serta JSON telemetri dengan nilai arus binary32.
 - Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Setelah perangkat menyala atau jam perangkat berubah, tahan pembacaan langsung dan arsip sampai heartbeat baru memberikan acuan waktu yang dapat digunakan dan menunjukkan bahwa jam perangkat mendahului jam situs paling banyak 240 detik. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
 
 ## 4.2.0-rc.1

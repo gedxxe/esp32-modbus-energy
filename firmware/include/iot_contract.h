@@ -66,8 +66,11 @@ inline bool utcText(uint32_t epoch,char (&out)[21]){
     year,month,day,seconds/3600,(seconds/60)%60,seconds%60);
   return n==20;
 }
+inline bool validPrimary(double energy){
+  return std::isfinite(energy)&&energy>=0&&energy<=1000000000000.0;
+}
 inline bool primaryText(double energy,char (&out)[40]){
-  if(!std::isfinite(energy)||energy<0||energy>1000000000000.0)return false;
+  if(!validPrimary(energy))return false;
   int n=snprintf(out,sizeof(out),"%.6f",energy==0.0?0.0:energy); // normalize IEEE-754 negative zero
   return n>0&&n<int(sizeof(out));
 }
@@ -79,22 +82,26 @@ inline bool freshCurrent(bool liveEnergyValid,uint8_t profile,double currentA,
     profiles::available(profiles::get(profile).current)&&sampledAtMs&&
     uint32_t(nowMs-sampledAtMs)<=15000&&std::isfinite(currentA)&&currentA>=0;
 }
-// Immutable capture -> stable event ID + canonical field set expected by website.
-// This routine does not invent readings or modify a capture.
-inline bool checkpoint(const CaptureDay &day,unsigned index,const Binding &binding,Event &out){
+inline bool checkpointReadingValid(uint32_t dayNumber,unsigned index,
+                                   uint32_t started,uint32_t captured,double energy){
+  if(index>=CAPTURE_COUNT||!validCaptureDayNumber(dayNumber))return false;
+  const uint32_t scheduled=captureTarget(dayNumber,index);
+  return started>=scheduled&&captured>=started&&
+    uint64_t(captured)<=uint64_t(scheduled)+CAPTURE_WINDOW&&captured-started<=2&&
+    validPrimary(energy);
+}
+// Shared canonical body for an immutable power checkpoint.
+inline bool checkpointEvent(uint32_t dayNumber,unsigned index,uint8_t profile,
+                            uint32_t started,uint32_t captured,double energy,
+                            const Binding &binding,Event &out){
   out=Event{};
-  if(!valid(binding)||index>=CAPTURE_COUNT||!validCaptureDayNumber(day.number))return false;
-  const MeterCapture &p=day.points[index];
-  if(p.status!=CAPTURE_RECORDED||!validCaptureSource(p.source)||
-     !profiles::valid(p.source.profile)||strcmp(profiles::get(p.source.profile).key,binding.profile))return false;
-  const uint32_t scheduled=captureTarget(day.number,index);
-  if(p.startedUTC<scheduled||p.capturedUTC<p.startedUTC||
-     uint64_t(p.capturedUTC)>uint64_t(scheduled)+CAPTURE_WINDOW||
-     p.capturedUTC-p.startedUTC>2)return false;
+  if(!valid(binding)||!profiles::valid(profile)||strcmp(profiles::get(profile).key,binding.profile)||
+     !checkpointReadingValid(dayNumber,index,started,captured,energy))return false;
+  const uint32_t scheduled=captureTarget(dayNumber,index);
   char start[21],end[21],target[21],number[40];
-  if(!utcText(scheduled,target)||!utcText(p.startedUTC,start)||!utcText(p.capturedUTC,end)||
-     !primaryText(p.energy,number))return false;
-  int idlen=snprintf(out.id,sizeof(out.id),"cp_%lu_%02u",(unsigned long)day.number,index);
+  if(!utcText(scheduled,target)||!utcText(started,start)||!utcText(captured,end)||
+     !primaryText(energy,number))return false;
+  int idlen=snprintf(out.id,sizeof(out.id),"cp_%lu_%02u",(unsigned long)dayNumber,index);
   if(idlen<=0||idlen>=int(sizeof(out.id)))return false;
   int n=snprintf(out.json,sizeof(out.json),
     "{\"schema_version\":1,\"event_id\":\"%s\",\"device_id\":\"%s\","
@@ -103,7 +110,14 @@ inline bool checkpoint(const CaptureDay &day,unsigned index,const Binding &bindi
     "\"scheduled_at\":\"%s\",\"started_at\":\"%s\"}",
     out.id,binding.device,binding.meter,binding.profile,end,number,target,start);
   if(n<=0||n>=int(sizeof(out.json)))return false;
-  out.size=size_t(n);out.day=day.number;out.index=uint8_t(index);return true;
+  out.size=size_t(n);out.day=dayNumber;out.index=uint8_t(index);return true;
+}
+// Only a recorded capture with a valid source can enter the HTTPS path.
+inline bool checkpoint(const CaptureDay &day,unsigned index,const Binding &binding,Event &out){
+  if(index>=CAPTURE_COUNT){out=Event{};return false;}
+  const MeterCapture &p=day.points[index];
+  if(p.status!=CAPTURE_RECORDED||!validCaptureSource(p.source)){out=Event{};return false;}
+  return checkpointEvent(day.number,index,p.source.profile,p.startedUTC,p.capturedUTC,p.energy,binding,out);
 }
 // The source has one named current-A channel, not three measured phases.
 // Snapshot inputs are validated once: immutable JSON stays frozen across retries.

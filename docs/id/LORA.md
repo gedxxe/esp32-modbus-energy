@@ -10,6 +10,8 @@ Pasang antena yang cocok dengan frekuensi operasi ke U.FL LoRa sebelum mengaktif
 2. Simpan pengaturan dan aktifkan radio. Nilai aktif pada panel berasal dari firmware. Pair dan Sample menggunakan konfigurasi tersimpan. State listening menunjukkan driver siap. Pairing membutuhkan ACK terautentikasi untuk sesi aktif.
 3. Periksa sampel yang sesuai di penerima. LoRa memakai [format dan autentikasi Energy Station v1](LORA_PROTOCOL.md). Gateway LoRaWAN atau penerima yang menjalankan protokol lain membutuhkan firmware yang kompatibel dengan kontrak tersebut.
 
+Energy Station wire v1 adalah satu-satunya protokol LoRa yang aktif. [Payload aplikasi LoRa v1](LORA_APP_PAYLOAD.md) menetapkan format data meter untuk integrasi Adaptive-LoRa mendatang.
+
 ## Half duplex dan arsip offline
 
 Dashboard diakses melalui Wi-Fi. LoRa mengirim telemetri dan checkpoint yang diminta dari task radionya sendiri di core 0. Core 1 menangani akses meter dan arsip. CAD, batas airtime bersama, timeout ACK, dan retry dapat menunda pengiriman. Checkpoint tetap tercatat secara offline, dan gateway dapat meminta tanggal yang tersedia. Baca [topologi penerima bersama](LORA_PTMP.md) sebelum memasang beberapa node.

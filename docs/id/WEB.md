@@ -10,7 +10,7 @@ Gunakan AP perangkat saat konfigurasi awal. Jika perangkat sudah terhubung ke Wi
 | **Koneksi meter** | Pilih mode dan setelan serial, scan alamat meter, atau buka diagnostik dan tangkapan mentah. |
 | **Perangkat & arsip** | Periksa jam, Wi-Fi, OLED, LoRa, serta kondisi perangkat. Unduh arsip yang tersedia. |
 
-**Terhubung** di bagian atas berarti browser dapat mengakses Heltec. Kartu pembacaan menunjukkan kondisi meter. **Langsung** berarti pembacaan masih berlaku. **Data lama** menandai pembaruan yang kedaluwarsa atau belum dapat dipastikan. **Terputus** berarti meter belum tersedia. **Alarm** menandai alarm gas yang aktif. Tanda pisah berarti angka belum tersedia. Buka **Rincian meter** untuk nilai register atau **Aktivitas RS485** untuk melihat request dan respons yang tercatat.
+Bagian atas menampilkan koneksi stasiun dan kondisi meter. Ringkasan menampilkan nilai register dan memutar ulang request serta respons RS485 saat datanya tiba. Tanda pisah menunjukkan angka belum tersedia.
 
 ## Mengambil angka meter terjadwal
 
@@ -78,7 +78,7 @@ Gunakan **Senyapkan alarm** di **Perangkat & arsip** untuk membisukan suara. Sta
 | API RGB lama | `/api/led` | Berstatus tidak tersedia pada Heltec V3.4 |
 | Angka kumulatif terjadwal dan CSV checkpoint | `/api/checkpoints` | Salinan hari berjalan/pemulihan atau arsip CRC terbatas |
 | Arsip dan CSV | `/api/history`, `/api/export` | Akses filesystem terbatas dengan aturan pemulihan |
-| Pemeriksaan mount LittleFS tanpa OLED | `/api/storage/retry` POST | Halaman `/storage-recovery` tersimpan di firmware dan mengantre pemeriksaan mount tanpa format pada core 1; reboot normal wajib jika berhasil |
+| Muat ulang storage, format dari dashboard dan restart perangkat | `/api/storage/retry`, `/api/storage/format`, `/api/device/restart` | Format LittleFS mensyaratkan percobaan muat ulang yang gagal dan konfirmasi ketik `FORMAT`. Pemeliharaan menunggu sampai jendela perekaman listrik atau gas berakhir. |
 
 HTTP 202 menandai perintah masuk antrean. Tunggu hasil dengan ID yang sama untuk memastikan penyimpanan. Pemilik UART memeriksa kembali mode saat eksekusi. Hentikan dan Lanjutkan memakai jalur prioritas. Polling berhenti saat panel detail ditutup. Browser berbagi satu slot API sampai seluruh respons diterima, dengan batas aktif delapan detik.
 

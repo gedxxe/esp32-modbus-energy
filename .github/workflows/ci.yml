@@ -38,6 +38,7 @@ jobs:
           python tools/test_iot_status_schema.py
           python tools/check_adaptive_lora.py
           python tools/check_adaptive_lora.py --self-test
+          python tools/build_fonts.py --check
       - name: Native regression tests
         run: |
           g++ --version
@@ -154,6 +155,7 @@ jobs:
       - run: npm run test:enterprise
       - run: npm run test:lora
       - run: npm run test:adaptive-lora
+      - run: node tools/preview-test.cjs playwright chromium --storage-only
       - run: npm run test:habuer
       - run: npm run test:acrel
       - run: npm run test:adl400

@@ -1,5 +1,7 @@
 import LoRaControls from "../components/LoRaControls.jsx";
 import AdaptiveLoRaControls from "../components/AdaptiveLoRaControls.jsx";
+// ESP-IDF esp_reset_reason_t names, shown next to the numeric code.
+const RESET_NAMES=["unknown","power-on","external pin","software restart","panic","interrupt watchdog","task watchdog","watchdog","deep sleep","brownout","SDIO","USB","JTAG","eFuse","power glitch","CPU lockup"];
 import { deviceFetch } from "../request.js";
 import DeviceClock from "../components/DeviceClock.jsx";
 import { useEffect, useState } from "react";
@@ -69,42 +71,58 @@ export default function DeviceRecords({ device }) {
   ];
   return (
     <div className="device-columns">
-      <div className="device-stack">
-        <section className="panel">
-          <h2 className="panel-title"><Icon name="device" size={23}/>{t("diagnostics")}</h2>
-          {validUnitView(s?.unit)&&<div id="unit-info" className="hint"><h3 className="panel-title"><Icon name="device" size={20}/>{t("unit_title")}</h3>
-            <dl className="metrics"><div><dt>{t("unit_id")}</dt><dd className="mono">{s.unit.id||t("unit_unavailable")}</dd></div><div><dt>{t("unit_hostname")}</dt><dd>{s.unit.hostname}</dd></div></dl>
-            {(s.unit.meterSettingsDegraded||s.unit.networkSettingsDegraded)&&<p id="unit-settings-warning">{t("unit_settings_degraded")}</p>}
-            <p>{flow ? t("reader_active", { mode: t("reader_flow") }) : t(s.unit.meterConfigured?"unit_config_saved":"config_required")}</p><p className="small mono">{t("unit_generations",{meter:s.unit.meterConfigGeneration,network:s.unit.networkConfigGeneration})}</p>
-          </div>}
-          <dl className="metrics">
-            {stats.map(([key, value]) => (
-              <div key={key}>
-                <dt>{t(key)}</dt>
-                <dd>{value ?? "—"}</dd>
-              </div>
-            ))}
-          </dl>
-          {validRecoveryView(s?.recovery)&&<div className="hint"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("recovery_title")}</h3><p>{t("recovery_summary",{code:s.recovery.resetCode,source:s.recovery.source,nvs:t(s.recovery.nvsVerified?"recovery_yes":"recovery_no"),fs:t(s.recovery.fsVerified?"recovery_yes":"recovery_no")})}</p></div>}
-          <div className="error-detail">
-            {t("last_error")}
-            <code>{s?.error_code ? t(s.error_code) : s?.error || "—"}</code>
-          </div>
+      <section className="panel">
+        <h2 className="panel-title"><Icon name="device" size={23}/>{t("diagnostics")}</h2>
+        {validUnitView(s?.unit)&&<div id="unit-info" className="hint"><h3 className="panel-title"><Icon name="device" size={20}/>{t("unit_title")}</h3>
+          <dl className="metrics"><div><dt>{t("unit_id")}</dt><dd className="mono">{s.unit.id||t("unit_unavailable")}</dd></div><div><dt>{t("unit_hostname")}</dt><dd>{s.unit.hostname}</dd></div></dl>
+          {(s.unit.meterSettingsDegraded||s.unit.networkSettingsDegraded)&&<p id="unit-settings-warning">{t("unit_settings_degraded")}</p>}
+          <p>{flow ? t("reader_active", { mode: t("reader_flow") }) : t(s.unit.meterConfigured?"unit_config_saved":"config_required")}</p><p className="small mono">{t("unit_generations",{meter:s.unit.meterConfigGeneration,network:s.unit.networkConfigGeneration})}</p>
+        </div>}
+        <dl className="metrics">
+          {stats.map(([key, value]) => (
+            <div key={key}>
+              <dt>{t(key)}</dt>
+              <dd>{value ?? "—"}</dd>
+            </div>
+          ))}
+        </dl>
+        {validRecoveryView(s?.recovery)&&<div className="hint"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("recovery_title")}</h3><p>{t("recovery_summary",{code:`${s.recovery.resetCode} (${RESET_NAMES[s.recovery.resetCode]||"?"})`,source:s.recovery.source,nvs:t(s.recovery.nvsVerified?"recovery_yes":"recovery_no"),fs:t(s.recovery.fsVerified?"recovery_yes":"recovery_no")})}</p></div>}
+        <div className="error-detail">
+          {t("last_error")}
+          <code>{s?.error_code ? t(s.error_code) : s?.error || "—"}</code>
+        </div>
+        <div className="actions">
+          <button
+            id="mute"
+            className="button"
+            disabled={blocked}
+            onClick={() => device.act("/api/mute")}
+          >
+            {t(s?.muted ? "unmute" : "mute")}
+          </button>
+        </div>
+        <div className="hint">
+          <h3 className="panel-title"><Icon name="storage" size={20}/>{t("format_help")}</h3>
+          <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(s?.storageRecovery?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
+            {s?.storageRecovery?.retryAttempts > 0 ? ` · ${t(s.storageRecovery.retryResult)}` : ""}</p>
+          <p>{t("format_note")}</p>
           <div className="actions">
-            <button
-              id="mute"
-              className="button"
-              disabled={blocked}
-              onClick={() => device.act("/api/mute")}
-            >
-              {t(s?.muted ? "unmute" : "mute")}
-            </button>
+            {s?.storageRecovery?.mounted === false && s.storageRecovery.partitionFound && !s.storageRecovery.retrySucceeded && <>
+              <button id="storage-remount" className="button" disabled={blocked} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
+              {s.storageRecovery.retryAttempts > 0 && <button id="storage-format" className="button" disabled={blocked}
+                onClick={() => window.prompt(t("storage_format_prompt")) === "FORMAT" && device.act("/api/storage/format", { confirm: "FORMAT" })}>{t("storage_format")}</button>}
+            </>}
+            <button id="device-restart" className="button" disabled={blocked}
+              onClick={() => window.confirm(t("storage_restart_confirm")) && device.act("/api/device/restart", { confirm: "restart" })}>{t("storage_restart")}</button>
           </div>
-          <details className="inline-help">
-            <summary>{t("format_help")}</summary>
-            <p>{t("format_note")}</p>
-          </details>
-        </section>
+        </div>
+      </section>
+      <div className="device-right">
+        <NetworkControls device={device} />
+        <AdaptiveLoRaControls device={device} />
+        <LoRaControls device={device} />
+        <DisplayControls device={device} />
+        {s?.led?.available && <LedControls device={device} />}
         <section className="panel">
           <h2>{t("clock_title")}</h2>
           <p>{t("clock_intro")}</p>
@@ -159,13 +177,6 @@ export default function DeviceRecords({ device }) {
           </div>
           {historyError && <p className="hint">{t("history_failed")}</p>}
         </section>
-      </div>
-      <div className="device-stack">
-        <NetworkControls device={device} />
-        <LoRaControls device={device} />
-        <AdaptiveLoRaControls device={device} />
-        <DisplayControls device={device} />
-        {s?.led?.available && <LedControls device={device} />}
       </div>
       <ProcessMonitor />
     </div>

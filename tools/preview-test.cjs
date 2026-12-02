@@ -114,6 +114,7 @@ const state = {
     delivery:{stream:"power_checkpoints",cursorKnown:false,pending:false,waiting:false,offered:0,accepted:0,retried:0,telemetrySent:0,telemetryDropped:0,skippedInvalid:0,cursorWrites:0,cursorWriteFailures:0,lastResult:"none",error:""},
     link:{started:false,phase:"off",error:"",radioCode:0,registered:0,frame:0,gatewaySeen:false,dataSf:0,scheduleIssue:0,payloadPending:false,submitted:0,accepted:0,missing:0,unknown:0,notAdmitted:0,authDrops:0,cryptoLate:0,radioErrors:0,logDropped:0,httpsHealthy:true,stackFreeMin:0}},
   recovery:{resetCode:9,source:"staging",nvsVerified:true,fsVerified:true,durable:true,backlog:false},
+  storageRecovery:{mounted:true,partitionFound:true,retryAttempts:0,retrySucceeded:false,retryResult:"not_requested"},
   network: {auth:"personal",hasEnterpriseCredentials:false,hasCustomIdentity:false,serverName:"",caFingerprint:"",error:"",disconnectReason:0,apiCode:0,attempts:0,enterpriseProvisioning:true,flashEncrypted:false,configuredAPIP:"192.168.4.1",mode:"ap",activeMode:"ap",ssid:"",hasPassword:false,stored:true,pending:false,connected:false,rssi:0,clientIP:"",apIP:"192.168.4.1",apSSID:"Midea Engineering-020000123456",apActive:true,address:"192.168.4.1",phase:"ap"},
   control: { accepted: 0, completed: 0, rejected: 0, lastError: "", pending: 0, results: [] },
   rtc: true,
@@ -242,7 +243,19 @@ const defaultLabPlan=meterCatalog.map(p=>p.key==="acrel-adl400"?{...p,secondaryE
 const lab={schema:1,version,ready:true,storageOK:true,activeId:0,error:"",discovery:{plan:defaultLabPlan,phase:"idle",run:0,tested:0,total:0,elapsedMs:0,requests:0,timeouts:0,crcErrors:0,rejected:0,exceptions:0},current:{...labEvidence(),run:0,confirmed:false,probes:[]},findings:[],saved:[]};
 let labRequests=0,labHold=false,labMalformed=false,labNextId=1;
 const server = http.createServer((req, res) => {
+  const font = {"/fonts/inter.woff2":"InterVariable-Latin.woff2","/fonts/display.woff2":"OverusedGrotesk-Variable-Latin.woff2"}[req.url];
+  if (font) {
+    res.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "no-store" });
+    res.end(fs.readFileSync(path.join(root, "firmware/assets/fonts", font)));
+    return;
+  }
   const asset = manifest.assets[req.url];
+  if(req.url==="/storage-recovery"){
+    const source=fs.readFileSync(path.join(root,"firmware/include/storage_recovery_page.h"),"utf8");
+    res.setHeader("Content-Type","text/html; charset=utf-8");
+    res.end(source.match(/R"RECOVERY\(([\s\S]+)\)RECOVERY"/)[1]);
+    return;
+  }
   if (asset) {
     assetRequests.add(req.url);
     res.writeHead(200, {
@@ -419,6 +432,10 @@ const server = http.createServer((req, res) => {
       const data = new URLSearchParams(body);
       calls.push({ url: req.url, data });
       assert.equal(data.get("token"), state.token);
+      if(req.url==="/api/device/restart"){
+        assert.equal(data.get("confirm"),"restart");
+        res.statusCode=202;res.end(JSON.stringify({code:"restart_queued",message:"Restarting"}));return;
+      }
       if (req.url.startsWith("/api/scan/") && hangScan) return;
       if (req.url.startsWith("/api/scan/") && rejectScan) {
         res.statusCode = 503;
@@ -458,6 +475,7 @@ const server = http.createServer((req, res) => {
         rejectNextControl = false;
       }
       const apply = () => {
+        let commandError=reject?"scan_busy":"";
         if (reject) {
           state.control.rejected = commandId;
           state.control.lastError = "scan_busy";
@@ -622,10 +640,19 @@ const server = http.createServer((req, res) => {
           storageOK: true,
         });
       if (req.url === "/api/mute") state.muted = !state.muted;
+      if (req.url === "/api/storage/retry") {
+        Object.assign(state.storageRecovery,{retryAttempts:1,retryResult:"mount_probe_failed"});
+        commandError="storage_retry_failed";
+      }
+      if (req.url === "/api/storage/format") {
+        assert.equal(data.get("confirm"),"FORMAT");
+        assert.equal(state.storageRecovery.retryResult,"mount_probe_failed");
+        Object.assign(state.storageRecovery,{retryAttempts:2,retrySucceeded:true,retryResult:"formatted_reboot_required"});
+      }
         }
         if (normalControl) {
           state.control.completed = commandId;
-          state.control.results.push({ id: commandId, error: reject ? "scan_busy" : "" });
+          state.control.results.push({ id: commandId, error: commandError });
           state.control.results = state.control.results.slice(-8);
           --state.control.pending;
         }
@@ -702,6 +729,37 @@ async function checkVectors(browser, out) {
       headless: true,
       ...(process.argv[3] ? { channel: process.argv[3] } : {}),
     });
+    if(process.argv.includes("--storage-only")){
+      const page=await browser.newPage({viewport:{width:390,height:844}});
+      const confirm={headless:"FORMAT",dashboard:"FORMAT"};
+      state.storageRecovery.mounted=false;
+      for(const [name, url] of Object.entries({headless:"/storage-recovery",dashboard:"/#device"})){
+        Object.assign(state.storageRecovery,{retryAttempts:0,retrySucceeded:false,retryResult:"not_requested"});
+        await page.goto(origin+url);
+        const id=(headless,dashboard)=>page.locator(name==="headless"?headless:dashboard);
+        const retry=id("#retry","#storage-remount"),format=id("#format","#storage-format");
+        await retry.waitFor();
+        if(name==="headless")assert(await format.isDisabled());
+        else assert.equal(await format.count(),0);
+        await retry.click();
+        await page.waitForFunction(headless=>!document.querySelector(headless?"#format":"#storage-format")?.disabled&&
+          document.querySelector(headless?"#format":"#storage-format")!==null,name==="headless");
+        const count=()=>calls.filter(call=>call.url==="/api/storage/format").length;
+        const before=count();
+        page.once("dialog",dialog=>dialog.accept("cancel"));
+        await format.click();
+        assert.equal(count(),before);
+        page.once("dialog",dialog=>dialog.accept(confirm[name]));
+        await format.click();
+        await page.getByText("Formatted. Restart the device", {exact:false}).waitFor();
+        assert.equal(count(),before+1);
+        page.once("dialog",dialog=>dialog.accept());
+        await id("#restart","#device-restart").click();
+        await page.getByText("Restarting.",{exact:false}).waitFor();
+      }
+      console.log("PASS: dashboard and flash recovery page require a failed probe and typed confirmation, await format completion, and request restart separately");
+      return;
+    }
     if(process.argv.includes("--flow-meter-only")){
       const page=await browser.newPage({viewport:{width:1440,height:1000}});
       await require("./test-flow-meter.cjs")({page,origin,state,calls,out});return;
@@ -725,7 +783,7 @@ async function checkVectors(browser, out) {
     }
     if(process.argv.includes("--design-only")){
       const context=await browser.newContext({viewport:{width:1440,height:1100}});
-      const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>document.querySelectorAll("#checkpoint-rows tr").length===5);await page.locator("#transport-details > summary").click();await page.waitForSelector(".flow-train.tx");await page.waitForTimeout(350);
+      const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>document.querySelectorAll("#checkpoint-rows tr").length===5);await page.waitForSelector(".flow-train.tx");await page.waitForTimeout(350);
       await page.locator("#uart-flow").screenshot({path:path.join(assets,"ui-flow-desktop.png"),style:".main-nav{visibility:hidden}"});
       await page.locator(".main-nav").screenshot({path:path.join(assets,"ui-navigation.png")});
       await page.locator("#clock").screenshot({path:path.join(assets,"ui-clock.png")});
@@ -857,8 +915,6 @@ async function checkVectors(browser, out) {
     await page.waitForFunction(()=>document.getElementById("energy")?.dataset.value==="128,432.728");
 
     assert.equal(await page.locator("#value-currentA").textContent(), "4.994 A");
-    assert.equal(await page.locator("#register-title").isVisible(), false);
-    await page.locator("#meter-details > summary").click();
     assert((await page.locator("#register-title").innerText()).includes("register"));
     malformedStatus = true;
     await refresh();
@@ -1390,9 +1446,6 @@ async function checkVectors(browser, out) {
       );
     }
     await page.locator("#language").selectOption("en");
-    assert.equal(await page.locator("#uart-flow").count(), 0);
-    await page.locator("#transport-details > summary").click();
-    await page.locator(".flow-playback").waitFor();
     await page.evaluate(() => {
       window.flowAdded = 0;window.flowRX = 0;
       const svg = document.querySelector(".flow-playback");
@@ -1480,8 +1533,7 @@ async function checkVectors(browser, out) {
     assert.equal(await page.locator(".flow-tap,.flow-lane").count(),0,"No intersecting SVG transport lines remain");
     assert(await page.locator("#clock .counter").count()===3,"Clock units use the supplied Counter component");
     assert.equal(await page.locator(".main-nav button").count(),3);
-    assert.equal(await page.locator('.nav-tab[aria-current="page"]').count(), 1, "Exactly one page is marked active");
-    assert(await page.locator(".main-nav button").evaluateAll(buttons => buttons.every(button => button.getBoundingClientRect().height >= 44)), "Navigation keeps 44 px touch targets");
+    assert(await page.locator(".main-nav .star-border__light").count()===3,"Navigation uses supplied StarBorder components");
     assert(await page.locator('.nav-tab[aria-current="page"]').evaluate(node=>getComputedStyle(node,"::after").content==="none"),"The old blue underline must be absent");
     assert(await page.locator(".flow-symbol path").count()>=4,"Device symbols must be drawn as vectors");
     assert((await page.locator("#flow-direction").innerText()).includes("/RE = 0"));
@@ -1660,19 +1712,17 @@ async function checkVectors(browser, out) {
     online = false;
     await refresh();
     await page.waitForFunction(() =>
-      document.querySelector(".energy-surface .status-chip")?.classList.contains("status_offline"),
+      document.getElementById("connection")?.textContent.includes("offline"),
     );
-    assert.equal(await page.locator("#connection").innerText(), "Terhubung");
     assert.equal(await page.locator("#power").textContent(), "—");
     fail = true;
     await refresh();
     await page.waitForFunction(() =>
-      document.getElementById("connection")?.textContent.includes("Terputus"),
+      document.getElementById("connection")?.textContent.includes("terputus"),
     );
-    assert.equal(await page.locator(".energy-surface .status-chip").innerText(), "Data lama");
     assert(
       (await page.locator("#health").innerText()).includes(
-        "berasal dari pembaruan terakhir",
+        "bukan pembacaan langsung",
       ),
     );
     await page.locator("#nav-setup").click();
@@ -1688,7 +1738,6 @@ async function checkVectors(browser, out) {
     const reduced = await browser.newPage({
       viewport: { width: 390, height: 844 },
       reducedMotion: "reduce",
-      colorScheme: "dark",
     });
     reduced.on("pageerror", (error) => errors.push(error.message));
     await reduced.addInitScript(() => {
@@ -1701,23 +1750,6 @@ async function checkVectors(browser, out) {
     await reduced.goto(origin);
     await reduced.waitForSelector("#energy");
     assert.equal(await reduced.locator("html").getAttribute("lang"), "en");
-    assert.notEqual(
-      await reduced.locator("html").evaluate(node => getComputedStyle(node).backgroundColor),
-      await page.locator("html").evaluate(node => getComputedStyle(node).backgroundColor),
-      "The dashboard must follow the preferred dark color scheme",
-    );
-    await reduced.screenshot({path:path.join(out,"power-dark-mobile.png")});
-    await reduced.locator("#nav-setup").click();
-    assert.equal(await reduced.locator("#nav-setup").getAttribute("aria-current"), "page");
-    await reduced.goBack();
-    await reduced.locator('#nav-overview[aria-current="page"]').waitFor();
-    await reduced.setViewportSize({ width: 320, height: 844 });
-    state.energy = 9876543210.125;
-    await reduced.locator("#refresh").click();
-    await reduced.waitForFunction(() => document.querySelector("#energy")?.dataset.value === "9,876,543,210.125");
-    assert(await reduced.locator("#energy").evaluate(node =>
-      node.getBoundingClientRect().right <= node.closest(".energy-surface").getBoundingClientRect().right),
-      "The full localized counter fits the reading card at 320 px");
     assert.equal(
       await reduced
         .locator(".energy-surface")

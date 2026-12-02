@@ -8,7 +8,7 @@ namespace fort {
 enum CommandType : uint8_t {
   SET_TIME,SET_CONFIG,TOGGLE_MUTE,START_SCAN,CANCEL_SCAN,APPLY_SCAN,
   SET_LED,START_TRACE,STOP_TRACE,SET_NETWORK,SET_DISPLAY,METER_LAB,SET_LORA,RETRY_STORAGE,SET_METER_SOURCE,
-  SET_LORA_STACK,SET_ADAPTIVE_CREDENTIAL,ERASE_ADAPTIVE_CREDENTIAL
+  SET_LORA_STACK,SET_ADAPTIVE_CREDENTIAL,ERASE_ADAPTIVE_CREDENTIAL,FORMAT_STORAGE
 };
 inline bool needsPowerReader(CommandType type) {
   return type==SET_CONFIG||type==START_SCAN||type==CANCEL_SCAN||type==APPLY_SCAN||type==METER_LAB;
@@ -22,7 +22,7 @@ inline bool commandModeAllowed(CommandType type,bool diagnostic,bool scanRunning
   if(safeDuringMaintenance(type))return true;
   if(diagnostic)return false;
   switch(type) {
-    case SET_METER_SOURCE:case SET_TIME:case SET_CONFIG:case START_SCAN:case SET_NETWORK:case METER_LAB:case RETRY_STORAGE:return !scanRunning;
+    case SET_METER_SOURCE:case SET_TIME:case SET_CONFIG:case START_SCAN:case SET_NETWORK:case METER_LAB:case RETRY_STORAGE:case FORMAT_STORAGE:return !scanRunning;
     case CANCEL_SCAN:return scanRunning;
     case APPLY_SCAN:return !scanRunning&&scanFound;
     default:return false;

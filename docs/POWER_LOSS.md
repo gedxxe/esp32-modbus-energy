@@ -64,6 +64,12 @@ No physical power-cut, endurance, regulator-transient or RF test was performed b
 
 When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the uploader to report `iot.cursorVerified=true`: the existing persisted ACK cursor must validate, or the normal boot scan must prove both ACK files absent. `archiveReady=true` alone only means LittleFS mounted, not that the ACK was verified. If the cursor is corrupt or temporarily unavailable, the repair fails with `rtc_recovery_ack_cursor_unverified`, leaving RTC and archives unchanged; normal forward/equal-day sync and data acquisition are unaffected. The guard prevents an unverified cloud ACK from being interpreted as day zero. It does not change any on-flash schema or radio protocol.
 
+## Dashboard storage recovery
+
+When LittleFS fails to mount, the station redirects its home page to `/storage-recovery`, which works without an OLED or buttons. The same controls are under **Device & records → Storage and restart** on `/dashboard`. Use **Retry mount** first. If it succeeds, use **Restart device** to mount normally and reconcile the archives with NVS before delivery resumes.
+
+If the probe fails, check the partition table and back up any recoverable archives before choosing **Format** and typing `FORMAT`. Wait for the confirmed format result before restarting. Formatting removes LittleFS power and gas history and delivery cursors. It preserves settings, credentials and verified power checkpoints stored in NVS. The firmware blocks maintenance near the active meter’s scheduled capture window. A missing partition requires checking the flashed layout.
+
 ## Physical initialization
 
 For a confirmed empty partition after a mount failure, reset with USER released. Press USER during the startup animation and keep holding through the five-second confirmation. Release before the timeout to cancel. Formatting erases LittleFS archives. NVS settings are stored separately.

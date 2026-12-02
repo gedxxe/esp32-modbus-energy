@@ -10,7 +10,7 @@ Connect to the station's AP for first setup. For a station already on Wi-Fi, use
 | **Meter setup** | Set the meter mode and serial link, scan a known address, or open diagnostics and raw trace. |
 | **Device & records** | Check the clock, Wi-Fi, OLED, LoRa and device health, or download available archives. |
 
-**Connected** in the header means the browser can reach the Heltec. The reading card has its own state. **Live** indicates a current reading. **Stale** marks an old or unconfirmed update. **Offline** indicates the meter is unavailable. **Alarm** marks an active gas alarm. A dash indicates an unavailable value. Open **Meter details** for register values and **RS485 activity** for the observed request and reply.
+The header reports the station connection and meter status. The Overview shows register values and plays observed RS485 requests and replies as they arrive. A dash indicates an unavailable reading.
 
 ## Retrieve scheduled meter readings
 
@@ -78,7 +78,7 @@ Use **Mute alarm** in **Device & records** to silence the sound. Alarm states re
 | Legacy RGB API | `/api/led` | Reports unavailable on Heltec V3.4 |
 | Scheduled cumulative readings and checkpoint CSV | `/api/checkpoints` | Copied current/recovery day or CRC-checked bounded archive |
 | Completed records and CSV | `/api/history`, `/api/export` | Bounded filesystem access with existing recovery rules |
-| Headless LittleFS mount probe | `/api/storage/retry` POST | Flash-resident `/storage-recovery` page queues a non-destructive mount test on core 1; no HTTP formatting; normal reboot required on success |
+| Storage re-mount, dashboard format and device restart | `/api/storage/retry`, `/api/storage/format`, `/api/device/restart` | A failed mount probe and typed `FORMAT` confirmation are required to erase LittleFS. Maintenance waits for power or gas capture windows to pass. |
 
 HTTP 202 means the command was queued. Wait for the matching execution result to confirm the save. UART ownership checks still apply at execution. Stop/Resume use a priority mailbox. Closing a detail panel stops its polling. The browser shares one API socket through complete body reception with an eight-second active deadline.
 

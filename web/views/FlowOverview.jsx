@@ -1,7 +1,6 @@
 import { useState } from "react";
 import DeviceClock from "../components/DeviceClock.jsx";
-import StatusChip from "../components/StatusChip.jsx";
-import { useText, localeFor } from "../ui.js";
+import { useText } from "../ui.js";
 
 const sweep = 240;
 const point = (index, radius) => {
@@ -9,76 +8,59 @@ const point = (index, radius) => {
   return [180 + radius * Math.sin(angle), 148 - radius * Math.cos(angle)];
 };
 const arc = `M ${point(0, 122).join(" ")} A 122 122 0 1 1 ${point(1, 122).join(" ")}`;
-const hourSeconds = 3600;
+const wib = (seconds) => new Date((seconds + 7 * 3600) * 1000).toISOString().slice(5, 16).replace("T", " ");
 
 function HourlyChart({ hourly }) {
-  const { t, number, lang } = useText();
+  const { t, number } = useText();
   const [hours, setHours] = useState(24);
   const values = hourly?.values.slice(-hours) || [];
-  const known = values.filter(Number.isFinite);
-  const max = Math.max(0, ...known);
+  const max = Math.max(0, ...values);
   const step = 420 / hours;
-  const formatter = new Intl.DateTimeFormat(localeFor(lang), {
-    timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  });
-  const time = i => formatter.format((hourly.end - (hours - i) * hourSeconds) * 1000);
+  const time = i => wib(hourly.end - (hours - i) * 3600);
   return (
     <section className="panel gas-history" aria-labelledby="gas-hourly-heading">
-      <header className="chart-header">
-        <h2 id="gas-hourly-heading">{t("gas_hourly")} <small>Nm³</small></h2>
-        <div className="segmented">
-          {[24, 48].map(count => (
-            <button key={count} type="button" aria-pressed={hours === count}
-              onClick={() => setHours(count)}>{t("gas_hours", { hours: count })}</button>
-          ))}
-        </div>
+      <header className="actions">
+        <h2 id="gas-hourly-heading">{t("gas_hourly")} (Nm³)</h2>
+        {[24, 48].map(count => (
+          <button key={count} type="button" className="button secondary" aria-pressed={hours === count}
+            onClick={() => setHours(count)}>{t("gas_hours", { hours: count })}</button>
+        ))}
       </header>
-      {known.length ? (
-        <div className="gas-chart">
-          <div className="gas-chart-scale" aria-hidden="true"><span>{max > 0 ? number(max, 2) : ""}</span><span>0</span></div>
-          <svg viewBox="0 0 420 100" preserveAspectRatio="none" role="img" aria-label={t("gas_hourly")}>
-            {[5, 52, 99].map(y => <line key={y} x1="0" x2="420" y1={y} y2={y} className="gridline" />)}
-            {values.map((value, i) => {
-              if (!Number.isFinite(value)) return null;
-              const height = value && max ? Math.max(1, 94 * value / max) : 1;
-              return <rect key={i} x={i * step + 1} y={99 - height} width={step - 2}
-                height={height} fill="currentColor"><title>{time(i)} WIB · {number(value, 3)} Nm³</title></rect>;
-            })}
-          </svg>
-          <div className="gas-chart-time"><span>{time(0)}</span><span>{time(hours)} WIB</span></div>
-        </div>
+      {values.length ? (
+        <svg viewBox="0 0 448 130" role="img" aria-label={t("gas_hourly")}>
+          <line x1="14" y1="101" x2="434" y2="101" stroke="currentColor" opacity=".35" />
+          {values.map((value, i) => {
+            if (!Number.isFinite(value)) return null;
+            const height = value && max ? Math.max(1, 90 * value / max) : 1;
+            return <rect key={i} x={14 + i * step} y={101 - height} width={step - 2}
+              height={height} fill="currentColor"><title>{time(i)} WIB · {number(value, 3)} Nm³</title></rect>;
+          })}
+          {[0, hours / 2, hours].map(i => <text key={i} x={14 + i * step} y="120"
+            textAnchor={i === 0 ? "start" : i === hours ? "end" : "middle"}>{time(i)} WIB</text>)}
+        </svg>
       ) : <p>{t("gas_hourly_empty")}</p>}
     </section>
   );
 }
 
 export default function FlowOverview({ device }) {
-  const { t, number, lang } = useText();
+  const { t, number } = useText();
   const scale = device.data.meterSource.gaugeMax;
   const sample = device.fresh ? device.data.gas?.sample : null;
   const alarms = device.fresh ? device.data.gas?.alarms : [];
   const flow = sample?.standard;
   const flowValid = Number.isFinite(flow);
   const fraction = flowValid ? Math.max(0, Math.min(1, flow / scale)) : 0;
-  const state = !device.fresh ? "status_stale" : alarms?.length ? "status_alarm"
-    : !sample ? "status_offline" : flowValid ? "status_live" : "status_unavailable";
   const format = (value, digits) => Number.isFinite(value) && Math.abs(value) >= 1e7
-    ? value.toLocaleString(localeFor(lang), {
-        notation: "scientific", minimumFractionDigits: digits, maximumFractionDigits: digits,
-      })
-    : number(value, digits);
+    ? value.toExponential(2) : number(value, digits);
 
   return (
     <div className="flow-dashboard" id="flow-overview">
-      <section className="reading-panel flow-gauge" aria-labelledby="flow-heading">
+      <section className="flow-gauge" aria-labelledby="flow-heading">
         <header>
           <h2 id="flow-heading">{t("flow_standard")}</h2>
-          <StatusChip state={state} />
+          <span className="mono">Nm³/h</span>
         </header>
-        <div className="flow-readout">
-          <output id="flow-rate" aria-live="off">{format(flow, 2)}</output>
-          <span>Nm³/h</span>
-        </div>
         <svg viewBox="0 0 360 218" aria-hidden="true">
           <path d={arc} className="meter-dial-track" pathLength="100" />
           <path d={arc} className="flow-level" pathLength="100" strokeDasharray={`${fraction * 100} 100`} />
@@ -95,15 +77,16 @@ export default function FlowOverview({ device }) {
           </g>
           <circle cx="180" cy="148" r="8" />
         </svg>
-        <div className="summary-bottom">
-          <span>{sample ? t("sample", { seconds: Math.floor(sample.ageMs / 1000) }) : t("no_sample")}</span>
-          {flow > scale && <span className="flow-caption">{t("flow_over_scale")}</span>}
+        <div className="flow-readout">
+          <output id="flow-rate">{format(flow, 2)}</output>
+          <span>Nm³/h</span>
         </div>
+        <p className="flow-caption">{flow > scale ? t("flow_over_scale") : t("flow_standard_conditions")}</p>
       </section>
       <section className="panel flow-process" aria-labelledby="flow-process-heading">
         <h2 id="flow-process-heading">{t("flow_process")}</h2>
         {alarms?.length > 0 && <ul className="gas-alarm-list" aria-label={t("gas_alarms")}>
-          {alarms.map(alarm => <li key={alarm} className="status-chip status_alarm">{t(`gas_alarm_${alarm}`)}</li>)}
+          {alarms.map(alarm => <li key={alarm} className="warning">{t(`gas_alarm_${alarm}`)}</li>)}
         </ul>}
         <dl>
           {[
@@ -118,7 +101,6 @@ export default function FlowOverview({ device }) {
           ))}
         </dl>
         <div className="flow-time"><DeviceClock device={device} /> <small>WIB</small></div>
-        <details className="inline-help"><summary>{t("flow_reference")}</summary><p>{t("flow_standard_conditions")}</p></details>
       </section>
       <HourlyChart hourly={device.data.gas?.hourly} />
     </div>

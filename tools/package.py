@@ -39,7 +39,7 @@ for folder in folders:
         if path.suffix in {".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
             continue
         if relative.parts[:2] == ("docs", "assets") and path.match("ui-*.png"):
-            continue  # Browser test previews are local, ignored build artifacts.
+            continue
         if relative.as_posix() == "firmware/src/idf_component.yml":
             continue
         if folder.startswith("examples/") and (path.name in {"CMakeLists.txt", "dependencies.lock", "FortSerialDebug.ino.cpp"} or path.name.startswith("sdkconfig.")):
@@ -117,7 +117,8 @@ manifest = {
     "platform": "pioarduino 55.03.311", "arduino": "3.3.11", "esp_idf": "5.5.5",
     "license": "GPL-3.0-only", "hardware_tested": False, "iot_provisioned": False,
     "lora": {"radio": "onboard SX1262", "default_frequency_hz": 915000000,
-             "enabled_by_default": False, "protocol": "Energy Station v1"},
+             "enabled_by_default": False, "protocol": "Energy Station v1",
+             "selectable_protocols": ["Energy Station v1", "Adaptive-LoRa v7"]},
     "web_gzip_bytes": json.loads((root / "web/bundle.json").read_text())["compressed_total"],
     "sha256": {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in entries.items()},
 }

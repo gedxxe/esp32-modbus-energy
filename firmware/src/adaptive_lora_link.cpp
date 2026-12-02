@@ -9,6 +9,7 @@
 #include <esp_random.h>
 #include <esp_task_wdt.h>
 #include <esp_timer.h>
+#include <atomic>
 #include <new>
 #include <optional>
 #include "app/multiclient_link.h"
@@ -34,7 +35,7 @@ constexpr uint32_t TASK_STACK=12288;
 
 QueueHandle_t offerQ=nullptr,resultQ=nullptr,viewQ=nullptr;
 TaskHandle_t worker=nullptr;
-volatile bool httpsHealthy=false;
+std::atomic<bool> httpsHealthy{false};
 LinkView view{};
 
 // Read-only view of the two blobs copied from NVS by core 1.
@@ -128,7 +129,7 @@ uint8_t outcomeOf(PayloadResult result){
     esp_task_wdt_reset();
     Offer o;
     if(xQueueReceive(offerQ,&o,pdMS_TO_TICKS(VIEW_PERIOD_MS))==pdTRUE)post(o.id,OUTCOME_INACTIVE);
-    view.httpsHealthy=httpsHealthy;
+    view.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
     view.stackHighWater=uxTaskGetStackHighWaterMark(nullptr);
     publish();
   }
@@ -203,7 +204,7 @@ void run(void *){
       view.authDrops=t.authDrops;view.cryptoLate=t.cryptoLate;view.radioErrors=t.radioErrors;
       view.logDropped=logger.dropped();
       view.payloadPending=payload.pending();
-      view.httpsHealthy=httpsHealthy;
+      view.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
       view.stackHighWater=uxTaskGetStackHighWaterMark(nullptr);
       view.error[0]=0;
       publish();
@@ -240,7 +241,7 @@ bool configureAdaptiveLoRa(const BootConfig &config){
 }
 bool offerAdaptive(const Offer &offer){return offerQ&&xQueueSend(offerQ,&offer,0)==pdTRUE;}
 bool takeAdaptiveResult(Result &result){return resultQ&&xQueueReceive(resultQ,&result,0)==pdTRUE;}
-void setAdaptiveHttpsHealthy(bool healthy){httpsHealthy=healthy;}
+void setAdaptiveHttpsHealthy(bool healthy){httpsHealthy.store(healthy,std::memory_order_relaxed);}
 LinkView readAdaptiveView(){LinkView copy;if(viewQ)xQueuePeek(viewQ,&copy,0);return copy;}
 TaskHandle_t adaptiveTaskHandle(){return worker;}
 const char *upstreamCommit(){return "e6181be081638f9ebb29b0a94bff488161cdcfbf";}

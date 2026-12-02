@@ -89,11 +89,11 @@ export default function MeterSource({ device }) {
           <input id="gauge-max" type="number" min="1" max="10000000" step="1" required
             value={gaugeMax} onChange={(event) => setGaugeMax(event.target.value)} />
           {saved?.flow && <>
-            <div className="gas-settings">{fields.slice(0, 4).map(input)}</div>
-            <details className="inline-help gas-alarm-settings">
+            <div className="grid two">{fields.slice(0, 4).map(input)}</div>
+            <details>
               <summary>{t("gas_alarms")}</summary>
-              <div className="gas-settings">
-                {alarms.map((key, i) => <label className="checkbox-line" key={key}>
+              <div className="grid two">
+                {alarms.map((key, i) => <label key={key}>
                   <input type="checkbox" checked={Boolean(settings.alarmMask & (1 << i))}
                     onChange={() => change("alarmMask", settings.alarmMask ^ (1 << i))} />
                   {t(`gas_alarm_${key}`)}

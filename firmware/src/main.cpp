@@ -54,6 +54,8 @@
 #include "adaptive_lora_link.h"
 #include "adaptive_lora_sender.h"
 #include "adaptive_lora_web.h"
+#include "web_fonts.h"
+#include "iot_archive_path.h"
 #include "process_monitor.h"
 #include <FortDiagnostics.h>
 #include <MeterReadings.h>
@@ -358,6 +360,8 @@ struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
+uint32_t restartRequestedAt=0;
+bool restartRequested=false; // Core 0: dashboard restart, executed after the reply is sent.
 struct Snapshot {
   adaptive::AdaptiveStatus adaptive{};
   flow_meter::Settings source{};
@@ -516,6 +520,10 @@ bool powerReader(const Snapshot &status){
 }
 bool flowReader(const Snapshot &status){
   return status.sourceReady&&status.source.source==flow_meter::FLOW;
+}
+bool storageMaintenanceWindow(const Snapshot &status){
+  if(!status.rtc)return false;
+  return flowReader(status)?flow_meter::hourWindowProtected(status.utc):iot::checkpointWindowProtected(status.utc);
 }
 Settings flowSerial(const flow_meter::Settings &flow){
   Settings settings{};
@@ -1602,7 +1610,7 @@ void processCommands(){
         if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){
           error="storage_partition_missing";break;
         }
-        if(state.rtc&&captureLog.urgent(state.utc)){
+        if(storageMaintenanceWindow(state)){
           error="storage_retry_checkpoint_window";break;
         }
         if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE){
@@ -1620,6 +1628,28 @@ void processCommands(){
           mounted?"OK":"FAILED",(unsigned long)state.storageRetryAttempts,
           mounted?"Restart normally to recover archives and IoT.":"No data erased; inspect partition and backups.");
         if(!mounted)error="storage_retry_failed";
+        break;
+      }
+      case FORMAT_STORAGE:{
+        // Owner requirement 2026-12-02: a station without reachable buttons must be
+        // recoverable from the dashboard. Only an unmounted, present partition is
+        // formatted, outside the capture window, after a typed confirmation. NVS
+        // (settings, current-day captures, credentials) is not touched.
+        if(fsOK){error="storage_already_mounted";break;}
+        if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){error="storage_partition_missing";break;}
+        if(state.storageRetrySucceeded||strcmp(state.storageRetryResult,"not_requested")==0){error="storage_probe_required";break;}
+        if(storageMaintenanceWindow(state)){error="storage_retry_checkpoint_window";break;}
+        if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE){error="storage_retry_busy";break;}
+        LittleFS.end();
+        const bool formatted=LittleFS.format();
+        const bool mounted=formatted&&LittleFS.begin(false);
+        if(mounted)LittleFS.end();
+        xSemaphoreGive(fsMutex);
+        ++state.storageRetryAttempts;
+        state.storageRetrySucceeded=mounted;
+        strlcpy(state.storageRetryResult,mounted?"formatted_reboot_required":"format_failed",sizeof(state.storageRetryResult));
+        Serial.printf("[Storage] Dashboard format=%s mount=%s. Restart to recover archives and IoT.\n",formatted?"OK":"FAILED",mounted?"OK":"FAILED");
+        if(!mounted)error="storage_format_failed";
         break;
       }
       case TOGGLE_MUTE:muted=!muted;break;
@@ -1641,6 +1671,7 @@ void processCommands(){
         state.display=display;state.displayStored=true;state.displayStorageOK=true;break;
       }
       case SET_LORA:{
+        if(state.adaptive.bootStack==adaptive::STACK_ADAPTIVE){error="lora_adaptive_active";break;}
         if(cmd.radioRevision!=radioSettingsStore.generation){error="lora_settings_changed";break;}
         if(!valid(cmd.radio)){error="invalid_lora";break;}
         if(!canQueueLoRaSettings()){error="lora_queue_busy";break;}
@@ -2068,6 +2099,7 @@ void jsonReply(int code,const String &msg,const char *messageCode) {
 }
 bool authorizePost() {
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
+  if(restartRequested){jsonReply(409,"Device restart is pending.","restart_queued");return false;}
   size_t argumentBytes=0;for(int i=0;i<server.args();++i)argumentBytes+=server.argName(i).length()+server.arg(i).length();
   bool radioConfig=server.uri()=="/api/lora/config";
   size_t limit=server.uri()=="/api/network"?6144:server.uri()=="/api/lora/adaptive/credential"?ADAPTIVE_CREDENTIAL_BODY_LIMIT:radioConfig?1024:512;
@@ -2312,7 +2344,7 @@ void webSetup() {
     storageDiagnostic["restartRequired"]=s.storageRetrySucceeded;
     storageDiagnostic["oledAvailable"]=oledOK;
     storageDiagnostic["physicalButtonGPIO"]=PIN_USER;
-    storageDiagnostic["formatOverNetwork"]=false;
+    storageDiagnostic["formatOverNetwork"]=true;storageDiagnostic["restartOverNetwork"]=true;
     storageDiagnostic["page"]="/storage-recovery";
     JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;
     JsonObject display=d["display"].to<JsonObject>();display["available"]=oledOK;display["idleSeconds"]=s.display.idleSeconds;display["stored"]=s.displayStored;display["storageOK"]=s.displayStorageOK;display["sleeping"]=idleScreen.active();display["startupSound"]=s.display.startupSound;
@@ -2459,6 +2491,29 @@ void webSetup() {
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
     }
     Command cmd{};cmd.type=RETRY_STORAGE;enqueueCommand(cmd);
+  });
+  server.on("/api/storage/format",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(server.arg("confirm")!="FORMAT"){jsonReply(400,"Type FORMAT to confirm erasing LittleFS archives","confirmation_required");return;}
+    if(fsOK){jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;}
+    if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){
+      jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
+    }
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(s.storageRetrySucceeded||strcmp(s.storageRetryResult,"not_requested")==0){
+      jsonReply(409,"Retry mounting LittleFS before requesting a format","storage_probe_required");return;
+    }
+    Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
+  });
+  server.on("/api/device/restart",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(server.arg("confirm")!="restart"){jsonReply(400,"Confirm the restart","confirmation_required");return;}
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(storageMaintenanceWindow(s)){jsonReply(409,"A scheduled meter capture is protected. Retry in a minute","restart_checkpoint_window");return;}
+    if(uxQueueMessagesWaiting(commandQueue)||s.completedCommand!=acceptedCommand){jsonReply(409,"Queued commands are still running. Retry shortly","restart_commands_pending");return;}
+    jsonReply(202,"Restarting","restart_queued");
+    restartRequestedAt=millis();
+    restartRequested=true;
   });
   server.on("/api/diagnostic",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -2703,6 +2758,14 @@ void webSetup() {
     String csv;if(f&&f.size()<8192)csv=f.readString();if(f)f.close();xSemaphoreGive(fsMutex);
     if(csv.length())server.send(200,"text/csv; charset=utf-8",csv);else jsonReply(404,"Archive is not available","archive_missing");
   });
+  // Website typefaces (SIL OFL 1.1) served from flash, outside the HTML gzip budget.
+  for(const auto &font:web_fonts::ALL){
+    const web_fonts::Font *f=&font;
+    server.on(f->path,HTTP_GET,[f]{
+      server.sendHeader("Cache-Control","public, max-age=31536000, immutable");
+      server.send_P(200,"font/woff2",reinterpret_cast<PGM_P>(f->data),f->size);
+    });
+  }
   server.onNotFound([]{jsonReply(404,"Address not found","not_found");});server.begin();
 }
 
@@ -2905,6 +2968,9 @@ void loop() {
   // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
   static Snapshot s{};
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
+  if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){
+    Serial.println("[Boot] Restart requested from the dashboard");ESP.restart();
+  }
   digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);
   // Copies only: the HTTP worker never touches UART, Preferences or capture tracker.
   static uint32_t lastIotPublish=0;

@@ -51,6 +51,9 @@
 #include "flow_meter.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
+#include "adaptive_lora_link.h"
+#include "adaptive_lora_sender.h"
+#include "adaptive_lora_web.h"
 #include "process_monitor.h"
 #include <FortDiagnostics.h>
 #include <MeterReadings.h>
@@ -351,11 +354,12 @@ void tickWiFiScan(){
 }
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
-struct Command { uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
+struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive::CONFIG_BLOB_SIZE]={};uint8_t adaptiveRecord[adaptive::CLIENT_RECORD_SIZE]={};uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
 struct Snapshot {
+  adaptive::AdaptiveStatus adaptive{};
   flow_meter::Settings source{};
   flow_meter::Live gas{};
   flow_meter::HourlyHistory gasHistory{};
@@ -1106,6 +1110,302 @@ void saveCheckpoint(bool archive) {
   esp_task_wdt_reset();
   saveCaptures();lastSave=millis();
 }
+// ---------------------------------------------------------------------------
+// Adaptive-LoRa wire-v7 client, core-1 side: stack record, credential storage,
+// durable delivery cursor and record selection. Core 0 owns the radio task.
+adaptive::StackStore loraStackStore;
+adaptive::Credential adaptiveCredential;
+adaptive::Sender adaptiveSender;
+adaptive::Cursor adaptiveCursor;
+bool adaptiveCursorKnown=false;
+uint8_t adaptiveCursorBank=0,adaptiveStream=0;
+uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0;
+uint32_t adaptiveLastTelemetry=0;bool adaptiveTelemetryEver=false;
+// Identity of the credential the radio task runs with. A credential stored or
+// erased later applies after reset, so the cursor keeps this boot's identity.
+uint32_t adaptiveBootIdentity=0;
+const char *adaptiveDeliveryError="";
+
+lora::Settings effectiveV1(const lora::Settings &settings){
+  lora::Settings applied=settings;
+  if(state.adaptive.bootStack==adaptive::STACK_ADAPTIVE)applied.enabled=false; // one radio owner only
+  return applied;
+}
+void setAdaptiveCredentialError(const char *error){strlcpy(state.adaptive.credentialError,error?error:"",sizeof(state.adaptive.credentialError));}
+void applyAdaptiveCredential(const adaptive::Credential &c){
+  adaptiveCredential=c;memset(adaptiveCredential.record,0,sizeof(adaptiveCredential.record)); // no key material kept in RAM
+  state.adaptive.credentialStored=true;
+  state.adaptive.network=c.network;state.adaptive.gateway=c.gateway;state.adaptive.node=c.node;
+  state.adaptive.clients=c.clients;state.adaptive.tag=c.tag;setAdaptiveCredentialError("");
+}
+// Reads both upstream NVS records. Returns nullptr when a valid client credential is stored.
+const char *loadAdaptiveCredential(adaptive::Credential &out){
+  uint8_t device[adaptive::CONFIG_BLOB_SIZE]={},record[adaptive::CLIENT_RECORD_SIZE]={};
+  size_t deviceSize=0,recordSize=0;
+  Preferences store;
+  if(store.begin(adaptive::CONFIG_NAMESPACE,true)){
+    deviceSize=store.getBytesLength(adaptive::CONFIG_KEY);
+    if(deviceSize!=sizeof(device)||store.getBytes(adaptive::CONFIG_KEY,device,sizeof(device))!=sizeof(device))deviceSize=deviceSize?1:0;
+    store.end();
+  }
+  if(store.begin(adaptive::CREDENTIAL_NAMESPACE,true)){
+    recordSize=store.getBytesLength(adaptive::CREDENTIAL_KEY);
+    if(recordSize!=sizeof(record)||store.getBytes(adaptive::CREDENTIAL_KEY,record,sizeof(record))!=sizeof(record))recordSize=recordSize?1:0;
+    store.end();
+  }
+  if(!deviceSize&&!recordSize)return "credential_absent";
+  const char *error=adaptive::validateCredential(device,deviceSize,record,recordSize,out);
+  memset(record,0,sizeof(record));
+  return error;
+}
+// Writes a validated credential with verified readback. On a failed second
+// write the first key is restored, so a half-written credential never remains.
+const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record){
+  adaptive::Credential parsed;
+  if(const char *error=adaptive::validateCredential(device,adaptive::CONFIG_BLOB_SIZE,record,adaptive::CLIENT_RECORD_SIZE,parsed))return error;
+  if(!nvsOK)return "adaptive_storage_failed";
+  Preferences configStore,credentialStore;
+  if(!configStore.begin(adaptive::CONFIG_NAMESPACE,false))return "adaptive_storage_failed";
+  if(!credentialStore.begin(adaptive::CREDENTIAL_NAMESPACE,false)){configStore.end();return "adaptive_storage_failed";}
+  uint8_t previous[adaptive::CONFIG_BLOB_SIZE]={},verify[adaptive::CLIENT_RECORD_SIZE]={};
+  const bool hadPrevious=configStore.getBytesLength(adaptive::CONFIG_KEY)==sizeof(previous)&&
+    configStore.getBytes(adaptive::CONFIG_KEY,previous,sizeof(previous))==sizeof(previous);
+  const char *error=nullptr;
+  if(!verifiedPut(configStore,adaptive::CONFIG_KEY,device,verify,adaptive::CONFIG_BLOB_SIZE))error="adaptive_storage_failed";
+  else if(!verifiedPut(credentialStore,adaptive::CREDENTIAL_KEY,record,verify,adaptive::CLIENT_RECORD_SIZE)){
+    error="adaptive_storage_failed";
+    if(hadPrevious)verifiedPut(configStore,adaptive::CONFIG_KEY,previous,verify,sizeof(previous));
+    else configStore.remove(adaptive::CONFIG_KEY);
+  }
+  memset(verify,0,sizeof(verify));
+  credentialStore.end();configStore.end();
+  if(error)return error;
+  applyAdaptiveCredential(parsed);
+  memset(parsed.record,0,sizeof(parsed.record));
+  state.adaptive.credentialChanged=true;
+  return nullptr;
+}
+const char *eraseAdaptiveCredential(){
+  if(loraStackStore.settings.stack!=adaptive::STACK_V1)return "select_wire_v1_first";
+  if(!nvsOK)return "adaptive_storage_failed";
+  Preferences store;bool ok=true;
+  if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){if(store.isKey(adaptive::CREDENTIAL_KEY))ok=store.remove(adaptive::CREDENTIAL_KEY)&&ok;ok=!store.isKey(adaptive::CREDENTIAL_KEY)&&ok;store.end();}
+  if(store.begin(adaptive::CONFIG_NAMESPACE,false)){if(store.isKey(adaptive::CONFIG_KEY))ok=store.remove(adaptive::CONFIG_KEY)&&ok;ok=!store.isKey(adaptive::CONFIG_KEY)&&ok;store.end();}
+  if(!ok)return "adaptive_storage_failed";
+  adaptiveCredential=adaptive::Credential{};state.adaptive.credentialStored=false;
+  state.adaptive.network=state.adaptive.gateway=state.adaptive.node=0;state.adaptive.clients=0;state.adaptive.tag=0;
+  setAdaptiveCredentialError("credential_absent");
+  state.adaptive.credentialChanged=true;
+  return nullptr;
+}
+
+// Delivery cursor, two LittleFS banks per stream. The caller does not hold fsMutex.
+const char *adaptiveCursorPath(uint8_t stream,uint8_t bank){
+  if(stream==adaptive::STREAM_GAS)return bank?"/alora_ack_gas_b.bin":"/alora_ack_gas_a.bin";
+  return bank?"/alora_ack_power_b.bin":"/alora_ack_power_a.bin";
+}
+bool readAdaptiveCursorFile(const char *path,uint8_t stream,adaptive::Cursor &out){
+  File f=LittleFS.open(path,"r");if(!f)return false;
+  uint8_t bytes[adaptive::CURSOR_SIZE];
+  const bool ok=f.size()==sizeof(bytes)&&f.read(bytes,sizeof(bytes))==sizeof(bytes);f.close();
+  return ok&&adaptive::decodeCursor(bytes,sizeof(bytes),stream,adaptiveBootIdentity,out);
+}
+// A cursor for another credential, or an unreadable one, means "nothing
+// confirmed yet": durable records are offered again and the website keeps
+// one copy per event ID.
+bool loadAdaptiveCursor(uint8_t stream){
+  adaptiveCursorKnown=false;adaptiveCursor=adaptive::Cursor{};adaptiveCursorBank=0;
+  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
+  adaptive::Cursor a,b;
+  const bool hasA=readAdaptiveCursorFile(adaptiveCursorPath(stream,0),stream,a);
+  const bool hasB=readAdaptiveCursorFile(adaptiveCursorPath(stream,1),stream,b);
+  xSemaphoreGive(fsMutex);
+  if(hasA&&(!hasB||int32_t(a.sequence-b.sequence)>=0)){adaptiveCursor=a;adaptiveCursorBank=0;adaptiveCursorKnown=true;}
+  else if(hasB){adaptiveCursor=b;adaptiveCursorBank=1;adaptiveCursorKnown=true;}
+  return true;
+}
+bool saveAdaptiveCursor(uint8_t stream,uint32_t day,uint8_t index){
+  adaptive::Cursor next;next.stream=stream;next.day=day;next.index=index;next.identity=adaptiveBootIdentity;
+  next.sequence=adaptiveCursorKnown?adaptiveCursor.sequence+1:1;if(!next.sequence)next.sequence=1;
+  const uint8_t bank=adaptiveCursorKnown?uint8_t(adaptiveCursorBank^1):0;
+  uint8_t bytes[adaptive::CURSOR_SIZE],verify[adaptive::CURSOR_SIZE];
+  if(!adaptive::encodeCursor(next,bytes)||!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
+  const char *path=adaptiveCursorPath(stream,bank);
+  File f=LittleFS.open(path,"w");bool ok=bool(f);
+  if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
+  if(ok){File r=LittleFS.open(path,"r");ok=r&&r.size()==sizeof(verify)&&r.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(r)r.close();}
+  xSemaphoreGive(fsMutex);
+  if(!ok)return false;
+  adaptiveCursor=next;adaptiveCursorBank=bank;adaptiveCursorKnown=true;
+  return true;
+}
+
+// Tri-state archive read: unlike readCaptureFile(), a busy lock or an
+// unreadable existing file is never mistaken for "no captures that day".
+enum class AdaptiveArchive:uint8_t{Absent,Ready,Busy,Corrupt};
+AdaptiveArchive readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
+  if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return AdaptiveArchive::Ready;}
+  if(day==capturePending.number&&capturePending.number){out=capturePending;return AdaptiveArchive::Ready;}
+  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return AdaptiveArchive::Busy;
+  const String path=capturePath(day);
+  bool present=false,found=false;
+  for(unsigned attempt=0;attempt<2;++attempt){
+    const String candidatePath=path+(attempt?".bak":"");
+    if(!LittleFS.exists(candidatePath))continue;
+    present=true;CaptureDay candidate;
+    if(readCapturePathLocked(candidatePath,candidate)&&candidate.number==day&&(!found||newerCaptureDay(candidate,out))){out=candidate;found=true;}
+  }
+  xSemaphoreGive(fsMutex);
+  return found?AdaptiveArchive::Ready:present?AdaptiveArchive::Corrupt:AdaptiveArchive::Absent;
+}
+
+constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
+constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
+// Finds the oldest durable record after the cursor and starts it in the sender.
+// Sets adaptiveDeliveryError when it must wait (busy) or stop for review.
+void selectAdaptiveDurable(){
+  uint8_t bytes[lora_app::MAX_BYTES];
+  if(adaptiveStream==adaptive::STREAM_POWER){
+    const uint32_t latest=captureLog.day.number;
+    if(!latest)return;
+    if(adaptiveCursorKnown&&latest>adaptiveCursor.day&&latest-adaptiveCursor.day>ADAPTIVE_POWER_WINDOW_DAYS){adaptiveDeliveryError="archive_window_exceeded";return;}
+    const uint32_t earliest=adaptiveCursorKnown?adaptiveCursor.day:(latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1);
+    for(uint32_t day=earliest;day<=latest;++day){
+      CaptureDay record;
+      const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
+      if(read==AdaptiveArchive::Absent)continue;
+      if(read==AdaptiveArchive::Busy){adaptiveDeliveryError="archive_read_retry";return;}
+      if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
+      for(unsigned i=0;i<CAPTURE_COUNT;++i){
+        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        const MeterCapture &p=record.points[i];
+        if(p.status!=CAPTURE_RECORDED||!validCaptureSource(p.source))continue;
+        lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
+        r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
+        const size_t length=lora_app::encode(r,bytes);
+        if(!length){++state.adaptive.skippedInvalid;continue;} // the website would reject it as well
+        adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
+        adaptiveDeliveryError="";return;
+      }
+    }
+  }else if(adaptiveStream==adaptive::STREAM_GAS){
+    if(!state.utc)return;
+    const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
+    const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
+    for(uint32_t day=earliest;day<=latest;++day){
+      flow_meter::HourlyDay record;
+      const auto read=flow_meter::readHourlyDay(fsMutex,day,record);
+      if(read==flow_meter::HourlyRead::Absent)continue;
+      if(read==flow_meter::HourlyRead::Busy){adaptiveDeliveryError="archive_read_retry";return;}
+      if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";return;}
+      for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
+        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        const auto &h=record.records[i];
+        if(!h.captured)continue;
+        lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
+        r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
+        const size_t length=lora_app::encode(r,bytes);
+        if(!length){++state.adaptive.skippedInvalid;continue;}
+        adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
+        adaptiveDeliveryError="";return;
+      }
+    }
+  }
+  adaptiveDeliveryError="";
+}
+void selectAdaptiveTelemetry(){
+  if(adaptiveStream!=adaptive::STREAM_POWER)return;
+  const uint32_t now=millis();
+  const bool fresh=state.haveEnergy&&state.profileReady&&state.online&&!diagnosticActive&&!meterLabActive&&!scanner.running()&&
+    isfinite(state.energy)&&state.lastEnergyUTC&&uint32_t(now-state.lastGoodMs)<=15000;
+  const adaptive::LinkView link=adaptive::readAdaptiveView();
+  if(!adaptive::telemetryDue(loraStackStore.settings.policy,link.httpsHealthy,fresh,now,
+                             adaptiveTelemetryEver,adaptiveLastTelemetry,loraStackStore.settings.minutes))return;
+  adaptiveTelemetryEver=true;adaptiveLastTelemetry=now;
+  lora_app::Record r;r.kind=lora_app::POWER_TELEMETRY;r.profile=state.config.profile;
+  if(!++adaptiveSequence)adaptiveSequence=1;
+  r.key=adaptiveBootId;r.sequence=adaptiveSequence;r.captured=state.lastEnergyUTC;r.energy=state.energy;
+  r.currentPresent=iot::freshCurrent(true,state.config.profile,state.currentA,state.lastCurrentMs,now);
+  r.currentA=r.currentPresent?state.currentA:0;
+  uint8_t bytes[lora_app::MAX_BYTES];
+  const size_t length=lora_app::encode(r,bytes);
+  if(length)adaptiveSender.begin(adaptive::KIND_TELEMETRY,adaptiveStream,0,0,bytes,length);
+}
+void publishAdaptiveStatus(){
+  auto &a=state.adaptive;
+  a.storedStack=loraStackStore.settings.stack;a.policy=loraStackStore.settings.policy;a.minutes=loraStackStore.settings.minutes;
+  a.stackGeneration=loraStackStore.generation;a.stackCorrupt=loraStackStore.corrupt;
+  a.stream=adaptiveStream;a.cursorKnown=adaptiveCursorKnown;a.cursorDay=adaptiveCursor.day;a.cursorIndex=adaptiveCursor.index;
+  const auto &p=adaptiveSender.pending;
+  a.pending=p.active;a.waiting=p.waiting;a.pendingKind=p.kind;a.pendingDay=p.day;a.pendingIndex=p.index;
+  a.offered=adaptiveSender.offered;a.accepted=adaptiveSender.accepted;a.retried=adaptiveSender.retried;
+  a.droppedTelemetry=adaptiveSender.droppedTelemetry;a.stop=adaptiveSender.stop;a.lastResult=adaptiveSender.lastResult;
+  strlcpy(a.deliveryError,adaptiveSender.stop==adaptive::STOP_NOT_ADMITTED?"payload_not_admitted":
+          adaptiveSender.stop==adaptive::STOP_TOO_LARGE?"payload_too_large":adaptiveDeliveryError,sizeof(a.deliveryError));
+}
+// Called once per acquisition cycle. Cheap when idle; archive scans are rate limited.
+void serviceAdaptiveLoRa(){
+  if(!state.adaptive.active)return;
+  const uint32_t now=millis();
+  adaptive::Result result;
+  while(adaptive::takeAdaptiveResult(result)){
+    const auto event=adaptiveSender.onResult(result.id,result.outcome,now);
+    if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
+  }
+  if(adaptiveSender.cursorSaveDue(now)){
+    const auto &p=adaptiveSender.pending;
+    if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
+    else{adaptiveSender.cursorSaveFailed(now);++state.adaptive.cursorWriteFailures;}
+  }
+  // Follow the active meter mode. An unaccepted record is abandoned, not lost:
+  // its cursor never advanced, so it is selected again in its own mode.
+  const uint8_t stream=state.sourceReady?(flowReader(state)?adaptive::STREAM_GAS:adaptive::STREAM_POWER):0;
+  if(stream!=adaptiveStream){
+    adaptiveSender.abandon();
+    if(adaptiveSender.idle()){adaptiveStream=stream;if(stream)loadAdaptiveCursor(stream);adaptiveLastScan=0;}
+  }
+  if(!adaptiveStream||diagnosticActive||meterLabActive)return;
+  // Keep archive reads away from the capture windows, as the HTTPS uploader does.
+  const bool window=adaptiveStream==adaptive::STREAM_POWER?(state.rtc&&captureLog.urgent(state.utc)):
+                    (state.utc&&flow_meter::hourWindowProtected(state.utc));
+  const uint32_t revision=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.revision:state.gasHistoryRevision;
+  const uint32_t day=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.number:state.utc/86400;
+  if(revision!=adaptiveObservedRevision||day!=adaptiveObservedDay){adaptiveObservedRevision=revision;adaptiveObservedDay=day;adaptiveLastScan=0;}
+  if(adaptiveSender.idle()&&!window&&fsOK&&!adaptiveSender.stop&&
+     (!adaptiveLastScan||uint32_t(now-adaptiveLastScan)>=ADAPTIVE_IDLE_SCAN_MS)){
+    adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
+    selectAdaptiveDurable();
+  }
+  if(adaptiveSender.idle()&&!adaptiveSender.stop)selectAdaptiveTelemetry(); // durable records first
+  if(adaptiveSender.readyToOffer(now)){
+    const auto &p=adaptiveSender.pending;
+    adaptive::Offer offer;offer.id=p.id;offer.kind=p.kind==adaptive::KIND_TELEMETRY?adaptive::OFFER_TELEMETRY:adaptive::OFFER_DURABLE;
+    offer.length=p.length;memcpy(offer.bytes,p.bytes,p.length);
+    if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
+  }
+}
+// Boot: decide which stack owns the SX1262. Runs once, on core 1, before the
+// v1 settings are handed to its service.
+void loadAdaptiveBoot(){
+  auto &a=state.adaptive;
+  if(nvsOK)loraStackStore.load(prefs);
+  a.bootStack=loraStackStore.settings.stack;
+  adaptive::Credential credential;
+  const char *error=nvsOK?loadAdaptiveCredential(credential):"adaptive_storage_failed";
+  if(error)setAdaptiveCredentialError(error);else applyAdaptiveCredential(credential);
+  adaptive::BootConfig boot;
+  a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error;
+  if(a.active){
+    boot.start=true;memcpy(boot.device,credential.device,sizeof(boot.device));
+    memcpy(boot.record,credential.record,sizeof(boot.record));
+    adaptiveBootId=adaptive::loraBootId(esp_random());
+    adaptiveBootIdentity=credential.identity;
+  }
+  adaptive::configureAdaptiveLoRa(boot);
+  memset(boot.record,0,sizeof(boot.record));memset(credential.record,0,sizeof(credential.record));
+  publishAdaptiveStatus();
+}
+
 void publish() {
   state.meterConfigured=configOK&&meterSettingsBank.bank>=0;state.meterSettingsDegraded=meterSettingsBank.degraded;state.networkSettingsDegraded=networkSettingsBank.degraded;
   state.meterConfigGeneration=meterSettingsBank.generation;state.networkConfigGeneration=networkSettingsBank.generation;
@@ -1134,6 +1434,7 @@ void publish() {
   state.diagnosticManual=diagnostic.options.manualDirection;state.day=tracker.day;state.muted=muted;
   state.storage=fsOK&&nvsOK&&state.sourceReady&&(flowReader(state)?state.gasArchiveOK:
       archiveOK&&checkpointOK&&configOK&&(!captureLog.day.number||(state.captureDurable&&!captureBacklog)));
+  publishAdaptiveStatus();
   xQueueOverwrite(snapshotQueue,&state);
 }
 
@@ -1343,8 +1644,23 @@ void processCommands(){
         if(!valid(cmd.radio)){error="invalid_lora";break;}
         if(!canQueueLoRaSettings()){error="lora_queue_busy";break;}
         if(!nvsOK||!radioSettingsStore.save(prefs,cmd.radio)){error="lora_storage_failed";break;}
-        if(!updateLoRaSettings(cmd.radio,true,radioSettingsStore.generation))error="lora_queue_busy";
+        if(!updateLoRaSettings(effectiveV1(cmd.radio),true,radioSettingsStore.generation))error="lora_queue_busy";
         break;
+      }
+      case SET_LORA_STACK:{
+        if(!adaptive::validStack(cmd.stack)){error="invalid_lora_stack";break;}
+        if(cmd.stack.stack==adaptive::STACK_ADAPTIVE&&!state.adaptive.credentialStored){error="adaptive_credential_required";break;}
+        if(!nvsOK||!loraStackStore.save(prefs,cmd.stack)){error="lora_stack_storage_failed";break;}
+        publishAdaptiveStatus();break;
+      }
+      case SET_ADAPTIVE_CREDENTIAL:{
+        if(const char *failed=storeAdaptiveCredential(cmd.adaptiveDevice,cmd.adaptiveRecord))error=failed;
+        memset(cmd.adaptiveRecord,0,sizeof(cmd.adaptiveRecord));
+        publishAdaptiveStatus();break;
+      }
+      case ERASE_ADAPTIVE_CREDENTIAL:{
+        if(const char *failed=eraseAdaptiveCredential())error=failed;
+        publishAdaptiveStatus();break;
       }
       case SET_NETWORK:{
         static NetworkCAInput caInput;memset(&caInput,0,sizeof(caInput));
@@ -1487,7 +1803,9 @@ void acquisition(void *) {
   }
   if(!configOK)setError(configMissing?"Select the installed meter and save its settings before recording":"Stored configuration invalid. Save verified meter settings to resume",configMissing?"config_required":"config_corrupt");
   meterRegistry.load(prefs,nvsOK);
-  bool radioValid=nvsOK&&radioSettingsStore.load(prefs);bool radioStored=radioValid&&radioSettingsStore.bank>=0;updateLoRaSettings(radioSettingsStore.settings,radioStored,radioSettingsStore.generation);
+  bool radioValid=nvsOK&&radioSettingsStore.load(prefs);bool radioStored=radioValid&&radioSettingsStore.bank>=0;
+  loadAdaptiveBoot(); // decides the single SX1262 owner before the v1 service sees its settings
+  updateLoRaSettings(effectiveV1(radioSettingsStore.settings),radioStored,radioSettingsStore.generation);
   if(selectedMeterId){const auto *saved=meterRegistry.registry.find(selectedMeterId);Settings expected;if(!saved||!canActivateSaved(*saved,expected)||!sameMeterSettings(config,expected)){selectedMeterId=0;configOK=false;}}
 
   NetworkUpdate networkBoot;networkBoot.stored=nvsOK;
@@ -1539,6 +1857,7 @@ void acquisition(void *) {
       else reply.found=readCaptureFile(requestedDay,requested);
       if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}replyLoRaArchive(reply);
     }
+    serviceAdaptiveLoRa();
     state.acquisitionCycleMs=millis()-previousCycle;previousCycle=millis();
     esp_task_wdt_reset();pollDebugEntry();
     serviceDiagnostic();
@@ -1749,8 +2068,9 @@ void jsonReply(int code,const String &msg,const char *messageCode) {
 bool authorizePost() {
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
   size_t argumentBytes=0;for(int i=0;i<server.args();++i)argumentBytes+=server.argName(i).length()+server.arg(i).length();
-  bool radioConfig=server.uri()=="/api/lora/config";size_t limit=server.uri()=="/api/network"?6144:radioConfig?1024:512;
-  const int fieldsLimit=limit==6144||server.uri()=="/api/meter-source"?18:radioConfig?20:12;
+  bool radioConfig=server.uri()=="/api/lora/config";
+  size_t limit=server.uri()=="/api/network"?6144:server.uri()=="/api/lora/adaptive/credential"?ADAPTIVE_CREDENTIAL_BODY_LIMIT:radioConfig?1024:512;
+  const int fieldsLimit=limit>=6144||server.uri()=="/api/meter-source"?18:radioConfig?20:12;
   if(server.args()>fieldsLimit||argumentBytes>limit||server.arg("plain").length()>limit){jsonReply(413,"Request is too large","request_too_large");return false;}
   return true;
 }
@@ -1898,6 +2218,17 @@ String hexFrame(const uint8_t *bytes,size_t length) {
   return String(out);
 }
 void webSetup() {
+  {
+    AdaptiveLoRaHooks hooks;hooks.authorized=authorizePost;
+    hooks.stack=[](const adaptive::StackSettings &settings){Command c{};c.type=SET_LORA_STACK;c.stack=settings;enqueueCommand(c);};
+    hooks.credential=[](const adaptive::Credential &credential){
+      static Command c;c=Command{};c.type=SET_ADAPTIVE_CREDENTIAL; // static: keep it off loopTask's stack
+      memcpy(c.adaptiveDevice,credential.device,sizeof(c.adaptiveDevice));memcpy(c.adaptiveRecord,credential.record,sizeof(c.adaptiveRecord));
+      enqueueCommand(c);memset(c.adaptiveRecord,0,sizeof(c.adaptiveRecord));
+    };
+    hooks.erase=[](){Command c{};c.type=ERASE_ADAPTIVE_CREDENTIAL;enqueueCommand(c);};
+    setupAdaptiveLoRaWeb(server,hooks);
+  }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
   MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.read=readMeterLab;
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
@@ -1965,6 +2296,7 @@ void webSetup() {
     network["apSSID"]=unitIdentity.apSSID;network["apActive"]=apOK;network["address"]=preferredAddress();network["stationStatus"]=int(WiFi.status());
     network["phase"]=networkPending||networkAwaitingSave?"applying":activeNetwork.mode==NETWORK_AP?(apOK?"ap":"ap_unavailable"):station?"online":networkAttempt.stage==NetworkAttempt::FAILED?"failed":networkAttempt.stage==NetworkAttempt::PREPARING?"preparing":associated?"addressing":networkPolicy.fallback?"fallback":"connecting";
     addLoRaJSON(d["lora"].to<JsonObject>());
+    addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive);
     addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis());
     const esp_partition_t *fsPartition=esp_partition_find_first(
       ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
@@ -2084,8 +2416,8 @@ void webSetup() {
     d["commandQueue"]=uxQueueMessagesWaiting(commandQueue);d["diagnosticQueue"]=uxQueueMessagesWaiting(diagnosticInputQueue);
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}
     JsonArray tasks=d["tasks"].to<JsonArray>();
-    TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI"};const uint8_t pinned[]={0,1,0,1,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
-    for(unsigned i=0;i<5;++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i])*sizeof(StackType_t);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
+    TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle(),adaptive::adaptiveTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI","adaptive-lora / SPI"};const uint8_t pinned[]={0,1,0,1,0,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
+    for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i])*sizeof(StackType_t);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
     d["taskListScope"]="owned_and_idle";
     String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
   });
@@ -2552,6 +2884,7 @@ void setup() {
   state.led=defaultLed();state.power=NAN;xQueueOverwrite(snapshotQueue,&state);
   initProcessMonitor();webSetup();esp_task_wdt_config_t wdt{};wdt.timeout_ms=8000;wdt.idle_core_mask=3;wdt.trigger_panic=true;if(esp_task_wdt_status(nullptr)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wdt);else esp_task_wdt_reconfigure(&wdt);esp_task_wdt_add(nullptr);
   if(!initLoRaService())Serial.println("[LoRa] optional service allocation failed");
+  if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",12288,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
   Serial.printf("[Boot] reset reason=%u (brownout=%u)\n",unsigned(esp_reset_reason()),unsigned(ESP_RST_BROWNOUT));
@@ -2590,6 +2923,11 @@ void loop() {
     iot::update(s.captures,s.capturePending,s.captureDurable,stationReady(),
                 tlsClockReady,s.utc,s.lastEnergyUTC,fresh,s.energy,s.config.profile,
                 freshCurrent,s.currentA,flow);
+    // Adaptive-LoRa telemetry policy: HTTPS delivers when an authenticated
+    // heartbeat was accepted within the website's 180-second presence window.
+    const iot::Status uplink=iot::readStatus();
+    adaptive::setAdaptiveHttpsHealthy(uplink.enabled&&uplink.lastHeartbeatUTC&&s.utc>=uplink.lastHeartbeatUTC&&
+                                      s.utc-uplink.lastHeartbeatUTC<=180);
   }
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;

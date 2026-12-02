@@ -61,6 +61,7 @@ Use **Mute alarm** in **Device & records** to silence the sound. Alarm states re
 | Web feature | HTTP path | Device owner and result |
 | --- | --- | --- |
 | SX1262 node parameters and pairing controls | `/api/lora/config`, `/api/lora/control` | Verified core 1 settings generation, bounded core 0 radio queues |
+| Adaptive-LoRa v7 protocol, credential upload and erase | `/api/lora/stack`, `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Validated core 0 input, verified core 1 NVS writes, protocol applied after reset |
 | Live measurements, quality, saved connection and Wi-Fi state | `/api/status` | Copied acquisition snapshot plus core 0 network state |
 | Meter connection and confirmed scan result | `/api/config`, `/api/scan/start`, `/api/scan/cancel`, `/api/scan/apply` | Core 1 command execution, shared FC03 reader |
 | Trial settings, raw reads, float comparison and diagnostic recipes | `/api/diagnostic` GET/POST | Core 1 FortDiagnostics, same FortTransport as acquisition and INO |

@@ -150,9 +150,9 @@ inline bool allZero(const uint8_t *p, size_t n) {
 inline const char *validateCredential(const uint8_t *device, size_t deviceSize,
                                       const uint8_t *record, size_t recordSize,
                                       Credential &out) {
-    if (!device || deviceSize != CONFIG_BLOB_SIZE) return "config_length";
+    if (!device || deviceSize != CONFIG_BLOB_SIZE) return "credential_device_length";
     if (lora::get32(device) != 0x4344464Du || device[7] || lora::get16(device + 14) ||
-        fnv1a(device, 20) != lora::get32(device + 20)) return "config_corrupt";
+        fnv1a(device, 20) != lora::get32(device + 20)) return "credential_device_corrupt";
     if (lora::get16(device + 4) != 1) return "unsupported_schema";
     const uint8_t role = device[6];
     const uint16_t network = lora::get16(device + 8), node = lora::get16(device + 10),

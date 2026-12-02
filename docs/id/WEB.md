@@ -61,6 +61,7 @@ Gunakan **Senyapkan alarm** di **Perangkat & arsip** untuk membisukan suara. Sta
 | Fitur web | Jalur HTTP | Pemilik dan hasil |
 | --- | --- | --- |
 | Parameter node SX1262 dan kontrol pairing | `/api/lora/config`, `/api/lora/control` | Generasi setting core 1 terverifikasi, antrean radio core 0 terbatas |
+| Protokol Adaptive-LoRa v7, unggah dan hapus credential | `/api/lora/stack`, `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Input core 0 tervalidasi, penulisan NVS core 1 terverifikasi, protokol berlaku setelah reset |
 | Pengukuran, kualitas, koneksi tersimpan dan Wi-Fi | `/api/status` | Snapshot akuisisi dan status jaringan core 0 |
 | Koneksi meter dan scanner | `/api/config`, `/api/scan/start`, `/api/scan/cancel`, `/api/scan/apply` | Eksekusi core 1 melalui pembaca FC03 bersama |
 | Setting uji, raw read, float dan resep diagnostik | `/api/diagnostic` GET/POST | FortDiagnostics core 1, FortTransport sama dengan produksi dan INO |

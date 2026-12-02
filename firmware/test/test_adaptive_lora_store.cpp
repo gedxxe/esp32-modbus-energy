@@ -116,7 +116,7 @@ int main(){
     assert(std::string(parse(oversized,c))=="credential_too_large");
     // Field-level validation against the upstream rules.
     const std::vector<uint8_t> dev=bytes(CLIENT_DEVICE),rec=bytes(CLIENT_V7);
-    {std::vector<uint8_t> d=dev;d[20]^=1;assert(std::string(parse(csv(hex(d),CLIENT_V7),c))=="config_corrupt");}
+    {std::vector<uint8_t> d=dev;d[20]^=1;assert(std::string(parse(csv(hex(d),CLIENT_V7),c))=="credential_device_corrupt");}
     {std::vector<uint8_t> d=dev;d[6]=3;assert(std::string(parse(csv(resealDevice(d),CLIENT_V7),c))=="invalid_role");}
     {std::vector<uint8_t> d=dev;d[4]=2;assert(std::string(parse(csv(resealDevice(d),CLIENT_V7),c))=="unsupported_schema");}
     {std::vector<uint8_t> d=dev;lora::put16(d.data()+8,0);assert(std::string(parse(csv(resealDevice(d),CLIENT_V7),c))=="invalid_network_id");}

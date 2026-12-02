@@ -4,6 +4,7 @@
 
 ## 4.2.0-rc.2
 
+- Jalankan client Adaptive-LoRa v7 sebagai stack LoRa yang dapat dipilih. Task core 0 menjalankan link upstream yang tidak diubah hanya saat stack ini dipilih, core 1 mengirim checkpoint power atau rekaman gas per jam setelah cursor LoRa yang terverifikasi, dan dashboard menyimpan credential client, menolak file gateway, serta menerapkan protokol setelah reset. Radio tetap memakai profil upstream 915,0 MHz. [Client Adaptive-LoRa v7](docs/id/ADAPTIVE_LORA.md)
 - Tambahkan catatan stasiun yang teruji untuk client Adaptive-LoRa: pilihan stack LoRa dua bank yang kembali ke wire v1, gerbang ketat untuk CSV credential client dari upstream yang menolak credential gateway, dan cursor pengiriman LoRa yang terikat ke credential. Firmware belum memakainya. [Catatan di stasiun](docs/id/ADAPTIVE_LORA.md#catatan-di-stasiun)
 - Kompilasi sumber Adaptive-LoRa wire v7 dari revisi yang dipatok untuk Heltec dan periksa integritas setiap berkasnya di CI. Dashboard tetap menggunakan Energy Station wire v1. [Dependensi build Adaptive-LoRa](docs/id/ADAPTIVE_LORA.md)
 - Tetapkan [payload aplikasi LoRa v1](docs/id/LORA_APP_PAYLOAD.md) dalam batas 32 byte pada link adaptive. Pengujian di komputer memverifikasi JSON HTTPS yang identik untuk checkpoint listrik dan gas per jam, serta JSON telemetri dengan nilai arus binary32.

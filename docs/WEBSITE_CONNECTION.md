@@ -122,9 +122,9 @@ The onboard LoRa link is optional and disabled by default. It does not replace t
 
 Keep a plain table that maps each LoRa node ID to its website `device_id`. A gateway that forwards readings to the website needs exactly this mapping, and the radio IDs alone never prove which website source a frame belongs to. A practical rule is to number nodes in the same order as the `nn` suffix in `device_id`, for example node `3` for `uniland-a-gas-03`.
 
-The Adaptive-LoRa scheduled protocol is being integrated as an alternative stack. Until a firmware release lists it in the [changelog](../CHANGELOG.md), wire v1 is the only LoRa protocol in this firmware. When it arrives, client IDs follow the Adaptive-LoRa registry, so with gateway `1` the usable client IDs are `2` to `129`, and the same node-to-`device_id` table applies.
+From 4.2.0-rc.2 a station can use the Adaptive-LoRa v7 scheduled protocol instead of wire v1. Select it in the **Adaptive-LoRa v7** panel after storing the station's client credential, then reset the station. Client IDs follow the Adaptive-LoRa registry, so with gateway `1` the usable client IDs are `2` to `129`, and the same node-to-`device_id` table applies. [Adaptive-LoRa v7 client](ADAPTIVE_LORA.md)
 
-The [LoRa application payload v1 specification](LORA_APP_PAYLOAD.md) defines the format for this integration, which the firmware does not yet transmit.
+Each Adaptive-LoRa slot carries one record in the [LoRa application payload v1](LORA_APP_PAYLOAD.md) format. The gateway turns it into the same website JSON the station would send over HTTPS.
 
 ## Keep the key private
 

@@ -693,9 +693,20 @@ void scanStep() {
 }
 
 // Check every I2C transaction, OSF, BCD range and calendar round trip.
+// Arduino-ESP32 3.x i2c-ng keeps returning ESP_ERR_INVALID_STATE after a
+// timeout or NACK until the bus is reinitialised, and a missing DS3231 made
+// every acquisition cycle wait for timeouts and flood Serial. After three
+// consecutive failures the bus is restarted and the RTC is probed every 5 s.
+constexpr uint8_t RTC_FAILURES_BEFORE_BACKOFF=3;
+constexpr uint32_t RTC_PROBE_BACKOFF_MS=5000;
+uint8_t rtcFailures=0;
+uint32_t rtcProbeAt=0,rtcBusRestarts=0;
 bool rtcRead(uint32_t &utc,const char **issue,bool *present) {
   if(present)*present=false;
   if(issue)*issue="not_checked";
+  if(rtcFailures>=RTC_FAILURES_BEFORE_BACKOFF&&int32_t(millis()-rtcProbeAt)<0){
+    if(issue)*issue="i2c_read_failed";return false;
+  }
   if(xSemaphoreTake(i2cMutex,pdMS_TO_TICKS(80))!=pdTRUE){
     if(issue)*issue="i2c_mutex_busy";return false;
   }
@@ -707,6 +718,12 @@ bool rtcRead(uint32_t &utc,const char **issue,bool *present) {
       for(auto &v:b)v=Wire.read();ok=true;
     }
   }
+  if(!ok&&rtcFailures<255)++rtcFailures;
+  if(!ok&&rtcFailures>=RTC_FAILURES_BEFORE_BACKOFF){
+    Wire.end();Wire.begin(PIN_SDA,PIN_SCL,100000);Wire.setTimeOut(40);++rtcBusRestarts;
+    rtcProbeAt=millis()+RTC_PROBE_BACKOFF_MS;
+  }
+  if(ok)rtcFailures=0;
   xSemaphoreGive(i2cMutex);
   if(!ok){if(issue)*issue="i2c_read_failed";return false;}
   if(present)*present=true;
@@ -1087,7 +1104,7 @@ bool advanceCaptureDay(uint32_t number){
   if(readCaptureFile(number,saved))captureLog.restore(saved);else captureLog.newDay(number);
   saveCaptures();blockedCaptureDay=0;return true;
 }
-void addCaptureJSON(JsonDocument &d,const CaptureDay &day,bool durable,bool archived,bool backlog){
+void addCaptureJSON(JsonObject d,const CaptureDay &day,bool durable,bool archived,bool backlog){
   d["day"]=day.number;d["date"]=day.number?dateForDay(day.number):"";d["windowSeconds"]=CAPTURE_WINDOW;
   d["revision"]=day.revision;d["durable"]=durable;d["archived"]=archived;d["backlog"]=backlog;
   JsonArray rows=d["rows"].to<JsonArray>();
@@ -2094,8 +2111,45 @@ void acquisition(void *) {
   }
 }
 
+// Responses are streamed: Content-Length comes from measureJson() and the body
+// leaves in 512-byte pieces, so no full-size String copy of a large document
+// ever exists. Owner crash log 2026-12-02: operator new failed in
+// WebServer::sendHeader while /api/status held both the document and its
+// String, which aborted the firmware when the dashboard opened.
+class JsonResponseWriter final : public Print {
+ public:
+  size_t write(uint8_t c) override {buffer_[used_++]=c;if(used_==sizeof(buffer_))flush();return 1;}
+  size_t write(const uint8_t *bytes,size_t size) override {
+    const size_t total=size;
+    while(size){
+      const size_t room=sizeof(buffer_)-used_,take=size<room?size:room;
+      memcpy(buffer_+used_,bytes,take);used_+=take;bytes+=take;size-=take;
+      if(used_==sizeof(buffer_))flush();
+    }
+    return total;
+  }
+  void flush() override {if(used_)server.sendContent(reinterpret_cast<const char*>(buffer_),used_);used_=0;}
+ private:
+  uint8_t buffer_[512];
+  size_t used_=0;
+};
+void sendJson(int code,const JsonDocument &d,bool noStore=true){
+  if(noStore)server.sendHeader("Cache-Control","no-store");
+  server.setContentLength(measureJson(d));
+  server.send(code,"application/json","");
+  JsonResponseWriter writer;serializeJson(d,writer);writer.flush();
+}
+// Large GET documents need contiguous heap for ArduinoJson pools and lwIP
+// buffers. Refuse early with a tiny reply instead of aborting on allocation.
+constexpr uint32_t WEB_JSON_MIN_BLOCK=12288;
+bool webMemoryReady(){
+  if(ESP.getMaxAllocHeap()>=WEB_JSON_MIN_BLOCK)return true;
+  server.sendHeader("Retry-After","2");
+  server.send(503,"application/json","{\"code\":\"low_memory\",\"message\":\"low_memory\"}");
+  return false;
+}
 void jsonReply(int code,const String &msg,const char *messageCode) {
-  JsonDocument d;d["message"]=msg;d["code"]=messageCode;String out;serializeJson(d,out);server.send(code,"application/json",out);
+  JsonDocument d;d["message"]=msg;d["code"]=messageCode;sendJson(code,d,false);
 }
 bool authorizePost() {
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
@@ -2223,7 +2277,7 @@ void enqueueCommand(const Command &input) {
   Command c=input;c.id=acceptedCommand+1;if(!c.id)c.id=1;c.queuedAt=millis();c.modeRevision=s.modeRevision;
   if(xQueueSend(commandQueue,&c,0)==pdTRUE){
     acceptedCommand=c.id;JsonDocument d;d["accepted"]=true;d["code"]="accepted";d["commandId"]=c.id;
-    String out;serializeJson(d,out);server.send(202,"application/json",out);
+    sendJson(202,d,false);
   }else jsonReply(503,"Command queue is busy. Try again.","queue_busy");
 }
 // Flash-mapped gzip bytes go straight to lwIP in 1 KiB pieces. A stalled client
@@ -2287,6 +2341,7 @@ void webSetup() {
   server.on("/assets/app.css",HTTP_GET,[]{serveAsset(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN,"text/css; charset=utf-8");});
   server.on("/assets/third-party.txt",HTTP_GET,[]{serveAsset(WEB_NOTICES_GZIP,WEB_NOTICES_GZIP_LEN,"text/plain; charset=utf-8");});
   server.on("/api/status",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=s.commandError;control["pending"]=uxQueueMessagesWaiting(commandQueue);
     JsonArray outcomes=control["results"].to<JsonArray>();for(const auto &result:s.commandResults)if(result.id){JsonObject row=outcomes.add<JsonObject>();row["id"]=result.id;row["error"]=result.error;}
@@ -2436,13 +2491,14 @@ void webSetup() {
     rtcInfo["retainedDate"]=s.rtcRetainedDay?dateForDay(s.rtcRetainedDay):"";
     rtcInfo["recordRollbackBlocked"]=s.rtcReadable&&!protectsRecordedDay(s.rtcRawUTC,LOCAL_OFFSET,s.rtcRetainedDay);
     d["dayDate"]=s.day.number?dateForDay(s.day.number):"";
-    JsonDocument captures;addCaptureJSON(captures,s.captures,s.captureDurable,s.captureArchiveOK,s.captureBacklog);d["checkpoints"]=captures.as<JsonObject>();
+    addCaptureJSON(d["checkpoints"].to<JsonObject>(),s.captures,s.captureDurable,s.captureArchiveOK,s.captureBacklog);
     JsonArray rows=d["slots"].to<JsonArray>();
     for(int i=0;i<SLOT_COUNT;++i){const Slot &x=s.day.slots[i];JsonObject r=rows.add<JsonObject>();r["start"]=START_MIN[i];r["quality"]=qualityName(x.quality);r["quality_code"]=qualityCode(x.quality);r["kwh"]=nullptr;if(x.quality==COMPLETE&&x.end>=x.start)r["kwh"]=x.end-x.start;else if(x.quality==ACTIVE&&x.hasStart&&x.last>=x.start)r["kwh"]=x.last-x.start;}
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
@@ -2452,9 +2508,10 @@ void webSetup() {
     TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle(),adaptive::adaptiveTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI","adaptive-lora / SPI"};const uint8_t pinned[]={0,1,0,1,0,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
     for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i])*sizeof(StackType_t);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
     d["taskListScope"]="owned_and_idle";
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/uart",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
     JsonDocument d;d["boot"]=s.flow.boot;d["sequence"]=s.flow.sequence;d["nowUs"]=micros();d["diagnosticActive"]=s.diagnosticActive;
@@ -2466,7 +2523,7 @@ void webSetup() {
       JsonObject row=rows.add<JsonObject>();row["stopBits"]=e.stopBits;row["profile"]=observedProfileKey(e.profile);row["dirPin"]=e.dirPin;row["rxPin"]=e.rxPin;row["txPin"]=e.txPin;row["seq"]=e.seq;row["atUs"]=e.atUs;row["kind"]=e.kind;row["baud"]=e.baud;row["parity"]=String(e.parity);row["slave"]=e.slave;row["address"]=e.address;row["words"]=e.words;row["diagnostic"]=e.diagnostic;row["overflow"]=e.overflow;row["result"]=traceResultName(e.result);row["bytes"]=hexFrame(e.bytes,e.size);
     }
     d["more"]=more;
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
     static DiagnosticView view; // UI core only; avoid an 8 KiB stack frame.
@@ -2482,7 +2539,7 @@ void webSetup() {
     settings["probe"]=o.probeAddress;settings["words"]=o.probeWords;settings["status"]=view.active?view.status:production.modbusStatus;
     const auto &e=view.evidence;JsonObject counts=d["evidence"].to<JsonObject>();
     counts["requests"]=e.requests;counts["rxBytes"]=e.rxBytes;counts["passiveBytes"]=e.passiveBytes;counts["preTxBytes"]=e.staleBytes;counts["busBusy"]=e.busBusy;counts["data"]=e.data;counts["exceptions"]=e.exceptions;counts["echoes"]=e.echoes;counts["echoPrefixes"]=e.echoPrefixes;counts["crcBad"]=e.crcBad;counts["shortFrames"]=e.shortFrames;counts["wrongFrames"]=e.wrongFrames;counts["overflows"]=e.overflows;counts["timeouts"]=e.timeouts;counts["localErrors"]=e.txErrors;counts["energyOK"]=e.energyOK;counts["energyBad"]=e.energyBad;counts["aborted"]=e.aborted;
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/storage/retry",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -2530,6 +2587,7 @@ void webSetup() {
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
   server.on("/api/trace",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     d["version"]=FIRMWARE_VERSION;d["generation"]=s.trace.generation;d["active"]=s.trace.active;
     d["count"]=s.trace.count;d["capacity"]=TRACE_CAPACITY;d["txPin"]=PIN_TX;d["rxPin"]=PIN_RX;
@@ -2542,7 +2600,7 @@ void webSetup() {
       row["tx"]=hexFrame(frame.tx,sizeof(frame.tx));row["rx"]=hexFrame(frame.rx,frame.size);
       row["rxBytes"]=frame.size;
     }
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/trace/start",HTTP_POST,[]{
     if(!authorizePost())return;Snapshot &s=webRequestSnapshot;readSnapshot(s);
@@ -2568,7 +2626,7 @@ void webSetup() {
   server.on("/api/network/scan",HTTP_GET,[]{
     JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=wifiScan.error;d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
     JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=e.ssid;row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/network/scan",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -2722,6 +2780,7 @@ void webSetup() {
   });
   server.on("/api/mute",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=TOGGLE_MUTE;enqueueCommand(c);});
   server.on("/api/history",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;JsonArray a=d.to<JsonArray>();
     bool captures=server.arg("kind")=="checkpoints";
     bool locked=fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE;
@@ -2730,9 +2789,10 @@ void webSetup() {
       if(exists){JsonObject row=a.add<JsonObject>();row["day"]=n;row["date"]=dateForDay(n);}
     }
     if(locked)xSemaphoreGive(fsMutex);
-    String out;serializeJson(d,out);server.sendHeader("Cache-Control","no-store");server.send(200,"application/json",out);
+    sendJson(200,d);
   });
   server.on("/api/checkpoints",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.captures.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid checkpoint date","invalid_archive_date");return;}
     if(!day||day>s.captures.number||s.captures.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Checkpoint record is not available","archive_missing");return;}
@@ -2742,7 +2802,7 @@ void webSetup() {
     else if(!readCaptureFile(day,record)){jsonReply(404,"Checkpoint record is not available","archive_missing");return;}
     server.sendHeader("Cache-Control","no-store");
     if(server.arg("format")=="csv"){server.sendHeader("Content-Disposition","attachment; filename=meter-checkpoints-"+dateForDay(day)+".csv");server.send(200,"text/csv; charset=utf-8",csvCaptures(record));return;}
-    JsonDocument d;addCaptureJSON(d,record,durable,archived,s.captureBacklog);String out;serializeJson(d,out);server.send(200,"application/json",out);
+    JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
@@ -2906,6 +2966,23 @@ void setup() {
     ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
   fsOK=LittleFS.begin(false);
   storageBootAction=fsOK?"mounted":fsPartition?"mount_failed":"partition_missing";
+  // A full chip erase before flashing leaves the partition all 0xFF. That is not
+  // a damaged filesystem: no byte can be lost, so initialise it automatically.
+  // Any partition holding other bytes still needs the confirmed recovery path.
+  if(!fsOK&&fsPartition){
+    uint8_t chunk[1024]; // loopTask stack during setup only; no permanent RAM
+    size_t offset=0;bool erased=true;
+    for(;erased&&offset<fsPartition->size;offset+=sizeof(chunk)){
+      if(esp_partition_read(fsPartition,offset,chunk,sizeof(chunk))!=ESP_OK){erased=false;break;}
+      for(uint8_t b:chunk)if(b!=0xFF){erased=false;break;}
+    }
+    if(erased){
+      LittleFS.end();
+      fsOK=LittleFS.format()&&LittleFS.begin(false);
+      storageBootAction=fsOK?"initialized_blank_partition":"format_failed";
+      Serial.printf("[Storage] Partition was fully erased; initialised LittleFS=%s\n",fsOK?"OK":"FAILED");
+    }else Serial.printf("[Storage] Partition holds data near offset 0x%lx; not formatting\n",(unsigned long)offset);
+  }
   Serial.printf("[Storage] LittleFS mount=%s partition=%s bytes=%lu OLED=%s\n",
     fsOK?"OK":"FAILED",fsPartition?"present":"MISSING",
     (unsigned long)(fsPartition?fsPartition->size:0),oledOK?"present":"absent");

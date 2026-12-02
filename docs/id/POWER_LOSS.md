@@ -73,6 +73,8 @@ Jika LittleFS gagal dimuat, stasiun mengarahkan beranda ke `/storage-recovery` y
 
 Jika percobaan gagal, periksa tabel partisi dan cadangkan arsip yang masih bisa dipulihkan sebelum memilih **Format** dan mengetik `FORMAT`. Tunggu konfirmasi hasil sebelum restart. Format menghapus riwayat listrik dan gas serta posisi pengiriman di LittleFS. Pengaturan, kredensial, dan checkpoint listrik terverifikasi yang disimpan di NVS tetap ada. Firmware memblokir pemeliharaan di sekitar jadwal perekaman meter aktif. Jika partisi hilang, periksa layout flash.
 
+Partisi yang seluruhnya terbaca `0xFF`, yaitu kondisi setelah penghapusan seluruh chip sebelum flashing, tidak memiliki filesystem maupun data. Mulai 4.2.0-rc.3 firmware memeriksa seluruh partisi saat boot dan menginisialisasinya otomatis dalam kondisi itu. Log boot menampilkan `initialized_blank_partition`. Kegagalan mount lainnya tetap memakai prosedur terkonfirmasi di atas.
+
 ## Inisialisasi fisik
 
 Untuk partisi kosong yang gagal dimuat, lakukan reset dengan USER terlepas. Tekan USER saat animasi mulai dan tahan sampai konfirmasi lima detik selesai. Lepaskan lebih awal untuk membatalkan. Format menghapus arsip LittleFS. Pengaturan NVS tersimpan terpisah.

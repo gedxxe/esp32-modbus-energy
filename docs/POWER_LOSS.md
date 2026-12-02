@@ -70,6 +70,8 @@ When LittleFS fails to mount, the station redirects its home page to `/storage-r
 
 If the probe fails, check the partition table and back up any recoverable archives before choosing **Format** and typing `FORMAT`. Wait for the confirmed format result before restarting. Formatting removes LittleFS power and gas history and delivery cursors. It preserves settings, credentials and verified power checkpoints stored in NVS. The firmware blocks maintenance near the active meter’s scheduled capture window. A missing partition requires checking the flashed layout.
 
+A partition that reads entirely as `0xFF`, which is what a full chip erase before flashing leaves, holds no filesystem and no data. From 4.2.0-rc.3 the firmware checks the whole partition at boot and initialises it automatically in that case. The boot log reports `initialized_blank_partition`. Any other failed mount keeps the confirmed procedure above.
+
 ## Physical initialization
 
 For a confirmed empty partition after a mount failure, reset with USER released. Press USER during the startup animation and keep holding through the five-second confirmation. Release before the timeout to cancel. Formatting erases LittleFS archives. NVS settings are stored separately.

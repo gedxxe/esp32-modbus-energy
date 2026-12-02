@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.2.0-rc.2](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.3](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
 The Heltec WiFi LoRa 32 V3.4 reads one RS485 meter over Modbus RTU. In power mode it records ten cumulative kWh readings a day. In gas mode it shows flow, pressure and temperature, raises configured alarms and records the totalizer each hour. Both modes record locally when the router or browser is offline.
 

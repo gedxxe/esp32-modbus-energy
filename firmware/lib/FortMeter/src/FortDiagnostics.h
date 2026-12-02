@@ -386,7 +386,7 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 4.2.0-rc.2 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.2.0-rc.3 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");

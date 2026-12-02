@@ -2,6 +2,12 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.3
+
+- Perbaiki restart saat dashboard dibuka. Log crash di lapangan menunjukkan `operator new` gagal di `WebServer::sendHeader` ketika `/api/status` memegang seluruh dokumen JSON beserta salinan `String` penuh. Respons JSON besar kini dialirkan per 512 byte dengan panjang yang dihitung lebih dulu, checkpoint status dibangun langsung di tempat, route besar yang dipolling menjawab `503 low_memory` jika heap bersambung tidak cukup, dan server menolak request alih-alih mem-parse-nya saat heap tidak cukup untuk argumennya.
+- Hentikan banjir error I2C DS3231. Setelah tiga kali gagal membaca, bus RTC diinisialisasi ulang dan diperiksa setiap lima detik, karena driver I2C sebaliknya tetap berada di `ESP_ERR_INVALID_STATE` dan setiap siklus akuisisi menunggu timeout.
+- Inisialisasi partisi LittleFS yang terhapus total saat boot. Penghapusan seluruh chip sebelum flashing membuat partisi bernilai `0xFF` semua, sehingga tidak lagi tampil sebagai filesystem rusak. Partisi yang berisi byte lain tetap memerlukan pemulihan terkonfirmasi lewat dashboard atau tombol fisik. [Pemulihan storage](docs/id/POWER_LOSS.md#pemulihan-penyimpanan-dari-dashboard)
+
 ## 4.2.0-rc.2
 
 - Perbaiki bunyi terus-menerus dari modul buzzer yang dipicu level LOW. GPIO5 dibuat HIGH di awal `setup()` dan output PWM dibalik, sehingga modul diam di luar melodi awal dan alarm. [Wiring](docs/id/WIRING.md)

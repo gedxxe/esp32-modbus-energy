@@ -2,6 +2,7 @@
 // Compile the production station adapter with SDK boundary doubles, not a second adapter.
 #include "enterprise_wifi.h"
 #include "network_attempt.h"
+#include "wifi_scan_radio.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_eap_client.h>
@@ -21,6 +22,8 @@ static bool finalConfigWritten=false;
 static uint32_t peerAttempt=0;
 static PeerCertificate peerExpected;
 static int security=0,method=0;
+static uint16_t scanRemaining=0;
+static unsigned scanReads=0;
 static int api(const char *step){calls.emplace_back(step);return failAt==step?1234:ESP_OK;}
 bool TestSTA::begin(bool tryConnect){
   calls.emplace_back("station_begin");
@@ -50,6 +53,21 @@ int esp_wifi_set_config(int,const wifi_config_t *value){config=*value;finalConfi
 int esp_wifi_sta_enterprise_enable(){return api("enterprise_enable");}
 int esp_wifi_sta_enterprise_disable(){return api("enterprise_disable");}
 int esp_wifi_connect(){++espConnectCalls;return dhcpPrepared?api("connect"):4321;}
+int esp_wifi_scan_start(const wifi_scan_config_t *scan,bool block){
+  assert(!block&&scan->home_chan_dwell_time==50&&scan->scan_type==WIFI_SCAN_TYPE_ACTIVE);
+  assert(scan->scan_time.active.min==100&&scan->scan_time.active.max==200);
+  return api("scan_start");
+}
+int esp_wifi_scan_stop(){return api("scan_stop");}
+int esp_wifi_scan_get_ap_num(uint16_t *count){*count=scanRemaining;return api("scan_count");}
+int esp_wifi_scan_get_ap_record(wifi_ap_record_t *record){
+  assert(scanRemaining);
+  ++scanReads;
+  const int code=api("scan_record");
+  if(code==ESP_OK){--scanRemaining;record->rssi=-45;}
+  return code;
+}
+int esp_wifi_clear_ap_list(){scanRemaining=0;return api("scan_clear");}
 int esp_eap_client_set_eap_methods(int value){method=value;return api("set_eap_methods");}
 int esp_eap_client_set_disable_time_check(bool value){timeDisabled=value;return api("set_disable_time_check");}
 int esp_eap_client_set_identity(const uint8_t *p,int size){identity.assign(reinterpret_cast<const char*>(p),size);return api("set_identity");}
@@ -75,6 +93,30 @@ bool installEnterprisePeerVerifier(uint32_t attempt,const PeerCertificate &expec
 void resetEnterprisePeerVerifier(){peerAttempt=0;peerExpected={};}
 }
 int main(){
+  {
+    calls.clear();
+    assert(startWiFiScanRadio()==ESP_OK&&calls==std::vector<std::string>{"scan_start"});
+    unsigned accepted=0;
+    const auto collect=[&](const wifi_ap_record_t &record){assert(record.rssi==-45);++accepted;};
+    const auto allow=[](){return true;};
+    scanRemaining=300;
+    assert(readWiFiScanRecords(collect,allow)==ESP_OK);
+    assert(accepted==300&&scanReads==300&&!scanRemaining&&calls.back()=="scan_clear");
+    scanRemaining=9;
+    assert(readWiFiScanRecords(collect,[&](){return accepted<302;})==ESP_ERR_TIMEOUT);
+    assert(accepted==302&&scanReads==302&&!scanRemaining&&calls.back()=="scan_clear");
+    for(const char *step:{"scan_count","scan_record"}){
+      failAt=step;scanRemaining=5;
+      assert(readWiFiScanRecords(collect,allow)==1234&&!scanRemaining&&calls.back()=="scan_clear");
+      assert(accepted==302);
+    }
+    failAt.clear();
+    calls.clear();scanRemaining=3;
+    clearWiFiScanRadio();
+    assert(!scanRemaining&&(calls==std::vector<std::string>{"scan_stop","scan_clear"}));
+    calls.clear();
+    std::cout<<"PASS: asynchronous Wi-Fi scan reads one IDF record at a time and releases results on success, error, deadline and cancellation\n";
+  }
   NetworkSettings s{};s.mode=NETWORK_DUAL;s.auth=NETWORK_PEAP;
   strcpy(s.ssid,"Arbitrary company SSID");strcpy(s.username,"device-user");strcpy(s.eapPassword,"test-secret");
   assert(validNetwork(s));

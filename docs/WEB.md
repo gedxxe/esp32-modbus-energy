@@ -28,7 +28,13 @@ In **Device & records → Wi-Fi connection**, choose a mode and select a 2.4 GHz
 | Client with AP recovery | On the AP during connection, then at the DHCP address after a 15-second AP grace period. |
 | Access point + client | On either interface. The AP follows the router's channel. |
 
-A successful settings save is followed by an eight-second delay before applying the new mode. A failed save keeps the previous connection. An unsuccessful or lost client link restores the AP and retries every 30 seconds. The interface serves local HTTP with the existing per-boot mutation token. Use a LAN where clients are allowed to reach one another.
+A successful settings save is followed by an eight-second delay before applying the new mode. A failed save keeps the previous connection. A failed or lost client link brings back the recovery AP. Automatic retry intervals start at roughly 30 seconds for Personal or Open and 60 seconds for PEAP, increase with repeated failures and are capped at five minutes. A rejected PEAP login or changed server certificate may require operator action. The interface serves local HTTP with a per-boot mutation token. Use a trusted LAN where clients are allowed to reach one another.
+
+The AP starts on channel 6 and supports four associated devices. Each unit has a distinct SSID by default and uses the shared setup password. Control physical access to the station during provisioning. If a fifth device cannot join, disconnect one of the four and try again. A dashboard that is already connected may temporarily show stale readings when the station returns HTTP 503 for low memory. It polls again automatically.
+
+In combined mode, the AP and client use one radio. Router association can move the AP to the router's channel. Phones that miss the channel change may need to rejoin the station's SSID and reopen the dashboard at the AP address on the OLED. If the router's subnet overlaps the configured AP subnet, check the OLED for the updated AP address. In client or combined mode, opening **Device & records** without a recent scan result or selecting **Scan again** can briefly interrupt traffic while the radio visits other channels. Stay on **Overview** for routine monitoring.
+
+The AP provides local access. If the phone warns that the network has no internet, choose to stay connected (on iPhone or iPad, choose **Without Internet** when offered), then enter the displayed AP address directly in your browser. The device does not intercept operating-system connectivity probes.
 
 ![Wi-Fi modes and recovery](assets/network-modes.svg)
 

@@ -68,6 +68,7 @@
 #include "bounded_web_server.h"
 #include "network_settings.h"
 #include "network_attempt.h"
+#include "wifi_scan_radio.h"
 #include "enterprise_wifi.h"
 #include "screen_saver.h"
 #include "buzzer.h"
@@ -299,24 +300,10 @@ struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_
 WiFiScanView wifiScan;
 struct WiFiScanDone {uint32_t status=0,atMs=0;};
 QueueHandle_t wifiScanDoneQueue;
-// Keep Arduino's result ownership and callback, but initialize the entire IDF
-// config and use our deadline instead of its dwell*20 scanComplete timeout.
-class ManagedWiFiScan:public WiFiClass {
- public:
-  static esp_err_t start(){
-    WiFi.scanDelete();wifi_scan_config_t config{};
-    config.home_chan_dwell_time=50;config.scan_type=WIFI_SCAN_TYPE_ACTIVE;config.scan_time.active.min=100;config.scan_time.active.max=200;
-    esp_err_t code=esp_wifi_scan_start(&config,false);
-    if(code==ESP_OK){_scanStarted=0;WiFiGenericClass::clearStatusBits(WIFI_SCAN_DONE_BIT);WiFiGenericClass::setStatusBits(WIFI_SCANNING_BIT);}
-    return code;
-  }
-  static void clear(){esp_wifi_scan_stop();WiFi.scanDelete();_scanStarted=0;WiFiGenericClass::clearStatusBits(WIFI_SCANNING_BIT|WIFI_SCAN_DONE_BIT);}
-  static uint16_t count(){return _scanCount;}
-};
 bool wifiScanRunning(){return wifiScan.running;}
 bool supportedWiFiAuth(uint8_t auth){return auth==WIFI_AUTH_WPA2_ENTERPRISE||auth==WIFI_AUTH_WPA_PSK||auth==WIFI_AUTH_OPEN||auth==WIFI_AUTH_WPA2_PSK||auth==WIFI_AUTH_WPA_WPA2_PSK||auth==WIFI_AUTH_WPA3_PSK||auth==WIFI_AUTH_WPA2_WPA3_PSK;}
 void finishWiFiScan(bool ok,const char *error=""){
-  wifiScan.finish(millis(),ok,error);ManagedWiFiScan::clear();
+  wifiScan.finish(millis(),ok,error);
   if(activeNetwork.mode==NETWORK_AP)WiFi.enableSTA(false);
   Serial.printf("[WiFi scan] generation=%lu attempts=%u result=%s code=%ld networks=%u\n",(unsigned long)wifiScan.generation,wifiScan.attempts,ok?"ready":error,(long)wifiScan.driverCode,wifiScan.count);
 }
@@ -327,33 +314,42 @@ bool startWiFiScan(){
   bool connected=stationReady();
   if(!WiFi.enableSTA(true)){finishWiFiScan(false,"radio_enable");return true;}
   if(!connected){networkAttempt.idle();WiFi.disconnectAsync(false,false);resumeStationAfterScan=activeNetwork.mode!=NETWORK_AP;}
-  ManagedWiFiScan::clear();WiFiScanDone stale;while(xQueueReceive(wifiScanDoneQueue,&stale,0)==pdTRUE){}
+  clearWiFiScanRadio();xQueueReset(wifiScanDoneQueue);
   return true;
 }
 void tickWiFiScan(){
   if(!wifiScan.running)return;uint32_t now=millis();WiFiScanDone completion;
   bool completed=wifiScan.radio&&xQueueReceive(wifiScanDoneQueue,&completion,0)==pdTRUE;
   // Judge completion by callback time, even when HTTP briefly delayed this loop.
-  if(completed&&(uint32_t(completion.atMs-wifiScan.changed)>=WiFiScanPolicy::RADIO_MS||uint32_t(completion.atMs-wifiScan.started)>=WiFiScanPolicy::TOTAL_MS)){finishWiFiScan(false,"radio_timeout");return;}
-  if(!completed&&wifiScan.expired(now)){finishWiFiScan(false,"radio_timeout");return;}
+  if((completed&&(uint32_t(completion.atMs-wifiScan.changed)>=WiFiScanPolicy::RADIO_MS||uint32_t(completion.atMs-wifiScan.started)>=WiFiScanPolicy::TOTAL_MS))||
+     (!completed&&wifiScan.expired(now))){
+    clearWiFiScanRadio();finishWiFiScan(false,"radio_timeout");return;
+  }
   if(wifiScan.due(now)){
-    while(xQueueReceive(wifiScanDoneQueue,&completion,0)==pdTRUE){}
-    wifiScan.driverCode=ManagedWiFiScan::start();wifiScan.attempt(now,wifiScan.driverCode==ESP_OK);
+    xQueueReset(wifiScanDoneQueue);
+    wifiScan.driverCode=startWiFiScanRadio();wifiScan.attempt(now,wifiScan.driverCode==ESP_OK);
     if(!wifiScan.running)finishWiFiScan(false,"radio_start");
     return;
   }
   if(!completed)return;
-  if(completion.status){wifiScan.driverCode=int32_t(completion.status);ManagedWiFiScan::clear();wifiScan.retry(now,"radio_failed");if(!wifiScan.running)finishWiFiScan(false,"radio_failed");return;}
-  wifiScan.count=0;
-  for(unsigned i=0;i<ManagedWiFiScan::count();++i){
-    const auto *record=static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(i));if(!record)continue;
-    size_t length=strnlen(reinterpret_cast<const char*>(record->ssid),33);if(!length||length>32)continue;
-    WiFiEntry entry;memcpy(entry.ssid,record->ssid,length);entry.rssi=record->rssi;entry.auth=record->authmode;entry.channel=record->primary;
-    bool duplicate=false;for(uint8_t j=0;j<wifiScan.count;++j)if(!strcmp(entry.ssid,wifiScan.rows[j].ssid)&&entry.auth==wifiScan.rows[j].auth){if(entry.rssi>wifiScan.rows[j].rssi)wifiScan.rows[j]=entry;duplicate=true;break;}
-    if(!duplicate){if(wifiScan.count<16)wifiScan.rows[wifiScan.count++]=entry;
-      else if(entry.rssi>wifiScan.rows[wifiScan.count-1].rssi)wifiScan.rows[wifiScan.count-1]=entry;}
-    for(unsigned a=0;a<wifiScan.count;++a)for(unsigned b=a+1;b<wifiScan.count;++b)if(wifiScan.rows[b].rssi>wifiScan.rows[a].rssi){WiFiEntry swap=wifiScan.rows[a];wifiScan.rows[a]=wifiScan.rows[b];wifiScan.rows[b]=swap;}
-  }
+  if(completion.status){wifiScan.driverCode=int32_t(completion.status);clearWiFiScanRadio();wifiScan.retry(now,"radio_failed");if(!wifiScan.running)finishWiFiScan(false,"radio_failed");return;}
+  WiFiEntry rows[16]{};
+  uint8_t count=0;
+  unsigned inspected=0;
+  wifiScan.driverCode=readWiFiScanRecords([&](const wifi_ap_record_t &record){
+    size_t length=strnlen(reinterpret_cast<const char*>(record.ssid),sizeof(record.ssid));
+    if(!length||length>32)return;
+    WiFiEntry entry;memcpy(entry.ssid,record.ssid,length);entry.rssi=record.rssi;entry.auth=record.authmode;entry.channel=record.primary;
+    bool duplicate=false;for(uint8_t j=0;j<count;++j)if(!strcmp(entry.ssid,rows[j].ssid)&&entry.auth==rows[j].auth){if(entry.rssi>rows[j].rssi)rows[j]=entry;duplicate=true;break;}
+    if(!duplicate){if(count<16)rows[count++]=entry;
+      else if(entry.rssi>rows[count-1].rssi)rows[count-1]=entry;}
+    for(unsigned a=0;a<count;++a)for(unsigned b=a+1;b<count;++b)if(rows[b].rssi>rows[a].rssi){WiFiEntry swap=rows[a];rows[a]=rows[b];rows[b]=swap;}
+  },[&](){
+    if((++inspected&15u)==0)serviceHTTP();
+    return uint32_t(millis()-now)<1000;
+  });
+  if(wifiScan.driverCode!=ESP_OK){finishWiFiScan(false,"radio_failed");return;}
+  memcpy(wifiScan.rows,rows,sizeof(rows));wifiScan.count=count;
   finishWiFiScan(true);
 }
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}

@@ -39,7 +39,7 @@ Use the `heltec_v3` PlatformIO environment or the matching 8 MB Heltec release i
 | Check RS485 traffic | Open **RS485 activity**. For raw reads, scans or a saved-device binding, use **Meter setup**. |
 | Find the active IP | Open **Device & records → Wi-Fi connection**, or tap USER to reach **WI-FI / LORA** on the OLED. |
 
-The public image logs locally. Website delivery requires the site's private `iot_credentials.local.h` for the specific device and meter profile. Keep the downloaded header unchanged in `firmware/include/` and build the device image privately. [HTTPS setup](docs/IOT_HTTPS.md) · [Register a gas node](docs/FLOW_METER.md#provision-a-website-node)
+The public image logs locally. Website delivery requires the site's private `iot_credentials.local.h` for the specific device and meter profile. Keep the downloaded header unchanged in `firmware/include/` and build the device image privately. [HTTPS setup](docs/IOT_HTTPS.md) · [Website connection and naming](docs/WEBSITE_CONNECTION.md) · [Register a gas node](docs/FLOW_METER.md#provision-a-website-node)
 
 ## Troubleshooting
 

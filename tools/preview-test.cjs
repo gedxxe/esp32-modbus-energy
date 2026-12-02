@@ -87,6 +87,8 @@ const trace = {
 };
 const calls = [],
   assetRequests = new Set();
+let crashDownloadError = [403, "ap_required"];
+const crashBytes = Buffer.from([0, 1, 2, 255]);
 const meterCatalog=[
  {key:"fort",name:"Fort",primaryFloat:138,terminals:"58 / A · 59 / B",maxBaud:38400,energyScale:.001,ratios:44,ratioWords:3,currentA:{address:88,words:2},voltageA:{address:66,words:2},power:{address:106,words:2},frequency:{address:128,words:1},secondaryEnergy:{address:130,words:2}},
  {key:"acrel-adl400",name:"Acrel ADL400",adl400:true,terminals:"21 / A1 · 22 / B1",maxBaud:19200,energyScale:.01,ratios:141,ratioWords:2,probe:{address:0,words:2},currentA:{address:21260,words:2},voltageA:{address:21248,words:2},power:{address:106,words:1},powerFactor:{address:21296,words:2},frequency:{address:21298,words:2},secondaryEnergy:{address:0,words:2}},
@@ -267,6 +269,34 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.setHeader("Content-Type", "application/json");
+  if(req.method==="GET" && req.url==="/api/crash"){
+    calls.push({url:req.url});
+    res.end(JSON.stringify({coreDump:Boolean(state.recovery.crash),...state.recovery}));
+    return;
+  }
+  if(req.method==="GET" && req.url.startsWith("/api/crash/download?")){
+    const data=new URL(req.url,"http://localhost").searchParams;
+    calls.push({url:"/api/crash/download",data});
+    const failure=data.get("token")===state.token?crashDownloadError:[403,"invalid_token"];
+    if(failure){
+      res.statusCode=failure[0];
+      res.end(JSON.stringify({code:failure[1]}));
+    }else{
+      res.setHeader("Content-Type","application/octet-stream");
+      res.setHeader("Content-Disposition",'attachment; filename="coredump-6445df2bc0123456.bin"');
+      res.end(crashBytes);
+    }
+    return;
+  }
+  if(req.url.startsWith("/api/storage/inspect?")){
+    const data=new URL(req.url,"http://localhost").searchParams;
+    assert.equal(req.method,"GET");
+    assert.equal(data.get("token"),state.token);
+    calls.push({url:"/api/storage/inspect",data});
+    res.end(JSON.stringify({partition:{address:0x610000,size:0x1e0000},erasedSectors:479,programmedSectors:1,
+      firstProgrammedOffset:8,block0:"ffffffffffffffff6c6974746c656673"+"ff".repeat(16),block1:"ff".repeat(32),looksLike:"littlefs"}));
+    return;
+  }
   if(req.url==="/api/network/scan"){
     if(req.method==="POST"){let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{const data=new URLSearchParams(body);assert.equal(data.get("token"),state.token);calls.push({url:req.url,data});++wifiScanRequests;if(Date.now()>=wifiScanFinish){++wifiScanGeneration;wifiScanFinish=Date.now()+800;}if(wifiDropAck){wifiDropAck=false;res.destroy();return;}res.statusCode=202;res.end(JSON.stringify({code:"wifi_scanning"}));});}
     else {
@@ -735,6 +765,12 @@ async function checkVectors(browser, out) {
     });
     if(process.argv.includes("--storage-only")){
       const page=await browser.newPage({viewport:{width:390,height:844}});
+      await page.addInitScript(()=>{
+        Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+          if(!window.allowStorageClipboard)throw new Error("Clipboard unavailable");
+          window.copiedStorageReport=text;
+        }}});
+      });
       state.adaptiveLora.active=true;
       state.adaptiveLora.activeStack="adaptive";
       for(const [name, url] of Object.entries({headless:"/storage-recovery",dashboard:"/#device"})){
@@ -757,6 +793,36 @@ async function checkVectors(browser, out) {
         await assertHidden(false,true,"probe_ok_reboot_required",1,true,false);
         await assertHidden(true,true,"not_requested",0,false,false);
         await assertHidden(false,false,"not_requested",0,false,false);
+        Object.assign(state.storageRecovery,{partitionFound:true,formatting:true,retryResult:"formatting",retryAttempts:1});
+        await page.goto(origin+url);
+        await id("#details","#storage-state").filter({hasText:name==="headless"?"formatting":"Formatting LittleFS…"}).waitFor();
+        for(const button of [retry,format]){
+          await button.waitFor();
+          assert.equal(await button.isDisabled(),true,`${name}: disable storage actions during format`);
+        }
+        state.storageRecovery.formatting=false;
+        await assertHidden(false,true,"not_requested",0,false,true);
+        const beforeInspect=count("/api/storage/inspect");
+        await id("#copy-storage-report","#storage-copy-report").click();
+        await page.locator("#storage-report").filter({hasText:'"looksLike": "littlefs"'}).waitFor();
+        assert.equal(count("/api/storage/inspect"),beforeInspect+1);
+        await page.evaluate(()=>window.allowStorageClipboard=true);
+        await id("#copy-storage-report","#storage-copy-report").click();
+        await page.getByText("Storage report copied.",{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>JSON.parse(window.copiedStorageReport).looksLike),"littlefs");
+        assert.equal(await page.locator("#storage-report").isVisible(),false);
+        assert.equal(count("/api/storage/inspect"),beforeInspect+2);
+        // Field case: no superblock in blocks 0 and 1. Format is offered without a retry, typed FORMAT still required.
+        Object.assign(state.storageRecovery,{mounted:false,partitionFound:true,bootAction:"no_superblock",formatEligible:true,
+          retryAttempts:0,retrySucceeded:false,retryResult:"not_requested",formatting:false});
+        await page.goto(origin+url);
+        await format.waitFor();
+        await page.getByText("No LittleFS superblock was found",{exact:false}).first().waitFor();
+        const beforeNoSuperblock=count("/api/storage/format");
+        page.once("dialog",dialog=>dialog.accept("format"));
+        await format.click();
+        assert.equal(count("/api/storage/format"),beforeNoSuperblock,`${name}: lower-case confirmation must not format`);
+        Object.assign(state.storageRecovery,{bootAction:"mount_failed",formatEligible:false});
         await assertHidden(false,true,"not_requested",0,false,true);
         if(name==="dashboard")
           await page.locator("#adaptive-lora-panel").getByText("LittleFS not mounted").waitFor();
@@ -782,7 +848,7 @@ async function checkVectors(browser, out) {
         await page.getByText("Restarting.",{exact:false}).waitFor();
         assert.equal(count("/api/device/restart"),beforeRestart+1);
       }
-      console.log("PASS: dashboard and flash recovery page require a failed probe and typed confirmation, await format completion, and request restart separately");
+      console.log("PASS: dashboard and flash recovery page show formatting, disable recovery actions, fetch the tokenized report, require a failed probe and typed confirmation, and await completion before restart");
       return;
     }
     if(process.argv.includes("--crash-only")){
@@ -795,20 +861,43 @@ async function checkVectors(browser, out) {
       assert.equal(await page.locator("#crash-report").count(),0);
       state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",
         pc:"0x4037a1b2",cause:29,vaddr:"0x00000000",backtrace:"0x4037a1b2 0x42034e2b 0x4200f00d",backtraceCorrupted:false};
+      state.recovery.previousRun={uptime:123,heapFree:12000,heapLargest:4096,heapMin:3800,apClients:1,lastApiId:28};
       await page.reload();
       await page.locator("#crash-report").getByText("loopTask",{exact:false}).waitFor();
       await page.locator("#crash-report").getByText("0x4037a1b2 0x42034e2b 0x4200f00d").waitFor();
-      const href=await page.locator("#crash-download").getAttribute("href");
-      assert(href.startsWith("/api/crash/download?token=")&&href.length>"/api/crash/download?token=".length,"download link must carry the session token");
+      const panel=page.locator("#crash-report"), button=panel.getByRole("button",{name:"Download core dump"});
+      await panel.getByText("Before the last restart: uptime 123 s, free heap 12,000 bytes, largest block 4,096 bytes, minimum 3,800 bytes.").waitFor();
+      await button.click();
+      await panel.getByRole("alert").getByText("Join Midea Engineering-020000123456 and open its access point address (192.168.4.1) to download the core dump.").waitFor();
+      const requests=calls.filter(call=>call.url==="/api/crash"||call.url==="/api/crash/download");
+      assert.deepEqual(requests.map(call=>call.url),["/api/crash","/api/crash/download"]);
+      assert.equal(requests[1].data.get("token"),state.token);
+      for(const [status,code,message] of [
+        [403,"invalid_token","Session expired. Reload this page."],
+        [404,"crash_absent","No crash record is stored."],
+        [409,"crash_unreadable","The crash record could not be located in flash."],
+        [503,"low_memory","The station is low on memory. Wait a few seconds and try the download again."],
+      ]){
+        crashDownloadError=[status,code];
+        await button.click();
+        await panel.getByRole("alert").getByText(message).waitFor();
+      }
+      crashDownloadError=null;
+      const downloadEvent=page.waitForEvent("download");
+      await button.click();
+      const download=await downloadEvent;
+      assert.equal(download.suggestedFilename(),"coredump-6445df2bc0123456.bin");
+      assert.deepEqual(fs.readFileSync(await download.path()),crashBytes);
       const before=count("/api/crash/erase");
       page.once("dialog",dialog=>dialog.dismiss());
       await page.locator("#crash-erase").click();
       assert.equal(count("/api/crash/erase"),before,"cancelled erase must not send a request");
       page.once("dialog",dialog=>dialog.accept());
       await page.locator("#crash-erase").click();
-      await page.locator("#crash-report").waitFor({state:"detached"});
+      await button.waitFor({state:"detached"});
+      assert(await panel.getByText(/Before the last restart/).isVisible());
       assert.equal(count("/api/crash/erase"),before+1);
-      console.log("PASS: crash panel shows the stored summary, carries the session token on download and erases only after confirmation");
+      console.log("PASS: crash panel shows retained heap evidence, checks the session and displays download errors, saves the binary and erases only after confirmation");
       return;
     }
     if(process.argv.includes("--flow-meter-only")){
@@ -984,6 +1073,26 @@ async function checkVectors(browser, out) {
     assert.notEqual(await page.locator("#clock .device-clock").getAttribute("data-time"),clockStart,"The clock must advance between status samples");
     await page.waitForTimeout(13200);
     assert.notEqual(await page.locator("#clock .device-clock").getAttribute("data-time"),"—","Fresh identical status samples must keep the running clock alive");
+    const health = page.locator("#health");
+    state.rtc = false;
+    state.rtcDiagnostic = {state: "rtc_not_responding", outcome: "nack", consecutiveFailures: 1, nextProbeInMs: 4500};
+    await refresh();
+    await health.getByText(/Recording is paused.*DS3231 did not acknowledge.*GPIO6.*GPIO7.*pull-ups/).waitFor();
+    state.rtc = true;
+    state.clockSource = "ntp";
+    await refresh();
+    await health.getByText(/DS3231 did not acknowledge/).waitFor();
+    await page.waitForFunction(() => !document.getElementById("health")?.textContent.includes("Recording is paused"));
+    await page.waitForFunction(() => /^\d\d:\d\d:\d\d$/.test(document.querySelector("#clock .device-clock")?.dataset.time));
+    state.rtcDiagnostic = {state: "i2c_bus_unavailable", outcome: "bus_unavailable", consecutiveFailures: 2, nextProbeInMs: 9500};
+    await refresh();
+    await health.getByText(/could not initialize the RTC bus.*GPIO6.*GPIO7/).waitFor();
+    await page.locator("#language").selectOption("id");
+    await health.getByText(/tidak dapat menginisialisasi bus RTC.*GPIO6.*GPIO7/).waitFor();
+    await page.locator("#language").selectOption("en");
+    delete state.rtcDiagnostic;
+    delete state.clockSource;
+    await refresh();
     assert.equal(calls.filter(row=>row.url==="/api/time").length,beforeClockWrites,"Clock animation must never synchronize the RTC automatically");
     await page.locator("#legacy-intervals").evaluate(node=>node.open=true);
     await page.locator('[data-shift="1"]').click();

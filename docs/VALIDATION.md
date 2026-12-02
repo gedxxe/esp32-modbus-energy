@@ -99,3 +99,17 @@ Four audit packages were prepared from the rc.3 base. The storage, Wi-Fi and flo
 The framework's prebuilt SDK configuration already enables ELF core dumps to flash with CRC32 checksums, so no partition or build flag change was needed. The new code reads the stored summary at boot, records the reset reason history on core 1 and adds `/api/crash`, `/api/crash/download` and `/api/crash/erase`.
 
 `./tools/test.ps1` passed, including the new boot history and storage probe tests. `pio run` built `heltec_v3` with 170,420 bytes of static RAM and 2,159,161 bytes of flash. The web bundle is 169,704 bytes gzip. `python tools/check_docs.py` passed. The full browser suite, `--storage-only` and the new `--crash-only` check passed against the localhost mock. A real panic, the core dump download through the access point, the boot history after a brownout and heap headroom with several phones connected still need confirmation on the station.
+
+## RTC deadlock, storage and memory on the field station for 4.2.0-rc.5
+
+These checks ran on the owner's Heltec V3.4 (unit 8053E06F00E0) over USB on 2 and 3 December 2026.
+
+The core dump stored by the rc.4 reset was decoded with GDB against the matching ELF (`e7506e3031f9`). The `meter-acquisition` thread was blocked in `xQueueSemaphoreTake` called from `TwoWire::end()` (`Wire.cpp:330`) inside `rtcRead()`. This confirms the deadlock described in the changelog.
+
+A temporary read-only I2C scanner was flashed to the application slot and then replaced by the station firmware. SDA stayed high with the internal pull-down enabled, so the module's pull-up is present. SCL read low with the pull-down enabled, so SCL has no pull-up. No address acknowledged at 100 kHz or 10 kHz. The SCL connection between the DS3231 and GPIO7 is open on this unit.
+
+The spiffs region was read with `esptool read_flash`: 479 of 480 sectors were erased, including blocks 0 and 1, and one sector at `0x5F000` held unstructured bytes. A copy was kept, the region was erased with `esptool erase_region`, and the boot initialised and mounted LittleFS.
+
+The rc.5 build was then flashed. The station booted with the DS3231 still disconnected. It printed one `rtc_not_responding` line, produced no further I2C errors and had no watchdog reset during the observed minutes. Moving rarely used certificate, clock-recovery and command buffers from static RAM to short heap allocations reduced static RAM from 170,420 to 147,380 bytes. Idle free heap rose from 28,308 to 51,452 bytes and the largest free block from 18,420 to 31,732 bytes.
+
+`./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py`, and the `--storage-only`, `--crash-only` and full browser suites passed. Not yet confirmed on hardware: several phones on the dashboard at once, a core dump download through the access point, a dashboard format of a `no_superblock` partition, and the DS3231 after its SCL wire is repaired.

@@ -80,7 +80,7 @@ export const catalog = {
     "cp_paused": "Active diagnostics pause scheduled reads. Resume measurement before the next checkpoint.",
     "cp_loading": "Loading the saved day…",
     "cp_archive_error": "The saved checkpoint day could not be loaded. Choose another day or try again.",
-    "cp_waiting_clock": "Set a valid RTC time to start the daily checkpoint record.",
+    "cp_waiting_clock": "Daily checkpoints need a valid RTC time or a fresh network time sync.",
     "cp_difference": "Difference · kWh",
     "cp_show_differences": "Show differences between checkpoints",
     "cp_difference_help": "A difference is shown when adjacent saved readings belong to the same meter settings and continuous recording. Missing readings, resets, configuration changes and interruptions leave the difference unavailable.",
@@ -480,6 +480,14 @@ export const catalog = {
     storage_remount: "Re-mount",
     storage_format: "Format…",
     storage_format_prompt: "This erases the LittleFS archives. Type FORMAT to continue.",
+    formatting: "Formatting LittleFS…",
+    storage_busy: "LittleFS is being formatted or inspected. Try again shortly.",
+    storage_copy_report: "Copy storage report",
+    low_memory: "The station is low on memory. Close other dashboard tabs and try again.",
+    rtc_recovery_low_memory: "Not enough memory to inspect archives for clock recovery. Close other dashboard tabs and try again.",
+    storage_no_superblock: "No LittleFS superblock was found in blocks 0 and 1, so LittleFS has nothing to recover. Format to initialise the storage.",
+    storage_report_copied: "Storage report copied.",
+    storage_inspect_failed: "Could not read the storage report.",
     storage_restart: "Restart device",
     storage_restart_confirm: "Restart the device now?",
     restart_queued: "Restarting. The dashboard will reconnect when the station is back.",
@@ -500,7 +508,9 @@ export const catalog = {
     health_scan:
       "Scan in progress. Recording and the alarm are paused until it finishes or is cancelled.",
     health_rtc:
-      "Set the RTC before recording intervals. Live meter readings can still be shown.",
+      "Recording is paused until the station has a valid RTC time or a fresh network time sync. Live readings are still available.",
+    rtc_not_responding: "The DS3231 did not acknowledge its address. Check 3.3 V at VCC, GND, SDA on GPIO6, SCL on GPIO7 and the module pull-ups.",
+    i2c_bus_unavailable: "The station could not initialize the RTC bus. Check 3.3 V at DS3231 VCC, GND, SDA on GPIO6, SCL on GPIO7 and the module pull-ups.",
     health_storage:
       "Storage needs attention. Live readings continue. Check the Device & records tab.",
     health_offline:
@@ -641,7 +651,7 @@ export const catalog = {
     "cp_paused": "Diagnostik aktif menjeda pembacaan terjadwal. Lanjutkan pengukuran sebelum checkpoint berikutnya.",
     "cp_loading": "Memuat rekaman hari yang dipilih…",
     "cp_archive_error": "Rekaman checkpoint tidak dapat dimuat. Pilih hari lain atau coba kembali.",
-    "cp_waiting_clock": "Atur waktu RTC yang valid untuk memulai rekaman checkpoint harian.",
+    "cp_waiting_clock": "Checkpoint harian memerlukan waktu RTC yang valid atau sinkronisasi waktu jaringan terbaru.",
     "cp_difference": "Selisih · kWh",
     "cp_show_differences": "Tampilkan selisih antar-checkpoint",
     "cp_difference_help": "Selisih ditampilkan bila dua rekaman berurutan memakai setting meter yang sama dan pencatatan tetap kontinu. Data hilang, reset, perubahan konfigurasi serta gangguan pencatatan membuat selisih tidak tersedia.",
@@ -1056,6 +1066,14 @@ export const catalog = {
     storage_remount: "Muat ulang",
     storage_format: "Format…",
     storage_format_prompt: "Ini menghapus arsip LittleFS. Ketik FORMAT untuk melanjutkan.",
+    formatting: "Sedang memformat LittleFS…",
+    storage_busy: "LittleFS sedang diformat atau diperiksa. Coba lagi sebentar.",
+    storage_copy_report: "Salin laporan penyimpanan",
+    low_memory: "Memori stasiun hampir habis. Tutup tab dashboard lain lalu coba lagi.",
+    rtc_recovery_low_memory: "Memori tidak cukup untuk memeriksa arsip pemulihan jam. Tutup tab dashboard lain lalu coba lagi.",
+    storage_no_superblock: "Superblock LittleFS tidak ditemukan di blok 0 dan 1, jadi tidak ada data yang bisa dipulihkan LittleFS. Format untuk menginisialisasi penyimpanan.",
+    storage_report_copied: "Laporan penyimpanan telah disalin.",
+    storage_inspect_failed: "Laporan penyimpanan tidak bisa dibaca.",
     storage_restart: "Restart perangkat",
     storage_restart_confirm: "Restart perangkat sekarang?",
     restart_queued: "Sedang restart. Dashboard akan tersambung saat perangkat aktif kembali.",
@@ -1076,7 +1094,9 @@ export const catalog = {
     health_scan:
       "Scan berjalan. Pencatatan dan alarm dijeda sampai selesai atau dibatalkan.",
     health_rtc:
-      "Atur RTC sebelum mencatat interval. Pembacaan meter langsung tetap dapat ditampilkan.",
+      "Pencatatan dijeda sampai waktu RTC valid atau stasiun memperoleh sinkronisasi waktu jaringan terbaru. Pembacaan langsung tetap tersedia.",
+    rtc_not_responding: "DS3231 tidak mengirim ACK untuk alamatnya. Periksa tegangan 3,3 V pada VCC, GND, SDA di GPIO6, SCL di GPIO7, dan resistor pull-up modul.",
+    i2c_bus_unavailable: "Stasiun tidak dapat menginisialisasi bus RTC. Periksa tegangan 3,3 V pada VCC DS3231, GND, SDA di GPIO6, SCL di GPIO7, dan resistor pull-up modul.",
     health_storage:
       "Penyimpanan perlu diperiksa. Pembacaan langsung berlanjut. Buka tab Perangkat & arsip.",
     health_offline:

@@ -4,6 +4,8 @@
 #include <esp_wifi.h>
 #include <esp_eap_client.h>
 #include <esp_idf_version.h>
+#include <memory>
+#include <new>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/sha256.h>
 #if !defined(CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC) || defined(CONFIG_SPIRAM)
@@ -42,7 +44,10 @@ bool storeNetworkCA(fs::FS &fs,const char *pem,const uint8_t hash[32]){
   uint8_t actual[32];if(!validateEnterpriseCA(pem,actual)||memcmp(actual,hash,32))return false;
   String path=caPath(hash);
   if(fs.exists(path)){
-    static char verify[NETWORK_CA_MAX+1];if(loadNetworkCA(fs,hash,verify))return true;
+    // Borrow the 4 KB comparison buffer only while an existing CA is verified.
+    std::unique_ptr<char[]> verify(new (std::nothrow) char[NETWORK_CA_MAX+1]);
+    if(!verify)return false;
+    if(loadNetworkCA(fs,hash,verify.get()))return true;
     String quarantine=path+".bad";if(fs.exists(quarantine)||!fs.rename(path,quarantine))return false;
   }
   File directory=fs.open("/");unsigned count=0;for(File item=directory.openNextFile();item;item=directory.openNextFile())if(String(item.name()).startsWith("wifi-ca-")&&String(item.name()).endsWith(".pem"))++count;

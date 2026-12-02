@@ -48,6 +48,45 @@ int main() {
   copyElfPrefix(junk, sizeof(junk), prefix);
   assert(!strcmp(prefix, "ab"));
 
-  puts("PASS: crash reset names, boot history CRC ring and ELF prefix copy");
+  const uint8_t downloadId = apiPathId("/api/crash/download");
+  assert(downloadId > 1 && !strcmp(API_PATHS[downloadId], "/api/crash/download"));
+  assert(apiPathId("/api/status") != downloadId);
+  assert(apiPathId("/api/unregistered") == 1 && apiPathId("/favicon.ico") == 0);
+
+  PreviousRun run;
+  run.uptime = 123456;
+  run.heapFree = 30000;
+  run.heapMin = 10000;
+  run.heapLargest = 16384;
+  run.apClients = 3;
+  run.lastApiId = downloadId;
+  RetainedRun retained;
+  encodeRun(run, retained);
+  PreviousRun restored;
+  assert(!decodeRun(retained, true, restored) && restored.uptime == 0);
+  assert(decodeRun(retained, false, restored));
+  assert(restored.uptime == run.uptime && restored.heapFree == run.heapFree &&
+         restored.heapMin == run.heapMin && restored.heapLargest == run.heapLargest &&
+         restored.apClients == run.apClients && restored.lastApiId == run.lastApiId);
+  for (size_t i = 0; i < RUN_BYTES; ++i) {
+    RetainedRun damaged = retained;
+    damaged.bytes[i] ^= 0x80;
+    assert(!decodeRun(damaged, false, restored));
+    assert(restored.lastApiId == downloadId);
+  }
+  run.lastApiId = 255;
+  encodeRun(run, retained);
+  assert(!decodeRun(retained, false, restored));
+
+  size_t offset = 123;
+  const size_t base = 0x7f0000, size = 0x10000;
+  assert(imagePartitionOffset(base, size, base, size, offset) && offset == 0);
+  assert(imagePartitionOffset(base + size - 1024, 1024, base, size, offset) && offset == size - 1024);
+  assert(!imagePartitionOffset(base - 1, 1, base, size, offset));
+  assert(!imagePartitionOffset(base + size, 1, base, size, offset));
+  assert(!imagePartitionOffset(base + 1, size, base, size, offset));
+  assert(!imagePartitionOffset(base, 0, base, size, offset));
+  assert(!imagePartitionOffset(base + 1, SIZE_MAX, base, size, offset));
+  puts("PASS: crash history, retained heap sample, API path IDs and coredump partition bounds");
   return 0;
 }

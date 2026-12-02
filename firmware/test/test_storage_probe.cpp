@@ -38,6 +38,11 @@ int main() {
   assert(storage::failedMountProbe("mount_probe_failed"));
   assert(!storage::failedMountProbe("not_requested"));
   assert(!storage::failedMountProbe("format_failed"));
+  assert(storage::formatEligible("mount_probe_failed",false));
+  assert(storage::formatEligible("not_requested",true));
+  assert(!storage::formatEligible("not_requested",false));
+  assert(!storage::formatEligible("format_failed",true));
+  assert(!storage::formatEligible("formatted_reboot_required",true));
   assert(!storage::failedMountProbe("probe_ok_reboot_required"));
   assert(!storage::failedMountProbe("formatted_reboot_required"));
   std::puts("Storage probe and format eligibility tests passed.");

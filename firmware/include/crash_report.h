@@ -3,7 +3,7 @@
 
 // Crash forensics shared by the firmware and the native tests. The ESP-IDF
 // core dump itself stays in the `coredump` flash partition; this header only
-// holds the copied summary and a small boot history kept in NVS.
+// holds the copied summary, NVS boot history and retained heap sample.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -70,6 +70,88 @@ inline uint16_t crc16(const uint8_t *data, size_t length) {
     for (unsigned bit = 0; bit < 8; ++bit) crc = (crc & 1) ? uint16_t((crc >> 1) ^ 0xA001) : uint16_t(crc >> 1);
   }
   return crc;
+}
+
+// Keep these indices stable within the retained record schema. Zero means no
+// API request yet. Unknown API paths use 1 and never retain arbitrary text.
+constexpr const char *API_PATHS[] = {
+  "", "/api/*", "/api/checkpoints", "/api/config", "/api/crash",
+  "/api/crash/download", "/api/crash/erase", "/api/device/restart",
+  "/api/diagnostic", "/api/display", "/api/export", "/api/history", "/api/led",
+  "/api/lora/adaptive/credential", "/api/lora/adaptive/credential/erase",
+  "/api/lora/config", "/api/lora/control", "/api/lora/stack", "/api/meter-lab",
+  "/api/meter-lab/stop", "/api/meter-source", "/api/mute", "/api/network",
+  "/api/network/approve-peer", "/api/network/scan", "/api/scan/apply",
+  "/api/scan/cancel", "/api/scan/start", "/api/status", "/api/storage/format",
+  "/api/storage/retry", "/api/system", "/api/time", "/api/trace",
+  "/api/trace/start", "/api/trace/stop", "/api/uart"
+};
+constexpr size_t API_PATH_COUNT = sizeof(API_PATHS) / sizeof(API_PATHS[0]);
+
+inline uint8_t apiPathId(const char *path) {
+  if (strncmp(path, "/api/", 5) != 0) return 0;
+  for (size_t i = 2; i < API_PATH_COUNT; ++i)
+    if (strcmp(path, API_PATHS[i]) == 0) return uint8_t(i);
+  return 1;
+}
+
+struct PreviousRun {
+  uint32_t uptime = 0;
+  uint32_t heapFree = 0;
+  uint32_t heapMin = 0;
+  uint32_t heapLargest = 0;
+  uint8_t apClients = 0;
+  uint8_t lastApiId = 0;
+};
+
+constexpr uint8_t RUN_MAGIC[] = {'H', 'E', 'A', 'P'};
+constexpr uint8_t RUN_SCHEMA = 1;
+constexpr size_t RUN_BYTES = 25;
+struct RetainedRun {
+  uint8_t bytes[RUN_BYTES];
+};
+
+inline void encodeRun(const PreviousRun &run, RetainedRun &record) {
+  auto &bytes = record.bytes;
+  memcpy(bytes, RUN_MAGIC, sizeof(RUN_MAGIC));
+  bytes[4] = RUN_SCHEMA;
+  const uint32_t words[] = {run.uptime, run.heapFree, run.heapMin, run.heapLargest};
+  for (size_t i = 0; i < 4; ++i)
+    for (size_t j = 0; j < 4; ++j)
+      bytes[5 + i * 4 + j] = uint8_t(words[i] >> (8 * j));
+  bytes[21] = run.apClients;
+  bytes[22] = run.lastApiId;
+  const uint16_t crc = crc16(bytes, RUN_BYTES - 2);
+  bytes[23] = uint8_t(crc);
+  bytes[24] = uint8_t(crc >> 8);
+}
+
+inline bool decodeRun(const RetainedRun &record, bool powerOn, PreviousRun &run) {
+  const auto &bytes = record.bytes;
+  if (powerOn || memcmp(bytes, RUN_MAGIC, sizeof(RUN_MAGIC)) != 0 ||
+      bytes[4] != RUN_SCHEMA || bytes[22] >= API_PATH_COUNT) return false;
+  const uint16_t crc = uint16_t(bytes[23] | (bytes[24] << 8));
+  if (crc != crc16(bytes, RUN_BYTES - 2)) return false;
+  uint32_t words[4] = {};
+  for (size_t i = 0; i < 4; ++i)
+    for (size_t j = 0; j < 4; ++j)
+      words[i] |= uint32_t(bytes[5 + i * 4 + j]) << (8 * j);
+  run.uptime = words[0];
+  run.heapFree = words[1];
+  run.heapMin = words[2];
+  run.heapLargest = words[3];
+  run.apClients = bytes[21];
+  run.lastApiId = bytes[22];
+  return true;
+}
+
+inline bool imagePartitionOffset(size_t address, size_t length, size_t partitionAddress,
+                                 size_t partitionSize, size_t &offset) {
+  if (!length || address < partitionAddress) return false;
+  const size_t relative = address - partitionAddress;
+  if (relative >= partitionSize || length > partitionSize - relative) return false;
+  offset = relative;
+  return true;
 }
 
 inline void encodeHistory(const BootHistory &history, uint8_t (&bytes)[HISTORY_BYTES]) {

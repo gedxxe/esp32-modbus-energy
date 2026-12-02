@@ -2,6 +2,13 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.5
+
+- Perbaiki restart berulang ketika DS3231 tidak menjawab. Core dump dari stasiun lapangan menunjukkan `meter-acquisition` tertahan selamanya di `TwoWire::end()`. Restart bus dari rc.3 berjalan setiap lima detik; setelah `Wire.begin()` gagal karena heap habis, `endTransmission()` kembali tanpa melepas mutex Wire dan `Wire.end()` berikutnya terkunci sampai watchdog task me-reset board. Bus kini dimulai sekali, diperiksa dengan probe alamat yang senyap sebelum setiap pembacaan, dan tidak pernah di-restart saat berjalan. Modul yang tidak ada diperiksa ulang dengan jeda 5 detik hingga 5 menit dan hanya mencatat satu baris setiap perubahan status. Dashboard menampilkan `rtc_not_responding` beserta pin yang perlu diperiksa. [Wiring](docs/id/WIRING.md)
+- Cegah watchdog task akuisisi menginterupsi format LittleFS dari dashboard, tampilkan saat format berjalan, dan sediakan laporan penyimpanan baca-saja. Jika kedua blok superblock LittleFS kosong, boot melaporkan `no_superblock` dan menawarkan format berkonfirmasi tanpa percobaan ulang lebih dulu. [Pemulihan penyimpanan](docs/id/POWER_LOSS.md)
+- Unduhan core dump kini menampilkan kesalahannya di halaman alih-alih menyimpannya sebagai berkas, membaca dump melalui API partisi, dan menolak lebih awal saat memori rendah. Sampel heap dari proses sebelumnya disimpan melewati reset watchdog atau panic, dan baris `[Heap]` dicetak setiap menit. [Diagnosis crash](docs/id/CRASH_DIAGNOSIS.md)
+- Bebaskan 23 KB RAM statis dengan mengalokasikan buffer sertifikat, pemulihan jam dan perintah yang jarang dipakai hanya saat diperlukan. Pada stasiun lapangan heap bebas saat idle naik dari 28 KB menjadi 51 KB dan blok terbesar dari 18 KB menjadi 31 KB, sehingga tersedia ruang untuk dashboard dan klien Wi-Fi.
+
 ## 4.2.0-rc.4
 
 - Simpan bukti restart tanpa kabel serial. Saat boot firmware membaca alasan reset dan ringkasan core dump ESP-IDF, menyimpan delapan alasan reset terakhir dalam catatan NVS ber-CRC, dan menampilkan task yang mengalami fault, program counter serta backtrace di halaman Device. Core dump mentah hanya dapat diunduh atau dihapus dari klien yang terhubung ke access point stasiun dengan token sesi, karena berisi RAM. [Diagnosis crash](docs/id/CRASH_DIAGNOSIS.md)

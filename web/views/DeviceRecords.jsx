@@ -20,6 +20,31 @@ export default function DeviceRecords({ device }) {
   const [history, setHistory] = useState([]);
   const [selected, setSelected] = useState("");
   const [historyError, setHistoryError] = useState(false);
+  const [crashDownloading, setCrashDownloading] = useState(false);
+  const [crashError, setCrashError] = useState("");
+  const [storageReport, setStorageReport] = useState("");
+  const [storageReportStatus, setStorageReportStatus] = useState("");
+  const [inspectingStorage, setInspectingStorage] = useState(false);
+  async function copyStorageReport() {
+    setInspectingStorage(true);
+    setStorageReport("");
+    setStorageReportStatus("");
+    try {
+      const response = await deviceFetch(`/api/storage/inspect?token=${encodeURIComponent(s.token)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("inspect");
+      const report = JSON.stringify(await response.json(), null, 2);
+      try {
+        await navigator.clipboard.writeText(report);
+        setStorageReportStatus("storage_report_copied");
+      } catch {
+        setStorageReport(report);
+      }
+    } catch {
+      setStorageReportStatus("storage_inspect_failed");
+    } finally {
+      setInspectingStorage(false);
+    }
+  }
   useEffect(() => {
     let alive = true;
     let controller;
@@ -56,6 +81,45 @@ export default function DeviceRecords({ device }) {
     };
   }, []);
   const blocked = device.pending || !device.fresh;
+  const { crash, previousRun } = s?.recovery || {};
+  const downloadCrash = async () => {
+    setCrashDownloading(true);
+    setCrashError("");
+    try {
+      const readError = async (response) => {
+        const { code } = await response.json();
+        setCrashError(["ap_required", "invalid_token", "crash_absent", "crash_unreadable", "low_memory"].includes(code)
+          ? code : "crash_download_failed");
+      };
+      const preflight = await deviceFetch("/api/crash", { cache: "no-store" });
+      if (!preflight.ok) { await readError(preflight); return; }
+      if (!(await preflight.json()).coreDump) { setCrashError("crash_absent"); return; }
+      const url = `/api/crash/download?token=${encodeURIComponent(s.token || "")}`;
+      const response = await deviceFetch(url, { cache: "no-store" });
+      if (!response.ok || response.headers.get("Content-Type")?.includes("application/json")) {
+        await readError(response);
+        return;
+      }
+      if (response.headers.get("Content-Type") !== "application/octet-stream") throw new Error();
+      const blob = await response.blob();
+      const link = document.createElement("a");
+      const blobUrl = URL.createObjectURL(blob);
+      link.href = blobUrl;
+      link.download = response.headers.get("Content-Disposition")?.match(/filename="(coredump-(?:[a-f0-9]{1,16}|unknown)\.bin)"/i)?.[1] || "coredump-unknown.bin";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch {
+      setCrashError("crash_download_failed");
+    } finally {
+      setCrashDownloading(false);
+    }
+  };
+  const crashMessage = crashError === "ap_required" && s?.network?.apSSID
+    ? t("crash_join_ap", { ssid: s.network.apSSID, address: s.network.apIP ? ` (${s.network.apIP})` : "" })
+    : t(crashError === "low_memory" ? "crash_low_memory" : crashError);
+  const storage = s?.storageRecovery;
+  const formatting = storage?.formatting === true || storage?.retryResult === "formatting";
+  const storageUnavailable = storage?.mounted === false && storage.partitionFound;
   const stats = [
     ["crc_errors", s?.crcErrors],
     ["timeouts", s?.timeouts],
@@ -87,15 +151,19 @@ export default function DeviceRecords({ device }) {
           ))}
         </dl>
         {validRecoveryView(s?.recovery)&&<div className="hint"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("recovery_title")}</h3><p>{t("recovery_summary",{code:`${s.recovery.resetCode} (${RESET_NAMES[s.recovery.resetCode]||"?"})`,source:s.recovery.source,nvs:t(s.recovery.nvsVerified?"recovery_yes":"recovery_no"),fs:t(s.recovery.fsVerified?"recovery_yes":"recovery_no")})}</p><p><a id="boot-history" href="/api/crash" target="_blank" rel="noopener">{t("crash_history")}</a></p></div>}
-        {s?.recovery?.crash&&<div className="hint" id="crash-report"><h3 className="panel-title"><Icon name="shield" size={20}/>{t("crash_title")}</h3>
-          <p>{t("crash_summary",{task:s.recovery.crash.task||"?",pc:s.recovery.crash.pc,reason:s.recovery.crash.reason||""})}</p>
-          {s.recovery.crash.backtrace&&<><p>{t("crash_trace_hint",{elf:s.recovery.crash.elf||"?"})}</p><code className="crash-trace">{s.recovery.crash.backtrace}</code></>}
-          <p>{t("crash_ap_note")}</p>
-          <div className="actions">
-            <a id="crash-download" className="button" href={`/api/crash/download?token=${encodeURIComponent(s.token||"")}`} download>{t("crash_download")}</a>
-            <button id="crash-erase" className="button" disabled={blocked}
-              onClick={() => window.confirm(t("crash_erase_confirm")) && device.act("/api/crash/erase", { confirm: "erase" })}>{t("crash_erase")}</button>
-          </div>
+        {(crash||previousRun)&&<div className="hint" id="crash-report"><h3 className="panel-title"><Icon name="shield" size={20}/>{t(crash?"crash_title":"crash_previous_title")}</h3>
+          {previousRun&&<p>{t("crash_previous_run",{uptime:number(previousRun.uptime,0),free:number(previousRun.heapFree,0),largest:number(previousRun.heapLargest,0),min:number(previousRun.heapMin,0)})}</p>}
+          {crash&&<>
+            <p>{t("crash_summary",{task:crash.task||"?",pc:crash.pc,reason:crash.reason||""})}</p>
+            {crash.backtrace&&<><p>{t("crash_trace_hint",{elf:crash.elf||"?"})}</p><code className="crash-trace">{crash.backtrace}</code></>}
+            <p>{t("crash_ap_note")}</p>
+            <div className="actions">
+              <button id="crash-download" className="button" disabled={crashDownloading} onClick={downloadCrash}>{t("crash_download")}</button>
+              <button id="crash-erase" className="button" disabled={blocked||crashDownloading}
+                onClick={() => window.confirm(t("crash_erase_confirm")) && device.act("/api/crash/erase", { confirm: "erase" })}>{t("crash_erase")}</button>
+            </div>
+            {crashError&&<p role="alert">{crashMessage}</p>}
+          </>}
         </div>}
         <div className="error-detail">
           {t("last_error")}
@@ -113,18 +181,23 @@ export default function DeviceRecords({ device }) {
         </div>
         <div className="hint">
           <h3 className="panel-title"><Icon name="storage" size={20}/>{t("format_help")}</h3>
-          <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(s?.storageRecovery?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
-            {s?.storageRecovery?.retryAttempts > 0 ? ` · ${t(s.storageRecovery.retryResult)}` : ""}</p>
+          <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(storage?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
+            {formatting || storage?.retryAttempts > 0 ? ` · ${t(formatting ? "formatting" : storage.retryResult)}` : ""}</p>
           <p>{t("format_note")}</p>
+          {storage?.mounted === false && storage.bootAction === "no_superblock" && storage.formatEligible && <p id="storage-no-superblock">{t("storage_no_superblock")}</p>}
           <div className="actions">
-            {s?.storageRecovery?.mounted === false && s.storageRecovery.partitionFound && !s.storageRecovery.retrySucceeded && <>
-              <button id="storage-remount" className="button" disabled={blocked} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
-              {s.storageRecovery.retryResult === "mount_probe_failed" && <button id="storage-format" className="button" disabled={blocked}
+            {storageUnavailable && !storage.retrySucceeded && <>
+              <button id="storage-remount" className="button" disabled={blocked || formatting} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
+              {(formatting || storage.formatEligible || storage.retryResult === "mount_probe_failed") && <button id="storage-format" className="button" disabled={blocked || formatting}
                 onClick={() => window.prompt(t("storage_format_prompt")) === "FORMAT" && device.act("/api/storage/format", { confirm: "FORMAT" })}>{t("storage_format")}</button>}
             </>}
-            <button id="device-restart" className="button" disabled={blocked}
+            {storageUnavailable && <button id="storage-copy-report" className="button" disabled={blocked || formatting || inspectingStorage || !s.token}
+              onClick={copyStorageReport}>{t("storage_copy_report")}</button>}
+            <button id="device-restart" className="button" disabled={blocked || formatting}
               onClick={() => window.confirm(t("storage_restart_confirm")) && device.act("/api/device/restart", { confirm: "restart" })}>{t("storage_restart")}</button>
           </div>
+          {storageReportStatus && <p role="status">{t(storageReportStatus)}</p>}
+          {storageReport && <pre id="storage-report" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{storageReport}</pre>}
         </div>
       </section>
       <div className="device-right">

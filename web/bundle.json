@@ -1,7 +1,7 @@
 {
-  "version": "4.2.0-rc.5",
+  "version": "4.2.0-rc.6",
   "transport": "gzip",
-  "compressed_total": 171489,
+  "compressed_total": 171555,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 517800,
-      "gzip": 158645,
-      "sha256": "be5d62467ae36e24f1173521c82984d7b2c812874d9f08490b2a802384ce24e0"
+      "raw": 518003,
+      "gzip": 158711,
+      "sha256": "ccd571a0c562647fb619b378a1b9dfc96e78063568dc7eac137051a0a3964aff"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -41,8 +41,8 @@
     }
   },
   "inputs": {
-    "package-lock.json": "2db1ba793776af398a86c19a2b26e459ec2b1b3b496d4be0a4678b39e8a4f90e",
-    "package.json": "e21d774b8441d77d03185268cee6aa45c702cb49d19fbd957db94470a10b1cdb",
+    "package-lock.json": "241895c8afb4a8e05e183bed6f3e4fb331bd192bea76fa9f5d153ed5735d4d58",
+    "package.json": "3c45a5b34a7eb15bd4e92a8ec1a9b04929d6ece3e08384bf92a95c57f3f2c7d8",
     "tools/build-web.cjs": "ec6e8373a80b6933660a947a4e9a0e67264e72ea8bf9d4fc6562e5b107a7eeb4",
     "web/Application.jsx": "f1e68bf1e378a47a95faff95e20d36a10dad46a79504b3643d067a4b9da6294d",
     "web/adaptive-lora-i18n.js": "4ad408ab234bdd09a458cf28e6f31aef92c7213659ec361a93a9788d3b7fc436",
@@ -68,7 +68,7 @@
     "web/components/RawTrace.jsx": "52bc5b6267bc7f414fbbe33611d56ff80b8cd711d8d3116d369c553021eba050",
     "web/components/UartFlow.jsx": "fff5a72be93787168996debb030ac750dcd7acd76d10a558ba12f4580b6fd42f",
     "web/components/WifiPicker.jsx": "a426bcdfd28a58574f410ee79e1ffa4e51e28a45127ed21613caa99f8427a434",
-    "web/device.js": "c1c1fbec85f1321026635b7c4c97f2fe0289bed16dccb92b3cf8e963b6ba99ce",
+    "web/device.js": "bd13490805b2b983f69ab31213de682b0018838a3d6707cf965ea6ea172db035",
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "13cd5bc12b71eae2adb048cdaf02dd915733256d8e5c653b3049df76c5945750"
+  "header_sha256": "faff3fcb8fc034d446ef87a24bdadf230a9ebf9e2d046d2acae72ef6af6dfc7f"
 }

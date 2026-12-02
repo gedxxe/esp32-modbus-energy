@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "adaptive_lora_web.h"
+#include "json_text.h"
 #include "adaptive_lora_sender.h"
 #include <string.h>
 
@@ -53,7 +54,7 @@ void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   d["telemetryPolicy"]=policyName(a.policy);d["telemetryMinutes"]=a.minutes;
   d["active"]=a.active;
   JsonObject c=d["credential"].to<JsonObject>();
-  c["stored"]=a.credentialStored;c["error"]=a.credentialError;
+  c["stored"]=a.credentialStored;c["error"]=jsonText(a.credentialError);
   if(a.credentialStored){
     c["networkId"]=a.network;c["gatewayId"]=a.gateway;c["nodeId"]=a.node;c["registered"]=a.clients;
     char tag[9];snprintf(tag,sizeof(tag),"%08lx",(unsigned long)a.tag);c["tag"]=tag;
@@ -67,10 +68,10 @@ void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   delivery["offered"]=a.offered;delivery["accepted"]=a.accepted;delivery["retried"]=a.retried;
   delivery["telemetrySent"]=a.telemetrySent;delivery["telemetryDropped"]=a.droppedTelemetry;
   delivery["skippedInvalid"]=a.skippedInvalid;delivery["cursorWrites"]=a.cursorWrites;delivery["cursorWriteFailures"]=a.cursorWriteFailures;
-  delivery["lastResult"]=resultName(a.lastResult);delivery["error"]=a.deliveryError;
+  delivery["lastResult"]=resultName(a.lastResult);delivery["error"]=jsonText(a.deliveryError);
   const adaptive::LinkView v=adaptive::readAdaptiveView();
   JsonObject link=d["link"].to<JsonObject>();
-  link["started"]=v.started;link["phase"]=phaseName(v.phase);link["error"]=v.error;link["radioCode"]=v.radioCode;
+  link["started"]=v.started;link["phase"]=phaseName(v.phase);link["error"]=jsonText(v.error);link["radioCode"]=v.radioCode;
   link["registered"]=v.population;link["frame"]=v.frame;link["gatewaySeen"]=v.peerSeen;
   if(v.peerSeen){link["gatewayAgeMs"]=v.peerAgeMs;if(v.metrics){link["rssi"]=v.rssi;link["snr"]=v.snr;}}
   link["dataSf"]=v.dataSf;link["scheduleIssue"]=v.scheduleIssue;link["payloadPending"]=v.payloadPending;

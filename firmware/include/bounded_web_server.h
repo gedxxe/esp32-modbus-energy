@@ -5,6 +5,10 @@
 #include "web_request_frame.h"
 
 namespace fort {
+// Stop feeding lwIP while the largest free block is below this floor. Wi-Fi TX
+// buffers come from the same heap; pushing a 158 KB bundle to two phones drove
+// the minimum free heap to 224 bytes on the field station.
+constexpr size_t SEND_HEAP_FLOOR=8192;
 // Keeps the existing synchronous WebServer transport behavior isolated from
 // the application. An idle-pump callback is injected by the UI task: this
 // module does not own RTOS, LoRa, Modbus or credentials.

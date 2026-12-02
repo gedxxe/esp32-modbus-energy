@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "meter_lab_web.h"
+#include "json_text.h"
 #include <ArduinoJson.h>
 #include "version.h"
 namespace fort {
@@ -15,13 +16,13 @@ void deviceJSON(JsonObject out,const DiscoveryDevice &d){
   }
 }
 void report(WebServer &server,const MeterLabSnapshot &view,bool download){
-  JsonDocument doc;doc["version"]=FIRMWARE_VERSION;doc["schema"]=1;doc["ready"]=view.ready;doc["storageOK"]=view.storageOK;doc["activeId"]=view.activeId;doc["error"]=view.error;
+  JsonDocument doc;doc["version"]=FIRMWARE_VERSION;doc["schema"]=1;doc["ready"]=view.ready;doc["storageOK"]=view.storageOK;doc["activeId"]=view.activeId;doc["error"]=jsonText(view.error);
   doc["identityPolicy"]="Operator supplied model and profile binding. FC03 responses do not identify a manufacturer.";
   const auto &scan=view.discovery;JsonObject progress=doc["discovery"].to<JsonObject>();progress["phase"]=discoveryName(scan.phase);progress["run"]=scan.run;progress["tested"]=scan.tested;progress["total"]=scan.total;progress["elapsedMs"]=scan.elapsedMs;
   progress["requests"]=scan.requests;progress["timeouts"]=scan.timeouts;progress["crcErrors"]=scan.crcErrors;progress["rejected"]=scan.rejected;progress["exceptions"]=scan.exceptions;progress["first"]=scan.config.first;progress["last"]=scan.config.last;progress["matrix"]=scan.config.matrix;progress["timeout"]=scan.config.responseMs;JsonArray plan=progress["plan"].to<JsonArray>();for(unsigned i=0;i<scan.config.count;++i){JsonObject row=plan.add<JsonObject>();row["address"]=scan.config.plan[i].address;row["words"]=scan.config.plan[i].words;}
   JsonArray found=doc["findings"].to<JsonArray>();for(unsigned i=0;i<scan.count;++i){JsonObject row=found.add<JsonObject>();row["index"]=i;deviceJSON(row,scan.found[i]);}
   deviceJSON(doc["current"].to<JsonObject>(),scan.current);
-  JsonArray saved=doc["saved"].to<JsonArray>();for(unsigned i=0;i<view.registry.count;++i){const auto &m=view.registry.entries[i];JsonObject row=saved.add<JsonObject>();row["id"]=m.id;row["name"]=m.name;row["model"]=m.model;row["notes"]=m.notes;row["profile"]=profiles::valid(m.profile)?profiles::get(m.profile).key:"unknown";row["verified"]=m.verified;Settings settings;row["activatable"]=canActivateSaved(m,settings);deviceJSON(row["evidence"].to<JsonObject>(),m.evidence);}
+  JsonArray saved=doc["saved"].to<JsonArray>();for(unsigned i=0;i<view.registry.count;++i){const auto &m=view.registry.entries[i];JsonObject row=saved.add<JsonObject>();row["id"]=m.id;row["name"]=jsonText(m.name);row["model"]=jsonText(m.model);row["notes"]=jsonText(m.notes);row["profile"]=profiles::valid(m.profile)?profiles::get(m.profile).key:"unknown";row["verified"]=m.verified;Settings settings;row["activatable"]=canActivateSaved(m,settings);deviceJSON(row["evidence"].to<JsonObject>(),m.evidence);}
   if(download)server.sendHeader("Content-Disposition","attachment; filename=meter-lab-report.json");
   server.sendHeader("Cache-Control","no-store");String body;serializeJson(doc,body);server.send(200,"application/json",body);
 }

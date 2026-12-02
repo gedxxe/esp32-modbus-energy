@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Native tests for the core-1 Adaptive-LoRa delivery policy (C++11).
+#include "adaptive_lora_sender.h"
+#include <cstdlib>
+#include <iostream>
+#undef assert
+#define assert(x) do{if(!(x)){std::cerr<<"FAIL adaptive sender line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);}}while(0)
+using namespace fort::adaptive;
+
+int main(){
+  const uint8_t bytes[17]={0x4d,1,1,0,3,0x10,0x51,1,2,0,0,0,0,0,0,0,0};
+  // ---- durable record: never skipped, re-offered with the same bytes -------
+  {
+    Sender s;
+    assert(s.idle()&&!s.readyToOffer(0));
+    assert(s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    assert(!s.begin(KIND_DURABLE,STREAM_POWER,20809,4,bytes,sizeof(bytes))); // one in flight
+    assert(s.readyToOffer(0));
+    const uint32_t first=s.pending.id;s.offeredNow();
+    assert(!s.readyToOffer(0)&&s.offered==1);
+    assert(s.onResult(first+7,RESULT_ACCEPTED,0)==EVENT_NONE&&s.pending.waiting); // unrelated ID ignored
+    assert(s.onResult(first,RESULT_MISSING,1000)==EVENT_NONE);
+    assert(s.pending.active&&s.pending.retryArmed&&s.pending.id!=first&&s.retried==1);
+    assert(!memcmp(s.pending.bytes,bytes,sizeof(bytes))&&s.pending.length==sizeof(bytes));
+    assert(!s.readyToOffer(1000+RETRY_MS-1)&&s.readyToOffer(1000+RETRY_MS));
+    s.offeredNow();
+    assert(s.onResult(first,RESULT_ACCEPTED,20000)==EVENT_NONE&&s.pending.waiting); // late result of the old ID
+    const uint32_t second=s.pending.id;
+    assert(s.onResult(second,RESULT_UNKNOWN,20000)==EVENT_NONE&&s.pending.active);
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_INACTIVE,40000)==EVENT_NONE&&s.pending.active);
+    s.offeredNow();
+    assert(s.onResult(s.pending.id,RESULT_ACCEPTED,60000)==EVENT_SAVE_CURSOR&&s.pending.saving&&s.accepted==1);
+    assert(!s.readyToOffer(60000)&&s.cursorSaveDue(60000));
+    s.cursorSaveFailed(60000);
+    assert(!s.cursorSaveDue(60000+CURSOR_RETRY_MS-1)&&s.cursorSaveDue(60000+CURSOR_RETRY_MS));
+    s.abandon();assert(s.pending.saving); // an accepted record is never abandoned before its cursor is saved
+    s.cursorSaved();assert(s.idle());
+  }
+  // ---- retry timing survives millis() wrap ---------------------------------
+  {
+    Sender s;assert(s.begin(KIND_DURABLE,STREAM_GAS,20809,23,bytes,sizeof(bytes)));
+    s.offeredNow();const uint32_t now=0xffffffffu-1000;
+    s.onResult(s.pending.id,RESULT_MISSING,now);
+    assert(!s.readyToOffer(now+RETRY_MS-1)&&s.readyToOffer(now+RETRY_MS));
+  }
+  // ---- NOT_ADMITTED stops delivery after three in a row ---------------------
+  {
+    Sender s;assert(s.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
+    for(unsigned i=0;i<NOT_ADMITTED_LIMIT-1;++i){s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,0);assert(!s.stop);}
+    s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,0);
+    assert(s.stop==STOP_NOT_ADMITTED&&!s.readyToOffer(1000000)&&s.pending.active);
+    assert(!s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,sizeof(bytes)));
+    Sender reset;assert(reset.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
+    reset.offeredNow();reset.onResult(reset.pending.id,RESULT_NOT_ADMITTED,0);
+    reset.offeredNow();reset.onResult(reset.pending.id,RESULT_ACCEPTED,0);
+    assert(reset.notAdmittedStreak==0&&!reset.stop);
+    Sender big;assert(big.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
+    big.offeredNow();big.onResult(big.pending.id,RESULT_TOO_LARGE,0);assert(big.stop==STOP_TOO_LARGE);
+  }
+  // ---- telemetry is offered once ---------------------------------------------
+  {
+    Sender s;assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_MISSING,0)==EVENT_NONE&&s.idle()&&s.droppedTelemetry==1);
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,0)==EVENT_TELEMETRY_SENT&&s.idle());
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));s.abandon();assert(s.idle());
+  }
+  // ---- input bounds ------------------------------------------------------------
+  {
+    Sender s;uint8_t big[fort::lora_app::MAX_BYTES+1]={};
+    assert(!s.begin(KIND_DURABLE,STREAM_POWER,1,0,big,sizeof(big))&&!s.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,0));
+    assert(!s.begin(KIND_DURABLE,STREAM_POWER,1,0,nullptr,5));
+    s.nextId=0xffffffffu;assert(s.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes))&&s.pending.id==0xffffffffu);
+    s.offeredNow();s.onResult(s.pending.id,RESULT_MISSING,0);assert(s.pending.id==1); // the ID skips zero
+  }
+  // ---- telemetry policy and boot ID partition --------------------------------
+  {
+    assert(!telemetryDue(TELEMETRY_OFF,false,true,0,false,0,10));
+    assert(!telemetryDue(TELEMETRY_ALWAYS,false,false,0,false,0,10));
+    assert(telemetryDue(TELEMETRY_ALWAYS,true,true,0,false,0,10));
+    assert(!telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,true,true,0,false,0,10));
+    assert(telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,false,true,0,false,0,10));
+    assert(!telemetryDue(TELEMETRY_ALWAYS,false,true,599999,true,0,10)&&telemetryDue(TELEMETRY_ALWAYS,false,true,600000,true,0,10));
+    assert(telemetryDue(TELEMETRY_ALWAYS,false,true,5,true,0xffffffffu-600000+6,10)); // wrap
+    for(uint32_t r:{0u,1u,0x7fffffffu,0x80000000u,0xffffffffu}){
+      assert(loraBootId(r)&0x80000000u);assert(!(httpsBootId(r)&0x80000000u)&&httpsBootId(r));
+    }
+  }
+  std::cout<<"PASS: Adaptive-LoRa sender never skips a durable record, retries with fresh IDs, stops on refusal, and partitions boot IDs\n";
+  return 0;
+}

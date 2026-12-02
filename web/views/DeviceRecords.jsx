@@ -1,4 +1,5 @@
 import LoRaControls from "../components/LoRaControls.jsx";
+import AdaptiveLoRaControls from "../components/AdaptiveLoRaControls.jsx";
 import { deviceFetch } from "../request.js";
 import DeviceClock from "../components/DeviceClock.jsx";
 import { useEffect, useState } from "react";
@@ -162,6 +163,7 @@ export default function DeviceRecords({ device }) {
       <div className="device-stack">
         <NetworkControls device={device} />
         <LoRaControls device={device} />
+        <AdaptiveLoRaControls device={device} />
         <DisplayControls device={device} />
         {s?.led?.available && <LedControls device={device} />}
       </div>

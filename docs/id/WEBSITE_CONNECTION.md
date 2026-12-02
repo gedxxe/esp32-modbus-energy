@@ -122,9 +122,9 @@ Link LoRa onboard bersifat opsional dan nonaktif secara bawaan. Link ini tidak m
 
 Simpan tabel sederhana yang memetakan setiap node ID LoRa ke `device_id` website-nya. Gateway yang meneruskan pembacaan ke website membutuhkan pemetaan ini, dan ID radio saja tidak pernah membuktikan sebuah frame milik sumber website yang mana. Aturan praktisnya, beri nomor node sesuai akhiran `nn` pada `device_id`, misalnya node `3` untuk `uniland-a-gas-03`.
 
-Protokol terjadwal Adaptive-LoRa sedang diintegrasikan sebagai stack alternatif. Sampai sebuah rilis firmware mencantumkannya di [changelog](../../CHANGELOG.id.md), wire v1 adalah satu-satunya protokol LoRa di firmware ini. Setelah tersedia, client ID mengikuti registry Adaptive-LoRa, sehingga dengan gateway `1` client ID yang dapat dipakai adalah `2` sampai `129`, dan tabel node ke `device_id` yang sama tetap berlaku.
+Mulai 4.2.0-rc.2 stasiun dapat memakai protokol terjadwal Adaptive-LoRa v7 sebagai pengganti wire v1. Pilih di panel **Adaptive-LoRa v7** setelah menyimpan credential client milik stasiun, lalu reset stasiun. Client ID mengikuti registry Adaptive-LoRa, sehingga dengan gateway `1` client ID yang dapat dipakai adalah `2` sampai `129`, dan tabel node ke `device_id` yang sama tetap berlaku. [Client Adaptive-LoRa v7](ADAPTIVE_LORA.md)
 
-[Spesifikasi payload aplikasi LoRa v1](LORA_APP_PAYLOAD.md) menetapkan format untuk integrasi ini, yang belum dikirim oleh firmware.
+Setiap slot Adaptive-LoRa membawa satu rekaman dalam format [payload aplikasi LoRa v1](LORA_APP_PAYLOAD.md). Gateway mengubahnya menjadi JSON website yang sama dengan yang akan dikirim stasiun lewat HTTPS.
 
 ## Jaga kerahasiaan kunci
 

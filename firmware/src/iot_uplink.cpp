@@ -9,6 +9,7 @@
 #include "iot_provision.h"
 #include "iot_archive_path.h"
 #include "iot_tls_diagnostics.h"
+#include "adaptive_lora_sender.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
@@ -909,7 +910,8 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
   filesystem=filesystemMutex;mounted=filesystemMounted;
   if(!filesystem){report("filesystem_mutex_unavailable",4);return false;}
   fingerprint=bindingFingerprint(binding);
-  bootId=esp_random();if(!bootId)bootId=1;
+  // Top bit clear: the Adaptive-LoRa path sets it, so live_<boot>_<seq> never repeats across paths.
+  bootId=adaptive::httpsBootId(esp_random());
   incoming=xQueueCreate(1,sizeof(Input));statusQ=xQueueCreate(1,sizeof(Status));
   if(!incoming||!statusQ){report("queue_allocation_failed",4);return false;}
   status.enabled=true;status.archiveReady=mounted;

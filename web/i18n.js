@@ -1,4 +1,5 @@
 import { loraText } from "./lora-i18n.js";
+import { adaptiveLoRaText } from "./adaptive-lora-i18n.js";
 import { enterpriseText } from "./enterprise-i18n.js";
 import { meterLabText } from "./meter-lab-i18n.js";
 export const catalog = {
@@ -56,7 +57,7 @@ export const catalog = {
     iot_clock_skew: "The station clock differs from the website by {seconds} s. Use Sync RTC from this browser on a computer with correct time.",
     flow_over_scale: "Reading exceeds the dial scale",
     flow_standard_conditions: "Standard conditions · 20 °C · 101.325 kPa",
-    ...loraText.en, ...enterpriseText.en, ...meterLabText.en,
+    ...loraText.en, ...adaptiveLoRaText.en, ...enterpriseText.en, ...meterLabText.en,
     save_profile_first:"Save the selected meter model before scanning.",
     meter_profile:"Meter model",
     meter_profile_help:"Save the model before scanning. It selects the register map, decoding, transformer ratios and supported scan rates. Existing checkpoint readings keep their original meter identity.",
@@ -613,7 +614,7 @@ export const catalog = {
     iot_clock_skew: "Jam stasiun berbeda {seconds} detik dari situs. Gunakan Sinkronkan RTC dari browser pada komputer dengan jam yang benar.",
     flow_over_scale: "Pembacaan melebihi skala",
     flow_standard_conditions: "Kondisi standar · 20 °C · 101,325 kPa",
-    ...loraText.id, ...enterpriseText.id, ...meterLabText.id,
+    ...loraText.id, ...adaptiveLoRaText.id, ...enterpriseText.id, ...meterLabText.id,
     save_profile_first:"Simpan model meter yang dipilih sebelum menjalankan scan.",
     meter_profile:"Model meter",
     meter_profile_help:"Simpan model sebelum memulai scan. Pilihan ini menentukan register, dekode, rasio trafo, dan baud rate scan. Checkpoint yang sudah tercatat tetap menyimpan identitas meter asalnya.",

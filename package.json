@@ -14,7 +14,8 @@
     "test:adl400": "node tools/preview-test.cjs playwright chromium --adl400-only",
     "test:acrel": "node tools/preview-test.cjs playwright chromium --acrel-only",
     "test:habuer": "node tools/preview-test.cjs playwright chromium --habuer-only",
-    "test:lora": "node tools/preview-test.cjs playwright chromium --lora-only"
+    "test:lora": "node tools/preview-test.cjs playwright chromium --lora-only",
+    "test:adaptive-lora": "node tools/preview-test.cjs playwright chromium --adaptive-lora-only"
   },
   "devDependencies": {
     "@gfx/zopfli": "1.0.15",

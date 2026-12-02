@@ -109,6 +109,10 @@ const state = {
   } },
   display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false,startupSound:true},
   lora:{revision:0,ready:true,enabled:false,stored:false,available:false,paired:false,phase:0,code:0,frequencyHz:915000000,bandwidthKHz:125,sf:7,cr:5,powerDbm:14,preamble:8,syncWord:18,nodeId:2,gatewayId:1,networkId:1,intervalMs:60000,ackMs:10000,retries:2,hasKey:false,authErrors:0,addressErrors:0,replayErrors:0,lastTxSequence:0,lastRxSequence:0,tx:0,rx:0,acks:0,timeouts:0,rejected:0,crcErrors:0,drops:0,lastRxAgeMs:0,rssi:0,snr:0,waitMs:0,airtimeMs:0},
+  adaptiveLora:{upstreamCommit:"e6181be081638f9ebb29b0a94bff488161cdcfbf",payloadCeiling:32,storedStack:"v1",activeStack:"v1",rebootRequired:false,stackCorrupt:false,stackGeneration:0,telemetryPolicy:"https_offline",telemetryMinutes:10,active:false,
+    credential:{stored:false,error:"credential_absent"},
+    delivery:{stream:"power_checkpoints",cursorKnown:false,pending:false,waiting:false,offered:0,accepted:0,retried:0,telemetrySent:0,telemetryDropped:0,skippedInvalid:0,cursorWrites:0,cursorWriteFailures:0,lastResult:"none",error:""},
+    link:{started:false,phase:"off",error:"",radioCode:0,registered:0,frame:0,gatewaySeen:false,dataSf:0,scheduleIssue:0,payloadPending:false,submitted:0,accepted:0,missing:0,unknown:0,notAdmitted:0,authDrops:0,cryptoLate:0,radioErrors:0,logDropped:0,httpsHealthy:true,stackFreeMin:0}},
   recovery:{resetCode:9,source:"staging",nvsVerified:true,fsVerified:true,durable:true,backlog:false},
   network: {auth:"personal",hasEnterpriseCredentials:false,hasCustomIdentity:false,serverName:"",caFingerprint:"",error:"",disconnectReason:0,apiCode:0,attempts:0,enterpriseProvisioning:true,flashEncrypted:false,configuredAPIP:"192.168.4.1",mode:"ap",activeMode:"ap",ssid:"",hasPassword:false,stored:true,pending:false,connected:false,rssi:0,clientIP:"",apIP:"192.168.4.1",apSSID:"Midea Engineering-020000123456",apActive:true,address:"192.168.4.1",phase:"ap"},
   control: { accepted: 0, completed: 0, rejected: 0, lastError: "", pending: 0, results: [] },
@@ -426,6 +430,26 @@ const server = http.createServer((req, res) => {
         );
         return;
       }
+      // Adaptive-LoRa routes answer refusals before the queued-command path, like the device does.
+      if (req.url === "/api/lora/adaptive/credential" || req.url === "/api/lora/stack" || req.url === "/api/lora/adaptive/credential/erase") {
+        const refuse = (status, code) => { res.statusCode = status; res.end(JSON.stringify({ code, message: code })); };
+        const a = state.adaptiveLora;
+        if (req.url === "/api/lora/adaptive/credential") {
+          const csv = data.get("csv") || "";
+          // Synthetic mock: a gateway device row (role byte 01) is refused like the firmware does.
+          if (/device,data,hex2bin,4d4644430100010/i.test(csv)) { refuse(422, "gateway_credential_refused"); return; }
+          if (!/^key,type,encoding,value\r?\nalora_v7cfg,namespace,,/.test(csv)) { refuse(400, "credential_format"); return; }
+          a.credential = { stored: true, error: "", networkId: 1, gatewayId: 1, nodeId: 3, registered: 4, tag: "1a2b3c4d" };
+        } else if (req.url === "/api/lora/stack") {
+          const stack = data.get("stack");
+          if (stack === "adaptive" && !a.credential.stored) { refuse(409, "adaptive_credential_required"); return; }
+          Object.assign(a, { storedStack: stack, telemetryPolicy: data.get("telemetryPolicy"), telemetryMinutes: Number(data.get("telemetryMinutes")), stackGeneration: a.stackGeneration + 1 });
+          a.rebootRequired = a.storedStack !== a.activeStack;
+        } else {
+          if (a.storedStack !== "v1") { refuse(409, "select_wire_v1_first"); return; }
+          a.credential = { stored: false, error: "credential_absent" };
+        }
+      }
       const normalControl = req.url !== "/api/diagnostic" && req.url !== "/api/lora/control";
       const commandId = normalControl ? ++state.control.accepted : null;
       const reject = normalControl && rejectNextControl;
@@ -682,6 +706,7 @@ async function checkVectors(browser, out) {
       const page=await browser.newPage({viewport:{width:1440,height:1000}});
       await require("./test-flow-meter.cjs")({page,origin,state,calls,out});return;
     }
+    if(process.argv.includes("--adaptive-lora-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-adaptive-lora.cjs")({page,origin,state,calls});return;}
     if(process.argv.includes("--lora-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-lora.cjs")({page,origin,state,calls,root});return;}
     if(process.argv.includes("--adl400-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-adl400.cjs")({page,origin,state,calls,root});return;}
     if(process.argv.includes("--acrel-only")){const page=await browser.newPage({viewport:{width:1440,height:1100}});await require("./test-acrel.cjs")({page,origin,state,calls,root});return;}

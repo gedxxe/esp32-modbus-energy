@@ -56,6 +56,8 @@ jobs:
           ./tmp/lora-app-payload-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_adaptive_lora_store.cpp -o tmp/adaptive-lora-store-test
           ./tmp/adaptive-lora-store-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_adaptive_lora_sender.cpp -o tmp/adaptive-lora-sender-test
+          ./tmp/adaptive-lora-sender-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/test/network_stub -Ifirmware/include firmware/test/test_network.cpp firmware/src/enterprise_station.cpp -o tmp/network-test
           ./tmp/network-test
           python tools/check_lora.py
@@ -151,6 +153,7 @@ jobs:
       - run: npm run test:meter-lab
       - run: npm run test:enterprise
       - run: npm run test:lora
+      - run: npm run test:adaptive-lora
       - run: npm run test:habuer
       - run: npm run test:acrel
       - run: npm run test:adl400

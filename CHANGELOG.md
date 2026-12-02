@@ -4,6 +4,7 @@
 
 ## 4.2.0-rc.2
 
+- Add tested station records for the Adaptive-LoRa client: a two-bank LoRa stack selection that falls back to wire v1, a strict gate for the upstream client credential CSV that refuses gateway credentials, and a LoRa delivery cursor bound to the credential. The firmware does not use them yet. [Station records](docs/ADAPTIVE_LORA.md#station-records)
 - Compile the pinned Adaptive-LoRa wire-v7 sources for Heltec and check their byte-level provenance in CI. The dashboard still uses Energy Station wire v1. [Adaptive-LoRa build dependency](docs/ADAPTIVE_LORA.md)
 - Define the [LoRa application payload v1](docs/LORA_APP_PAYLOAD.md) within the 32-byte adaptive link budget. Host tests verify exact HTTPS JSON for power and hourly gas checkpoints and verify telemetry JSON with binary32 current.
 - Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. After boot or a station clock change, hold live and archived readings until a fresh heartbeat provides a usable clock reference and shows the station is at most 240 seconds ahead. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)

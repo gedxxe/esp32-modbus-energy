@@ -57,3 +57,8 @@ The checks exercised host software, builds and a stubbed website handler. Hardwa
 Use the [Rev.3 wiring](WIRING.md) for the power, RTC, UART and PWM check. Verify the USB log identifies `4.0.0-rc.1` and `heltec-v3.4`. Read a CRC-valid sample on the installed meter and compare it to the same meter total. Verify the DS3231 advances after a power cycle and an admitted checkpoint is saved under the expected WIB day. Check the mount-failure path and recovery separately.
 
 Test AP, station, dual and router loss. Use an IT test account to confirm PEAP, lease recovery, certificate/date rejection and internal heap margin. Test LoRa while the dashboard is open. An authenticated HELLO ACK, one matching live sample and a checkpoint request establish the initial link. Measure retries and packet loss before expanding the deployment. Physical power, UART timing, OLED, buzzer, RF and live Enterprise remain field checks.
+
+## Adaptive-LoRa station records for 4.2.0-rc.2
+
+`firmware/test/test_adaptive_lora_store.cpp` passed under `g++ -std=c++11 -Wall -Wextra -Werror`. Its client and gateway vectors were produced by the upstream `config_blob()` and `credential_blob()` functions of Adaptive-LoRa `e6181be`, extracted from `tools/secure_provision.py` and run with synthetic key bytes. The test covers stack bank selection, generation wrap, corruption fallback to wire v1 and failed readback, every credential field rule against the upstream loaders, gateway refusal above the 1 KiB client limit, LF and CRLF files, upstream registry arithmetic and cursor identity, stream and position checks. The records are not yet used by the firmware, so no hardware behaviour changed. Verification is software-only and the release ZIP is deferred to the release cut.
+

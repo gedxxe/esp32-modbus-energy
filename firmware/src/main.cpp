@@ -13,7 +13,7 @@
 #include <esp_partition.h>
 #include <esp_littlefs.h>
 #include <esp_core_dump.h>
-#include <esp_flash.h>
+#include <esp_attr.h>
 #ifndef CONFIG_ESP_BROWNOUT_DET
 #error "Brownout detection must remain enabled for the physical logger"
 #endif
@@ -2641,20 +2641,30 @@ void webSetup() {
   // The raw dump holds RAM contents (task stacks, possibly credentials in
   // transit), so it leaves the station only through the protected AP.
   server.on("/api/crash/download",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
-    size_t address=0,size=0;
-    if(esp_core_dump_image_get(&address,&size)!=ESP_OK||!size){jsonReply(409,"Crash dump could not be located","crash_unreadable");return;}
+    const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_COREDUMP,nullptr);
+    size_t address=0,size=0,partitionOffset=0;
+    if(!partition||esp_core_dump_image_get(&address,&size)!=ESP_OK||
+       !crash::imagePartitionOffset(address,size,partition->address,partition->size,partitionOffset)){
+      jsonReply(409,"Crash dump could not be located","crash_unreadable");return;
+    }
+    uint8_t chunk[1024];
+    const size_t firstSize=size<sizeof(chunk)?size:sizeof(chunk);
+    if(esp_partition_read(partition,partitionOffset,chunk,firstSize)!=ESP_OK){
+      jsonReply(409,"Crash dump could not be read","crash_unreadable");return;
+    }
     char name[64];snprintf(name,sizeof(name),"attachment; filename=\"coredump-%s.bin\"",crashSummary.elfSha[0]?crashSummary.elfSha:"unknown");
     server.sendHeader("Content-Disposition",name);server.sendHeader("Cache-Control","no-store");
     server.setContentLength(size);server.send(200,"application/octet-stream","");
-    uint8_t chunk[1024];
     for(size_t offset=0;offset<size;){
       const size_t length=size-offset<sizeof(chunk)?size-offset:sizeof(chunk);
-      if(esp_flash_read(nullptr,chunk,address+offset,length)!=ESP_OK)break; // the client sees a short body
+      if(offset&&esp_partition_read(partition,partitionOffset+offset,chunk,length)!=ESP_OK)break;
       server.sendContent(reinterpret_cast<const char*>(chunk),length);offset+=length;
       esp_task_wdt_reset();
+      if(!server.client().connected())break;
     }
   });
   server.on("/api/crash/erase",HTTP_POST,[]{
@@ -3031,6 +3041,30 @@ crash::Summary crashSummary;
 crash::BootHistory bootHistory;
 std::atomic<bool> bootHistoryReady{false};
 uint8_t bootResetReason=0;
+static RTC_NOINIT_ATTR crash::RetainedRun retainedRun;
+static crash::PreviousRun previousRun;
+static bool previousRunPresent=false;
+
+static void sampleRunHeap(){
+  static uint32_t lastSample=0,lastLog=0;
+  const uint32_t now=millis();
+  if(uint32_t(now-lastSample)<1000)return;
+  lastSample=now;
+  crash::PreviousRun run;
+  run.uptime=uint32_t(esp_timer_get_time()/1000000);
+  run.heapFree=ESP.getFreeHeap();
+  run.heapMin=ESP.getMinFreeHeap();
+  run.heapLargest=ESP.getMaxAllocHeap();
+  run.apClients=apOK?WiFi.softAPgetStationNum():0;
+  run.lastApiId=server.lastApiId();
+  crash::encodeRun(run,retainedRun);
+  if(uint32_t(now-lastLog)>=60000){
+    lastLog=now;
+    Serial.printf("[Heap] free=%lu min=%lu largest=%lu ap_clients=%u uptime=%lu\n",
+                  (unsigned long)run.heapFree,(unsigned long)run.heapMin,(unsigned long)run.heapLargest,
+                  unsigned(run.apClients),(unsigned long)run.uptime);
+  }
+}
 void readCrashSummary(){
   crashSummary=crash::Summary{};
   const esp_err_t check=esp_core_dump_image_check();
@@ -3072,6 +3106,16 @@ void addCrashJSON(JsonObject d,bool history){
   d["resetReason"]=crash::resetReasonName(bootResetReason);
   d["abnormalReset"]=crash::abnormalReset(bootResetReason);
   d["coreDump"]=crashSummary.present;
+  if(previousRunPresent){
+    JsonObject run=d["previousRun"].to<JsonObject>();
+    run["uptime"]=previousRun.uptime;
+    run["heapFree"]=previousRun.heapFree;
+    run["heapMin"]=previousRun.heapMin;
+    run["heapLargest"]=previousRun.heapLargest;
+    run["apClients"]=previousRun.apClients;
+    run["lastApiId"]=previousRun.lastApiId;
+    run["lastApiPath"]=crash::API_PATHS[previousRun.lastApiId];
+  }
   if(history&&bootHistoryReady.load(std::memory_order_acquire)){
     d["boots"]=bootHistory.boots;
     JsonArray recent=d["recentResets"].to<JsonArray>();
@@ -3100,9 +3144,18 @@ void setup() {
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
   Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
-  bootResetReason=uint8_t(esp_reset_reason());readCrashSummary();
+  bootResetReason=uint8_t(esp_reset_reason());
+  previousRunPresent=crash::decodeRun(retainedRun,bootResetReason==ESP_RST_POWERON,previousRun);
+  retainedRun.bytes[0]=0; // Do not attribute this sample to another boot if setup fails.
+  readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
   if(crashSummary.present)Serial.printf("[Boot] Last crash task=%s pc=0x%08lx reason=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.reason);
+  if(previousRunPresent)
+    Serial.printf("[Boot] Previous run uptime=%lu free=%lu min=%lu largest=%lu ap_clients=%u last_api=%u (%s)\n",
+                  (unsigned long)previousRun.uptime,(unsigned long)previousRun.heapFree,
+                  (unsigned long)previousRun.heapMin,(unsigned long)previousRun.heapLargest,
+                  unsigned(previousRun.apClients),unsigned(previousRun.lastApiId),
+                  crash::API_PATHS[previousRun.lastApiId]);
   uint8_t factoryMAC[6]={};esp_err_t identityResult=esp_efuse_mac_get_default(factoryMAC);
   if(identityResult!=ESP_OK)memset(factoryMAC,0,sizeof(factoryMAC));
   unitIdentity.initialize(factoryMAC,AP_FLEET_PREFIX,AP_SSID,AP_UNIQUE_NAME);
@@ -3216,6 +3269,7 @@ void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
   static Snapshot s{};
+  sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){
     Serial.println("[Boot] Restart requested from the dashboard");ESP.restart();

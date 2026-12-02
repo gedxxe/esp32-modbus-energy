@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bounded_web_server.h"
 #include "bounded_write.h"
+#include "crash_report.h"
 #include <Arduino.h>
 #include <lwip/sockets.h>
 #include <errno.h>
@@ -95,6 +96,8 @@ void BoundedWebServer::handleClient(){
     _contentLength=CONTENT_LENGTH_NOT_SET;
     _responseCode=0;
     _clearResponseHeaders();
+    const uint8_t pathId=crash::apiPathId(_currentUri.c_str());
+    if(pathId)lastApiId_=pathId;
     _handleRequest();
   }
   closeRequest();

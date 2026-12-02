@@ -87,6 +87,8 @@ const trace = {
 };
 const calls = [],
   assetRequests = new Set();
+let crashDownloadError = [403, "ap_required"];
+const crashBytes = Buffer.from([0, 1, 2, 255]);
 const meterCatalog=[
  {key:"fort",name:"Fort",primaryFloat:138,terminals:"58 / A · 59 / B",maxBaud:38400,energyScale:.001,ratios:44,ratioWords:3,currentA:{address:88,words:2},voltageA:{address:66,words:2},power:{address:106,words:2},frequency:{address:128,words:1},secondaryEnergy:{address:130,words:2}},
  {key:"acrel-adl400",name:"Acrel ADL400",adl400:true,terminals:"21 / A1 · 22 / B1",maxBaud:19200,energyScale:.01,ratios:141,ratioWords:2,probe:{address:0,words:2},currentA:{address:21260,words:2},voltageA:{address:21248,words:2},power:{address:106,words:1},powerFactor:{address:21296,words:2},frequency:{address:21298,words:2},secondaryEnergy:{address:0,words:2}},
@@ -267,6 +269,25 @@ const server = http.createServer((req, res) => {
     return;
   }
   res.setHeader("Content-Type", "application/json");
+  if(req.method==="GET" && req.url==="/api/crash"){
+    calls.push({url:req.url});
+    res.end(JSON.stringify({coreDump:Boolean(state.recovery.crash),...state.recovery}));
+    return;
+  }
+  if(req.method==="GET" && req.url.startsWith("/api/crash/download?")){
+    const data=new URL(req.url,"http://localhost").searchParams;
+    calls.push({url:"/api/crash/download",data});
+    const failure=data.get("token")===state.token?crashDownloadError:[403,"invalid_token"];
+    if(failure){
+      res.statusCode=failure[0];
+      res.end(JSON.stringify({code:failure[1]}));
+    }else{
+      res.setHeader("Content-Type","application/octet-stream");
+      res.setHeader("Content-Disposition",'attachment; filename="coredump-6445df2bc0123456.bin"');
+      res.end(crashBytes);
+    }
+    return;
+  }
   if(req.url==="/api/network/scan"){
     if(req.method==="POST"){let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{const data=new URLSearchParams(body);assert.equal(data.get("token"),state.token);calls.push({url:req.url,data});++wifiScanRequests;if(Date.now()>=wifiScanFinish){++wifiScanGeneration;wifiScanFinish=Date.now()+800;}if(wifiDropAck){wifiDropAck=false;res.destroy();return;}res.statusCode=202;res.end(JSON.stringify({code:"wifi_scanning"}));});}
     else {
@@ -795,20 +816,43 @@ async function checkVectors(browser, out) {
       assert.equal(await page.locator("#crash-report").count(),0);
       state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",
         pc:"0x4037a1b2",cause:29,vaddr:"0x00000000",backtrace:"0x4037a1b2 0x42034e2b 0x4200f00d",backtraceCorrupted:false};
+      state.recovery.previousRun={uptime:123,heapFree:12000,heapLargest:4096,heapMin:3800,apClients:1,lastApiId:28};
       await page.reload();
       await page.locator("#crash-report").getByText("loopTask",{exact:false}).waitFor();
       await page.locator("#crash-report").getByText("0x4037a1b2 0x42034e2b 0x4200f00d").waitFor();
-      const href=await page.locator("#crash-download").getAttribute("href");
-      assert(href.startsWith("/api/crash/download?token=")&&href.length>"/api/crash/download?token=".length,"download link must carry the session token");
+      const panel=page.locator("#crash-report"), button=panel.getByRole("button",{name:"Download core dump"});
+      await panel.getByText("Before the last restart: uptime 123 s, free heap 12,000 bytes, largest block 4,096 bytes, minimum 3,800 bytes.").waitFor();
+      await button.click();
+      await panel.getByRole("alert").getByText("Join Midea Engineering-020000123456 and open its access point address (192.168.4.1) to download the core dump.").waitFor();
+      const requests=calls.filter(call=>call.url==="/api/crash"||call.url==="/api/crash/download");
+      assert.deepEqual(requests.map(call=>call.url),["/api/crash","/api/crash/download"]);
+      assert.equal(requests[1].data.get("token"),state.token);
+      for(const [status,code,message] of [
+        [403,"invalid_token","Session expired. Reload this page."],
+        [404,"crash_absent","No crash record is stored."],
+        [409,"crash_unreadable","The crash record could not be located in flash."],
+        [503,"low_memory","The station is low on memory. Wait a few seconds and try the download again."],
+      ]){
+        crashDownloadError=[status,code];
+        await button.click();
+        await panel.getByRole("alert").getByText(message).waitFor();
+      }
+      crashDownloadError=null;
+      const downloadEvent=page.waitForEvent("download");
+      await button.click();
+      const download=await downloadEvent;
+      assert.equal(download.suggestedFilename(),"coredump-6445df2bc0123456.bin");
+      assert.deepEqual(fs.readFileSync(await download.path()),crashBytes);
       const before=count("/api/crash/erase");
       page.once("dialog",dialog=>dialog.dismiss());
       await page.locator("#crash-erase").click();
       assert.equal(count("/api/crash/erase"),before,"cancelled erase must not send a request");
       page.once("dialog",dialog=>dialog.accept());
       await page.locator("#crash-erase").click();
-      await page.locator("#crash-report").waitFor({state:"detached"});
+      await button.waitFor({state:"detached"});
+      assert(await panel.getByText(/Before the last restart/).isVisible());
       assert.equal(count("/api/crash/erase"),before+1);
-      console.log("PASS: crash panel shows the stored summary, carries the session token on download and erases only after confirmation");
+      console.log("PASS: crash panel shows retained heap evidence, checks the session and displays download errors, saves the binary and erases only after confirmation");
       return;
     }
     if(process.argv.includes("--flow-meter-only")){

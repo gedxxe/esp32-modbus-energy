@@ -12,6 +12,7 @@ class BoundedWebServer final : public WebServer {
  public:
   BoundedWebServer(uint16_t port,void (*idlePump)());
   void handleClient() override;
+  uint8_t lastApiId() const {return lastApiId_;}
  protected:
   size_t _currentClientWrite(const char *data,size_t size) override;
   size_t _currentClientWrite_P(PGM_P data,size_t size) override;
@@ -22,6 +23,7 @@ class BoundedWebServer final : public WebServer {
   WebRequestFrame frame_;
   size_t received_=0;
   uint32_t requestStarted_=0;
+  uint8_t lastApiId_=0;
   void (*idlePump_)()=nullptr;
 };
 } // namespace fort

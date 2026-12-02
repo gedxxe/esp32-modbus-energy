@@ -31,4 +31,10 @@ inline bool failedMountProbe(const char *result) {
   return strcmp(result,MOUNT_PROBE_FAILED)==0;
 }
 
+// Format needs a failed retry probe in this boot, or a boot inspection that found
+// no LittleFS superblock (nothing reachable) before any retry or format ran.
+inline bool formatEligible(const char *retryResult,bool bootNoSuperblock) {
+  return failedMountProbe(retryResult)||(bootNoSuperblock&&strcmp(retryResult,"not_requested")==0);
+}
+
 } // namespace storage

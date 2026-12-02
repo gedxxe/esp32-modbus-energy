@@ -477,6 +477,7 @@ bool configMissing=true;
 bool fsOK=false,nvsOK=false,archiveOK=true,checkpointOK=true,configOK=false;
 bool captureRecoveryScanComplete=true; // Never assume a partial boot scan is complete.
 const char *storageBootAction="not_checked"; // core 0 at boot, immutable thereafter.
+bool storageNoSuperblock=false; // core 0 at boot, immutable thereafter.
 uint32_t ct=0,ptNum=0,ptDen=0,lastSave=0,lastRatio=0,lastPoll=0,lastGood=0,lastRatioTry=0,lastContactTry=0;
 bool haveSample=false,muted=false;
 uint32_t previousRaw=0,previousMono=0;
@@ -1730,7 +1731,7 @@ void processCommands(){
         if(fsOK){error="storage_already_mounted";break;}
         const esp_partition_t *partition=storagePartition();
         if(!partition){error="storage_partition_missing";break;}
-        if(!storage::failedMountProbe(state.storageRetryResult)){error="storage_probe_required";break;}
+        if(!storage::formatEligible(state.storageRetryResult,storageNoSuperblock)){error="storage_probe_required";break;}
         if(storageMaintenanceWindow(state)){error="storage_retry_checkpoint_window";break;}
         if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE){error="storage_retry_busy";break;}
         state.storageFormatting=true;
@@ -2484,6 +2485,7 @@ void webSetup() {
     storageDiagnostic["partitionFound"]=fsPartition!=nullptr;
     storageDiagnostic["partitionBytes"]=fsPartition?fsPartition->size:0;
     storageDiagnostic["bootAction"]=storageBootAction;
+    storageDiagnostic["formatEligible"]=!fsOK&&storage::formatEligible(s.storageRetryResult,storageNoSuperblock);
     storageDiagnostic["retryAttempts"]=s.storageRetryAttempts;
     storageDiagnostic["retrySucceeded"]=s.storageRetrySucceeded;
     storageDiagnostic["formatting"]=s.storageFormatting;
@@ -2655,7 +2657,7 @@ void webSetup() {
     if(!storagePartition()){
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
     }
-    if(!storage::failedMountProbe(s.storageRetryResult)){
+    if(!storage::formatEligible(s.storageRetryResult,storageNoSuperblock)){
       jsonReply(409,"Retry mounting LittleFS before requesting a format","storage_probe_required");return;
     }
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
@@ -2690,7 +2692,7 @@ void webSetup() {
     else d["firstProgrammedOffset"]=nullptr;
     char block0[2*storage::INSPECT_PREFIX_BYTES+1],block1[2*storage::INSPECT_PREFIX_BYTES+1];
     storage::encodeInspectPrefix(report.block0,block0);storage::encodeInspectPrefix(report.block1,block1);
-    d["block0"]=block0;d["block1"]=block1;d["looksLike"]=report.looksLike();
+    d["block0"]=block0;d["block1"]=block1;d["looksLike"]=report.looksLike();d["superblockErased"]=report.superblockErased;
     sendJson(200,d);
   });
   server.on("/api/crash",HTTP_GET,[]{
@@ -3267,8 +3269,23 @@ void setup() {
       fsOK=formatStoragePartition(fsPartition)&&LittleFS.begin(false);
       storageBootAction=fsOK?"initialized_blank_partition":"format_failed";
       Serial.printf("[Storage] Partition was fully erased; initialised LittleFS=%s\n",fsOK?"OK":"FAILED");
-    }else Serial.println(probe==storage::ErasedProbe::ReadFailed?
-      "[Storage] Partition read failed. Preserving storage.":"[Storage] Partition contains programmed bytes. Preserving storage.");
+    }else if(probe==storage::ErasedProbe::ReadFailed){
+      Serial.println("[Storage] Partition read failed. Preserving storage.");
+    }else{
+      // Read-only classification. Blocks 0 and 1 hold the LittleFS superblock
+      // pair; when both are erased LittleFS cannot reach any other sector.
+      storage::Inspection inspection;
+      const bool inspected=storage::inspectPartition(fsPartition->address,fsPartition->size,[&](size_t offset,uint8_t *bytes,size_t length){
+        return esp_partition_read(fsPartition,offset,bytes,length)==ESP_OK;
+      },inspection);
+      storageNoSuperblock=inspected&&inspection.noSuperblock();
+      if(storageNoSuperblock){
+        storageBootAction="no_superblock";
+        Serial.printf("[Storage] No LittleFS superblock in blocks 0 and 1; %lu stray sector(s), first at offset 0x%lx. Format from the dashboard to initialise.\n",
+          (unsigned long)inspection.programmedSectors,(unsigned long)inspection.firstProgrammedOffset);
+      }else Serial.printf("[Storage] Partition contains programmed bytes (%s). Preserving storage.\n",
+        inspected?inspection.looksLike():"inspection_failed");
+    }
   }
   Serial.printf("[Storage] LittleFS mount=%s partition=%s bytes=%lu OLED=%s\n",
     fsOK?"OK":"FAILED",fsPartition?"present":"MISSING",

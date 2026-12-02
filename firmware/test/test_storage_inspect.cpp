@@ -32,7 +32,9 @@ int main() {
   assert(strcmp(report.looksLike(),"esp_app_image")==0);
   readCount=0;
   assert(storage::inspectPartition(0x610000,image.size(),read,report));
-  assert(strcmp(report.looksLike(),"unknown")==0);
+  // Blocks 0 and 1 are still erased, so LittleFS cannot reach these sectors.
+  assert(report.superblockErased&&report.noSuperblock());
+  assert(strcmp(report.looksLike(),"no_superblock")==0);
 
   // Search both full metadata blocks and prefer a LittleFS signature.
   image[8]=0xa0;
@@ -65,5 +67,21 @@ int main() {
   assert(readCount==0);
   assert(storage::inspectPartition(0xffffe000,2*sector,read,report));
   assert(readCount==2);
+  {
+    // Field layout read from a station on 2026-12-02: 480 sectors, only sector 95 programmed.
+    std::vector<uint8_t> field(480*sector,0xff);
+    uint32_t seed=0x2545f491u;
+    for(size_t i=95*sector;i<96*sector;++i){seed=seed*1103515245u+12345u;field[i]=uint8_t(seed>>24)|1u;}
+    auto readField=[&](size_t offset,uint8_t *bytes,size_t length){memcpy(bytes,field.data()+offset,length);return true;};
+    storage::Inspection fieldReport;
+    assert(storage::inspectPartition(0x610000,field.size(),readField,fieldReport));
+    assert(fieldReport.erasedSectors==479&&fieldReport.programmedSectors==1);
+    assert(fieldReport.firstProgrammedOffset==0x5f000);
+    assert(fieldReport.superblockErased&&strcmp(fieldReport.looksLike(),"no_superblock")==0);
+    // One programmed byte in block 1 means a superblock may exist: not no_superblock.
+    field[sector+100]=0x00;
+    assert(storage::inspectPartition(0x610000,field.size(),readField,fieldReport));
+    assert(!fieldReport.superblockErased&&strcmp(fieldReport.looksLike(),"unknown")==0);
+  }
   puts("PASS: storage inspection counts full sectors, encodes prefixes, classifies signatures, and rejects read errors and wrapped geometry");
 }

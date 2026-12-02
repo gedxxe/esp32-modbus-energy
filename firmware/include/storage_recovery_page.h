@@ -42,8 +42,8 @@ const copyReport=document.getElementById('copy-storage-report'),report=document.
 let language='en';
 try{language=localStorage.getItem('fort.language')==='id'?'id':'en'}catch{}
 const storageText=language==='id'
- ? {copy:'Salin laporan penyimpanan',copied:'Laporan penyimpanan telah disalin.',failed:'Laporan penyimpanan tidak bisa dibaca.',formatting:'Sedang memformat LittleFS…'}
- : {copy:'Copy storage report',copied:'Storage report copied.',failed:'Could not read the storage report.',formatting:'Formatting LittleFS…'};
+ ? {copy:'Salin laporan penyimpanan',copied:'Laporan penyimpanan telah disalin.',failed:'Laporan penyimpanan tidak bisa dibaca.',formatting:'Sedang memformat LittleFS…',noSuperblock:'Superblock LittleFS tidak ditemukan di blok 0 dan 1, jadi tidak ada data yang bisa dipulihkan LittleFS. Format untuk menginisialisasi penyimpanan.'}
+ : {copy:'Copy storage report',copied:'Storage report copied.',failed:'Could not read the storage report.',formatting:'Formatting LittleFS…',noSuperblock:'No LittleFS superblock was found in blocks 0 and 1, so LittleFS has nothing to recover. Format to initialise the storage.'};
 copyReport.textContent=storageText.copy;
 copyReport.lang=report.lang=language;
 function fill(rows){details.replaceChildren();for(const [k,v] of rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v===undefined||v===null?'unavailable':String(v);details.append(a,b)}}
@@ -52,7 +52,7 @@ function controls(){
  const formatting=fs?.formatting||fs?.retryResult==='formatting';
  const canRetry=fs?.mounted===false&&fs.partitionFound&&!fs.retrySucceeded;
  retry.disabled=busy||formatting||!canRetry;
- format.hidden=!(canRetry&&(formatting||fs.retryResult==='mount_probe_failed'));
+ format.hidden=!(canRetry&&(formatting||fs.formatEligible||fs.retryResult==='mount_probe_failed'));
  format.disabled=busy||formatting||format.hidden;
  restart.disabled=busy||formatting||!current?.token;
  copyReport.disabled=busy||formatting||!current?.token||fs?.mounted!==false||!fs.partitionFound;
@@ -73,6 +73,7 @@ async function refresh(){
   else if(fs.retrySucceeded)message.textContent=fs.retryResult==='formatted_reboot_required'?'Formatted. Restart the device now.':'Safe mount probe succeeded. Restart the device. Do not format.';
   else if(fs.mounted)message.textContent='LittleFS is mounted; recovery not needed.';
   else if(!fs.partitionFound)message.textContent='Storage partition missing. Check the flashed partition table; do not format.';
+  else if(fs.formatEligible&&fs.bootAction==='no_superblock')message.textContent=storageText.noSuperblock;
   else message.textContent='Mount unavailable. Safe retry will not erase files.';
  }catch(e){current=null;message.textContent='Unable to read local status: '+e.message}
  controls();

@@ -83,6 +83,8 @@ Pada tabel partisi Heltec yang sesuai, upload PlatformIO biasa menulis di bawah 
 
 Salah satu hipotesis yang perlu diperiksa adalah apakah sketch lain pernah di-flash dengan skema partisi yang berbeda. Pada skema 8 MB bawaan Arduino IDE, SPIFFS dimulai di `0x670000`, sedangkan stasiun mengharapkan LittleFS di `0x610000`. Pergantian skema dapat mengubah isi rentang flash yang diharapkan stasiun.
 
+Kasus lapangan yang dibaca dari stasiun pada 2 Desember 2026 terlihat seperti ini: 479 dari 480 sektor terhapus, termasuk blok 0 dan 1, dan satu sektor pada offset `0x5F000` berisi byte tanpa struktur. Blok 0 dan 1 menyimpan pasangan superblock LittleFS, sehingga jika keduanya terhapus LittleFS tidak memiliki titik masuk dan tidak ada isi partisi yang dapat dijangkau. Mulai 4.2.0-rc.5 boot mengklasifikasikan kasus ini sebagai `no_superblock`, mencetak jumlah sektor liar dan menawarkan **Format** di dashboard dan halaman pemulihan tanpa percobaan ulang terlebih dahulu. Konfirmasi ketik `FORMAT` tetap wajib dan tidak ada yang diformat otomatis. Penyebab sektor liar tersebut belum diketahui, karena formatter LittleFS yang dipakai tidak menghapus seluruh partisi.
+
 Ketika LittleFS tidak tersedia, firmware tetap dapat menyimpan checkpoint listrik ke NVS dalam batas pergantian hari di atas. Riwayat gas tidak bisa disimpan ke flash, dan catatan per jam yang tertunda di RAM hilang saat restart. Pengirim HTTPS yang sudah dikonfigurasi tetap dapat mengirim heartbeat terautentikasi selama terhubung, tetapi pengiriman arsip dijeda. Adaptive-LoRa menjeda pengiriman riwayat dan pembaruan posisi pengiriman, sementara kebijakan telemetri langsung yang dikonfigurasi tetap berlaku.
 
 ## Inisialisasi fisik

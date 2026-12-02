@@ -80,6 +80,8 @@ On a matching Heltec partition table, the regular PlatformIO upload writes below
 
 One hypothesis to check is whether another sketch was flashed with a different partition scheme. The Arduino IDE default 8 MB scheme starts SPIFFS at `0x670000`, while the station expects LittleFS at `0x610000`. Switching between schemes can change what occupies the station’s expected flash range.
 
+The field case read from a station on 2 December 2026 looked like this: 479 of the 480 sectors were erased, including blocks 0 and 1, and one sector at offset `0x5F000` held unstructured bytes. Blocks 0 and 1 hold the LittleFS superblock pair, so with both erased LittleFS has no entry point and nothing in the partition is reachable. From 4.2.0-rc.5 the boot classifies this case as `no_superblock`, prints the number of stray sectors and offers **Format** on the dashboard and the recovery page without a retry first. The typed `FORMAT` confirmation is still required and nothing is formatted automatically. The cause of the stray sector is unknown, because the pinned LittleFS formatter does not erase the whole partition.
+
 When LittleFS is unavailable, power checkpoint writes to NVS can continue subject to the rollover limits above. Gas history cannot be saved to flash, and a pending hourly record held in RAM is lost on reboot. A configured HTTPS uploader can still report authenticated presence when connected, with archive delivery paused. Adaptive-LoRa pauses durable history and cursor updates while its configured live telemetry policy still applies.
 
 ## Physical initialization

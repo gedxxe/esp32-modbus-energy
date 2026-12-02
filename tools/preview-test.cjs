@@ -812,6 +812,18 @@ async function checkVectors(browser, out) {
         assert.equal(await page.evaluate(()=>JSON.parse(window.copiedStorageReport).looksLike),"littlefs");
         assert.equal(await page.locator("#storage-report").isVisible(),false);
         assert.equal(count("/api/storage/inspect"),beforeInspect+2);
+        // Field case: no superblock in blocks 0 and 1. Format is offered without a retry, typed FORMAT still required.
+        Object.assign(state.storageRecovery,{mounted:false,partitionFound:true,bootAction:"no_superblock",formatEligible:true,
+          retryAttempts:0,retrySucceeded:false,retryResult:"not_requested",formatting:false});
+        await page.goto(origin+url);
+        await format.waitFor();
+        await page.getByText("No LittleFS superblock was found",{exact:false}).first().waitFor();
+        const beforeNoSuperblock=count("/api/storage/format");
+        page.once("dialog",dialog=>dialog.accept("format"));
+        await format.click();
+        assert.equal(count("/api/storage/format"),beforeNoSuperblock,`${name}: lower-case confirmation must not format`);
+        Object.assign(state.storageRecovery,{bootAction:"mount_failed",formatEligible:false});
+        await assertHidden(false,true,"not_requested",0,false,true);
         if(name==="dashboard")
           await page.locator("#adaptive-lora-panel").getByText("LittleFS not mounted").waitFor();
         await retry.click();

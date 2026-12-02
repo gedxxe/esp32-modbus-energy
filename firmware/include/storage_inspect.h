@@ -16,9 +16,14 @@ struct Inspection {
   uint32_t erasedSectors=0,programmedSectors=0,firstProgrammedOffset=0;
   uint8_t block0[INSPECT_PREFIX_BYTES]={},block1[INSPECT_PREFIX_BYTES]={};
   bool littlefs=false,appImage=false;
+  // Blocks 0 and 1 hold the LittleFS superblock pair. When both are fully
+  // erased LittleFS has no entry point, so nothing in the partition is reachable.
+  bool superblockErased=false;
+  bool noSuperblock() const {return superblockErased&&programmedSectors&&!littlefs;}
 
   const char *looksLike() const {
-    return littlefs?"littlefs":appImage?"esp_app_image":programmedSectors?"unknown":"erased";
+    return littlefs?"littlefs":appImage?"esp_app_image":noSuperblock()?"no_superblock":
+      programmedSectors?"unknown":"erased";
   }
 };
 
@@ -28,6 +33,7 @@ bool inspectPartition(uint32_t address,uint32_t size,Read read,Inspection &repor
   if(size<2*INSPECT_SECTOR_BYTES||size%INSPECT_SECTOR_BYTES||
      uint64_t(address)+size>uint64_t(UINT32_MAX)+1)return false;
   Inspection result;
+  unsigned erasedSuperblocks=0;
   constexpr uint8_t signature[]={'l','i','t','t','l','e','f','s'};
   uint8_t sector[INSPECT_SECTOR_BYTES];
   for(uint32_t offset=0;offset<size;offset+=sizeof(sector)){
@@ -41,12 +47,14 @@ bool inspectPartition(uint32_t address,uint32_t size,Read read,Inspection &repor
     while(first<sizeof(sector)&&sector[first]==0xff)++first;
     if(first==sizeof(sector)){
       ++result.erasedSectors;
+      if(offset<2*sizeof(sector))++erasedSuperblocks;
       continue;
     }
     if(!result.programmedSectors)result.firstProgrammedOffset=offset+first;
     ++result.programmedSectors;
     if((address+offset)%ESP_APP_ALIGNMENT==0&&sector[0]==0xe9)result.appImage=true;
   }
+  result.superblockErased=erasedSuperblocks==2;
   report=result;
   return true;
 }

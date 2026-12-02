@@ -184,10 +184,11 @@ export default function DeviceRecords({ device }) {
           <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(storage?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
             {formatting || storage?.retryAttempts > 0 ? ` · ${t(formatting ? "formatting" : storage.retryResult)}` : ""}</p>
           <p>{t("format_note")}</p>
+          {storage?.mounted === false && storage.bootAction === "no_superblock" && storage.formatEligible && <p id="storage-no-superblock">{t("storage_no_superblock")}</p>}
           <div className="actions">
             {storageUnavailable && !storage.retrySucceeded && <>
               <button id="storage-remount" className="button" disabled={blocked || formatting} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
-              {(formatting || storage.retryResult === "mount_probe_failed") && <button id="storage-format" className="button" disabled={blocked || formatting}
+              {(formatting || storage.formatEligible || storage.retryResult === "mount_probe_failed") && <button id="storage-format" className="button" disabled={blocked || formatting}
                 onClick={() => window.prompt(t("storage_format_prompt")) === "FORMAT" && device.act("/api/storage/format", { confirm: "FORMAT" })}>{t("storage_format")}</button>}
             </>}
             {storageUnavailable && <button id="storage-copy-report" className="button" disabled={blocked || formatting || inspectingStorage || !s.token}

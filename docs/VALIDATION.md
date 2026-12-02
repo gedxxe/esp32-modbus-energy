@@ -24,6 +24,14 @@ The meter map has been identified on the standalone reader and compared with the
 
 PlatformIO reports static allocations. Record minimum free heap, the largest contiguous block and stack high-water while PEAP, LoRa and the browser operate together on Heltec.
 
+## HTTPS uplink software checks
+
+`./tools/test.ps1` passed, including the clock guard boundaries, unclamped skew and reading rejection policy. `python tools/check_docs.py` passed its documentation, asset, link and version checks. The website clone at `77a0cca70b00db886c3b8d6baf71707ee204e7b0` passed `npm ci --ignore-scripts --omit=dev`. With `IOT_WEB_CONTRACT_PATH` set to its `iot-contract.js`, `node tools/test-iot-gas-contract.cjs` passed the stubbed ingest and firmware ACK checks, including a 232-byte gas heartbeat reply with a 64-character device ID.
+
+From `firmware/`, `pio run` built `heltec_v3` successfully using the installed PlatformIO executable. This worktree had no local IoT credentials. PlatformIO reported 49.9% static RAM (163,420 of 327,680 bytes) and 61.6% flash (1,937,449 of 3,145,728 application slot bytes).
+
+No hardware or website deployment was exercised. The release package was not rebuilt in this change. The coordinator deferred it to the release cut on 2026-12-02.
+
 ## Hardware acceptance
 
 Use the [Rev.3 wiring](WIRING.md) for the power, RTC, UART and PWM check. Verify the USB log identifies `4.0.0-rc.1` and `heltec-v3.4`. Read a CRC-valid sample on the installed meter and compare it to the same meter total. Verify the DS3231 advances after a power cycle and an admitted checkpoint is saved under the expected WIB day. Check the mount-failure path and recovery separately.

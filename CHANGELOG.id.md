@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.2
+
+- Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Tahan pembacaan langsung dan arsip sampai heartbeat memberikan acuan waktu yang dapat digunakan dan jam perangkat paling banyak 240 detik lebih cepat dari jam situs. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
+
 ## 4.2.0-rc.1
 
 - Gunakan waktu SNTP yang masih berlaku saat DS3231 tidak dapat menyediakan waktu pencatatan yang lolos pemeriksaan hari rekaman. RTC yang valid tetap menjadi pilihan utama. API status dan OLED menampilkan sumber aktif. NTP dapat memperbaiki RTC yang terdeteksi tetapi tidak valid sekali per boot jika hari rekaman tetap terlindungi. [Desain jam](docs/id/DESIGN.md)

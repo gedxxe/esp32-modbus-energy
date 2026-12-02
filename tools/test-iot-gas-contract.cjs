@@ -33,8 +33,8 @@ async function main() {
   const work = fs.mkdtempSync(path.join(temporary, "gas-contract-"));
   const headerPath = path.join(work, "iot_credentials.local.h");
   const executable = path.join(work, process.platform === "win32" ? "probe.exe" : "probe");
-  try {
-    fs.writeFileSync(headerPath, header);
+  function buildProbe(syntheticHeader) {
+    fs.writeFileSync(headerPath, syntheticHeader);
     const build = spawnSync(process.env.CXX || "g++", [
       "-std=c++11", "-Wall", "-Wextra", "-Werror", "-I", work, "-I", jsonInclude,
       "-I", path.join(root, "firmware/include"),
@@ -42,7 +42,10 @@ async function main() {
     ], { encoding: "utf8" });
     if (build.error) throw build.error;
     assert.equal(build.status, 0, build.stderr);
+  }
 
+  try {
+    buildProbe(header);
     const generated = spawnSync(executable, [], { encoding: "utf8" });
     assert.equal(generated.status, 0, generated.stderr);
     const fixtures = generated.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
@@ -110,6 +113,23 @@ async function main() {
     decode({statusCode: 200, body: JSON.stringify({...reply, device_id: "another_source"})},
       "heartbeat", null);
     console.log("PASS: website-generated gas header, firmware gas bodies and decimal precision, mixed/late body rejection, actual heartbeat/live ACKs and 429");
+
+    const longDevice = {...device, device_id: "a".repeat(64)};
+    const longHeader = iotNodeConfig(longDevice, key, "https://synthetic.invalid/api/iot-ingest");
+    assert.ok(longHeader);
+    buildProbe(longHeader);
+    const longAck = JSON.stringify({
+      event_type: "heartbeat",
+      device_id: longDevice.device_id,
+      server_time: "2026-12-01T17:15:27.901Z",
+      live_until_utc: 1796145372,
+      heartbeat_interval_seconds: 15,
+      live_interval_seconds: 2,
+    });
+    const longAckBytes = Buffer.byteLength(longAck);
+    assert.ok(longAckBytes < 511);
+    decode({statusCode: 200, body: longAck}, "heartbeat", [15, 2, 1796145372]);
+    console.log(`PASS: ${longAckBytes}-byte gas heartbeat ACK with a 64-character device ID`);
   } finally {
     for (const target of [headerPath, executable]) if (fs.existsSync(target)) fs.unlinkSync(target);
     fs.rmdirSync(work);

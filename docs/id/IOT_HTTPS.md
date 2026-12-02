@@ -11,3 +11,5 @@
 ## Periksa pengiriman
 
 TLS memvalidasi sertifikat server, hostname, dan waktu. Periksa kode transport dan respons heartbeat yang terverifikasi sebelum menyatakan data telah diterima. Ukur heap internal bebas dan blok berurutan terbesarnya saat Wi-Fi, LoRa, dan browser aktif. Field PSRAM bernilai nol pada Heltec. [Uji lapangan](VALIDATION.md)
+
+Uplink menahan pembacaan langsung dan arsip dengan status `clock_reference_unknown` sampai heartbeat yang diterima memberikan acuan waktu situs yang dapat digunakan. Status `clock_ahead_of_website` muncul jika jam perangkat mendahului jam situs lebih dari 240 detik. Heartbeat tetap dikirim selama penundaan akibat jam dan setelah penolakan payload pembacaan terkonfirmasi. Kedua jalur berhenti sampai perangkat dimulai ulang jika penolakan heartbeat terkonfirmasi atau jika pembacaan terkonfirmasi ditolak karena otorisasi atau ketidakcocokan konfigurasi.

@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.2
+
+- Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. Hold live and archived readings until a heartbeat provides a usable clock reference and the station is at most 240 seconds ahead of the website. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)
+
 ## 4.2.0-rc.1
 
 - Fall back to fresh SNTP time when the DS3231 cannot supply a protected recording time. Keep an available RTC as the first choice. Report the active source in the status API and on the OLED. Repair a present, invalid RTC from NTP once per boot when the recorded day is protected. [Clock design](docs/DESIGN.md#rtc-counter-conversion-and-continuity)

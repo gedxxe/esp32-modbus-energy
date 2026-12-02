@@ -11,3 +11,5 @@
 ## Diagnose delivery
 
 TLS validates the server certificate, hostname and time. Check the transport code and the verified heartbeat response before accepting delivery. Measure free internal heap and its largest contiguous block with Wi-Fi, LoRa and the browser active. The PSRAM fields report zero on Heltec. [Field checks](VALIDATION.md)
+
+The uplink holds live and archived readings with `clock_reference_unknown` until an accepted heartbeat provides a usable website time. It reports `clock_ahead_of_website` when the station clock is more than 240 seconds ahead. Heartbeats continue during either clock hold and after a confirmed reading payload rejection. A confirmed authorization or binding rejection on a reading, or a confirmed rejection of the heartbeat itself, stops both paths until reboot.

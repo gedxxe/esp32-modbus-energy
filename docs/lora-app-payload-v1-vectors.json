@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "power_checkpoint",
+    "length": 17,
+    "hex": "4d010100041a510102000000000000f03f",
+    "website_json": "{\"schema_version\":1,\"event_id\":\"cp_20762_04\",\"device_id\":\"dev_station\",\"meter_id\":\"meter_1\",\"meter_profile\":\"fort\",\"event_type\":\"checkpoint\",\"captured_at\":\"2026-11-05T01:00:02Z\",\"quality\":\"valid\",\"readings\":{\"active_energy_kwh\":\"1.000000\"},\"scheduled_at\":\"2026-11-05T01:00:00Z\",\"started_at\":\"2026-11-05T01:00:01Z\"}"
+  },
+  {
+    "kind": "power_telemetry",
+    "length": 29,
+    "hex": "4d01020001403020108070605012d5eb6a000000002486ea40e0e9f642",
+    "website_json": "{\"schema_version\":1,\"event_id\":\"live_10203040_50607080\",\"device_id\":\"dev_station\",\"meter_id\":\"meter_1\",\"meter_profile\":\"fort\",\"event_type\":\"telemetry\",\"captured_at\":\"2026-11-05T01:00:02Z\",\"quality\":\"valid\",\"readings\":{\"active_energy_kwh\":\"54321.125000\",\"current_a\":\"123.456787\"}}"
+  },
+  {
+    "kind": "gas_hourly",
+    "length": 32,
+    "hex": "4d0103011a51010200000000d21cf840000090c0b4689143000044410000fb42",
+    "website_json": "{\"schema_version\":1,\"event_id\":\"gas_20261105T01Z\",\"device_id\":\"dev_station\",\"meter_id\":\"meter_1\",\"meter_profile\":\"gas-turbine\",\"event_type\":\"checkpoint\",\"scheduled_at\":\"2026-11-05T01:00:00Z\",\"started_at\":\"2026-11-05T01:00:01Z\",\"captured_at\":\"2026-11-05T01:00:02Z\",\"quality\":\"valid\",\"readings\":{\"standard_volume_nm3\":\"98765.125000\",\"standard_flow_nm3h\":\"125.500000\",\"actual_flow_m3h\":\"12.250000\",\"pressure_kpa\":\"290.818000\",\"temperature_c\":\"-4.500000\"}}"
+  },
+  {
+    "kind": "power_telemetry_without_current",
+    "length": 25,
+    "hex": "4d01020000403020108170605012d5eb6a000000002486ea40",
+    "website_json": "{\"schema_version\":1,\"event_id\":\"live_10203040_50607081\",\"device_id\":\"dev_station\",\"meter_id\":\"meter_1\",\"meter_profile\":\"fort\",\"event_type\":\"telemetry\",\"captured_at\":\"2026-11-05T01:00:02Z\",\"quality\":\"valid\",\"readings\":{\"active_energy_kwh\":\"54321.125000\"}}"
+  }
+]

@@ -124,6 +124,8 @@ Keep a plain table that maps each LoRa node ID to its website `device_id`. A gat
 
 The Adaptive-LoRa scheduled protocol is being integrated as an alternative stack. Until a firmware release lists it in the [changelog](../CHANGELOG.md), wire v1 is the only LoRa protocol in this firmware. When it arrives, client IDs follow the Adaptive-LoRa registry, so with gateway `1` the usable client IDs are `2` to `129`, and the same node-to-`device_id` table applies.
 
+The [LoRa application payload v1 specification](LORA_APP_PAYLOAD.md) defines the format for this integration, which the firmware does not yet transmit.
+
 ## Keep the key private
 
 The bearer key is the only secret that lets a station write to the website. It sits in plain text in the private header and in the flash of the station that carries it. Store the headers outside the repository, give each station only its own image, and replace the key on the website if a board is lost or handed over. Replacing the key immediately stops uploads from the old image with `heartbeat_device_unauthorized`.

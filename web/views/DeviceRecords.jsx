@@ -22,6 +22,29 @@ export default function DeviceRecords({ device }) {
   const [historyError, setHistoryError] = useState(false);
   const [crashDownloading, setCrashDownloading] = useState(false);
   const [crashError, setCrashError] = useState("");
+  const [storageReport, setStorageReport] = useState("");
+  const [storageReportStatus, setStorageReportStatus] = useState("");
+  const [inspectingStorage, setInspectingStorage] = useState(false);
+  async function copyStorageReport() {
+    setInspectingStorage(true);
+    setStorageReport("");
+    setStorageReportStatus("");
+    try {
+      const response = await deviceFetch(`/api/storage/inspect?token=${encodeURIComponent(s.token)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("inspect");
+      const report = JSON.stringify(await response.json(), null, 2);
+      try {
+        await navigator.clipboard.writeText(report);
+        setStorageReportStatus("storage_report_copied");
+      } catch {
+        setStorageReport(report);
+      }
+    } catch {
+      setStorageReportStatus("storage_inspect_failed");
+    } finally {
+      setInspectingStorage(false);
+    }
+  }
   useEffect(() => {
     let alive = true;
     let controller;
@@ -94,6 +117,9 @@ export default function DeviceRecords({ device }) {
   const crashMessage = crashError === "ap_required" && s?.network?.apSSID
     ? t("crash_join_ap", { ssid: s.network.apSSID, address: s.network.apIP ? ` (${s.network.apIP})` : "" })
     : t(crashError === "low_memory" ? "crash_low_memory" : crashError);
+  const storage = s?.storageRecovery;
+  const formatting = storage?.formatting === true || storage?.retryResult === "formatting";
+  const storageUnavailable = storage?.mounted === false && storage.partitionFound;
   const stats = [
     ["crc_errors", s?.crcErrors],
     ["timeouts", s?.timeouts],
@@ -155,18 +181,22 @@ export default function DeviceRecords({ device }) {
         </div>
         <div className="hint">
           <h3 className="panel-title"><Icon name="storage" size={20}/>{t("format_help")}</h3>
-          <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(s?.storageRecovery?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
-            {s?.storageRecovery?.retryAttempts > 0 ? ` · ${t(s.storageRecovery.retryResult)}` : ""}</p>
+          <p id="storage-state" style={{ marginTop: 8 }}><strong>{t(storage?.mounted === false ? "storage_failed" : "storage_ok")}</strong>
+            {formatting || storage?.retryAttempts > 0 ? ` · ${t(formatting ? "formatting" : storage.retryResult)}` : ""}</p>
           <p>{t("format_note")}</p>
           <div className="actions">
-            {s?.storageRecovery?.mounted === false && s.storageRecovery.partitionFound && !s.storageRecovery.retrySucceeded && <>
-              <button id="storage-remount" className="button" disabled={blocked} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
-              {s.storageRecovery.retryResult === "mount_probe_failed" && <button id="storage-format" className="button" disabled={blocked}
+            {storageUnavailable && !storage.retrySucceeded && <>
+              <button id="storage-remount" className="button" disabled={blocked || formatting} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
+              {(formatting || storage.retryResult === "mount_probe_failed") && <button id="storage-format" className="button" disabled={blocked || formatting}
                 onClick={() => window.prompt(t("storage_format_prompt")) === "FORMAT" && device.act("/api/storage/format", { confirm: "FORMAT" })}>{t("storage_format")}</button>}
             </>}
-            <button id="device-restart" className="button" disabled={blocked}
+            {storageUnavailable && <button id="storage-copy-report" className="button" disabled={blocked || formatting || inspectingStorage || !s.token}
+              onClick={copyStorageReport}>{t("storage_copy_report")}</button>}
+            <button id="device-restart" className="button" disabled={blocked || formatting}
               onClick={() => window.confirm(t("storage_restart_confirm")) && device.act("/api/device/restart", { confirm: "restart" })}>{t("storage_restart")}</button>
           </div>
+          {storageReportStatus && <p role="status">{t(storageReportStatus)}</p>}
+          {storageReport && <pre id="storage-report" style={{ whiteSpace: "pre-wrap" }} tabIndex={0}>{storageReport}</pre>}
         </div>
       </section>
       <div className="device-right">

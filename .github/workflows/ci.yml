@@ -47,6 +47,8 @@ jobs:
           ./tmp/fort-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_storage_probe.cpp -o tmp/storage-probe-test
           ./tmp/storage-probe-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_storage_inspect.cpp -o tmp/storage-inspect-test
+          ./tmp/storage-inspect-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_crash_report.cpp -o tmp/crash-report-test
           ./tmp/crash-report-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_rtc_bus_policy.cpp -o tmp/rtc-bus-policy-test

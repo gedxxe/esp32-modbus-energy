@@ -70,9 +70,15 @@ When LittleFS fails to mount, the station redirects its home page to `/storage-r
 
 If the probe fails, check the partition table and back up any recoverable archives before choosing **Format** and typing `FORMAT`. Format is available only after a failed mount probe. If formatting fails, run **Retry mount** again before requesting another format. Wait for a successful format result before restarting. Formatting removes LittleFS power and gas history and delivery cursors. It preserves settings, credentials and verified power checkpoints stored in NVS. The firmware blocks maintenance near the active meter’s scheduled capture window. A missing partition requires checking the flashed layout.
 
+If a reset interrupts the format while LittleFS is writing its root metadata, the partition can be left unmountable. Starting with 4.2.0-rc.5, the acquisition task leaves the task watchdog during the dashboard format call and rejoins immediately afterward. The page shows **Formatting LittleFS…** and pauses mount and format requests until the operation finishes.
+
+Before formatting an unmountable volume, choose **Copy storage report** on the recovery page or Device storage card. If the browser blocks clipboard access, select and copy the JSON displayed below the button. Paste the resulting report into the support chat with the boot log and the last sketch and partition scheme flashed. The signature hints can help distinguish LittleFS metadata from a possible ESP app header. They do not establish which bytes are recoverable.
+
 A partition that reads entirely as `0xFF`, which is what a full chip erase before flashing leaves, holds no filesystem and no data. From 4.2.0-rc.3 the firmware checks the whole partition at boot and initialises it automatically in that case. The boot log reports `initialized_blank_partition`. Any other failed mount keeps the confirmed procedure above.
 
 On a matching Heltec partition table, the regular PlatformIO upload writes below the LittleFS range. A full erase, a filesystem upload, or a change in the location of the filesystem can explain a mount failure after flashing. An interrupted normal app upload cannot partially erase the separate LittleFS region. The reported repeated mount failures could not be tied to a particular upload without a field log and flash evidence. Follow the [archive-preserving flash procedure](FLASHING.md#build-and-flash).
+
+One hypothesis to check is whether another sketch was flashed with a different partition scheme. The Arduino IDE default 8 MB scheme starts SPIFFS at `0x670000`, while the station expects LittleFS at `0x610000`. Switching between schemes can change what occupies the station’s expected flash range.
 
 When LittleFS is unavailable, power checkpoint writes to NVS can continue subject to the rollover limits above. Gas history cannot be saved to flash, and a pending hourly record held in RAM is lost on reboot. A configured HTTPS uploader can still report authenticated presence when connected, with archive delivery paused. Adaptive-LoRa pauses durable history and cursor updates while its configured live telemetry policy still applies.
 

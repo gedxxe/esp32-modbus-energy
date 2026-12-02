@@ -288,6 +288,15 @@ const server = http.createServer((req, res) => {
     }
     return;
   }
+  if(req.url.startsWith("/api/storage/inspect?")){
+    const data=new URL(req.url,"http://localhost").searchParams;
+    assert.equal(req.method,"GET");
+    assert.equal(data.get("token"),state.token);
+    calls.push({url:"/api/storage/inspect",data});
+    res.end(JSON.stringify({partition:{address:0x610000,size:0x1e0000},erasedSectors:479,programmedSectors:1,
+      firstProgrammedOffset:8,block0:"ffffffffffffffff6c6974746c656673"+"ff".repeat(16),block1:"ff".repeat(32),looksLike:"littlefs"}));
+    return;
+  }
   if(req.url==="/api/network/scan"){
     if(req.method==="POST"){let body="";req.on("data",chunk=>body+=chunk);req.on("end",()=>{const data=new URLSearchParams(body);assert.equal(data.get("token"),state.token);calls.push({url:req.url,data});++wifiScanRequests;if(Date.now()>=wifiScanFinish){++wifiScanGeneration;wifiScanFinish=Date.now()+800;}if(wifiDropAck){wifiDropAck=false;res.destroy();return;}res.statusCode=202;res.end(JSON.stringify({code:"wifi_scanning"}));});}
     else {
@@ -756,6 +765,12 @@ async function checkVectors(browser, out) {
     });
     if(process.argv.includes("--storage-only")){
       const page=await browser.newPage({viewport:{width:390,height:844}});
+      await page.addInitScript(()=>{
+        Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+          if(!window.allowStorageClipboard)throw new Error("Clipboard unavailable");
+          window.copiedStorageReport=text;
+        }}});
+      });
       state.adaptiveLora.active=true;
       state.adaptiveLora.activeStack="adaptive";
       for(const [name, url] of Object.entries({headless:"/storage-recovery",dashboard:"/#device"})){
@@ -778,7 +793,25 @@ async function checkVectors(browser, out) {
         await assertHidden(false,true,"probe_ok_reboot_required",1,true,false);
         await assertHidden(true,true,"not_requested",0,false,false);
         await assertHidden(false,false,"not_requested",0,false,false);
+        Object.assign(state.storageRecovery,{partitionFound:true,formatting:true,retryResult:"formatting",retryAttempts:1});
+        await page.goto(origin+url);
+        await id("#details","#storage-state").filter({hasText:name==="headless"?"formatting":"Formatting LittleFS…"}).waitFor();
+        for(const button of [retry,format]){
+          await button.waitFor();
+          assert.equal(await button.isDisabled(),true,`${name}: disable storage actions during format`);
+        }
+        state.storageRecovery.formatting=false;
         await assertHidden(false,true,"not_requested",0,false,true);
+        const beforeInspect=count("/api/storage/inspect");
+        await id("#copy-storage-report","#storage-copy-report").click();
+        await page.locator("#storage-report").filter({hasText:'"looksLike": "littlefs"'}).waitFor();
+        assert.equal(count("/api/storage/inspect"),beforeInspect+1);
+        await page.evaluate(()=>window.allowStorageClipboard=true);
+        await id("#copy-storage-report","#storage-copy-report").click();
+        await page.getByText("Storage report copied.",{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>JSON.parse(window.copiedStorageReport).looksLike),"littlefs");
+        assert.equal(await page.locator("#storage-report").isVisible(),false);
+        assert.equal(count("/api/storage/inspect"),beforeInspect+2);
         if(name==="dashboard")
           await page.locator("#adaptive-lora-panel").getByText("LittleFS not mounted").waitFor();
         await retry.click();
@@ -803,7 +836,7 @@ async function checkVectors(browser, out) {
         await page.getByText("Restarting.",{exact:false}).waitFor();
         assert.equal(count("/api/device/restart"),beforeRestart+1);
       }
-      console.log("PASS: dashboard and flash recovery page require a failed probe and typed confirmation, await format completion, and request restart separately");
+      console.log("PASS: dashboard and flash recovery page show formatting, disable recovery actions, fetch the tokenized report, require a failed probe and typed confirmation, and await completion before restart");
       return;
     }
     if(process.argv.includes("--crash-only")){

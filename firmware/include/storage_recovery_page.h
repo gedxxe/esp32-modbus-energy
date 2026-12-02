@@ -23,7 +23,9 @@ button:disabled{opacity:.45;cursor:not-allowed}a{color:#0b567c}
 <section><h2>Storage diagnostics</h2><dl id="details"><dt>Status</dt><dd>Reading device…</dd></dl>
 <p id="message" role="status" aria-live="polite"></p>
 <button id="retry" disabled>Retry mount</button>
-<button id="refresh">Refresh</button> <button id="restart" disabled>Restart device</button></section>
+<button id="refresh">Refresh</button> <button id="restart" disabled>Restart device</button>
+<button id="copy-storage-report" disabled>Copy storage report</button>
+<pre id="storage-report" tabindex="0" style="white-space:pre-wrap;overflow-wrap:anywhere" hidden></pre></section>
 <section><h2>Safe retry</h2>
 <p>The acquisition task tries to mount LittleFS without formatting or replacing archives. If it succeeds, <strong>reboot normally</strong> to reconcile NVS and the archives and enable history uploads.</p>
 <p class="warning">A failed mount can mean unformatted storage, corruption or a partition mismatch. It is not proof that archives can be discarded.</p></section>
@@ -36,14 +38,24 @@ button:disabled{opacity:.45;cursor:not-allowed}a{color:#0b567c}
 </section></main><script>
 let current=null,busy=false;
 const details=document.getElementById('details'),message=document.getElementById('message'),retry=document.getElementById('retry'),format=document.getElementById('format'),restart=document.getElementById('restart');
+const copyReport=document.getElementById('copy-storage-report'),report=document.getElementById('storage-report');
+let language='en';
+try{language=localStorage.getItem('fort.language')==='id'?'id':'en'}catch{}
+const storageText=language==='id'
+ ? {copy:'Salin laporan penyimpanan',copied:'Laporan penyimpanan telah disalin.',failed:'Laporan penyimpanan tidak bisa dibaca.',formatting:'Sedang memformat LittleFS…'}
+ : {copy:'Copy storage report',copied:'Storage report copied.',failed:'Could not read the storage report.',formatting:'Formatting LittleFS…'};
+copyReport.textContent=storageText.copy;
+copyReport.lang=report.lang=language;
 function fill(rows){details.replaceChildren();for(const [k,v] of rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v===undefined||v===null?'unavailable':String(v);details.append(a,b)}}
 function controls(){
  const fs=current?.storageRecovery;
+ const formatting=fs?.formatting||fs?.retryResult==='formatting';
  const canRetry=fs?.mounted===false&&fs.partitionFound&&!fs.retrySucceeded;
- retry.disabled=busy||!canRetry;
- format.hidden=!(canRetry&&fs.retryResult==='mount_probe_failed');
- format.disabled=busy||format.hidden;
- restart.disabled=busy||!current?.token;
+ retry.disabled=busy||formatting||!canRetry;
+ format.hidden=!(canRetry&&(formatting||fs.retryResult==='mount_probe_failed'));
+ format.disabled=busy||formatting||format.hidden;
+ restart.disabled=busy||formatting||!current?.token;
+ copyReport.disabled=busy||formatting||!current?.token||fs?.mounted!==false||!fs.partitionFound;
 }
 async function status(){
  const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
@@ -57,7 +69,8 @@ async function refresh(){
     ['Boot action',fs.bootAction],['Retry attempts',fs.retryAttempts],['Retry result',fs.retryResult],
     ['OLED present',fs.oledAvailable],['Wi-Fi mode',wifi.activeMode],['Wi-Fi connected',wifi.connected],
     ['IoT provisioned',iot.configured],['IoT worker enabled',iot.enabled],['IoT error',iot.error]]);
-  if(fs.retrySucceeded)message.textContent=fs.retryResult==='formatted_reboot_required'?'Formatted. Restart the device now.':'Safe mount probe succeeded. Restart the device. Do not format.';
+  if(fs.formatting||fs.retryResult==='formatting')message.textContent=storageText.formatting;
+  else if(fs.retrySucceeded)message.textContent=fs.retryResult==='formatted_reboot_required'?'Formatted. Restart the device now.':'Safe mount probe succeeded. Restart the device. Do not format.';
   else if(fs.mounted)message.textContent='LittleFS is mounted; recovery not needed.';
   else if(!fs.partitionFound)message.textContent='Storage partition missing. Check the flashed partition table; do not format.';
   else message.textContent='Mount unavailable. Safe retry will not erase files.';
@@ -65,6 +78,19 @@ async function refresh(){
  controls();
 }
 document.getElementById('refresh').addEventListener('click',()=>{if(!busy)refresh()});
+copyReport.addEventListener('click',async()=>{
+ if(copyReport.disabled)return;
+ busy=true;controls();report.hidden=true;report.textContent='';message.textContent='';
+ try{
+  const query=new URLSearchParams({token:current.token});
+  const r=await fetch('/api/storage/inspect?'+query,{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const text=JSON.stringify(await r.json(),null,2);
+  try{await navigator.clipboard.writeText(text);message.textContent=storageText.copied}
+  catch{report.textContent=text;report.hidden=false}
+ }catch{message.textContent=storageText.failed}
+ finally{busy=false;controls()}
+});
 async function post(path,fields){
  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:current.token,...fields})});
  const payload=await r.json();if(!r.ok)throw Error(payload.message||payload.code||'Request rejected');return payload;
@@ -96,7 +122,7 @@ async function run(path,fields,waiting){
 }
 format.addEventListener('click',()=>{
  if(format.disabled||prompt('This erases LittleFS archives. Type FORMAT to continue.')!=='FORMAT')return;
- run('/api/storage/format',{confirm:'FORMAT'},'Formatting LittleFS…');
+ run('/api/storage/format',{confirm:'FORMAT'},storageText.formatting);
 });
 retry.addEventListener('click',()=>{
  if(!retry.disabled)run('/api/storage/retry',{},'Retrying the LittleFS mount…');

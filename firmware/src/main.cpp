@@ -32,6 +32,7 @@
 #include "web_ui.h"
 #include "storage_recovery_page.h"
 #include "storage_probe.h"
+#include "storage_inspect.h"
 #include "version.h"
 #include "recovery.h"
 #include "verified_record.h"
@@ -364,6 +365,7 @@ struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
+uint32_t pendingStorageFormat=0; // Core 0 only. Reserve before the owner starts formatting.
 uint32_t restartRequestedAt=0;
 bool restartRequested=false; // Core 0: dashboard restart, executed after the reply is sent.
 struct Snapshot {
@@ -379,7 +381,7 @@ struct Snapshot {
   uint32_t modeRevision=0,completedCommand=0,rejectedCommand=0;
   char commandError[80]={};
   CommandResult commandResults[COMMAND_RESULTS]={};uint8_t commandResultNext=0;
-  uint32_t storageRetryAttempts=0;bool storageRetrySucceeded=false;char storageRetryResult[32]="not_requested";
+  uint32_t storageRetryAttempts=0;bool storageRetrySucceeded=false,storageFormatting=false;char storageRetryResult[32]="not_requested";
   char captureRecovery[16]="none";bool captureNVSVerified=false;
   CaptureDay captures{},capturePending{};bool captureDurable=false,captureArchiveOK=false,captureBacklog=false;
   Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; TraceCapture trace{}; UartFlow flow{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
@@ -534,6 +536,13 @@ const esp_partition_t *storagePartition(){
   const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,storage::PARTITION_LABEL);
   return partition&&partition->subtype==ESP_PARTITION_SUBTYPE_DATA_SPIFFS?partition:nullptr;
 }
+struct StorageFormatWatchdog {
+  const bool suspended=esp_task_wdt_delete(nullptr)==ESP_OK;
+  ~StorageFormatWatchdog(){
+    if(suspended&&esp_task_wdt_add(nullptr)!=ESP_OK)
+      Serial.println("[Storage] Could not restore the acquisition watchdog");
+  }
+};
 bool formatStoragePartition(const esp_partition_t *partition){
   // Retain the Arduino format wrapper's idle watchdog handling.
   const bool restoreIdleWatchdog=disableCore0WDT();
@@ -1676,11 +1685,19 @@ void processCommands(){
         if(!storage::failedMountProbe(state.storageRetryResult)){error="storage_probe_required";break;}
         if(storageMaintenanceWindow(state)){error="storage_retry_checkpoint_window";break;}
         if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE){error="storage_retry_busy";break;}
+        state.storageFormatting=true;
+        xQueueOverwrite(snapshotQueue,&state);
         LittleFS.end();
-        const bool formatted=formatStoragePartition(partition);
+        bool formatted=false;
+        {
+          const StorageFormatWatchdog watchdog;
+          if(watchdog.suspended)formatted=formatStoragePartition(partition);
+          else Serial.println("[Storage] Could not suspend the acquisition watchdog for formatting");
+        }
         const bool mounted=formatted&&LittleFS.begin(false);
         if(mounted)LittleFS.end();
         xSemaphoreGive(fsMutex);
+        state.storageFormatting=false;
         ++state.storageRetryAttempts;
         state.storageRetrySucceeded=mounted;
         strlcpy(state.storageRetryResult,mounted?"formatted_reboot_required":"format_failed",sizeof(state.storageRetryResult));
@@ -2298,9 +2315,14 @@ void enqueueCommand(const Command &input) {
   }
   Command c=input;c.id=acceptedCommand+1;if(!c.id)c.id=1;c.queuedAt=millis();c.modeRevision=s.modeRevision;
   if(xQueueSend(commandQueue,&c,0)==pdTRUE){
+    if(c.type==FORMAT_STORAGE)pendingStorageFormat=c.id;
     acceptedCommand=c.id;JsonDocument d;d["accepted"]=true;d["code"]="accepted";d["commandId"]=c.id;
     sendJson(202,d,false);
   }else jsonReply(503,"Command queue is busy. Try again.","queue_busy");
+}
+bool storageFormatBusy(const Snapshot &s){
+  if(pendingStorageFormat&&int32_t(s.completedCommand-pendingStorageFormat)>=0)pendingStorageFormat=0;
+  return s.storageFormatting||pendingStorageFormat;
 }
 // Flash-mapped gzip bytes go straight to lwIP in 1 KiB pieces. A stalled client
 // cannot hold a single WiFiClient::write() retry loop across the watchdog period.
@@ -2416,7 +2438,8 @@ void webSetup() {
     storageDiagnostic["bootAction"]=storageBootAction;
     storageDiagnostic["retryAttempts"]=s.storageRetryAttempts;
     storageDiagnostic["retrySucceeded"]=s.storageRetrySucceeded;
-    storageDiagnostic["retryResult"]=s.storageRetryResult;
+    storageDiagnostic["formatting"]=s.storageFormatting;
+    storageDiagnostic["retryResult"]=s.storageFormatting?"formatting":s.storageRetryResult;
     storageDiagnostic["restartRequired"]=s.storageRetrySucceeded;
     storageDiagnostic["oledAvailable"]=oledOK;
     storageDiagnostic["physicalButtonGPIO"]=PIN_USER;
@@ -2564,6 +2587,8 @@ void webSetup() {
   });
   server.on("/api/storage/retry",HTTP_POST,[]{
     if(!authorizePost())return;
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
     if(fsOK){jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;}
     if(!storagePartition()){
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
@@ -2572,16 +2597,50 @@ void webSetup() {
   });
   server.on("/api/storage/format",HTTP_POST,[]{
     if(!authorizePost())return;
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
     if(server.arg("confirm")!="FORMAT"){jsonReply(400,"Type FORMAT to confirm erasing LittleFS archives","confirmation_required");return;}
     if(fsOK){jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;}
     if(!storagePartition()){
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
     }
-    Snapshot &s=webRequestSnapshot;readSnapshot(s);
     if(!storage::failedMountProbe(s.storageRetryResult)){
       jsonReply(409,"Retry mounting LittleFS before requesting a format","storage_probe_required");return;
     }
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
+  });
+  server.on("/api/storage/inspect",HTTP_GET,[]{
+    if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
+    Snapshot &s=webRequestSnapshot;readSnapshot(s);
+    if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
+    const auto *partition=storagePartition();
+    if(!partition){jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;}
+    if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE){jsonReply(409,"Storage is busy","storage_busy");return;}
+    // A retry can temporarily mount LittleFS even when fsOK is false.
+    if(fsOK||esp_littlefs_mounted(storage::PARTITION_LABEL)){
+      xSemaphoreGive(fsMutex);
+      jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;
+    }
+    storage::Inspection report;
+    const uint32_t started=millis();
+    uint32_t sectorsRead=0;
+    const bool ok=storage::inspectPartition(partition->address,partition->size,[&](size_t offset,uint8_t *bytes,size_t length){
+      if(uint32_t(millis()-started)>=2000)return false;
+      if((++sectorsRead&15u)==0){esp_task_wdt_reset();vTaskDelay(1);}
+      return esp_partition_read(partition,offset,bytes,length)==ESP_OK;
+    },report);
+    xSemaphoreGive(fsMutex);
+    if(!ok){jsonReply(500,"Could not read the storage partition","storage_inspect_failed");return;}
+    JsonDocument d;
+    JsonObject geometry=d["partition"].to<JsonObject>();
+    geometry["address"]=partition->address;geometry["size"]=partition->size;
+    d["erasedSectors"]=report.erasedSectors;d["programmedSectors"]=report.programmedSectors;
+    if(report.programmedSectors)d["firstProgrammedOffset"]=report.firstProgrammedOffset;
+    else d["firstProgrammedOffset"]=nullptr;
+    char block0[2*storage::INSPECT_PREFIX_BYTES+1],block1[2*storage::INSPECT_PREFIX_BYTES+1];
+    storage::encodeInspectPrefix(report.block0,block0);storage::encodeInspectPrefix(report.block1,block1);
+    d["block0"]=block0;d["block1"]=block1;d["looksLike"]=report.looksLike();
+    sendJson(200,d);
   });
   server.on("/api/crash",HTTP_GET,[]{
     if(!webMemoryReady())return;
@@ -3086,6 +3145,8 @@ void setup() {
   state.flow.boot=esp_random();
   if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
+  // Arduino starts loopTask unsubscribed. Both boot format paths run before
+  // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.
   // Probe the station volume without formatting on a mount error.
   const esp_partition_t *fsPartition=storagePartition();
   fsOK=fsPartition&&LittleFS.begin(false);

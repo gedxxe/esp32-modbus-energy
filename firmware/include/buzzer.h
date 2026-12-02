@@ -12,6 +12,13 @@ constexpr BuzzerNote ALARM_NOTES[]={
   {880,180},{0,110},{1320,210},{0,9500}
 };
 constexpr uint8_t BUZZER_PWM_BITS=8;
+// Owner-confirmed 2026-12-02: the three-pin buzzer module is LOW-level
+// triggered (its driver transistor conducts while IN is LOW). Silence is
+// therefore a steady HIGH, and the PWM output is inverted so that duty 0
+// holds the line HIGH. A non-inverted LOW idle keeps the module sounding.
+constexpr bool BUZZER_ACTIVE_LOW=true;
+// Logic level that keeps the module silent: 1 = HIGH, 0 = LOW.
+constexpr uint8_t buzzerSilentLevel(bool activeLow=BUZZER_ACTIVE_LOW){return activeLow?1:0;}
 
 inline uint16_t buzzerNoteAt(const BuzzerNote *notes,size_t count,uint32_t elapsed){
   for(size_t i=0;i<count;++i){

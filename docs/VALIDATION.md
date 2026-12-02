@@ -72,3 +72,7 @@ The web bundle was rebuilt with Node 24.22.1 at 160,525 bytes gzip of the 160 Ki
 
 No RF exchange with a physical Adaptive-LoRa gateway was made. Link timing on the board, P-256 verification time next to TLS on core 0, and heap headroom with HTTPS and Adaptive-LoRa running together still need bench measurement. The release ZIP is deferred to the release cut.
 
+## Low-level-triggered buzzer fix for 4.2.0-rc.2
+
+The owner reported on 2 December 2026 that the buzzer sounded continuously from boot. The installed module is low-level triggered, while the firmware idled GPIO5 LOW and wrote duty 0 for silence. The fix drives GPIO5 HIGH as the first statement of `setup()`, attaches LEDC and inverts its output through the GPIO matrix with `ledcOutputInvert`, and falls back to a plain HIGH output if LEDC cannot be attached or inverted. The Arduino-ESP32 3.3.11 source confirms that `ledcWriteTone` changes only the timer and duty, so the inversion persists. `./tools/test.ps1` passed with a new compile-time check of the silent level, and `pio run` built `heltec_v3` at 51.3% RAM and 65.6% flash. The silent idle and the melody still need to be confirmed by ear on the installed module.
+

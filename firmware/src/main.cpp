@@ -401,6 +401,7 @@ bool buzzerReady=false;
 void setBuzzerTone(uint16_t hz){
   static uint16_t playing=0;
   if(!buzzerReady||hz==playing)return;
+  // With the inverted channel, duty 0 holds the active-low input HIGH (silent).
   if(hz)ledcWriteTone(PIN_BUZZER,hz);
   else ledcWrite(PIN_BUZZER,0);
   playing=hz;
@@ -2861,6 +2862,9 @@ void bootAnimation() {
   }
 }
 void setup() {
+  // First action after reset: hold the low-level-triggered buzzer input at its
+  // silent level. Before this line the pin floats (ESP32-S3 reset state).
+  pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
   Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
   uint8_t factoryMAC[6]={};esp_err_t identityResult=esp_efuse_mac_get_default(factoryMAC);
@@ -2868,9 +2872,15 @@ void setup() {
   unitIdentity.initialize(factoryMAC,AP_FLEET_PREFIX,AP_SSID,AP_UNIQUE_NAME);
   if(identityResult!=ESP_OK||!unitIdentity.valid)Serial.println("[Boot] Factory identity unavailable. Verify unit identity before deployment");
   pinMode(PIN_RS485_DE,OUTPUT);digitalWrite(PIN_RS485_DE,LOW);
-  pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,LOW);
-  buzzerReady=ledcAttach(PIN_BUZZER,STARTUP_NOTES[0].hz,BUZZER_PWM_BITS);
-  if(!buzzerReady)Serial.println("[Boot] Buzzer PWM allocation failed");
+  // Inverted LEDC output for an active-low module: duty 0 is a steady HIGH
+  // (silent) and a tone is still a 50 % square wave. If attaching or
+  // inverting fails, release LEDC and hold the silent level instead.
+  buzzerReady=ledcAttach(PIN_BUZZER,STARTUP_NOTES[0].hz,BUZZER_PWM_BITS)&&
+              (!BUZZER_ACTIVE_LOW||ledcOutputInvert(PIN_BUZZER,true))&&ledcWrite(PIN_BUZZER,0);
+  if(!buzzerReady){
+    ledcDetach(PIN_BUZZER);pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
+    Serial.println("[Boot] Buzzer PWM allocation failed; buzzer held silent");
+  }
   pinMode(PIN_USER,INPUT_PULLUP);
   pinMode(PIN_LED,OUTPUT);digitalWrite(PIN_LED,LOW);
   // OLED on its own controller so a disconnected DS3231 cannot stall the display bus.

@@ -6,7 +6,7 @@ Maintain firmware and documentation for a Heltec WiFi LoRa 32 V3.4 (ESP32-S3FN8)
 
 The root Fort PDF is the primary meter reference. It is a scanned document. Verify the relevant page image before changing terminal assignments, registers, scaling, or protocol details. The documented meter communication terminals are 58/A and 59/B. Terminal 70/COM belongs to the switch inputs and is not an RS485 ground connection.
 
-The Rev.3 perfboard uses manual RS485 direction: GPIO47 -> DI, GPIO48 <- RO and GPIO4 -> tied DE and /RE. Retain 100 µs settling before TX and after switching to RX. Automatic direction remains explicit. The DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 drives the three-pin passive buzzer with PWM. See [wiring](docs/WIRING.md) for onboard connections and pad coordinates.
+The Rev.3 perfboard uses manual RS485 direction: GPIO47 -> DI, GPIO48 <- RO and GPIO4 -> tied DE and /RE. Retain 100 µs settling before TX and after switching to RX. Automatic direction remains explicit. The DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 drives the three-pin passive buzzer with PWM. The owner confirmed on 2026-12-02 that the module is low-level triggered: hold GPIO5 HIGH from the first line of `setup()` and keep the LEDC output inverted (`BUZZER_ACTIVE_LOW` in `buzzer.h`), so duty 0 stays silent. See [wiring](docs/WIRING.md) for onboard connections and pad coordinates.
 
 The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, internal RAM, onboard OLED and high-band SX1262. Use the same pin map for the application and diagnostic sketch. Follow the [release naming policy](CHANGELOG.md#version-names).
 

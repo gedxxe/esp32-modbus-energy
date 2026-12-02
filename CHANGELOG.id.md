@@ -4,6 +4,7 @@
 
 ## 4.2.0-rc.2
 
+- Perbaiki bunyi terus-menerus dari modul buzzer yang dipicu level LOW. GPIO5 dibuat HIGH di awal `setup()` dan output PWM dibalik, sehingga modul diam di luar melodi awal dan alarm. [Wiring](docs/id/WIRING.md)
 - Jalankan client Adaptive-LoRa v7 sebagai stack LoRa yang dapat dipilih. Task core 0 menjalankan link upstream yang tidak diubah hanya saat stack ini dipilih, core 1 mengirim checkpoint power atau rekaman gas per jam setelah cursor LoRa yang terverifikasi, dan dashboard menyimpan credential client, menolak file gateway, serta menerapkan protokol setelah reset. Radio tetap memakai profil upstream 915,0 MHz. [Client Adaptive-LoRa v7](docs/id/ADAPTIVE_LORA.md)
 - Kembalikan dashboard terang, navigasi beranimasi, dan pemutaran ulang RS485 dari UI November. Sajikan Inter dan Overused Grotesk dari flash. Tambahkan muat ulang LittleFS, format dengan konfirmasi, dan restart dari dashboard, serta batasi waktu penerimaan request di jaringan lokal. [Panduan dashboard](docs/id/WEB.md)
 - Tambahkan catatan stasiun yang teruji untuk client Adaptive-LoRa: pilihan stack LoRa dua bank yang kembali ke wire v1, gerbang ketat untuk CSV credential client dari upstream yang menolak credential gateway, dan cursor pengiriman LoRa yang terikat ke credential. [Catatan di stasiun](docs/id/ADAPTIVE_LORA.md#catatan-di-stasiun)

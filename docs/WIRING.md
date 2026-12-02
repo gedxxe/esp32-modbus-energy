@@ -20,7 +20,7 @@ Read the pad table from the component side, with USB on the right. The diagram i
 | GND | RS485, DS3231 and buzzer GND | V10 → A27, M14, M23 |
 | Optional isolated 5 V DC input | Heltec 5V and GND | U1 and V1 |
 
-Use the confirmed 3.3 V-compatible RS485 transceiver and a three-pin passive buzzer module with its own input stage. GPIO5 plays a short startup melody and an intermittent two-tone alarm. An active buzzer may click on and off at its own pitch. The firmware cannot detect the module type. The DS3231 uses address 0x68 and stores UTC. Leave SQW and 32K open. Use an isolated DC supply or USB power. Keep the perfboard's unrouted HLK area unenergized.
+Use the confirmed 3.3 V-compatible RS485 transceiver and a three-pin passive buzzer module with its own input stage. GPIO5 plays a short startup melody and an intermittent two-tone alarm. An active buzzer may click on and off at its own pitch. The firmware cannot detect the module type. The installed module is low-level triggered: it sounds while its input is LOW. From 4.2.0-rc.2 the firmware drives GPIO5 HIGH as the first step of `setup()` and uses an inverted PWM output, so silence is a steady HIGH and a tone is a square wave. Between reset and that first step the pin floats for a fraction of a second. If the module chirps during reset or flashing, fit a 10 kΩ pull-up from the module input to 3V3. The DS3231 uses address 0x68 and stores UTC. Leave SQW and 32K open. Use an isolated DC supply or USB power. Keep the perfboard's unrouted HLK area unenergized.
 
 At the Fort meter, connect A to terminal **58/A** and B to **59/B**. Leave **70/COM** out of the RS485 circuit. It is the switch-input common. For other meters use the [terminal references](METER_PROFILES.md).
 

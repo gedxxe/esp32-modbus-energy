@@ -53,3 +53,17 @@ Empat paket audit disiapkan dari basis rc.3. Commit storage, Wi-Fi dan flow/logg
 Konfigurasi SDK bawaan framework sudah mengaktifkan core dump ELF ke flash dengan checksum CRC32, sehingga partisi dan flag build tidak perlu diubah. Kode baru membaca ringkasan yang tersimpan saat boot, mencatat riwayat alasan reset di core 1 dan menambahkan `/api/crash`, `/api/crash/download` dan `/api/crash/erase`.
 
 `./tools/test.ps1` lulus, termasuk uji baru untuk riwayat boot dan probe storage. `pio run` membangun `heltec_v3` dengan 170.420 byte RAM statis dan 2.159.161 byte flash. Bundle web berukuran 169.704 byte gzip. `python tools/check_docs.py` lulus. Seluruh suite browser, `--storage-only` dan pemeriksaan baru `--crash-only` lulus terhadap mock localhost. Panic nyata, pengunduhan core dump melalui access point, riwayat boot setelah brownout dan ruang heap dengan beberapa ponsel terhubung masih perlu dikonfirmasi di stasiun.
+
+## Deadlock RTC, penyimpanan dan memori pada stasiun lapangan untuk 4.2.0-rc.5
+
+Pemeriksaan ini dijalankan pada Heltec V3.4 milik pemilik (unit 8053E06F00E0) melalui USB pada 2 dan 3 Desember 2026.
+
+Core dump yang tersimpan dari reset rc.4 didekode dengan GDB terhadap ELF yang cocok (`e7506e3031f9`). Thread `meter-acquisition` tertahan di `xQueueSemaphoreTake` yang dipanggil dari `TwoWire::end()` (`Wire.cpp:330`) di dalam `rtcRead()`. Ini memastikan deadlock yang dijelaskan di changelog.
+
+Scanner I2C baca-saja sementara di-flash ke slot aplikasi lalu diganti kembali dengan firmware stasiun. SDA tetap tinggi saat pull-down internal aktif, jadi pull-up modul ada. SCL terbaca rendah saat pull-down aktif, jadi SCL tidak memiliki pull-up. Tidak ada alamat yang menjawab pada 100 kHz maupun 10 kHz. Sambungan SCL antara DS3231 dan GPIO7 terputus pada unit ini.
+
+Region spiffs dibaca dengan `esptool read_flash`: 479 dari 480 sektor terhapus, termasuk blok 0 dan 1, dan satu sektor pada `0x5F000` berisi byte tanpa struktur. Salinan disimpan, region dihapus dengan `esptool erase_region`, lalu boot menginisialisasi dan me-mount LittleFS.
+
+Build rc.5 kemudian di-flash. Stasiun boot dengan DS3231 masih terputus. Firmware mencetak satu baris `rtc_not_responding`, tidak ada error I2C lanjutan dan tidak ada reset watchdog selama menit-menit yang diamati. Memindahkan buffer sertifikat, pemulihan jam dan perintah yang jarang dipakai dari RAM statis ke alokasi heap singkat menurunkan RAM statis dari 170.420 menjadi 147.380 byte. Heap bebas saat idle naik dari 28.308 menjadi 51.452 byte dan blok bebas terbesar dari 18.420 menjadi 31.732 byte.
+
+`./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py`, serta suite browser `--storage-only`, `--crash-only` dan lengkap lulus. Belum dikonfirmasi di hardware: beberapa ponsel membuka dashboard bersamaan, unduhan core dump melalui access point, format dari dashboard pada partisi `no_superblock`, dan DS3231 setelah kabel SCL diperbaiki.

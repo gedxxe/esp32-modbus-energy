@@ -24,6 +24,8 @@
 #include <errno.h>
 #include <sys/time.h>
 #include <atomic>
+#include <memory>
+#include <new>
 #include "board.h"
 #include "device_identity.h"
 #include "energy.h"
@@ -1022,7 +1024,11 @@ void loadCaptures(){
 struct ClockQuarantinePath {char from[36]={},to[36]={};};
 const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
   if(!fsOK)return "rtc_recovery_fs_unavailable";
-  static ClockQuarantinePath candidates[72];
+  // 5 KB, needed only by this rare browser clock-recovery command: borrow it
+  // from the heap instead of holding it in static RAM for the whole run.
+  std::unique_ptr<ClockQuarantinePath[]> candidateStore(new (std::nothrow) ClockQuarantinePath[72]);
+  if(!candidateStore)return "rtc_recovery_low_memory";
+  ClockQuarantinePath *candidates=candidateStore.get();
   size_t count=0,inspected=0;
   if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE)return "rtc_recovery_fs_busy";
   const char *issue=nullptr;
@@ -1797,7 +1803,10 @@ void processCommands(){
         publishAdaptiveStatus();break;
       }
       case SET_NETWORK:{
-        static NetworkCAInput caInput;memset(&caInput,0,sizeof(caInput));
+        // 4 KB certificate buffer, borrowed from the heap only for this rare command.
+        std::unique_ptr<NetworkCAInput> caHolder(new (std::nothrow) NetworkCAInput());
+        if(!caHolder){if(cmd.caToken)xQueueReset(networkCAQueue);error="low_memory";break;}
+        NetworkCAInput &caInput=*caHolder;
         if(cmd.caToken&&(xQueueReceive(networkCAQueue,&caInput,0)!=pdTRUE||caInput.token!=cmd.caToken)){error="enterprise_ca_queue_failed";break;}
         if(!validNetwork(cmd.network)){error="invalid_network";break;}
         if(cmd.network.mode!=NETWORK_AP&&cmd.network.auth==NETWORK_PEAP&&hasCustomNetworkCA(cmd.network)){
@@ -2355,7 +2364,8 @@ void syncSystemClock(){
 }
 void enqueueCommand(const Command &input) {
   // Keep the full queue copy off loopTask's 16 KiB stack: HTTP handlers call this nested.
-  static Snapshot s{};readSnapshot(s);
+  // It reuses the request snapshot; no caller reads its own copy after enqueueing.
+  Snapshot &s=webRequestSnapshot;readSnapshot(s);
   if(needsPowerReader(input.type)&&!powerReader(s)){
     jsonReply(409,"Select Power meter before using this control","power_reader_required");return;
   }
@@ -2815,7 +2825,9 @@ void webSetup() {
     if(mode!="ap"&&mode!="client"&&mode!="dual"){jsonReply(400,"Choose an available Wi-Fi mode","invalid_network");return;}
     Command c{};c.type=SET_NETWORK;c.network=activeNetwork;
     String ap=server.arg("apIP");if(ap.length()&&(strlen(ap.c_str())!=ap.length()||!parseAPAddress(ap.c_str(),c.network.apIP))){jsonReply(400,"Choose a private IPv4 host address for the AP","invalid_ap_ip");return;}c.network.mode=mode=="ap"?NETWORK_AP:mode=="client"?NETWORK_CLIENT:NETWORK_DUAL;
-    static NetworkCAInput caStage;memset(&caStage,0,sizeof(caStage));
+    std::unique_ptr<NetworkCAInput> caStageHolder(new (std::nothrow) NetworkCAInput());
+    if(!caStageHolder){jsonReply(503,"Not enough memory. Close other dashboard tabs and retry.","low_memory");return;}
+    NetworkCAInput &caStage=*caStageHolder;
     if(c.network.mode!=NETWORK_AP){
       if(ssid.length()>32||strlen(ssid.c_str())!=ssid.length()||password.length()>64||strlen(password.c_str())!=password.length()){jsonReply(400,"SSID or password length is invalid","invalid_network");return;}
       String auth=server.arg("auth");if(!auth.length())auth=server.arg("open")=="1"?"open":"personal";

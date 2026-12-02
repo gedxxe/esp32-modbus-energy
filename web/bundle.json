@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.5",
   "transport": "gzip",
-  "compressed_total": 171346,
+  "compressed_total": 171489,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 517383,
-      "gzip": 158502,
-      "sha256": "06abe776a63b394c8f2e449a961dbad58c616896c91fb12e8f4169693e244c45"
+      "raw": 517800,
+      "gzip": 158645,
+      "sha256": "be5d62467ae36e24f1173521c82984d7b2c812874d9f08490b2a802384ce24e0"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -72,7 +72,7 @@
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "708654963ec4e09348bf7bc4f42e3a16f07b23211225080a48b617fd66a91290",
+    "web/i18n.js": "47c073e9a40b0af7e54be852d6874f2f564d57f179d33991657c0c8d647950f2",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
     "web/lora-i18n.js": "da2ddc076e4998d114fac9fd1436be9b61de92625fb318968478d7dff65ddadc",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "2d3969392ae90565f70d66cfd509ceb8c06008b148f0679ac14f3a320dd210d8"
+  "header_sha256": "13cd5bc12b71eae2adb048cdaf02dd915733256d8e5c653b3049df76c5945750"
 }

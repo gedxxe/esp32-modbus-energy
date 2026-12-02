@@ -124,6 +124,8 @@ Simpan tabel sederhana yang memetakan setiap node ID LoRa ke `device_id` website
 
 Protokol terjadwal Adaptive-LoRa sedang diintegrasikan sebagai stack alternatif. Sampai sebuah rilis firmware mencantumkannya di [changelog](../../CHANGELOG.id.md), wire v1 adalah satu-satunya protokol LoRa di firmware ini. Setelah tersedia, client ID mengikuti registry Adaptive-LoRa, sehingga dengan gateway `1` client ID yang dapat dipakai adalah `2` sampai `129`, dan tabel node ke `device_id` yang sama tetap berlaku.
 
+[Spesifikasi payload aplikasi LoRa v1](LORA_APP_PAYLOAD.md) menetapkan format untuk integrasi ini, yang belum dikirim oleh firmware.
+
 ## Jaga kerahasiaan kunci
 
 Bearer key adalah satu-satunya rahasia yang memungkinkan stasiun menulis ke website. Kunci tersimpan sebagai teks biasa di header privat dan di flash stasiun yang membawanya. Simpan header di luar repositori, berikan setiap stasiun hanya image miliknya, dan ganti kunci di website jika board hilang atau diserahkan ke pihak lain. Mengganti kunci langsung menghentikan unggahan dari image lama dengan `heartbeat_device_unauthorized`.

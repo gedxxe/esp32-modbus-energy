@@ -40,6 +40,8 @@ No hardware or website deployment was exercised. The release package was not reb
 
 From `firmware/`, `pio run` built `heltec_v3` with 49.9% static RAM (163,420 of 327,680 bytes) and 61.6% flash (1,937,449 of 3,145,728 application-slot bytes). `pio run -d examples/FortSerialDebug` also succeeded. The website clone at `77a0cca70b00db886c3b8d6baf71707ee204e7b0` passed `npm ci --ignore-scripts --omit=dev`. With `IOT_WEB_CONTRACT_PATH` set to its `iot-contract.js`, `node tools/test-iot-gas-contract.cjs` passed the stubbed ingest checks and firmware response parsing before and after the codec was added.
 
+`python tools/check_docs.py` passed for 61 Markdown files, 447 links and anchors, 34 SVGs, 25 wires, the pin map and the existing 4.2.0-rc.1 build version.
+
 The checks exercised host software, builds and a stubbed website handler. Hardware, RF and a website deployment were outside this verification. The coordinator deferred the release ZIP rebuild to the release cut. [Application payload specification](LORA_APP_PAYLOAD.md)
 
 ## Hardware acceptance

@@ -4,6 +4,7 @@
 
 ## 4.2.0-rc.2
 
+- Fix a constant tone from the low-level-triggered buzzer module. GPIO5 is driven HIGH at the start of `setup()` and the PWM output is inverted, so the module is silent between the startup melody and alarms. [Wiring](docs/WIRING.md)
 - Run the Adaptive-LoRa v7 client as a selectable LoRa stack. A core-0 task drives the unmodified upstream link only when the stack is selected, core 1 delivers power checkpoints or hourly gas records after a verified LoRa cursor, and the dashboard stores the client credential, refuses gateway files and applies the protocol after reset. The radio stays at the fixed upstream 915.0 MHz profile. [Adaptive-LoRa v7 client](docs/ADAPTIVE_LORA.md)
 - Add tested station records for the Adaptive-LoRa client: a two-bank LoRa stack selection that falls back to wire v1, a strict gate for the upstream client credential CSV that refuses gateway credentials, and a LoRa delivery cursor bound to the credential. The firmware does not use them yet. [Station records](docs/ADAPTIVE_LORA.md#station-records)
 - Compile the pinned Adaptive-LoRa wire-v7 sources for Heltec and check their byte-level provenance in CI. The dashboard still uses Energy Station wire v1. [Adaptive-LoRa build dependency](docs/ADAPTIVE_LORA.md)

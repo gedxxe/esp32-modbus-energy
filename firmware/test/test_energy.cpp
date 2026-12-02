@@ -242,6 +242,7 @@ int main(){
   {
     constexpr uint32_t start=UINT32_MAX-100;
     static_assert(buzzerPeriod(STARTUP_NOTES)>=800&&buzzerPeriod(STARTUP_NOTES)<=1200,"startup melody duration");
+    static_assert(BUZZER_ACTIVE_LOW&&buzzerSilentLevel()==1&&buzzerSilentLevel(false)==0,"active-low buzzer is silent while HIGH");
     BuzzerSequence tones;
     assert(tones.poll(start-20,false,true,false,false)==0);
     assert(tones.poll(start,true,true,false,false)==523);

@@ -12,6 +12,8 @@ The [Adaptive-LoRa build dependency](ADAPTIVE_LORA.md) describes the wire-v7 sou
 2. Save the configuration and enable the radio. The active values shown in the panel come from firmware. Pair and Sample operate on the saved configuration. A listening SX1262 indicates successful driver initialization. Pairing requires an authenticated acknowledgement for the active session.
 3. Observe the matching telemetry at the receiver. LoRa uses the existing [Energy Station v1 framing and authentication](LORA_PROTOCOL.md). A generic LoRaWAN gateway or receiver running another point-to-point protocol requires firmware compatible with that contract.
 
+Energy Station wire v1 is the only active LoRa protocol. [LoRa application payload v1](LORA_APP_PAYLOAD.md) specifies meter data for a future Adaptive-LoRa integration.
+
 ## Half-duplex operation and offline records
 
 Wi-Fi carries the local dashboard. LoRa carries telemetry and requested checkpoints while using its own radio task on core 0. Core 1 handles meter and archive access. CAD contention, a shared airtime budget, ACK timeouts and retries can delay delivery. Checkpoint capture continues offline. The gateway can request an available saved day. Review the [shared-receiver topology](LORA_PTMP.md) before installing multiple nodes.

@@ -419,6 +419,23 @@ int main(){
     assert(!alarms.active);
   }
   {
+    assert(!iot::readingClockSafe(false,true,0));
+    assert(!iot::readingClockSafe(true,false,0));
+    for(int64_t skew:{0,86400,-240})assert(iot::readingClockSafe(true,true,skew));
+    for(int64_t skew:{-241,-100000})assert(!iot::readingClockSafe(true,true,skew));
+
+    for(int http:{400,409,413,415})assert(iot::heartbeatSurvivesReadingRejection(http));
+    for(int http:{401,403,200,429,500})assert(!iot::heartbeatSurvivesReadingRejection(http));
+
+    const std::string device(64,'a');
+    char ack[iot::RESPONSE_BODY_BYTES]={};
+    const int size=snprintf(ack,sizeof(ack),
+      "{\"event_type\":\"heartbeat\",\"device_id\":\"%s\",\"server_time\":\"2026-12-01T17:15:27.901Z\","
+      "\"live_until_utc\":1796145372,\"heartbeat_interval_seconds\":15,\"live_interval_seconds\":2}",
+      device.c_str());
+    assert(size>0&&size_t(size)==strlen(ack)&&strlen(ack)<iot::RESPONSE_BODY_BYTES-1);
+  }
+  {
     // Website heartbeat time vs DS3231: parse, sign, bounds and live-window reference.
     uint32_t t=0;
     assert(iot::parseIsoUtc("2026-12-01T17:15:27.901Z",t)&&t==1796145327UL);
@@ -434,6 +451,11 @@ int main(){
     assert(iot::clockSkew(1796145400UL,"2026-12-01T17:15:27Z",skew)&&skew==-73);
     assert(!iot::clockSkew(0,"2026-12-01T17:15:27Z",skew));
     assert(!iot::clockSkew(1796145327UL-86401,"2026-12-01T17:15:27Z",skew));
+    int64_t rawSkew=0;
+    assert(iot::rawClockSkew(1796145327UL-172800,"2026-12-01T17:15:27.901Z",rawSkew)&&rawSkew==172800);
+    assert(iot::rawClockSkew(1796145327UL+172800,"2026-12-01T17:15:27.901Z",rawSkew)&&rawSkew==-172800);
+    assert(!iot::rawClockSkew(1796145327UL,"",rawSkew));
+    assert(!iot::rawClockSkew(0,"2026-12-01T17:15:27.901Z",rawSkew));
     assert(!iot::clockSkewWarning(true,10)&&iot::clockSkewWarning(true,11)&&iot::clockSkewWarning(true,-11));
     assert(!iot::clockSkewWarning(false,500));
     // A device 73 s fast still honours a 45 s live window measured on the server clock.

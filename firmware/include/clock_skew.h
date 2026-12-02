@@ -50,6 +50,12 @@ inline bool parseIsoUtc(const char *text, uint32_t &epoch) {
     return true;
 }
 
+inline bool rawClockSkew(uint32_t deviceUTC,const char *serverTime,int64_t &skew){
+  uint32_t server=0;
+  if(!deviceUTC||!parseIsoUtc(serverTime,server))return false;
+  skew=int64_t(server)-int64_t(deviceUTC);return true;
+}
+
 // skew = server - device. Rejects an absent device clock or an implausible gap.
 inline bool clockSkew(uint32_t deviceUTC, const char *serverTime, int32_t &skew) {
     uint32_t server;

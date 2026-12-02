@@ -28,6 +28,10 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["heartbeatTlsError"]=uplink.heartbeatTlsError;
     iotState["heartbeatTlsFlags"]=uplink.heartbeatTlsFlags;
     iotState["heartbeatError"]=uplink.heartbeatError;
+    iotState["readingsBlocked"]=uplink.readingsBlocked;
+    iotState["heartbeatBlocked"]=uplink.heartbeatBlocked;
+    iotState["readingClockSafe"]=uplink.readingClockSafe;
+    iotState["rawClockSkewSeconds"]=uplink.rawClockSkewSeconds;
   iotState["lastManualRequestedUTC"]=uplink.lastManualRequestedUTC;
   iotState["lastManualServedUTC"]=uplink.lastManualServedUTC;
     iotState["archiveError"]=uplink.archiveError;

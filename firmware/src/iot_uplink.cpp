@@ -101,7 +101,7 @@ struct Cursor {
   uint8_t index=255,bank=0;
 };
 struct Response {
-  char body[256]={};
+  char body[RESPONSE_BODY_BYTES]={};
   size_t used=0;
   uint32_t retrySeconds=0;
   bool overflow=false;
@@ -129,11 +129,22 @@ uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
 uint8_t consecutiveFailures=0,heartbeatConsecutiveFailures=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
+bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false,readingsBlocked=false;
+bool heartbeatBlocked=false;
+int64_t rawSkew=0;
 
 void report(const char *reason,uint8_t phase,int http=0){
-  status.phase=phase;status.httpStatus=http;
-  snprintf(status.error,sizeof(status.error),"%s",reason?reason:"");
+  // Keep publishing heartbeat details while phase and the reading fault stay latched.
+  if(!readingsBlocked||heartbeatBlocked||phase==4){
+    status.phase=phase;status.httpStatus=http;
+    snprintf(status.error,sizeof(status.error),"%s",reason?reason:"");
+  }
   if(statusQ)xQueueOverwrite(statusQ,&status);
+}
+void reportClockHold(){
+  const char *reason=heartbeatAcceptedThisBoot&&rawSkewKnown?
+    "clock_ahead_of_website":"clock_reference_unknown";
+  if(strcmp(status.error,reason))report(reason,3);
 }
 void reportAck(){
   status.lastAckDay=ack.day;status.lastAckSlot=ack.index;
@@ -380,6 +391,7 @@ bool transmitHeartbeat(uint32_t utc){
   Event contact{};
   if(!heartbeat(binding,contact)){
     snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s","heartbeat_payload_invalid");
+    heartbeatBlocked=status.heartbeatBlocked=true;
     report("heartbeat_payload_invalid",4);
     return false;
   }
@@ -392,7 +404,7 @@ bool transmitHeartbeat(uint32_t utc){
   // X-Device-ID and bearer headers as an ordinary reading POST.
   const PostResult result=post(contact,response);
   const int code=result.http;
-  status.httpStatus=code;
+  if(!readingsBlocked)status.httpStatus=code;
   status.transportError=result.transportError;
   status.socketErrno=result.socketErrno;
   status.tlsError=result.tlsError;
@@ -419,6 +431,11 @@ bool transmitHeartbeat(uint32_t utc){
                        clockSkew(utc,timing["server_time"] | "",skew);
       status.clockSkewKnown=known;
       status.clockSkewSeconds=known?skew:0;
+      int64_t value=0;
+      rawSkewKnown=rawClockSkew(utc,timing["server_time"] | "",value);
+      rawSkew=value;
+      heartbeatAcceptedThisBoot=true;
+      status.rawClockSkewSeconds=int32_t(std::max<int64_t>(INT32_MIN,std::min<int64_t>(INT32_MAX,rawSkew)));
     }
     // Optional command is carried by the existing authenticated heartbeat ACK.
     // Older website versions omit it; never trust unmatched/overflowed replies.
@@ -456,6 +473,7 @@ bool transmitHeartbeat(uint32_t utc){
     if(confirmed){
       ++status.heartbeatFailures;
       snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
+      heartbeatBlocked=status.heartbeatBlocked=true;
       report(reason,4,code);
     }else heartbeatBackoff(reason);
     return false;
@@ -528,7 +546,10 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     else if(!confirmed)reason="unverified_http_error";
     // Documented, authenticated application rejections require re-provisioning
     // or a code fix. Unknown intermediary responses are transient until proven.
-    if(confirmed)report(reason,4,code);
+    if(confirmed){
+      if(heartbeatSurvivesReadingRejection(code))readingsBlocked=status.readingsBlocked=true;
+      report(reason,4,code);
+    }
     else backoff(reason);
     return false;
   }
@@ -680,6 +701,7 @@ void worker(void *){
     status.backfillRemainingDays=archiveHealth.remainingDays;
     status.backfillNearLimit=archiveHealth.nearLimit;
     status.backfillWindowExceeded=archiveHealth.windowExceeded;
+    if(heartbeatBlocked)continue;
     // Discard only an old transient live retry, not an immutable checkpoint.
     // After a long outage, the next accepted sample gets a fresh event ID.
     if(hasOutstandingLive&&liveRetryExpired(uptimeMs(),outstandingCreatedAt,
@@ -732,11 +754,23 @@ void worker(void *){
       lastHeartbeatAttempt=lastGasLiveAttempt=0;
       report("waiting_for_wifi_rtc",1);
     }
+    if(observedClockRevision!=input.flow.clockRevision){
+      observedClockRevision=input.flow.clockRevision;
+      rawSkewKnown=false;
+      lastHeartbeatAttempt=0;
+      if(gas)gasLiveUntil=0;
+    }
+    const bool clockSafe=readingClockSafe(heartbeatAcceptedThisBoot,rawSkewKnown,rawSkew);
+    if(status.readingClockSafe!=clockSafe){
+      status.readingClockSafe=clockSafe;
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
+    const bool readingsAllowed=!readingsBlocked&&clockSafe;
     if(!input.station||!input.clock||!input.utc){
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
       continue;
     }
-    if(status.phase==4)continue;
+    if(status.phase==4&&!readingsBlocked)continue;
     uint32_t now=millis();
     const uint64_t monotonic=uptimeMs();
     if(retryDelayPending(monotonic,serverRateLimitUntil)||
@@ -744,29 +778,25 @@ void worker(void *){
     const bool readingPaused=retryDelayPending(monotonic,notBefore);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
     if(!gas&&checkpointWindowProtected(input.utc)){
-      if(status.phase!=1||strcmp(status.error,"checkpoint_window_hold"))
+      if(!readingsBlocked&&(status.phase!=1||strcmp(status.error,"checkpoint_window_hold")))
         report("checkpoint_window_hold",1);
       continue;
     }
     if(gas){
       const uint32_t clockAge=now-input.flow.clockSampleMs;
       if(clockAge>=5000)continue;
-      if(observedClockRevision!=input.flow.clockRevision){
-        observedClockRevision=input.flow.clockRevision;
-        gasLiveUntil=0;
-        lastHeartbeatAttempt=0;
-      }
       const uint32_t utc=input.utc+clockAge/1000;
       if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
          !retryDelayPending(monotonic,heartbeatNotBefore)){
         transmitHeartbeat(utc);
         continue;
       }
-      if(!readingPaused&&
-         serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds)<gasLiveUntil&&
-         input.flow.capturedUTC&&
-         uint32_t(now-input.flow.receivedAtMs)<flow_meter::FRESH_MS&&
-         (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds)){
+      const bool gasLiveDue=!readingPaused&&
+        serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds)<gasLiveUntil&&
+        input.flow.capturedUTC&&
+        uint32_t(now-input.flow.receivedAtMs)<flow_meter::FRESH_MS&&
+        (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds);
+      if(readingsAllowed&&gasLiveDue){
         Event event;
         lastGasLiveAttempt=now;
         if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event))
@@ -777,12 +807,14 @@ void worker(void *){
       if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
         observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
       }
-      if(mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
-         !flow_meter::hourWindowProtected(utc)&&
-         !retryDelayPending(monotonic,nextArchiveCheck)){
+      const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
+        !flow_meter::hourWindowProtected(utc)&&!retryDelayPending(monotonic,nextArchiveCheck);
+      if(readingsAllowed&&archiveDue){
         const auto attempt=uploadNextHourly(utc);
         nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;
       }
+      if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
+        reportClockHold();
       continue;
     }
     // A new captured checkpoint should be offered immediately; with no records,
@@ -800,8 +832,9 @@ void worker(void *){
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatNotBefore);
-    if(mounted&&!readingPaused&&archiveCursorReady&&
-       !retryDelayPending(monotonic,nextArchiveCheck)&&
+    const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&
+      !retryDelayPending(monotonic,nextArchiveCheck);
+    if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
       const ArchiveAttempt attempt=uploadNextCheckpoint(input);
       if(attempt==ArchiveAttempt::Sent){
@@ -813,9 +846,9 @@ void worker(void *){
       // Its failure stays visible in archiveError; new data still flows.
       nextArchiveCheck=monotonic+15000UL;
     }
-    if(status.phase==4)continue;
+    if(status.phase==4&&!readingsBlocked)continue;
     // Presence uses the same authenticated HTTPS route as readings.
-    if(mounted&&!hasOutstandingLive&&liveDue){
+    if(readingsAllowed&&!hasOutstandingLive&&liveDue){
       ++liveSequence;
       if(!liveSequence)++liveSequence;
       if(telemetry(input.liveCapturedUTC,input.liveEnergy,binding,bootId,liveSequence,outstandingLive,
@@ -827,7 +860,7 @@ void worker(void *){
     }
     // A queued reading always has priority; heartbeat cannot starve backlog.
     // Both use the same request spacing, verified TLS and quiet-window guard.
-    if(hasOutstandingLive&&!readingPaused){
+    if(readingsAllowed&&hasOutstandingLive&&!readingPaused){
       backfillBurst=0;
       if(transmit(outstandingLive,false)){
         hasOutstandingLive=false;lastLive=millis();
@@ -845,6 +878,9 @@ void worker(void *){
       transmitHeartbeat(input.utc);
       continue;
     }
+    if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&
+       ((archiveDue&&input.active.number&&input.durable)||liveDue||(hasOutstandingLive&&!readingPaused)))
+      reportClockHold();
     if(status.phase==1){
       // Keep a failed heartbeat visible until the next genuine signed ACK.
       const char *reason=status.heartbeatError[0]?status.heartbeatError:

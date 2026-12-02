@@ -11,6 +11,20 @@
 
 namespace fort { namespace iot {
 
+constexpr size_t RESPONSE_BODY_BYTES=512;
+// Website rejects captured_at more than 300 s ahead of its clock. Keep 60 s margin.
+constexpr int64_t READING_AHEAD_LIMIT_SECONDS=240;
+// rawSkew = server - device, unclamped. Unknown skew (no accepted heartbeat yet
+// with a parsable server_time) is NOT safe for readings.
+inline bool readingClockSafe(bool heartbeatAcceptedThisBoot,bool rawSkewKnown,int64_t rawSkew){
+  return heartbeatAcceptedThisBoot&&rawSkewKnown&&rawSkew>=-READING_AHEAD_LIMIT_SECONDS;
+}
+// Which confirmed rejections still allow authenticated heartbeats to continue.
+// Payload-level rejections keep presence visible. Credential/binding faults do not.
+inline bool heartbeatSurvivesReadingRejection(int http){
+  return http==400||http==409||http==413||http==415;
+}
+
 struct Binding {
   char device[65]={}, meter[65]={}, profile[65]={};
 };

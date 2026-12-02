@@ -2,6 +2,8 @@
 
 [Bahasa Inggris](../IOT_HTTPS.md) · **Bahasa Indonesia**
 
+Untuk urutan kerja lengkap, aturan penamaan dan kode status, ikuti [Menghubungkan stasiun ke website](WEBSITE_CONNECTION.md).
+
 ## Daftarkan perangkat
 
 1. Di halaman Perangkat IoT admin situs, daftarkan meter yang terpasang dan pilih profil yang sama dengan dashboard lokal. Meter gas juga memerlukan fitur gas dan migrasi situs. [Pendaftaran gas](FLOW_METER.md#daftarkan-node-ke-situs)

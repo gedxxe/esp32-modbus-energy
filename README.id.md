@@ -39,7 +39,7 @@ Gunakan environment PlatformIO `heltec_v3` atau image rilis yang sesuai untuk He
 | Memeriksa komunikasi RS485 | Buka **Aktivitas RS485**. Untuk pembacaan mentah, scan, atau pemilihan perangkat tersimpan, buka **Koneksi meter**. |
 | Mencari IP yang aktif | Buka **Perangkat & arsip → Koneksi Wi-Fi**, atau tekan USER hingga halaman **WI-FI / LORA** tampil di OLED. |
 
-Image publik mencatat data secara lokal. Pengiriman ke situs memakai `iot_credentials.local.h` privat untuk perangkat dan profil meter yang terdaftar. Simpan header unduhan tanpa perubahan di `firmware/include/`, lalu build image perangkat secara privat. [Pengaturan HTTPS](docs/id/IOT_HTTPS.md) · [Pendaftaran node gas](docs/id/FLOW_METER.md#daftarkan-node-ke-situs)
+Image publik mencatat data secara lokal. Pengiriman ke situs memakai `iot_credentials.local.h` privat untuk perangkat dan profil meter yang terdaftar. Simpan header unduhan tanpa perubahan di `firmware/include/`, lalu build image perangkat secara privat. [Pengaturan HTTPS](docs/id/IOT_HTTPS.md) · [Koneksi website dan penamaan](docs/id/WEBSITE_CONNECTION.md) · [Pendaftaran node gas](docs/id/FLOW_METER.md#daftarkan-node-ke-situs)
 
 ## Pemecahan masalah
 

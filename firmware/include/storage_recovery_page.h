@@ -25,11 +25,11 @@ button:disabled{opacity:.45;cursor:not-allowed}a{color:#0b567c}
 <button id="retry" disabled>Retry mount</button>
 <button id="refresh">Refresh</button> <button id="restart" disabled>Restart device</button></section>
 <section><h2>Safe retry</h2>
-<p>The read-only mount probe runs on the acquisition owner. It does not format, erase, write an archive or change Modbus, RTC or LoRa settings. If it succeeds, <strong>reboot normally</strong> to reconcile NVS/archives and enable the IoT uploader.</p>
+<p>The acquisition task tries to mount LittleFS without formatting or replacing archives. If it succeeds, <strong>reboot normally</strong> to reconcile NVS and the archives and enable history uploads.</p>
 <p class="warning">A failed mount can mean unformatted storage, corruption or a partition mismatch. It is not proof that archives can be discarded.</p></section>
 <section><h2>Format LittleFS</h2>
 <p>After a failed retry, you can format the volume if you accept losing its power and gas archives and upload cursors. NVS retains settings, credentials and the power checkpoints saved there. Type <strong>FORMAT</strong>, then restart the device.</p>
-<button id="format" disabled>Format LittleFS…</button>
+<button id="format" hidden disabled>Format LittleFS…</button>
 <p>For physical recovery, reset with USER released. Press USER (<strong>GPIO0</strong>) during the startup animation and hold through the five-second confirmation. USB Serial Monitor at <strong>115200 baud</strong> reports progress.</p>
 <p class="warning">A failed mount can mean corruption or a partition mismatch. Back up what you can before formatting.</p>
 <p><a class="link" href="/dashboard">Normal dashboard</a> · <a href="/api/status">Raw API status</a></p>
@@ -39,8 +39,10 @@ const details=document.getElementById('details'),message=document.getElementById
 function fill(rows){details.replaceChildren();for(const [k,v] of rows){const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v===undefined||v===null?'unavailable':String(v);details.append(a,b)}}
 function controls(){
  const fs=current?.storageRecovery;
- retry.disabled=busy||fs?.mounted!==false||!fs.partitionFound||fs.retrySucceeded===true;
- format.disabled=retry.disabled||!(fs?.retryAttempts>0);
+ const canRetry=fs?.mounted===false&&fs.partitionFound&&!fs.retrySucceeded;
+ retry.disabled=busy||!canRetry;
+ format.hidden=!(canRetry&&fs.retryResult==='mount_probe_failed');
+ format.disabled=busy||format.hidden;
  restart.disabled=busy||!current?.token;
 }
 async function status(){

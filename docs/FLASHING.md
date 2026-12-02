@@ -29,7 +29,11 @@ The onboard USB-C connector is routed through CP2102. Use 115200 baud for the lo
 | `partitions.bin` | 0x8000 | Heltec 8 MB partition table |
 | `boot_app0.bin` | 0xE000 | Initial app selection |
 
-The [partition source](../firmware/heltec_8mb.csv) reserves two 3 MiB app slots and places LittleFS at 0x610000. Prefer PlatformIO for routine updates on this layout. The merged factory image pads through NVS and can erase its saved settings. Store archive CSV backups before maintenance. When LittleFS fails to mount, use the [storage recovery procedure](POWER_LOSS.md#dashboard-storage-recovery).
+The [Heltec partition table](../firmware/heltec_8mb.csv) places LittleFS at `0x610000–0x7EFFFF`. For a routine update on this layout, export your archive CSVs and use the PlatformIO `-t upload` command above. It writes the bootloader, partition table, initial app selection and app in separate regions below LittleFS. Leave any **Erase All Flash Before Sketch Upload** option in Arduino IDE set to **Disabled**. Also leave full-chip erase disabled in other flash tools. Avoid PlatformIO `-t erase`, esptool `erase-flash` or `write-flash --erase-all`, and `-t uploadfs` on a station whose records you need.
+
+For a manual routine update, write the app-only image at `0x10000` if the matching Heltec layout already boots app0. Reserve the merged factory image for first deployment. It ends at the end of the app, below LittleFS, but its padding crosses NVS and can erase settings, credentials and saved checkpoints. Keep the [diagnostic sketch](../examples/FortSerialDebug/README.md) on a separate board if using the Arduino IDE's partition table.
+
+A full-chip erase leaves LittleFS empty. Releases before 4.2.0-rc.3 reported a failed mount on that empty partition until it was initialized. On the earlier 16 MB DevKit layout, LittleFS began at `0xC90000`. Changing the partition table does not migrate those archives. The supported Heltec update path does not explain repeated mount failures on an existing volume. Collect the upload log and boot storage status and follow [storage recovery](POWER_LOSS.md#dashboard-storage-recovery) before formatting.
 
 ## Rebuild a release
 

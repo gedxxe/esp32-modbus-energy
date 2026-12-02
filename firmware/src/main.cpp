@@ -11,6 +11,7 @@
 #include <esp_system.h>
 #include <esp_mac.h>
 #include <esp_partition.h>
+#include <esp_littlefs.h>
 #ifndef CONFIG_ESP_BROWNOUT_DET
 #error "Brownout detection must remain enabled for the physical logger"
 #endif
@@ -28,6 +29,7 @@
 #include "debounce.h"
 #include "web_ui.h"
 #include "storage_recovery_page.h"
+#include "storage_probe.h"
 #include "version.h"
 #include "recovery.h"
 #include "verified_record.h"
@@ -524,6 +526,18 @@ bool flowReader(const Snapshot &status){
 bool storageMaintenanceWindow(const Snapshot &status){
   if(!status.rtc)return false;
   return flowReader(status)?flow_meter::hourWindowProtected(status.utc):iot::checkpointWindowProtected(status.utc);
+}
+const esp_partition_t *storagePartition(){
+  // Match LittleFS.begin(false)'s label lookup, then require the station subtype.
+  const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_ANY,storage::PARTITION_LABEL);
+  return partition&&partition->subtype==ESP_PARTITION_SUBTYPE_DATA_SPIFFS?partition:nullptr;
+}
+bool formatStoragePartition(const esp_partition_t *partition){
+  // Retain the Arduino format wrapper's idle watchdog handling.
+  const bool restoreIdleWatchdog=disableCore0WDT();
+  const bool formatted=esp_littlefs_format_partition(partition)==ESP_OK;
+  if(restoreIdleWatchdog)enableCore0WDT();
+  return formatted;
 }
 Settings flowSerial(const flow_meter::Settings &flow){
   Settings settings{};
@@ -1624,7 +1638,7 @@ void processCommands(){
         // On success, release the mount and require a normal reboot, so startup
         // can reconcile the complete NVS/FS history before enabling uploads.
         if(fsOK){error="storage_already_mounted";break;}
-        if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){
+        if(!storagePartition()){
           error="storage_partition_missing";break;
         }
         if(storageMaintenanceWindow(state)){
@@ -1639,7 +1653,7 @@ void processCommands(){
         xSemaphoreGive(fsMutex);
         ++state.storageRetryAttempts;
         state.storageRetrySucceeded=mounted;
-        strlcpy(state.storageRetryResult,mounted?"probe_ok_reboot_required":"mount_probe_failed",
+        strlcpy(state.storageRetryResult,mounted?"probe_ok_reboot_required":storage::MOUNT_PROBE_FAILED,
                 sizeof(state.storageRetryResult));
         Serial.printf("[Storage] Non-destructive mount probe=%s attempt=%lu. %s\n",
           mounted?"OK":"FAILED",(unsigned long)state.storageRetryAttempts,
@@ -1653,12 +1667,13 @@ void processCommands(){
         // formatted, outside the capture window, after a typed confirmation. NVS
         // (settings, current-day captures, credentials) is not touched.
         if(fsOK){error="storage_already_mounted";break;}
-        if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){error="storage_partition_missing";break;}
-        if(state.storageRetrySucceeded||strcmp(state.storageRetryResult,"not_requested")==0){error="storage_probe_required";break;}
+        const esp_partition_t *partition=storagePartition();
+        if(!partition){error="storage_partition_missing";break;}
+        if(!storage::failedMountProbe(state.storageRetryResult)){error="storage_probe_required";break;}
         if(storageMaintenanceWindow(state)){error="storage_retry_checkpoint_window";break;}
         if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE){error="storage_retry_busy";break;}
         LittleFS.end();
-        const bool formatted=LittleFS.format();
+        const bool formatted=formatStoragePartition(partition);
         const bool mounted=formatted&&LittleFS.begin(false);
         if(mounted)LittleFS.end();
         xSemaphoreGive(fsMutex);
@@ -2386,8 +2401,7 @@ void webSetup() {
     addLoRaJSON(d["lora"].to<JsonObject>());
     addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive);
     addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis());
-    const esp_partition_t *fsPartition=esp_partition_find_first(
-      ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
+    const esp_partition_t *fsPartition=storagePartition();
     JsonObject storageDiagnostic=d["storageRecovery"].to<JsonObject>();
     storageDiagnostic["mounted"]=fsOK;
     storageDiagnostic["partitionFound"]=fsPartition!=nullptr;
@@ -2544,7 +2558,7 @@ void webSetup() {
   server.on("/api/storage/retry",HTTP_POST,[]{
     if(!authorizePost())return;
     if(fsOK){jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;}
-    if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){
+    if(!storagePartition()){
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
     }
     Command cmd{};cmd.type=RETRY_STORAGE;enqueueCommand(cmd);
@@ -2553,11 +2567,11 @@ void webSetup() {
     if(!authorizePost())return;
     if(server.arg("confirm")!="FORMAT"){jsonReply(400,"Type FORMAT to confirm erasing LittleFS archives","confirmation_required");return;}
     if(fsOK){jsonReply(409,"LittleFS is already mounted","storage_already_mounted");return;}
-    if(!esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr)){
+    if(!storagePartition()){
       jsonReply(409,"Storage partition is missing: check flashed partition table","storage_partition_missing");return;
     }
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
-    if(s.storageRetrySucceeded||strcmp(s.storageRetryResult,"not_requested")==0){
+    if(!storage::failedMountProbe(s.storageRetryResult)){
       jsonReply(409,"Retry mounting LittleFS before requesting a format","storage_probe_required");return;
     }
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
@@ -2961,27 +2975,24 @@ void setup() {
   state.flow.boot=esp_random();
   if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
-  // A failed mount is not proof the partition is blank. Never auto-format.
-  const esp_partition_t *fsPartition=esp_partition_find_first(
-    ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_SPIFFS,nullptr);
-  fsOK=LittleFS.begin(false);
+  // Probe the station volume without formatting on a mount error.
+  const esp_partition_t *fsPartition=storagePartition();
+  fsOK=fsPartition&&LittleFS.begin(false);
   storageBootAction=fsOK?"mounted":fsPartition?"mount_failed":"partition_missing";
   // A full chip erase before flashing leaves the partition all 0xFF. That is not
   // a damaged filesystem: no byte can be lost, so initialise it automatically.
   // Any partition holding other bytes still needs the confirmed recovery path.
   if(!fsOK&&fsPartition){
-    uint8_t chunk[1024]; // loopTask stack during setup only; no permanent RAM
-    size_t offset=0;bool erased=true;
-    for(;erased&&offset<fsPartition->size;offset+=sizeof(chunk)){
-      if(esp_partition_read(fsPartition,offset,chunk,sizeof(chunk))!=ESP_OK){erased=false;break;}
-      for(uint8_t b:chunk)if(b!=0xFF){erased=false;break;}
-    }
-    if(erased){
+    const auto probe=storage::probeErasedPartition(fsPartition->size,[&](size_t offset,uint8_t *bytes,size_t length){
+      return esp_partition_read(fsPartition,offset,bytes,length)==ESP_OK;
+    });
+    if(probe==storage::ErasedProbe::Blank){
       LittleFS.end();
-      fsOK=LittleFS.format()&&LittleFS.begin(false);
+      fsOK=formatStoragePartition(fsPartition)&&LittleFS.begin(false);
       storageBootAction=fsOK?"initialized_blank_partition":"format_failed";
       Serial.printf("[Storage] Partition was fully erased; initialised LittleFS=%s\n",fsOK?"OK":"FAILED");
-    }else Serial.printf("[Storage] Partition holds data near offset 0x%lx; not formatting\n",(unsigned long)offset);
+    }else Serial.println(probe==storage::ErasedProbe::ReadFailed?
+      "[Storage] Partition read failed. Preserving storage.":"[Storage] Partition contains programmed bytes. Preserving storage.");
   }
   Serial.printf("[Storage] LittleFS mount=%s partition=%s bytes=%lu OLED=%s\n",
     fsOK?"OK":"FAILED",fsPartition?"present":"MISSING",
@@ -3006,13 +3017,13 @@ void setup() {
       Serial.println("[Storage] PHYSICAL HOLD CONFIRMED. Formatting LittleFS archives (NOT NVS).");
       waitForUserRelease=true;
       LittleFS.end();
-      const bool formatted=LittleFS.format();
+      const bool formatted=formatStoragePartition(fsPartition);
       fsOK=formatted&&LittleFS.begin(false);
       storageBootAction=fsOK?"formatted_by_physical_hold":"format_failed";
       Serial.printf("[Storage] Format=%s mount=%s\n",formatted?"OK":"FAILED",fsOK?"OK":"FAILED");
     }else Serial.println("[Storage] Erase cancelled: no archive was formatted.");
   }
-  if(!fsOK)Serial.println("[Storage] IoT uploader paused; headless recovery page remains available.");
+  if(!fsOK)Serial.println("[Storage] LittleFS history and delivery cursors unavailable. Headless recovery page remains available.");
   wifiScanDoneQueue=xQueueCreate(1,sizeof(WiFiScanDone));
   if(!wifiScanDoneQueue){Serial.println("FATAL: cannot allocate Wi-Fi scan mailbox");delay(1000);ESP.restart();}
   WiFi.onEvent([](WiFiEvent_t type,WiFiEventInfo_t info){

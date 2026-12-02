@@ -109,7 +109,7 @@ export default function DeviceRecords({ device }) {
           <div className="actions">
             {s?.storageRecovery?.mounted === false && s.storageRecovery.partitionFound && !s.storageRecovery.retrySucceeded && <>
               <button id="storage-remount" className="button" disabled={blocked} onClick={() => device.act("/api/storage/retry")}>{t("storage_remount")}</button>
-              {s.storageRecovery.retryAttempts > 0 && <button id="storage-format" className="button" disabled={blocked}
+              {s.storageRecovery.retryResult === "mount_probe_failed" && <button id="storage-format" className="button" disabled={blocked}
                 onClick={() => window.prompt(t("storage_format_prompt")) === "FORMAT" && device.act("/api/storage/format", { confirm: "FORMAT" })}>{t("storage_format")}</button>}
             </>}
             <button id="device-restart" className="button" disabled={blocked}

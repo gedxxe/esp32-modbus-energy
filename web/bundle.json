@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.3",
   "transport": "gzip",
-  "compressed_total": 168913,
+  "compressed_total": 168969,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 509387,
-      "gzip": 156082,
-      "sha256": "f517e8a3be584fd4c79250ce7c2ba8e0063c5391e6c433c9a45211f891db2207"
+      "raw": 509476,
+      "gzip": 156138,
+      "sha256": "17085edaf33cdd6ec6cda7aa115adbc22dd02ed0470aecd0680e07e97e8f3497"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -47,7 +47,7 @@
     "web/Application.jsx": "b2ccb93e97532d4e61fd5318abde72b46261dcc36f15db156699e19c46543266",
     "web/adaptive-lora-i18n.js": "4ad408ab234bdd09a458cf28e6f31aef92c7213659ec361a93a9788d3b7fc436",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
-    "web/components/AdaptiveLoRaControls.jsx": "d10d4859d419be0d3b5226509016e6ad79458d4b577405fe1e4b7fc87d61ff28",
+    "web/components/AdaptiveLoRaControls.jsx": "39d5432f6c644b6585779897a817b346628f9339647e27e9d62ad9e98afb8534",
     "web/components/CheckpointRecords.jsx": "d25664891b3e2a303a291ff73ec80b1c6275033fb2820d71fbd83bb8b7387df2",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
     "web/components/DiagnosticConsole.jsx": "89e1f6321527ffc9672c80ed4b5007ff01f90344a4f40953db3c8a26ebad4b05",
@@ -95,10 +95,10 @@
     "web/vendor/react-bits/WakeSlider.css": "2b8153f1bc069ef6974e0ba6cd5bba6e88641097562f28f0e21317d1c31106e4",
     "web/vendor/react-bits/WakeSlider.jsx": "f0184a8248b78ef359e088ae24a6565faf09e867bdacb96761d48f02b3badc32",
     "web/vendor/react-bits/upstream.json": "365e1a35fb29bbd42aa7fa5d39461bac789d67c533c274e3d52d5eb1596d517c",
-    "web/views/DeviceRecords.jsx": "426f98cdde35151072ebc9d03b1586dbf4a62bbece0eaa996687b5f6f450aee6",
+    "web/views/DeviceRecords.jsx": "5294be81431dada8bf50c628b31223a164812706d1e063135cb8b8a824440fc2",
     "web/views/FlowOverview.jsx": "b2a331a8995e9583d42b2543480ce9004ab0da03855f56a02abf291155e7ff8b",
     "web/views/MeterSetup.jsx": "703be82980972e5f5d324df3c1330639dc97223c999b610b97631ee6d7b87160",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "2591f5d4e66de6b8debcf2cb73d747b5c40ee736686316502200535b0d542f83"
+  "header_sha256": "b4ef7d59f3e592723958659afda20c371e0864320a549d98ef3536504d9fab24"
 }

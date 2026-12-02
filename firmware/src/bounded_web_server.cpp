@@ -5,9 +5,11 @@
 #include <lwip/sockets.h>
 #include <errno.h>
 #include <new>
+#include <esp_heap_caps.h>
 
 namespace fort {
 namespace {
+constexpr size_t MIN_PARSE_BLOCK=4096;
 // Arduino's parser reads from NetworkClient. Supply the already received bytes
 // so its per-character Stream timeout never runs on a live socket.
 class BufferedRequest final : public NetworkClient {
@@ -82,6 +84,10 @@ void BoundedWebServer::handleClient(){
     }
     return;
   }
+  // WebServer allocates request arguments and response headers with operator
+  // new, which aborts the firmware when the heap is exhausted. Drop this one
+  // request instead; the dashboard retries its polls.
+  if(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<MIN_PARSE_BLOCK){closeRequest();return;}
   BufferedRequest buffered(bytes,frame_.length);
   _clientContentLength=0;
   requestStarted_=millis();

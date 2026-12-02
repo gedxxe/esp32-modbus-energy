@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.3
+
+- Fix the restart when the dashboard opens. A field crash log showed `operator new` failing in `WebServer::sendHeader` while `/api/status` held its whole JSON document and a full `String` copy. Large JSON responses now stream in 512-byte pieces with a precomputed length, the status checkpoints are built in place, large polled routes answer `503 low_memory` when contiguous heap is short, and the server drops a request instead of parsing it when the heap cannot hold its arguments.
+- Stop the DS3231 I2C error flood. After three failed reads the RTC bus is reinitialised and probed every five seconds, because the I2C driver otherwise stays in `ESP_ERR_INVALID_STATE` and every acquisition cycle waited for timeouts.
+- Initialise a fully erased LittleFS partition at boot. A full chip erase before flashing leaves the partition all `0xFF`, which no longer appears as a damaged filesystem. A partition that holds any other bytes still needs the confirmed dashboard or physical recovery. [Storage recovery](docs/POWER_LOSS.md#dashboard-storage-recovery)
+
 ## 4.2.0-rc.2
 
 - Fix a constant tone from the low-level-triggered buzzer module. GPIO5 is driven HIGH at the start of `setup()` and the PWM output is inverted, so the module is silent between the startup melody and alarms. [Wiring](docs/WIRING.md)

@@ -49,7 +49,7 @@ Image publik mencatat data secara lokal. Pengiriman ke situs memakai `iot_creden
 
 ## Referensi build
 
-Versi build yang dipatok adalah pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11, dan ESP-IDF 5.5.5. Pustaka yang digunakan adalah ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, dan RadioLib 7.8.1.
+Versi build yang dipatok adalah pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11, dan ESP-IDF 5.5.5. Pustaka yang digunakan adalah ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1, dan [Adaptive-LoRa (salinan upstream, GPL-3.0-only, e6181be)](docs/id/ADAPTIVE_LORA.md).
 
 [Arsitektur](docs/id/DESIGN.md) · [OLED dan USER](docs/id/OLED.md) · [Protokol gateway](docs/id/LORA_PROTOCOL.md) · [Diagnostik mandiri](examples/FortSerialDebug/README.id.md) · [Riwayat rilis](CHANGELOG.id.md)
 

@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Adaptive-LoRa compile integration for 4.2.0-rc.2
+
+The [source provenance](../firmware/lib/AdaptiveLoRa/PROVENANCE.md) records the 36 files copied byte for byte from Adaptive-LoRa `e6181be`. The hashes and staged Git objects matched upstream. The checker rejected a one-byte edit in a temporary copy, and none of the 23 upstream header names collided with station files.
+
+The `pio run` build compiled all 12 vendored source files and the station assertions for wire v7, schedule version 2 and the 32-byte bench payload. Against the `7ff6f318` baseline, linked RAM stayed at 163,420 bytes (49.9%) and flash at 1,937,449 bytes (61.6%). The effective ESP-IDF configuration enables HKDF, CCM, ECDSA and P-256. The SDK's Mbed TLS port enables CTR-DRBG in its C configuration header.
+
+`pio run -d examples/FortSerialDebug`, `./tools/test.ps1`, `python tools/check_docs.py` and all eight browser suites passed. The browser checks used the committed gzip and a simulated local API. This package defers the release ZIP. Verification is software-only.
+
 ## Flow meter candidate 4.1.0-rc.1
 
 The shared ModbusMaster path replayed all 14 captured gas turbine responses and matched the expected standard flow and total volume. Native checks covered the exact pre-change power heartbeat, telemetry and checkpoint bodies, the separate gas fields, hourly timing and missing records, archive CRC and immutable rows, totalizer rollover and drops, alarm hysteresis and debounce, and version 1 settings recovery and version 2 readback.

@@ -4,6 +4,8 @@
 
 ## 4.2.0-rc.2
 
+- Kompilasi sumber Adaptive-LoRa wire v7 dari revisi yang dipatok untuk Heltec dan periksa integritas setiap berkasnya di CI. Dashboard tetap menggunakan Energy Station wire v1. [Dependensi build Adaptive-LoRa](docs/id/ADAPTIVE_LORA.md)
+
 - Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Setelah perangkat menyala atau jam perangkat berubah, tahan pembacaan langsung dan arsip sampai heartbeat baru memberikan acuan waktu yang dapat digunakan dan menunjukkan bahwa jam perangkat mendahului jam situs paling banyak 240 detik. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
 
 ## 4.2.0-rc.1

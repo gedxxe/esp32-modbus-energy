@@ -4,6 +4,8 @@
 
 ## 4.2.0-rc.2
 
+- Compile the pinned Adaptive-LoRa wire-v7 sources for Heltec and check their byte-level provenance in CI. The dashboard still uses Energy Station wire v1. [Adaptive-LoRa build dependency](docs/ADAPTIVE_LORA.md)
+
 - Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. After boot or a station clock change, hold live and archived readings until a fresh heartbeat provides a usable clock reference and shows the station is at most 240 seconds ahead. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)
 
 ## 4.2.0-rc.1

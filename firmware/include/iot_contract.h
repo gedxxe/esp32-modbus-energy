@@ -119,6 +119,15 @@ inline bool checkpoint(const CaptureDay &day,unsigned index,const Binding &bindi
   if(p.status!=CAPTURE_RECORDED||!validCaptureSource(p.source)){out=Event{};return false;}
   return checkpointEvent(day.number,index,p.source.profile,p.startedUTC,p.capturedUTC,p.energy,binding,out);
 }
+enum class CheckpointUpload : uint8_t { Skip, Ready, Blocked };
+inline CheckpointUpload checkpointUpload(const CaptureDay &day,unsigned index,const char *profile=nullptr){
+  if(index>=CAPTURE_COUNT||day.points[index].status!=CAPTURE_RECORDED)return CheckpointUpload::Skip;
+  const auto &capture=day.points[index];
+  if(!validCaptureSource(capture.source))return CheckpointUpload::Blocked;
+  if(profile&&strcmp(profiles::get(capture.source.profile).key,profile))return CheckpointUpload::Skip;
+  return checkpointReadingValid(day.number,index,capture.startedUTC,capture.capturedUTC,capture.energy)?
+    CheckpointUpload::Ready:CheckpointUpload::Blocked;
+}
 // The source has one named current-A channel, not three measured phases.
 // Snapshot inputs are validated once: immutable JSON stays frozen across retries.
 inline bool telemetry(uint32_t captured,double energy,const Binding &binding,

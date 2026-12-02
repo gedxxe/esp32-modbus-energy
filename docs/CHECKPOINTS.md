@@ -38,11 +38,11 @@ A Recorded row is immutable for that day. Its observed time and delay remain att
 
 Normal acquisition targets a two-second cycle. From two seconds before an unfilled checkpoint through five seconds after it, the acquisition task gives kWh priority over optional power/electrical refreshes and defers ratio refresh when existing ratios are valid. An eligible checkpoint can retry at a 250 ms target, still subject to the shared transport's spacing and bounded response timeout. Handshake backoff does not prevent a direct energy read during this priority period.
 
-A checkpoint accepts the first validated energy read whose active-clock bracket begins at or after the target and ends no later than target + 5 seconds. The bracket must be ordered, span at most two seconds and complete within 2500 monotonic milliseconds. The saved value is the accepted secondary UINT32 counter converted with its validated PT numerator, denominator and CT once. The record keeps those inputs as well as the cumulative `double` value.
+A checkpoint accepts the first validated energy read whose active-clock bracket begins at or after the target and ends no later than target + 5 seconds. The bracket must be ordered, span at most two seconds and complete within 2500 monotonic milliseconds. The recorder uses the selected profile's energy basis. It applies validated PT and CT once to secondary counters and directly records meter-reported primary kWh. The record keeps the raw value and scale inputs as well as the cumulative `double` value.
 
 DS3231 reads have whole-second resolution, and the meter updates its own counter internally. The scheduled label therefore does not assert an atomic sample at precisely 07:00:00.000. Both software bracket timestamps and the response delay are retained so that the actual observation is visible. Raw checkpoints are never interpolated, filled with zero on failure, or populated later with a value taken outside the window.
 
-Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a checkpoint missed. Diagnostic test values never enter production records. A clock correction cannot overwrite an already recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
+Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a checkpoint missed. An NTP sync less than six hours old can supply valid time when the DS3231 is unavailable. The dashboard reports when recording needs a clock, and live readings can continue. Diagnostic test values never enter production records. A clock correction cannot overwrite an already recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
 
 ## Differences are derived data
 
@@ -57,6 +57,8 @@ Core 1 exclusively mutates captures and writes Preferences. Each day is encoded 
 A changed record is written immediately to the `captures` NVS key and `/c<day>.bin` in LittleFS. A flushed temporary file is verified before installation, and the existing backup-preserving rename policy retains a recoverable copy on failure. Boot recovery compares valid NVS, archive, backup, temporary and previous-day records. Corrupt data does not trigger automatic formatting.
 
 If the filesystem cannot archive a completed day, one previous day can be pinned under `capture_prev` while a new current day uses `captures`. A further rollover is blocked if it would overwrite that unarchived previous day. The UI reports storage attention and retains available records for download. Failed storage is retried, while identical successful NVS records are not rewritten on each retry. Successful archival applies the documented 31-day retention range.
+
+If a stored checkpoint exceeds the upload contract's limits, HTTPS or Adaptive-LoRa pauses checkpoint delivery at that record and reports `power_checkpoint_payload_invalid`. The local record remains available for export and the acknowledgement cursor stays on the last accepted record.
 
 An upgrade preserves the legacy `day` NVS record and `/d<day>.csv` files. The physical format confirmation after a filesystem mount failure erases filesystem archives, including checkpoint days, so export available records before using it. NVS and filesystem power-loss behavior still require the on-board acceptance checks in [COMMISSIONING](COMMISSIONING.md).
 

@@ -10,6 +10,9 @@ constexpr uint32_t GAS_HEARTBEAT_DEFAULT = 15, GAS_LIVE_DEFAULT = 2;
 inline bool gasBinding(const Binding &binding) {
     return strcmp(binding.profile, flow_meter::PROFILE_KEY) == 0;
 }
+inline bool gasBackfillWindowExceeded(uint32_t latest,uint32_t acknowledged) {
+    return backfillWindowExceeded(latest,acknowledged,flow_meter::RETENTION_DAYS-1);
+}
 
 inline bool gasDecimal(double value, bool signedValue, char (&out)[50]) {
     if (!std::isfinite(value) || (!signedValue && value < 0)) return false;

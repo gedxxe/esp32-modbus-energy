@@ -38,11 +38,11 @@ Baris Tercatat tidak ditimpa lagi pada hari itu, dan menyimpan waktu aktual sert
 
 Akuisisi normal menargetkan dua detik. Dari dua detik sebelum checkpoint yang belum terisi sampai lima detik setelahnya, task akuisisi memprioritaskan kWh dibanding pembacaan daya serta nilai pembanding, dan menunda refresh rasio jika rasio yang ada masih valid. Retry checkpoint menargetkan 250 ms dengan tetap mengikuti jarak request dan timeout terbatas pada transport bersama. Backoff handshake tidak menghalangi pembacaan energi langsung pada periode prioritas tersebut.
 
-Checkpoint menerima pembacaan sah pertama dengan bracket dari sumber waktu aktif (DS3231 atau NTP) yang dimulai pada atau setelah jadwal, lalu selesai paling lambat lima detik sesudah jadwal. Urutan waktu harus benar, rentang bracket maksimal dua detik serta durasi monotonic maksimal 2500 ms. Nilai berasal dari counter sekunder UINT32 yang dikonversi memakai PT numerator/denominator dan CT tervalidasi sekali. Input tersebut ikut disimpan bersama nilai kumulatif `double`.
+Checkpoint menerima pembacaan sah pertama dengan bracket dari sumber waktu aktif (DS3231 atau NTP) yang dimulai pada atau setelah jadwal, lalu selesai paling lambat lima detik sesudah jadwal. Urutan waktu harus benar, rentang bracket maksimal dua detik serta durasi monotonic maksimal 2500 ms. Pencatat memakai basis energi dari profil terpilih. PT dan CT tervalidasi diterapkan sekali pada counter sekunder, sedangkan nilai kWh primer dari meter langsung dicatat. Nilai mentah dan faktor skala disimpan bersama nilai kumulatif `double`.
 
 Pembacaan DS3231 beresolusi satu detik dan meter memperbarui counternya secara internal. Label 07.00 tidak mengklaim sampling atomik tepat 07:00:00.000. Kedua timestamp bracket serta keterlambatan respons disimpan agar observasi aktual terlihat. Checkpoint mentah tidak diinterpolasi, tidak diisi nol ketika gagal, dan tidak diisi belakangan memakai angka di luar jendelanya.
 
-Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif dapat membuat checkpoint terlewat. Data uji diagnostik tidak masuk rekaman produksi. Koreksi jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman tersimpan ditolak.
+Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari enam jam dapat menyediakan waktu yang valid saat DS3231 tidak tersedia. Dashboard melaporkan saat pencatatan memerlukan sumber waktu, sementara pembacaan langsung dapat berlanjut. Data uji diagnostik tidak masuk rekaman produksi. Koreksi jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman tersimpan ditolak.
 
 ## Selisih merupakan data turunan
 
@@ -52,11 +52,13 @@ Selisih yang sah mewakili perubahan di antara waktu pembacaan aktual, yang dapat
 
 ## Penyimpanan dan pemulihan
 
-Core 1 menjadi pemilik tunggal mutasi rekaman serta Preferences. Setiap hari dikodekan menjadi 426 byte dengan schema little-endian eksplisit, penanda jadwal, nomor hari/revisi/generasi, sepuluh baris berukuran tetap dan CRC16. Format tidak bergantung pada padding struktur C++. Setiap rekaman menyimpan waktu UTC bracket, counter raw, kWh kumulatif, metadata serial, rasio serta generasi kontinuitas. Decoder memeriksa CRC, schema, kalender, batas waktu dan kesesuaian angka dengan sumbernya.
+Core 1 menjadi pemilik tunggal mutasi rekaman serta Preferences. Setiap hari dikodekan menjadi 446 byte dengan schema 3 little-endian eksplisit, penanda jadwal, nomor hari/revisi/generasi, sepuluh baris berukuran tetap dan CRC16. Format tidak bergantung pada padding struktur C++. Setiap rekaman menyimpan waktu UTC bracket, counter raw, kWh kumulatif, metadata serial, rasio serta generasi kontinuitas. Decoder memeriksa CRC, schema, kalender, batas waktu dan kesesuaian angka dengan sumbernya.
 
 Record yang berubah segera ditulis ke key NVS `captures` serta `/c<day>.bin` pada LittleFS. File sementara yang sudah di-flush diperiksa sebelum dipasang, dengan kebijakan rename yang mempertahankan backup saat operasi gagal. Saat boot, pemulihan membandingkan record sah dari NVS, arsip, backup, file sementara serta hari sebelumnya. Data rusak tidak memicu format otomatis.
 
 Jika filesystem gagal mengarsipkan satu hari, satu hari sebelumnya dapat dilindungi lewat `capture_prev` sementara hari berjalan memakai `captures`. Pergantian berikutnya diblokir bila akan menimpa hari lama yang belum berhasil diarsipkan. UI menampilkan kebutuhan pemeriksaan storage dan mempertahankan data yang tersedia untuk diunduh. Storage gagal dicoba kembali, sementara record NVS yang sudah tersimpan identik tidak ditulis ulang pada setiap retry. Arsip yang berhasil mengikuti rentang retensi 31 hari.
+
+Jika checkpoint tersimpan melampaui batas kontrak unggahan, HTTPS atau Adaptive-LoRa menjeda pengiriman checkpoint pada catatan itu dan melaporkan `power_checkpoint_payload_invalid`. Catatan lokal masih dapat diekspor dan kursor konfirmasi tetap di catatan terakhir yang diterima.
 
 Upgrade mempertahankan key NVS `day` serta `/d<day>.csv` milik interval lama. Konfirmasi format fisik setelah mount gagal menghapus arsip filesystem, termasuk hari checkpoint, sehingga unduh data yang masih tersedia terlebih dahulu. Perilaku putus daya NVS serta filesystem masih perlu diterima pada perangkat melalui [COMMISSIONING](COMMISSIONING.md).
 

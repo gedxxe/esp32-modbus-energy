@@ -621,12 +621,13 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
     if(!found)continue;
     for(unsigned i=0;i<CAPTURE_COUNT;++i){
       if(!later(day,i,ack.day,ack.index))continue;
-      const auto &capture=record.points[i];
-      if(capture.status!=CAPTURE_RECORDED)continue;
+      const auto candidate=checkpointUpload(record,i,binding.profile);
+      if(candidate==CheckpointUpload::Skip)continue;
       Event event{};
-      if(!checkpoint(record,i,binding,event)){
-        // Ignore nonmatching historical meter profiles, never reinterpret them.
-        continue;
+      if(candidate==CheckpointUpload::Blocked||!checkpoint(record,i,binding,event)){
+        snprintf(status.archiveError,sizeof(status.archiveError),"%s","power_checkpoint_payload_invalid");
+        report("power_checkpoint_payload_invalid",3);
+        return ArchiveAttempt::Paused;
       }
       transmit(event,true);
       return ArchiveAttempt::Sent; // at most one HTTP request per cycle
@@ -638,6 +639,11 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
 ArchiveAttempt uploadNextHourly(uint32_t utc){
   using namespace flow_meter;
   const uint32_t latest=utc/86400;
+  if(gasBackfillWindowExceeded(latest,ack.day)){
+    snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
+    report("gas_archive_window_exceeded",3);
+    return ArchiveAttempt::Paused;
+  }
   const uint32_t retained=latest-RETENTION_DAYS+1;
   const uint32_t earliest=ack.day>retained?ack.day:retained;
   for(uint32_t day=earliest;day<=latest;++day){
@@ -661,9 +667,7 @@ ArchiveAttempt uploadNextHourly(uint32_t utc){
       return ArchiveAttempt::Sent;
     }
   }
-  if(ack.day&&ack.day<retained)
-    snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
-  else status.archiveError[0]=0;
+  status.archiveError[0]=0;
   return ArchiveAttempt::None;
 }
 

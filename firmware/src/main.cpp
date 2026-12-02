@@ -1314,12 +1314,14 @@ void selectAdaptiveDurable(){
       if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        const auto candidate=iot::checkpointUpload(record,i);
+        if(candidate==iot::CheckpointUpload::Skip)continue;
+        if(candidate==iot::CheckpointUpload::Blocked){adaptiveDeliveryError="power_checkpoint_payload_invalid";return;}
         const MeterCapture &p=record.points[i];
-        if(p.status!=CAPTURE_RECORDED||!validCaptureSource(p.source))continue;
         lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
         r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
         const size_t length=lora_app::encode(r,bytes);
-        if(!length){++state.adaptive.skippedInvalid;continue;} // the website would reject it as well
+        if(!length){adaptiveDeliveryError="power_checkpoint_payload_invalid";return;}
         adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
         adaptiveDeliveryError="";return;
       }
@@ -1327,6 +1329,9 @@ void selectAdaptiveDurable(){
   }else if(adaptiveStream==adaptive::STREAM_GAS){
     if(!state.utc)return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
+    if(adaptiveCursorKnown&&iot::gasBackfillWindowExceeded(latest,adaptiveCursor.day)){
+      adaptiveDeliveryError="gas_archive_window_exceeded";return;
+    }
     const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
     for(uint32_t day=earliest;day<=latest;++day){
       flow_meter::HourlyDay record;
@@ -1341,7 +1346,7 @@ void selectAdaptiveDurable(){
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
         r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
         const size_t length=lora_app::encode(r,bytes);
-        if(!length){++state.adaptive.skippedInvalid;continue;}
+        if(!length){adaptiveDeliveryError="gas_hourly_payload_invalid";return;}
         adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
         adaptiveDeliveryError="";return;
       }
@@ -2009,6 +2014,8 @@ void acquisition(void *) {
       if(captureLog.tick(utc))saveCaptures();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
+    if(flow_meter::retryPendingHourOutsideFlow(gasPendingHour,flowReader(state),iot::checkpointWindowProtected(state.utc)))
+      serviceGasArchive(state.utc);
     if(diagnosticActive){if(resumeRequested)leaveDiagnostic();else{readingNormally=false;diagnostic.tick();publishDiagnostic();publish();vTaskDelay(pdMS_TO_TICKS(5));continue;}}
     if(meterLabActive){
       serviceDiagnosticStop();

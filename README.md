@@ -49,7 +49,7 @@ The public image logs locally. Website delivery requires the site's private `iot
 
 ## Build references
 
-The pinned build uses pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11 and ESP-IDF 5.5.5. Dependencies are ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1 and RadioLib 7.8.1.
+The pinned build uses pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP32 3.3.11 and ESP-IDF 5.5.5. Dependencies are ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1 and [Adaptive-LoRa (vendored, GPL-3.0-only, e6181be)](docs/ADAPTIVE_LORA.md).
 
 [Architecture](docs/DESIGN.md) · [OLED and USER](docs/OLED.md) · [Gateway protocol](docs/LORA_PROTOCOL.md) · [Standalone diagnostic](examples/FortSerialDebug/README.md) · [Release history](CHANGELOG.md)
 

@@ -4,6 +4,8 @@
 
 Pasang antena yang cocok dengan frekuensi operasi ke U.FL LoRa sebelum mengaktifkan radio. LoRa berawal nonaktif. SX1262 Heltec varian high-band bekerja pada 863–928 MHz dengan nilai awal **915,000 MHz**. DIO2 mengendalikan sakelar RF dan DIO3 mencatu TCXO 1,8 V. [Jalur radio bawaan](../assets/wiring-lora.svg)
 
+[Dependensi build Adaptive-LoRa](ADAPTIVE_LORA.md) menjelaskan salinan sumber wire v7 dan pemeriksaannya saat kompilasi.
+
 ## Pengaturan melalui website ESP32
 
 1. Buka **Perangkat & arsip → LoRa uplink** dari dashboard lokal. Atur ID Node dan Gateway yang berbeda, Network ID, kunci bersama, dan parameter radio. Cocokkan nilainya di gateway. ID node terpisah dari MAC pabrik dan slave ID Modbus.

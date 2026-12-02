@@ -4,6 +4,8 @@
 
 Fit an antenna for the operating frequency to the LoRa U.FL port before enabling the radio. LoRa ships disabled. The high-band Heltec SX1262 supports 863–928 MHz, with **915.000 MHz** selected by default. DIO2 controls the RF switch and DIO3 powers the 1.8 V TCXO. [Onboard radio wiring](assets/wiring-lora.svg)
 
+The [Adaptive-LoRa build dependency](ADAPTIVE_LORA.md) describes the wire-v7 source snapshot and its compile checks.
+
 ## Configure through the ESP32 website
 
 1. Open **Device & records → LoRa uplink** on the local dashboard. Set unique Node and Gateway IDs, the Network ID, shared key and radio parameters. Set matching values on the gateway. The Node ID is independent of the factory MAC and the Modbus slave ID.

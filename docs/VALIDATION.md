@@ -2,6 +2,16 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Dashboard restoration and local recovery for 4.2.0-rc.2
+
+The Windows native suite passed, including the captured gas frames, power profiles, ModbusMaster transport, LoRa stores and delivery, and fragmented HTTP request framing. The HTTP server receives a request within a five-second budget while yielding to the scheduler. The Arduino parser reads the complete buffered request. This removes a path where the live parser could stall the UI core and trigger the watchdog.
+
+Node 24.22.1 reproduced the committed 168,913-byte gzip bundle within the 168 KiB budget. Browser regressions passed for the restored layout and RS485 playback, gas and power views, meter discovery, Enterprise Wi-Fi, and both LoRa protocols. The storage test exercised the generated dashboard and the flash-resident recovery page. It checked the failed-probe requirement, typed format confirmation, queued completion and separate restart using a mock device. The website contract check used the adjacent website checkout with synthetic gas credentials and stubbed persistence.
+
+The clean Heltec release built with 168,108 bytes of static RAM (51.3%) and 2,081,989 bytes of app flash (66.2% of the 3 MiB slot). The separate local build with HTTPS provisioning used 170,204 bytes of static RAM and 2,151,681 bytes of app flash. The standalone FortSerialDebug sketch built successfully.
+
+Verification used host tests and compiled images. Bench acceptance still needs AP association with and without loading the dashboard, checks of the reset reason over USB Serial at 115200 baud, and verified radio startup and RF exchange for each selected stack. The watchdog path was identified in source. A reset log from the affected station is needed to establish its field cause.
+
 ## Adaptive-LoRa compile integration for 4.2.0-rc.2
 
 The [source provenance](../firmware/lib/AdaptiveLoRa/PROVENANCE.md) records the 36 files copied byte for byte from Adaptive-LoRa `e6181be`. The hashes and staged Git objects matched upstream. The checker rejected a one-byte edit in a temporary copy, and none of the 23 upstream header names collided with station files.

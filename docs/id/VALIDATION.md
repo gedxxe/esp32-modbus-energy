@@ -2,6 +2,16 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Pemulihan dashboard dan penyimpanan lokal untuk 4.2.0-rc.2
+
+Uji native Windows lulus untuk frame gas lapangan, profil listrik, transport ModbusMaster, penyimpanan dan pengiriman LoRa, serta request HTTP yang datang terpotong. Server memberi waktu lima detik untuk menerima request sambil tetap memberi giliran ke scheduler. Parser Arduino membaca request yang telah diterima lengkap. Perubahan ini menutup jalur yang bisa membuat core UI tertahan sampai watchdog aktif.
+
+Node 24.22.1 menghasilkan ulang bundle gzip 168.913 byte dalam batas 168 KiB. Regresi browser lulus untuk tampilan dan putar ulang RS485, mode listrik dan gas, pencarian meter, Wi-Fi Enterprise, dan kedua protokol LoRa. Uji penyimpanan memakai dashboard hasil build dan halaman recovery di firmware dengan perangkat simulasi. Uji mencakup percobaan muat ulang yang gagal, konfirmasi ketik, pemeriksaan hasil format, dan restart terpisah. Pemeriksaan kontrak gas memakai checkout website lokal, kredensial sintetis, dan penyimpanan simulasi.
+
+Build rilis Heltec memakai 168.108 byte RAM statis (51,3%) dan 2.081.989 byte flash aplikasi (66,2% dari slot 3 MiB). Build lokal terpisah dengan provisi HTTPS memakai 170.204 byte RAM statis dan 2.151.681 byte flash aplikasi. Sketch mandiri FortSerialDebug berhasil dikompilasi.
+
+Validasi menggunakan pengujian komputer dan hasil kompilasi. Pengujian fisik perlu mencakup koneksi ke AP sebelum dan sesudah dashboard dibuka, alasan reset melalui USB Serial 115200 baud, serta startup radio dan pertukaran RF pada masing-masing protokol. Log reset dari stasiun terdampak diperlukan untuk memastikan penyebabnya di lapangan.
+
 ## Kandidat flow meter 4.1.0-rc.1
 
 Jalur ModbusMaster memutar ulang 14 respons meter turbin gas dan menghasilkan debit standar serta volume total yang sesuai dengan nilai referensi. Uji native mencakup isi heartbeat, telemetri, dan checkpoint listrik yang identik dengan hasil terdahulu, field gas yang terpisah, waktu dan celah catatan per jam, CRC arsip serta catatan tetap, rollover dan penurunan totalizer, histeresis serta debounce alarm, dan pemulihan pengaturan versi 1 serta pembacaan ulang versi 2.

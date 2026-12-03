@@ -113,3 +113,34 @@ The spiffs region was read with `esptool read_flash`: 479 of 480 sectors were er
 The rc.5 build was then flashed. The station booted with the DS3231 still disconnected. It printed one `rtc_not_responding` line, produced no further I2C errors and had no watchdog reset during the observed minutes. Moving rarely used certificate, clock-recovery and command buffers from static RAM to short heap allocations reduced static RAM from 170,420 to 147,380 bytes. Idle free heap rose from 28,308 to 51,452 bytes and the largest free block from 18,420 to 31,732 bytes.
 
 `./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py`, and the `--storage-only`, `--crash-only` and full browser suites passed. Not yet confirmed on hardware: several phones on the dashboard at once, a core dump download through the access point, a dashboard format of a `no_superblock` partition, and the DS3231 after its SCL wire is repaired.
+
+## Dashboard heap budget on the field station for 4.2.0-rc.6
+
+All measurements ran on the owner's Heltec V3.4 (unit 8053E06F00E0) with the DS3231 disconnected (open SCL joint) on 3 December 2026. A computer joined the station access point, while Serial was recorded on COM8. Each request's heap low-water mark was taken with `heap_caps_monitor_local_minimum_free_size_start()` around the handler.
+
+**Why the dashboard stayed on Connecting.** The rc.5 `/api/status` contained raw control bytes in `adaptiveLora.link.error`, which browsers reject. ArduinoJson 7 stores a `const char[N]` value by pointer, and the field came from a local copy that no longer existed at serialization. All 29 char-array assignments now copy their text through `jsonText()`.
+
+**Why the station crashed with two phones.**
+- Decoded core dumps showed `operator new` failing in `WebServer::sendHeader` under `/api/status`.
+- Per-request measurement on rc.5 showed `/api/status` holding 26 to 31 KB of the roughly 44 KB free, with occasional minima of 56 to 896 bytes.
+- The largest part was the 13.4 KB `meterProfiles` array, rebuilt on every poll.
+- Writing responses in 512-byte pieces also inflated lwIP segment memory.
+
+**Two pre-release attempts failed on hardware and were removed:**
+- A separate OLED task cost 13.6 KB of heap.
+- An output floor waited on heap held by its own response.
+
+**Final build:**
+- `/api/status` is streamed with chunked transfer, `meterProfiles` one profile at a time.
+- Responses are written in 2 x MSS pieces.
+- `custom_sdkconfig` caps dynamic Wi-Fi RX buffers at 12, disables A-MPDU and sets the TCP send buffer to 2872 bytes. The compiled `sdkconfig.h` was checked for these values.
+
+Results with this build:
+- Sequentially requesting each endpoint, no request lowered free heap below 16 KB.
+- Multi-client run for two minutes: three dashboard tabs in separate browser contexts plus a client polling `/api/status` every second.
+  - 148 of 148 tab status replies were valid JSON, with no failed requests and no Connecting or Connection lost samples.
+  - The poller received 92 of 92 replies.
+  - The station did not reset.
+  - The lowest free heap was 12,816 bytes.
+
+`./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py` and the full, `--storage-only` and `--crash-only` browser suites passed. All clients in these runs shared one Wi-Fi association from the test computer. Four separate phones at the access point limit and a station with HTTPS uploads active at the same time were not measured.

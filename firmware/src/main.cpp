@@ -2214,6 +2214,9 @@ void acquisition(void *) {
 // ever exists. Owner crash log 2026-12-02: operator new failed in
 // WebServer::sendHeader while /api/status held both the document and its
 // String, which aborted the firmware when the dashboard opened.
+// 2 x TCP MSS (1436). Writing whole segments keeps lwIP send memory close to
+// the bytes actually in flight.
+constexpr size_t HTTP_WRITE_BYTES=2872;
 class JsonResponseWriter final : public Print {
  public:
   size_t write(uint8_t c) override {buffer_[used_++]=c;if(used_==sizeof(buffer_))flush();return 1;}
@@ -2228,7 +2231,9 @@ class JsonResponseWriter final : public Print {
   }
   void flush() override {if(used_)server.sendContent(reinterpret_cast<const char*>(buffer_),used_);used_=0;}
  private:
-  uint8_t buffer_[512];
+  // Two full TCP segments per write. lwIP allocates an MSS-sized buffer per
+  // segment (TCP_OVERSIZE_MSS), so 512-byte writes tied up ~3x their size.
+  uint8_t buffer_[HTTP_WRITE_BYTES];
   size_t used_=0;
 };
 // Sending headers allocates Strings. The finished document already holds its
@@ -2279,8 +2284,21 @@ class JsonObjectStream {
     out_.write('{');return true;
   }
   void flush(JsonDocument &part){
-    if(part.size()){JsonMemberWriter members(out_,!first_);serializeJson(part,members);if(members.emitted())first_=false;}
+    if(part.size()){
+      JsonMemberWriter members(out_,!first_);serializeJson(part,members);if(members.emitted())first_=false;
+    }
     part.clear();
+  }
+  // Streams "key":[...] one element at a time. `each(item,emit)` fills `item`
+  // and calls emit() per element; only one element is held in memory.
+  template<class Each> void array(const char *key,Each each){
+    if(!first_)out_.write(',');
+    first_=false;
+    out_.write('"');out_.print(key);out_.print("\":[");
+    JsonDocument item;bool firstItem=true;
+    auto emit=[&](){if(!firstItem)out_.write(',');firstItem=false;serializeJson(item,out_);item.clear();};
+    each(item,emit);
+    out_.write(']');
   }
   void end(){out_.write('}');out_.flush();server.sendContent("",0);}
  private:
@@ -2447,7 +2465,7 @@ void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetT
   WiFiClient client=server.client();size_t offset=0;uint32_t start=millis();
   while(client.connected()&&offset<length&&millis()-start<ASSET_SEND_DEADLINE_MS) {
     esp_task_wdt_reset();
-    size_t amount=min(size_t(1024),length-offset);
+    size_t amount=min(size_t(HTTP_WRITE_BYTES),length-offset);
     int sent=::send(client.fd(),bytes+offset,amount,MSG_DONTWAIT);
     if(sent>0)offset+=sent;
     else if(sent<0&&errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)break;
@@ -2584,7 +2602,11 @@ void webSetup() {
     };
     status.flush(d);
     describeProfile(d["meter"].to<JsonObject>(),profiles::get(s.config.profile));
-    JsonArray supported=d["meterProfiles"].to<JsonArray>();for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))describeProfile(supported.add<JsonObject>(),profiles::get(id));
+    // meterProfiles is about 13 KB of JSON: stream it one profile at a time.
+    status.flush(d);
+    status.array("meterProfiles",[&](JsonDocument &item,auto &emit){
+      for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id)){describeProfile(item.to<JsonObject>(),profiles::get(id));emit();}
+    });
     d["profileReady"]=s.profileReady;d["transport"]="ModbusMaster 2.0.1+fort.1";d["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";d["directionPin"]=PIN_RS485_DE;d["settleUs"]=100;d["modbusStatus"]=s.modbusStatus;
     if(isfinite(s.meterEnergy)){d["secondaryEnergy"]=s.meterEnergy;d["secondaryAge"]=(millis()-s.lastMeterMs)/1000;}else d["secondaryEnergy"]=nullptr;
     d["meterEnergy"]=d["secondaryEnergy"];d["meterAge"]=d["secondaryAge"]; // v3.0 aliases remain readable.

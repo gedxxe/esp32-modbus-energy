@@ -5,8 +5,7 @@
 ## 4.2.0-rc.7
 
 - The rc.6 field station failed all 11 HTTPS heartbeats with `heartbeat_tls_out_of_memory` at 46.6 KB of free internal heap and a 31.7 KB largest block, leaving the website source Unverified. HTTPS now uses ESP-IDF's default TLS record buffers of 16 KB inbound and 4 KB outbound. This saves about 12 KB per connection and keeps support for full-size incoming records.
-- That change alone still ran out of heap during certificate verification (`MPI_ALLOC_FAILED`, 64 bytes minimum free). TLS now also uses ESP-IDF dynamic record buffers, which allocate each record at its real size (about 4 KB for the website's certificate record) and release it after each handshake step. ESP-IDF requires DTLS to be disabled for this, and the firmware does not use DTLS. The owner confirmed the field station connected to the website with this build.
-- In Gas mode, `/api/status` reports `waiting_for_gas_clock` when a stale clock snapshot pauses heartbeats and gas uploads, replacing the previous status. The five-second gate and upload behavior stay the same.
+- That change alone still ran out of heap during certificate verification (`MPI_ALLOC_FAILED`, 64 bytes minimum free). TLS now also uses ESP-IDF dynamic record buffers, which allocate each record at its real size (about 4 KB for the website's certificate record) and release it after each handshake step. ESP-IDF requires DTLS to be disabled for this, and the firmware does not use DTLS. ESP-IDF activates the feature through linker `--wrap` options that the Arduino link does not inherit, so `tools/pio_tls_wrap.py` now adds them when the compiled SDK enables dynamic buffers. The first field build lacked them and still used fixed buffers; the owner confirmed it connected, intermittently on its first boot.
 - Share one meter snapshot buffer between the Arduino loop and HTTP handlers to free approximately 5,640 bytes of static RAM. The loop refreshes its copy after HTTP dispatch.
 
 ## 4.2.0-rc.6

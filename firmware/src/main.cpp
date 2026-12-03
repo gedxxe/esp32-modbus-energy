@@ -2251,6 +2251,41 @@ bool webMemoryReady(){
   server.send(503,"application/json","{\"code\":\"low_memory\",\"message\":\"low_memory\"}");
   return false;
 }
+// /api/status is about 22 KB of JSON. Built as one document it needed ~43 KB
+// of heap on the field station and left 828 bytes free. This writer sends the
+// object in parts with chunked transfer: each part's members are appended and
+// the document is cleared, so the largest part sets the peak. The bytes on the
+// wire are the same object a single serializeJson() would produce.
+class JsonMemberWriter final : public Print {
+ public:
+  JsonMemberWriter(Print &out,bool comma):out_(out),comma_(comma){}
+  size_t write(uint8_t c) override {
+    if(!opened_){opened_=true;return 1;}            // drop the part's '{'
+    if(pending_>=0)emit(uint8_t(pending_));
+    pending_=c;return 1;                              // hold back: the last byte is '}'
+  }
+  bool emitted() const {return emitted_;}
+ private:
+  void emit(uint8_t c){if(!emitted_){emitted_=true;if(comma_)out_.write(',');}out_.write(c);}
+  Print &out_;bool comma_,opened_=false,emitted_=false;int pending_=-1;
+};
+class JsonObjectStream {
+ public:
+  bool begin(){
+    if(ESP.getMaxAllocHeap()<WEB_SEND_MIN_BLOCK){server.client().stop();return false;}
+    server.sendHeader("Cache-Control","no-store");
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200,"application/json","");
+    out_.write('{');return true;
+  }
+  void flush(JsonDocument &part){
+    if(part.size()){JsonMemberWriter members(out_,!first_);serializeJson(part,members);if(members.emitted())first_=false;}
+    part.clear();
+  }
+  void end(){out_.write('}');out_.flush();server.sendContent("",0);}
+ private:
+  JsonResponseWriter out_;bool first_=true;
+};
 void jsonReply(int code,const String &msg,const char *messageCode) {
   JsonDocument d;d["message"]=msg;d["code"]=messageCode;sendJson(code,d,false);
 }
@@ -2470,6 +2505,7 @@ void webSetup() {
   server.on("/api/status",HTTP_GET,[]{
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
+    JsonObjectStream status;if(!status.begin())return;
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=jsonText(s.commandError);control["pending"]=uxQueueMessagesWaiting(commandQueue);
     JsonArray outcomes=control["results"].to<JsonArray>();for(const auto &result:s.commandResults)if(result.id){JsonObject row=outcomes.add<JsonObject>();row["id"]=result.id;row["error"]=jsonText(result.error);}
     JsonObject led=d["led"].to<JsonObject>();
@@ -2510,10 +2546,14 @@ void webSetup() {
     network["clientIP"]=station?WiFi.localIP().toString():String();network["apIP"]=apOK?WiFi.softAPIP().toString():String();
     network["apSSID"]=jsonText(unitIdentity.apSSID);network["apActive"]=apOK;network["address"]=preferredAddress();network["stationStatus"]=int(WiFi.status());
     network["phase"]=networkPending||networkAwaitingSave?"applying":activeNetwork.mode==NETWORK_AP?(apOK?"ap":"ap_unavailable"):station?"online":networkAttempt.stage==NetworkAttempt::FAILED?"failed":networkAttempt.stage==NetworkAttempt::PREPARING?"preparing":associated?"addressing":networkPolicy.fallback?"fallback":"connecting";
+    status.flush(d);
     addLoRaJSON(d["lora"].to<JsonObject>());
+    status.flush(d);
     addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive);
+    status.flush(d);
     addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis());
     const esp_partition_t *fsPartition=storagePartition();
+    status.flush(d);
     JsonObject storageDiagnostic=d["storageRecovery"].to<JsonObject>();
     storageDiagnostic["mounted"]=fsOK;
     storageDiagnostic["partitionFound"]=fsPartition!=nullptr;
@@ -2542,6 +2582,7 @@ void webSetup() {
       for(unsigned i=0;i<8;++i){if(!profiles::available(registers[i])){info[names[i]]=nullptr;continue;}JsonObject reg=info[names[i]].to<JsonObject>();reg["address"]=registers[i].address;reg["words"]=registers[i].words;reg["scale"]=registers[i].scale;reg["function"]=3;reg["wordOrder"]=registers[i].words==2?"ABCD":"AB";reg["basis"]=(profile.id==profiles::ACREL_APM||profile.id==profiles::SCHNEIDER_PM5100)?"primary":profile.id==profiles::ACREL_ACR?"candidate-primary":"profile-defined";const char *units[]={"A","V","kW","Hz","kWh","profile-probe","cos phi","kvarh"};reg["unit"]=units[i];reg["validationStatus"]=profile.commissioningRequired?"lcd-verification-required":"existing-profile";reg["encoding"]=registers[i].encoding==profiles::PF4Q_F32?"float32-4q-pf":registers[i].encoding==profiles::F32?"float32":registers[i].encoding==profiles::I32?"int32":registers[i].encoding==profiles::U32?"uint32":registers[i].encoding==profiles::I16?"int16":"uint16";}
       info["meterEnergy"]=info["secondaryEnergy"];
     };
+    status.flush(d);
     describeProfile(d["meter"].to<JsonObject>(),profiles::get(s.config.profile));
     JsonArray supported=d["meterProfiles"].to<JsonArray>();for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))describeProfile(supported.add<JsonObject>(),profiles::get(id));
     d["profileReady"]=s.profileReady;d["transport"]="ModbusMaster 2.0.1+fort.1";d["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";d["directionPin"]=PIN_RS485_DE;d["settleUs"]=100;d["modbusStatus"]=s.modbusStatus;
@@ -2549,6 +2590,7 @@ void webSetup() {
     d["meterEnergy"]=d["secondaryEnergy"];d["meterAge"]=d["secondaryAge"]; // v3.0 aliases remain readable.
     d["currentA"]=nullptr;d["voltageA"]=nullptr;d["frequency"]=nullptr;d["powerFactor"]=nullptr;d["reactiveEnergy"]=nullptr;
     if(isfinite(s.powerFactor))d["powerFactor"]=s.powerFactor;if(isfinite(s.reactiveEnergy))d["reactiveEnergy"]=s.reactiveEnergy;
+    status.flush(d);
     JsonObject readingQuality=d["readingQuality"].to<JsonObject>();readingQuality["required"]=s.readingQuality.required;readingQuality["transportFailed"]=s.readingQuality.transportFailed;readingQuality["invalid"]=s.readingQuality.invalid;readingQuality["complete"]=s.readingQuality.complete;
     if(isfinite(s.currentA))d["currentA"]=s.currentA;
     if(s.lastCurrentMs)d["currentAge"]=double(uint32_t(millis()-s.lastCurrentMs))/1000.0;else d["currentAge"]=nullptr;
@@ -2598,6 +2640,7 @@ void webSetup() {
     const Settings activeSerial=measuringFlow?flowSerial(s.source):s.config;
     d["ratio"]=s.ratio;d["slave"]=activeSerial.slave;d["baud"]=activeSerial.baud;d["parity"]=String(activeSerial.parity);
     if(measuringFlow)d["direction"]="manual";
+    status.flush(d);
     JsonObject scan=d["scan"].to<JsonObject>();
     scan["confirmations"]=s.scan.phase==SCAN_FOUND?2:0;scan["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";scan["mode"]=s.scan.currentOnly?"current":"matrix";scan["address"]=s.scanAddress;scan["words"]=s.scanWords;scan["exception"]=s.scanException;scan["profileVerified"]=false;
     scan["phase"]=scanName(s.scan.phase);scan["tested"]=s.scan.tested;scan["total"]=s.scan.total;
@@ -2610,6 +2653,7 @@ void webSetup() {
     if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
     if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
+    status.flush(d);
     JsonObject rtcInfo=d["rtcDiagnostic"].to<JsonObject>();
     rtcInfo["state"]=jsonText(s.rtcIssue);
     rtcInfo["consecutiveFailures"]=s.rtcBus.consecutiveFailures;
@@ -2622,10 +2666,12 @@ void webSetup() {
     rtcInfo["retainedDate"]=s.rtcRetainedDay?dateForDay(s.rtcRetainedDay):"";
     rtcInfo["recordRollbackBlocked"]=s.rtcReadable&&!protectsRecordedDay(s.rtcRawUTC,LOCAL_OFFSET,s.rtcRetainedDay);
     d["dayDate"]=s.day.number?dateForDay(s.day.number):"";
+    status.flush(d);
     addCaptureJSON(d["checkpoints"].to<JsonObject>(),s.captures,s.captureDurable,s.captureArchiveOK,s.captureBacklog);
+    status.flush(d);
     JsonArray rows=d["slots"].to<JsonArray>();
     for(int i=0;i<SLOT_COUNT;++i){const Slot &x=s.day.slots[i];JsonObject r=rows.add<JsonObject>();r["start"]=START_MIN[i];r["quality"]=qualityName(x.quality);r["quality_code"]=qualityCode(x.quality);r["kwh"]=nullptr;if(x.quality==COMPLETE&&x.end>=x.start)r["kwh"]=x.end-x.start;else if(x.quality==ACTIVE&&x.hasStart&&x.last>=x.start)r["kwh"]=x.last-x.start;}
-    sendJson(200,d);
+    status.flush(d);status.end();
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{

@@ -5,6 +5,12 @@ import { validStatus } from "./validation.js";
 
 const reached = (value, target) => ((value - target) >>> 0) < 0x80000000;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// One slow or failed status reply is normal on a busy access point. Keep the
+// last good status and the controls usable until replies have failed for this
+// long, and retry sooner than the normal interval after a failure.
+export const STATUS_INTERVAL_MS = 2500;
+export const STATUS_STALE_MS = 9000;
+export const STATUS_RETRY_MS = 800;
 
 export default function useDevice() {
   const [data, setData] = useState(null);
@@ -17,6 +23,8 @@ export default function useDevice() {
   const priorityInFlight = useRef(false);
   const mounted = useRef(true);
   const getAbort = useRef(null);
+  const lastGood = useRef(0);
+  const retryTimer = useRef(null);
   const poll = useCallback(() => {
     if (inFlight.current) return inFlight.current;
     const request = (async () => {
@@ -32,12 +40,17 @@ export default function useDevice() {
         const next = await response.json();
         if (!validStatus(next)) throw new Error("schema");
         if (mounted.current) {
+          lastGood.current = Date.now();
           setData(next);
           setFresh(true);
         }
         return next;
       } catch {
-        if (mounted.current) setFresh(false);
+        if (mounted.current) {
+          if (Date.now() - lastGood.current > STATUS_STALE_MS) setFresh(false);
+          clearTimeout(retryTimer.current);
+          retryTimer.current = setTimeout(() => { if (mounted.current) poll(); }, STATUS_RETRY_MS);
+        }
         return null;
       } finally {
         inFlight.current = null;
@@ -49,10 +62,11 @@ export default function useDevice() {
   useEffect(() => {
     mounted.current = true;
     poll();
-    const timer = setInterval(poll, 2500);
+    const timer = setInterval(poll, STATUS_INTERVAL_MS);
     return () => {
       mounted.current = false;
       clearInterval(timer);
+      clearTimeout(retryTimer.current);
       getAbort.current?.abort();
     };
   }, [poll]);

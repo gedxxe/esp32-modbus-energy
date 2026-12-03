@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.6
+
+- Fix the dashboard staying on **Connecting** with every control locked. ArduinoJson 7 stores a `const char[N]` value by pointer, as if it were a string literal. The Adaptive-LoRa status copied its view into a local variable and assigned `link.error` from it, so `/api/status` printed freed memory, including raw control bytes, and the browser rejected the JSON. Every char array written into a JSON response now goes through `jsonText()`, which makes ArduinoJson copy the text.
+- Cut the heap one dashboard request needs. Measured per request on the field station, `/api/status` held 26 to 31 KB and occasionally left under 1 KB free, so a second phone could exhaust the heap and abort the firmware. `/api/status` is now sent with chunked transfer in parts, the 13 KB `meterProfiles` array one profile at a time, responses are written in whole TCP segments (2 x MSS) instead of 512-byte pieces, and the Wi-Fi driver buffers and the per-connection TCP send buffer are capped in `custom_sdkconfig`. The JSON is unchanged. A `[HeapReq]` Serial line names any request that drops free heap below 16 KB.
+- Keep the last good status for nine seconds before the dashboard reports the station as unreachable, and retry a failed status request after 0.8 s. One slow reply on a busy access point no longer locks the settings.
+- Answer repeated dashboard loads with `304 Not Modified` using entity tags computed from the asset bytes at boot, so a refresh no longer re-sends about 240 KB per phone and stalls the OLED and buzzer loop. On the field station two phones loading the dashboard had driven the minimum free heap to 224 bytes.
+- Close the connection instead of aborting when the heap is too low to send a finished JSON document. A pre-release build of rc.6 that added a separate display task and an output floor ran out of heap and stalled responses on the field station; both were removed before release.
+
 ## 4.2.0-rc.5
 
 - Fix the restart loop when the DS3231 does not answer. A core dump from the field station showed `meter-acquisition` blocked forever in `TwoWire::end()`. The rc.3 bus restart ran every five seconds; once `Wire.begin()` failed for lack of heap, `endTransmission()` returned without releasing the Wire mutex and the next `Wire.end()` deadlocked until the task watchdog reset the board. The bus is now started once, checked with a quiet address probe before every read, and never restarted at runtime. A missing module backs off from 5 s to 5 min and logs one line per state change. The dashboard says `rtc_not_responding` and names the pins to check. [Wiring](docs/WIRING.md)

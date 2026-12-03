@@ -11,6 +11,8 @@
 namespace fort {
 namespace {
 constexpr size_t MIN_PARSE_BLOCK=4096;
+// Log requests whose heap low-water mark falls below this value.
+constexpr size_t HEAP_REQ_LOG_BELOW=16384;
 // Arduino's parser reads from NetworkClient. Supply the already received bytes
 // so its per-character Stream timeout never runs on a live socket.
 class BufferedRequest final : public NetworkClient {
@@ -98,7 +100,18 @@ void BoundedWebServer::handleClient(){
     _clearResponseHeaders();
     const uint8_t pathId=crash::apiPathId(_currentUri.c_str());
     if(pathId)lastApiId_=pathId;
+    // Field evidence: log any request during which free heap fell below 16 KB,
+    // with the request path, so the owner can paste one line instead of a dump.
+    const size_t freeBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    char path[40];snprintf(path,sizeof(path),"%s",_currentUri.c_str());
+    const bool monitored=heap_caps_monitor_local_minimum_free_size_start()==ESP_OK;
     _handleRequest();
+    if(monitored){
+      const size_t localMin=heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
+      heap_caps_monitor_local_minimum_free_size_stop();
+      if(localMin<HEAP_REQ_LOG_BELOW)Serial.printf("[HeapReq] %s before=%u min=%u ms=%lu\n",path,
+        unsigned(freeBefore),unsigned(localMin),(unsigned long)(millis()-requestStarted_));
+    }
   }
   closeRequest();
 }

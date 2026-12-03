@@ -67,3 +67,34 @@ Region spiffs dibaca dengan `esptool read_flash`: 479 dari 480 sektor terhapus, 
 Build rc.5 kemudian di-flash. Stasiun boot dengan DS3231 masih terputus. Firmware mencetak satu baris `rtc_not_responding`, tidak ada error I2C lanjutan dan tidak ada reset watchdog selama menit-menit yang diamati. Memindahkan buffer sertifikat, pemulihan jam dan perintah yang jarang dipakai dari RAM statis ke alokasi heap singkat menurunkan RAM statis dari 170.420 menjadi 147.380 byte. Heap bebas saat idle naik dari 28.308 menjadi 51.452 byte dan blok bebas terbesar dari 18.420 menjadi 31.732 byte.
 
 `./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py`, serta suite browser `--storage-only`, `--crash-only` dan lengkap lulus. Belum dikonfirmasi di hardware: beberapa ponsel membuka dashboard bersamaan, unduhan core dump melalui access point, format dari dashboard pada partisi `no_superblock`, dan DS3231 setelah kabel SCL diperbaiki.
+
+## Anggaran heap dashboard pada stasiun lapangan untuk 4.2.0-rc.6
+
+Semua pengukuran dijalankan pada Heltec V3.4 milik pemilik (unit 8053E06F00E0) dengan DS3231 terlepas (sambungan solder SCL putus) pada 3 Desember 2026. Sebuah komputer terhubung ke access point stasiun, sementara Serial direkam di COM8. Titik terendah heap setiap permintaan diukur dengan `heap_caps_monitor_local_minimum_free_size_start()` di sekitar handler.
+
+**Mengapa dashboard tertahan di Connecting.** `/api/status` rc.5 berisi byte kontrol mentah pada `adaptiveLora.link.error` yang ditolak browser. ArduinoJson 7 menyimpan nilai `const char[N]` sebagai pointer, dan field tersebut berasal dari salinan lokal yang sudah tidak ada saat serialisasi. Ke-29 penugasan array char kini menyalin teksnya melalui `jsonText()`.
+
+**Mengapa stasiun crash dengan dua ponsel.**
+- Core dump yang didekode menunjukkan `operator new` gagal di `WebServer::sendHeader` di bawah `/api/status`.
+- Pengukuran per permintaan pada rc.5 menunjukkan `/api/status` memakai 26 sampai 31 KB dari sekitar 44 KB yang bebas, dengan minimum sesekali 56 sampai 896 byte.
+- Bagian terbesarnya adalah array `meterProfiles` 13,4 KB yang dibangun ulang pada setiap polling.
+- Penulisan respons dalam potongan 512 byte juga membengkakkan memori segmen lwIP.
+
+**Dua percobaan pra-rilis gagal di hardware dan sudah dihapus:**
+- Task OLED terpisah memakan 13,6 KB heap.
+- Batas pengiriman menunggu heap yang dipegang responsnya sendiri.
+
+**Build final:**
+- `/api/status` dialirkan dengan chunked transfer, dan `meterProfiles` dikirim satu profil demi satu profil.
+- Respons ditulis dalam potongan 2 x MSS.
+- `custom_sdkconfig` membatasi buffer RX Wi-Fi dinamis menjadi 12, menonaktifkan A-MPDU dan mengatur buffer kirim TCP ke 2872 byte. Nilai-nilai ini sudah diperiksa pada `sdkconfig.h` hasil kompilasi.
+
+Hasil dengan build ini:
+- Saat setiap endpoint diminta berurutan, tidak ada permintaan yang menurunkan heap bebas di bawah 16 KB.
+- Uji banyak klien selama dua menit: tiga tab dashboard dalam konteks browser terpisah ditambah klien yang memanggil `/api/status` setiap detik.
+  - 148 dari 148 balasan status ke tab berupa JSON valid, tanpa permintaan gagal dan tanpa sampel Connecting atau Connection lost.
+  - Poller menerima 92 dari 92 balasan.
+  - Stasiun tidak reset.
+  - Heap bebas terendah 12.816 byte.
+
+`./tools/test.ps1`, `python tools/check_docs.py`, `python tools/test_iot_status_schema.py` serta suite browser lengkap, `--storage-only` dan `--crash-only` lulus. Semua klien pada uji ini berbagi satu asosiasi Wi-Fi dari komputer penguji. Empat ponsel terpisah pada batas access point dan stasiun yang sekaligus menjalankan unggahan HTTPS belum diukur.

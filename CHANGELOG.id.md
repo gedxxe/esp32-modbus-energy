@@ -2,6 +2,14 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.6
+
+- Perbaiki dashboard yang tertahan di **Connecting** dengan semua kontrol terkunci. ArduinoJson 7 menyimpan nilai `const char[N]` sebagai pointer, seolah-olah literal string. Status Adaptive-LoRa menyalin view-nya ke variabel lokal lalu mengisi `link.error` dari variabel itu, sehingga `/api/status` mencetak memori yang sudah dibebaskan, termasuk byte kontrol mentah, dan browser menolak JSON tersebut. Setiap array char yang ditulis ke respons JSON kini melewati `jsonText()`, sehingga ArduinoJson menyalin teksnya.
+- Kurangi heap yang dibutuhkan satu permintaan dashboard. Diukur per permintaan di stasiun lapangan, `/api/status` memakai 26 sampai 31 KB dan kadang menyisakan kurang dari 1 KB, sehingga ponsel kedua dapat menghabiskan heap dan membuat firmware abort. `/api/status` kini dikirim dengan chunked transfer per bagian, array `meterProfiles` berukuran 13 KB dikirim satu profil demi satu profil, respons ditulis dalam segmen TCP penuh (2 x MSS) alih-alih potongan 512 byte, serta buffer driver Wi-Fi dan buffer kirim TCP per koneksi dibatasi di `custom_sdkconfig`. Isi JSON tidak berubah. Baris Serial `[HeapReq]` menyebut setiap permintaan yang menurunkan heap bebas di bawah 16 KB.
+- Pertahankan status valid terakhir selama sembilan detik sebelum dashboard menyatakan stasiun tidak terjangkau, dan ulangi permintaan status yang gagal setelah 0,8 detik. Satu balasan lambat pada access point yang sibuk tidak lagi mengunci pengaturan.
+- Jawab pemuatan ulang dashboard dengan `304 Not Modified` memakai entity tag yang dihitung dari byte aset saat boot, sehingga refresh tidak lagi mengirim ulang sekitar 240 KB per ponsel dan menghentikan loop OLED dan buzzer. Pada stasiun lapangan dua ponsel yang memuat dashboard membuat heap bebas minimum turun hingga 224 byte.
+- Tutup koneksi alih-alih abort ketika heap terlalu rendah untuk mengirim dokumen JSON yang sudah jadi. Build pra-rilis rc.6 yang menambahkan task layar terpisah dan batas pengiriman kehabisan heap dan menahan respons di stasiun lapangan; keduanya dihapus sebelum rilis.
+
 ## 4.2.0-rc.5
 
 - Perbaiki restart berulang ketika DS3231 tidak menjawab. Core dump dari stasiun lapangan menunjukkan `meter-acquisition` tertahan selamanya di `TwoWire::end()`. Restart bus dari rc.3 berjalan setiap lima detik; setelah `Wire.begin()` gagal karena heap habis, `endTransmission()` kembali tanpa melepas mutex Wire dan `Wire.end()` berikutnya terkunci sampai watchdog task me-reset board. Bus kini dimulai sekali, diperiksa dengan probe alamat yang senyap sebelum setiap pembacaan, dan tidak pernah di-restart saat berjalan. Modul yang tidak ada diperiksa ulang dengan jeda 5 detik hingga 5 menit dan hanya mencatat satu baris setiap perubahan status. Dashboard menampilkan `rtc_not_responding` beserta pin yang perlu diperiksa. [Wiring](docs/id/WIRING.md)

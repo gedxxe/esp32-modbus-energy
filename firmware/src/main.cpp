@@ -76,6 +76,7 @@
 #include "network_attempt.h"
 #include "wifi_scan_radio.h"
 #include "crash_report.h"
+#include "json_text.h"
 #include "enterprise_wifi.h"
 #include "screen_saver.h"
 #include "buzzer.h"
@@ -2213,6 +2214,9 @@ void acquisition(void *) {
 // ever exists. Owner crash log 2026-12-02: operator new failed in
 // WebServer::sendHeader while /api/status held both the document and its
 // String, which aborted the firmware when the dashboard opened.
+// 2 x TCP MSS (1436). Writing whole segments keeps lwIP send memory close to
+// the bytes actually in flight.
+constexpr size_t HTTP_WRITE_BYTES=2872;
 class JsonResponseWriter final : public Print {
  public:
   size_t write(uint8_t c) override {buffer_[used_++]=c;if(used_==sizeof(buffer_))flush();return 1;}
@@ -2227,10 +2231,17 @@ class JsonResponseWriter final : public Print {
   }
   void flush() override {if(used_)server.sendContent(reinterpret_cast<const char*>(buffer_),used_);used_=0;}
  private:
-  uint8_t buffer_[512];
+  // Two full TCP segments per write. lwIP allocates an MSS-sized buffer per
+  // segment (TCP_OVERSIZE_MSS), so 512-byte writes tied up ~3x their size.
+  uint8_t buffer_[HTTP_WRITE_BYTES];
   size_t used_=0;
 };
+// Sending headers allocates Strings. The finished document already holds its
+// pool, so re-check the heap here; closing the socket is recoverable, an
+// exception from operator new is an abort and a reboot.
+constexpr uint32_t WEB_SEND_MIN_BLOCK=4096;
 void sendJson(int code,const JsonDocument &d,bool noStore=true){
+  if(ESP.getMaxAllocHeap()<WEB_SEND_MIN_BLOCK){server.client().stop();return;}
   if(noStore)server.sendHeader("Cache-Control","no-store");
   server.setContentLength(measureJson(d));
   server.send(code,"application/json","");
@@ -2245,6 +2256,54 @@ bool webMemoryReady(){
   server.send(503,"application/json","{\"code\":\"low_memory\",\"message\":\"low_memory\"}");
   return false;
 }
+// /api/status is about 22 KB of JSON. Built as one document it needed ~43 KB
+// of heap on the field station and left 828 bytes free. This writer sends the
+// object in parts with chunked transfer: each part's members are appended and
+// the document is cleared, so the largest part sets the peak. The bytes on the
+// wire are the same object a single serializeJson() would produce.
+class JsonMemberWriter final : public Print {
+ public:
+  JsonMemberWriter(Print &out,bool comma):out_(out),comma_(comma){}
+  size_t write(uint8_t c) override {
+    if(!opened_){opened_=true;return 1;}            // drop the part's '{'
+    if(pending_>=0)emit(uint8_t(pending_));
+    pending_=c;return 1;                              // hold back: the last byte is '}'
+  }
+  bool emitted() const {return emitted_;}
+ private:
+  void emit(uint8_t c){if(!emitted_){emitted_=true;if(comma_)out_.write(',');}out_.write(c);}
+  Print &out_;bool comma_,opened_=false,emitted_=false;int pending_=-1;
+};
+class JsonObjectStream {
+ public:
+  bool begin(){
+    if(ESP.getMaxAllocHeap()<WEB_SEND_MIN_BLOCK){server.client().stop();return false;}
+    server.sendHeader("Cache-Control","no-store");
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200,"application/json","");
+    out_.write('{');return true;
+  }
+  void flush(JsonDocument &part){
+    if(part.size()){
+      JsonMemberWriter members(out_,!first_);serializeJson(part,members);if(members.emitted())first_=false;
+    }
+    part.clear();
+  }
+  // Streams "key":[...] one element at a time. `each(item,emit)` fills `item`
+  // and calls emit() per element; only one element is held in memory.
+  template<class Each> void array(const char *key,Each each){
+    if(!first_)out_.write(',');
+    first_=false;
+    out_.write('"');out_.print(key);out_.print("\":[");
+    JsonDocument item;bool firstItem=true;
+    auto emit=[&](){if(!firstItem)out_.write(',');firstItem=false;serializeJson(item,out_);item.clear();};
+    each(item,emit);
+    out_.write(']');
+  }
+  void end(){out_.write('}');out_.flush();server.sendContent("",0);}
+ private:
+  JsonResponseWriter out_;bool first_=true;
+};
 void jsonReply(int code,const String &msg,const char *messageCode) {
   JsonDocument d;d["message"]=msg;d["code"]=messageCode;sendJson(code,d,false);
 }
@@ -2385,13 +2444,28 @@ bool storageFormatBusy(const Snapshot &s){
 }
 // Flash-mapped gzip bytes go straight to lwIP in 1 KiB pieces. A stalled client
 // cannot hold a single WiFiClient::write() retry loop across the watchdog period.
-void serveAsset(const uint8_t *bytes,size_t length,const char *mime) {
-  server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Encoding","gzip");
-  server.sendHeader("X-Content-Type-Options","nosniff");server.setContentLength(length);
+// Entity tags are FNV-1a hashes of the generated gzip bytes, computed once at
+// boot. A browser refresh then costs one 304 reply instead of ~170 KB.
+struct AssetTag {char value[12]={};};
+AssetTag assetTag(const uint8_t *bytes,size_t length){
+  uint32_t hash=2166136261u;
+  for(size_t i=0;i<length;++i){hash^=pgm_read_byte(bytes+i);hash*=16777619u;}
+  AssetTag tag;snprintf(tag.value,sizeof(tag.value),"\"%08lx\"",(unsigned long)hash);return tag;
+}
+AssetTag indexTag,appTag,styleTag;
+constexpr uint32_t ASSET_SEND_DEADLINE_MS=5000;
+void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetTag *tag=nullptr) {
+  server.sendHeader("X-Content-Type-Options","nosniff");
+  if(tag){
+    server.sendHeader("ETag",tag->value);server.sendHeader("Cache-Control","no-cache");
+    if(server.header("If-None-Match")==tag->value){server.send(304);return;}
+  }else server.sendHeader("Cache-Control","no-store");
+  server.sendHeader("Content-Encoding","gzip");server.setContentLength(length);
   server.send(200,mime,"");
   WiFiClient client=server.client();size_t offset=0;uint32_t start=millis();
-  while(client.connected()&&offset<length&&millis()-start<5000) {
-    esp_task_wdt_reset();size_t amount=min(size_t(1024),length-offset);
+  while(client.connected()&&offset<length&&millis()-start<ASSET_SEND_DEADLINE_MS) {
+    esp_task_wdt_reset();
+    size_t amount=min(size_t(HTTP_WRITE_BYTES),length-offset);
     int sent=::send(client.fd(),bytes+offset,amount,MSG_DONTWAIT);
     if(sent>0)offset+=sent;
     else if(sent<0&&errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)break;
@@ -2408,6 +2482,9 @@ String hexFrame(const uint8_t *bytes,size_t length) {
   return String(out);
 }
 void webSetup() {
+  indexTag=assetTag(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN);appTag=assetTag(WEB_APP_GZIP,WEB_APP_GZIP_LEN);
+  styleTag=assetTag(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN);
+  static const char *collected[]={"If-None-Match"};server.collectHeaders(collected,1);
   {
     AdaptiveLoRaHooks hooks;hooks.authorized=authorizePost;
     hooks.stack=[](const adaptive::StackSettings &settings){Command c{};c.type=SET_LORA_STACK;c.stack=settings;enqueueCommand(c);};
@@ -2431,23 +2508,24 @@ void webSetup() {
       server.send(302,"text/plain","LittleFS unavailable. See /storage-recovery; no data erased.");
       return;
     }
-    serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8");
+    serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8",&indexTag);
   });
   // Recovery is independent of both OLED and the LittleFS mount.
-  server.on("/dashboard",HTTP_GET,[]{serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8");});
+  server.on("/dashboard",HTTP_GET,[]{serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8",&indexTag);});
   server.on("/storage-recovery",HTTP_GET,[]{
     server.sendHeader("Cache-Control","no-store");
     server.sendHeader("X-Content-Type-Options","nosniff");
     server.send_P(200,"text/html; charset=utf-8",STORAGE_RECOVERY_HTML);
   });
-  server.on("/assets/app.js",HTTP_GET,[]{serveAsset(WEB_APP_GZIP,WEB_APP_GZIP_LEN,"application/javascript; charset=utf-8");});
-  server.on("/assets/app.css",HTTP_GET,[]{serveAsset(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN,"text/css; charset=utf-8");});
+  server.on("/assets/app.js",HTTP_GET,[]{serveAsset(WEB_APP_GZIP,WEB_APP_GZIP_LEN,"application/javascript; charset=utf-8",&appTag);});
+  server.on("/assets/app.css",HTTP_GET,[]{serveAsset(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN,"text/css; charset=utf-8",&styleTag);});
   server.on("/assets/third-party.txt",HTTP_GET,[]{serveAsset(WEB_NOTICES_GZIP,WEB_NOTICES_GZIP_LEN,"text/plain; charset=utf-8");});
   server.on("/api/status",HTTP_GET,[]{
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=s.commandError;control["pending"]=uxQueueMessagesWaiting(commandQueue);
-    JsonArray outcomes=control["results"].to<JsonArray>();for(const auto &result:s.commandResults)if(result.id){JsonObject row=outcomes.add<JsonObject>();row["id"]=result.id;row["error"]=result.error;}
+    JsonObjectStream status;if(!status.begin())return;
+    JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=jsonText(s.commandError);control["pending"]=uxQueueMessagesWaiting(commandQueue);
+    JsonArray outcomes=control["results"].to<JsonArray>();for(const auto &result:s.commandResults)if(result.id){JsonObject row=outcomes.add<JsonObject>();row["id"]=result.id;row["error"]=jsonText(result.error);}
     JsonObject led=d["led"].to<JsonObject>();
     led["available"]=false;led["pin"]=PIN_LED;led["mode"]=ledModeName(s.led.mode);
     led["brightness"]=s.led.brightness;led["period"]=s.led.periodMs;
@@ -2458,7 +2536,7 @@ void webSetup() {
     }
     const NetworkSettings &shownNetwork=networkPending?pendingNetwork:activeNetwork;
     JsonObject network=d["network"].to<JsonObject>();
-    network["configuredAPIP"]=ipv4Address(shownNetwork.apIP).toString();network["mode"]=networkModeName(shownNetwork.mode);network["activeMode"]=networkModeName(activeNetwork.mode);network["ssid"]=shownNetwork.ssid;
+    network["configuredAPIP"]=ipv4Address(shownNetwork.apIP).toString();network["mode"]=networkModeName(shownNetwork.mode);network["activeMode"]=networkModeName(activeNetwork.mode);network["ssid"]=jsonText(shownNetwork.ssid);
     network["auth"]=networkAuthName(shownNetwork.auth);network["hasPassword"]=shownNetwork.password[0]!=0;
     network["hasCustomIdentity"]=shownNetwork.identity[0]!=0;network["hasEnterpriseCredentials"]=hasEnterpriseLogin(shownNetwork);network["serverName"]=shownNetwork.serverName;
     network["pinServer"]=shownNetwork.pinServer;
@@ -2484,12 +2562,16 @@ void webSetup() {
     network["enterpriseProvisioning"]=apOK&&server.client().localIP()==WiFi.softAPIP();network["flashEncrypted"]=esp_flash_encryption_enabled();network["stored"]=networkStored;network["pending"]=networkPending||networkAwaitingSave||peerSavePending;
     bool station=stationReady(),associated=WiFi.status()==WL_CONNECTED&&WiFi.SSID()==activeNetwork.ssid;network["associated"]=associated;network["connected"]=station;network["rssi"]=associated?WiFi.RSSI():0;
     network["clientIP"]=station?WiFi.localIP().toString():String();network["apIP"]=apOK?WiFi.softAPIP().toString():String();
-    network["apSSID"]=unitIdentity.apSSID;network["apActive"]=apOK;network["address"]=preferredAddress();network["stationStatus"]=int(WiFi.status());
+    network["apSSID"]=jsonText(unitIdentity.apSSID);network["apActive"]=apOK;network["address"]=preferredAddress();network["stationStatus"]=int(WiFi.status());
     network["phase"]=networkPending||networkAwaitingSave?"applying":activeNetwork.mode==NETWORK_AP?(apOK?"ap":"ap_unavailable"):station?"online":networkAttempt.stage==NetworkAttempt::FAILED?"failed":networkAttempt.stage==NetworkAttempt::PREPARING?"preparing":associated?"addressing":networkPolicy.fallback?"fallback":"connecting";
+    status.flush(d);
     addLoRaJSON(d["lora"].to<JsonObject>());
+    status.flush(d);
     addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive);
+    status.flush(d);
     addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis());
     const esp_partition_t *fsPartition=storagePartition();
+    status.flush(d);
     JsonObject storageDiagnostic=d["storageRecovery"].to<JsonObject>();
     storageDiagnostic["mounted"]=fsOK;
     storageDiagnostic["partitionFound"]=fsPartition!=nullptr;
@@ -2505,9 +2587,9 @@ void webSetup() {
     storageDiagnostic["physicalButtonGPIO"]=PIN_USER;
     storageDiagnostic["formatOverNetwork"]=true;storageDiagnostic["restartOverNetwork"]=true;
     storageDiagnostic["page"]="/storage-recovery";
-    JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=s.captureRecovery;recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;addCrashJSON(recovery,false);
+    JsonObject recovery=d["recovery"].to<JsonObject>();recovery["resetCode"]=uint32_t(esp_reset_reason());recovery["source"]=jsonText(s.captureRecovery);recovery["nvsVerified"]=s.captureNVSVerified;recovery["fsVerified"]=s.captureArchiveOK;recovery["durable"]=s.captureDurable;recovery["backlog"]=s.captureBacklog;addCrashJSON(recovery,false);
     JsonObject display=d["display"].to<JsonObject>();display["available"]=oledOK;display["idleSeconds"]=s.display.idleSeconds;display["stored"]=s.displayStored;display["storageOK"]=s.displayStorageOK;display["sleeping"]=idleScreen.active();display["startupSound"]=s.display.startupSound;
-    d["savedMeterId"]=s.savedMeterId;d["meterName"]=s.meterName;d["discoveryRunning"]=s.discoveryRunning;d["profile"]=profiles::get(s.config.profile).key;
+    d["savedMeterId"]=s.savedMeterId;d["meterName"]=jsonText(s.meterName);d["discoveryRunning"]=s.discoveryRunning;d["profile"]=profiles::get(s.config.profile).key;
     auto describeProfile=[](JsonObject info,const profiles::Profile &profile){
       info["commissioningRequired"]=profile.commissioningRequired;info["profileDiscovery"]=profiles::profileDiscovery(profile);info["validationStatus"]=profile.commissioningRequired?"lcd-verification-required":"existing-profile";
       info["adl400"]=profiles::isAdl400(profile.id);info["primaryFloat"]=profile.primaryFloat;info["manual"]=profile.manual;info["key"]=profile.key;info["name"]=profile.name;info["terminals"]=profile.terminals;info["maxBaud"]=profile.maxBaud;
@@ -2518,20 +2600,26 @@ void webSetup() {
       for(unsigned i=0;i<8;++i){if(!profiles::available(registers[i])){info[names[i]]=nullptr;continue;}JsonObject reg=info[names[i]].to<JsonObject>();reg["address"]=registers[i].address;reg["words"]=registers[i].words;reg["scale"]=registers[i].scale;reg["function"]=3;reg["wordOrder"]=registers[i].words==2?"ABCD":"AB";reg["basis"]=(profile.id==profiles::ACREL_APM||profile.id==profiles::SCHNEIDER_PM5100)?"primary":profile.id==profiles::ACREL_ACR?"candidate-primary":"profile-defined";const char *units[]={"A","V","kW","Hz","kWh","profile-probe","cos phi","kvarh"};reg["unit"]=units[i];reg["validationStatus"]=profile.commissioningRequired?"lcd-verification-required":"existing-profile";reg["encoding"]=registers[i].encoding==profiles::PF4Q_F32?"float32-4q-pf":registers[i].encoding==profiles::F32?"float32":registers[i].encoding==profiles::I32?"int32":registers[i].encoding==profiles::U32?"uint32":registers[i].encoding==profiles::I16?"int16":"uint16";}
       info["meterEnergy"]=info["secondaryEnergy"];
     };
+    status.flush(d);
     describeProfile(d["meter"].to<JsonObject>(),profiles::get(s.config.profile));
-    JsonArray supported=d["meterProfiles"].to<JsonArray>();for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))describeProfile(supported.add<JsonObject>(),profiles::get(id));
+    // meterProfiles is about 13 KB of JSON: stream it one profile at a time.
+    status.flush(d);
+    status.array("meterProfiles",[&](JsonDocument &item,auto &emit){
+      for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id)){describeProfile(item.to<JsonObject>(),profiles::get(id));emit();}
+    });
     d["profileReady"]=s.profileReady;d["transport"]="ModbusMaster 2.0.1+fort.1";d["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";d["directionPin"]=PIN_RS485_DE;d["settleUs"]=100;d["modbusStatus"]=s.modbusStatus;
     if(isfinite(s.meterEnergy)){d["secondaryEnergy"]=s.meterEnergy;d["secondaryAge"]=(millis()-s.lastMeterMs)/1000;}else d["secondaryEnergy"]=nullptr;
     d["meterEnergy"]=d["secondaryEnergy"];d["meterAge"]=d["secondaryAge"]; // v3.0 aliases remain readable.
     d["currentA"]=nullptr;d["voltageA"]=nullptr;d["frequency"]=nullptr;d["powerFactor"]=nullptr;d["reactiveEnergy"]=nullptr;
     if(isfinite(s.powerFactor))d["powerFactor"]=s.powerFactor;if(isfinite(s.reactiveEnergy))d["reactiveEnergy"]=s.reactiveEnergy;
+    status.flush(d);
     JsonObject readingQuality=d["readingQuality"].to<JsonObject>();readingQuality["required"]=s.readingQuality.required;readingQuality["transportFailed"]=s.readingQuality.transportFailed;readingQuality["invalid"]=s.readingQuality.invalid;readingQuality["complete"]=s.readingQuality.complete;
     if(isfinite(s.currentA))d["currentA"]=s.currentA;
     if(s.lastCurrentMs)d["currentAge"]=double(uint32_t(millis()-s.lastCurrentMs))/1000.0;else d["currentAge"]=nullptr;
     if(isfinite(s.voltageA))d["voltageA"]=s.voltageA;if(isfinite(s.frequency))d["frequency"]=s.frequency;
     if(s.lastContactMs)d["contactAge"]=(millis()-s.lastContactMs)/1000;else d["contactAge"]=nullptr;
     d["diagnosticActive"]=s.diagnosticActive;d["version"]=FIRMWARE_VERSION;d["hardwareTarget"]=HARDWARE_TARGET;d["token"]=apiToken;d["rtc"]=s.rtc;d["storage"]=s.storage;d["ratios"]=s.ratios;d["muted"]=s.muted;
-    JsonObject unit=d["unit"].to<JsonObject>();unit["id"]=unitIdentity.id;unit["hostname"]=unitIdentity.hostname;unit["identityValid"]=unitIdentity.valid;unit["uniqueAP"]=unitIdentity.uniqueAP;
+    JsonObject unit=d["unit"].to<JsonObject>();unit["id"]=jsonText(unitIdentity.id);unit["hostname"]=jsonText(unitIdentity.hostname);unit["identityValid"]=unitIdentity.valid;unit["uniqueAP"]=unitIdentity.uniqueAP;
     unit["meterConfigured"]=s.meterConfigured;unit["meterSettingsDegraded"]=s.meterSettingsDegraded;unit["networkSettingsDegraded"]=s.networkSettingsDegraded;unit["meterConfigGeneration"]=s.meterConfigGeneration;unit["networkConfigGeneration"]=s.networkConfigGeneration;
     const uint32_t now=millis();
     JsonObject source=d["meterSource"].to<JsonObject>();
@@ -2574,6 +2662,7 @@ void webSetup() {
     const Settings activeSerial=measuringFlow?flowSerial(s.source):s.config;
     d["ratio"]=s.ratio;d["slave"]=activeSerial.slave;d["baud"]=activeSerial.baud;d["parity"]=String(activeSerial.parity);
     if(measuringFlow)d["direction"]="manual";
+    status.flush(d);
     JsonObject scan=d["scan"].to<JsonObject>();
     scan["confirmations"]=s.scan.phase==SCAN_FOUND?2:0;scan["direction"]=s.config.direction==DIRECTION_MANUAL?"manual":"auto";scan["mode"]=s.scan.currentOnly?"current":"matrix";scan["address"]=s.scanAddress;scan["words"]=s.scanWords;scan["exception"]=s.scanException;scan["profileVerified"]=false;
     scan["phase"]=scanName(s.scan.phase);scan["tested"]=s.scan.tested;scan["total"]=s.scan.total;
@@ -2581,13 +2670,14 @@ void webSetup() {
     scan["slave"]=s.scan.candidate.slave;scan["baud"]=s.scan.candidate.baud;scan["parity"]=String(s.scan.candidate.parity);
     scan["busBusy"]=s.scan.busBusy;scan["exceptions"]=s.scan.exceptions;scan["timeouts"]=s.scan.timeouts;scan["crcErrors"]=s.scan.crcErrors;scan["rejected"]=s.scan.rejected;
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
-    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=s.error;d["error_code"]=s.errorCode;
+    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
     d["clockSource"]=clockSourceName(s.clockSource);
     if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
     if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
+    status.flush(d);
     JsonObject rtcInfo=d["rtcDiagnostic"].to<JsonObject>();
-    rtcInfo["state"]=s.rtcIssue;
+    rtcInfo["state"]=jsonText(s.rtcIssue);
     rtcInfo["consecutiveFailures"]=s.rtcBus.consecutiveFailures;
     rtcInfo["nextProbeInMs"]=s.rtcBus.nextProbeInMs(millis());
     rtcInfo["outcome"]=s.rtcBus.probes?rtcBusOutcomeName(s.rtcBus.lastOutcome):"not_checked";
@@ -2598,10 +2688,12 @@ void webSetup() {
     rtcInfo["retainedDate"]=s.rtcRetainedDay?dateForDay(s.rtcRetainedDay):"";
     rtcInfo["recordRollbackBlocked"]=s.rtcReadable&&!protectsRecordedDay(s.rtcRawUTC,LOCAL_OFFSET,s.rtcRetainedDay);
     d["dayDate"]=s.day.number?dateForDay(s.day.number):"";
+    status.flush(d);
     addCaptureJSON(d["checkpoints"].to<JsonObject>(),s.captures,s.captureDurable,s.captureArchiveOK,s.captureBacklog);
+    status.flush(d);
     JsonArray rows=d["slots"].to<JsonArray>();
     for(int i=0;i<SLOT_COUNT;++i){const Slot &x=s.day.slots[i];JsonObject r=rows.add<JsonObject>();r["start"]=START_MIN[i];r["quality"]=qualityName(x.quality);r["quality_code"]=qualityCode(x.quality);r["kwh"]=nullptr;if(x.quality==COMPLETE&&x.end>=x.start)r["kwh"]=x.end-x.start;else if(x.quality==ACTIVE&&x.hasStart&&x.last>=x.start)r["kwh"]=x.last-x.start;}
-    sendJson(200,d);
+    status.flush(d);status.end();
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{
@@ -2635,7 +2727,7 @@ void webSetup() {
   server.on("/api/diagnostic",HTTP_GET,[]{
     static DiagnosticView view; // UI core only; avoid an 8 KiB stack frame.
     if(xQueuePeek(diagnosticViewQueue,&view,0)!=pdTRUE){view.active=false;view.busy=false;view.log[0]=0;}
-    JsonDocument d;d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;d["log"]=view.log;
+    JsonDocument d;d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;d["log"]=jsonText(view.log);
     Snapshot &production=webRequestSnapshot;readSnapshot(production);
     DiagnosticEngine::DebugOptions o=view.active?view.options:DiagnosticEngine::DebugOptions{};
     auto link=view.active?view.link:diagnosticLink(production.config);
@@ -2808,8 +2900,8 @@ void webSetup() {
     enqueueCommand(c);
   });
   server.on("/api/network/scan",HTTP_GET,[]{
-    JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=wifiScan.error;d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
-    JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=e.ssid;row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
+    JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=jsonText(wifiScan.error);d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
+    JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=jsonText(e.ssid);row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
     sendJson(200,d);
   });
   server.on("/api/network/scan",HTTP_POST,[]{
@@ -3199,7 +3291,7 @@ void addCrashJSON(JsonObject d,bool history){
   }
   if(!crashSummary.present)return;
   JsonObject c=d["crash"].to<JsonObject>();
-  c["size"]=crashSummary.size;c["task"]=crashSummary.task;c["reason"]=crashSummary.reason;c["elf"]=crashSummary.elfSha;
+  c["size"]=crashSummary.size;c["task"]=jsonText(crashSummary.task);c["reason"]=jsonText(crashSummary.reason);c["elf"]=jsonText(crashSummary.elfSha);
   char hex[11];
   snprintf(hex,sizeof(hex),"0x%08lx",(unsigned long)crashSummary.pc);c["pc"]=hex;
   c["cause"]=crashSummary.cause;

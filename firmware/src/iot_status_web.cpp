@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "iot_status_web.h"
 #include "iot_uplink.h"
+#include "json_text.h"
 
 namespace fort {
 void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t nowMs){
@@ -27,14 +28,14 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["heartbeatTransportError"]=uplink.heartbeatTransportError;
     iotState["heartbeatTlsError"]=uplink.heartbeatTlsError;
     iotState["heartbeatTlsFlags"]=uplink.heartbeatTlsFlags;
-    iotState["heartbeatError"]=uplink.heartbeatError;
+    iotState["heartbeatError"]=jsonText(uplink.heartbeatError);
     iotState["readingsBlocked"]=uplink.readingsBlocked;
     iotState["heartbeatBlocked"]=uplink.heartbeatBlocked;
     iotState["readingClockSafe"]=uplink.readingClockSafe;
     iotState["rawClockSkewSeconds"]=uplink.rawClockSkewSeconds;
   iotState["lastManualRequestedUTC"]=uplink.lastManualRequestedUTC;
   iotState["lastManualServedUTC"]=uplink.lastManualServedUTC;
-    iotState["archiveError"]=uplink.archiveError;
+    iotState["archiveError"]=jsonText(uplink.archiveError);
     iotState["transportError"]=uplink.transportError;
     iotState["socketErrno"]=uplink.socketErrno;
     iotState["tlsError"]=uplink.tlsError;iotState["tlsFlags"]=uplink.tlsFlags;
@@ -52,12 +53,12 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["lastAcceptedUTC"]=uplink.lastAcceptedUTC;
     iotState["lastAckDay"]=uplink.lastAckDay;
     iotState["lastAckSlot"]=uplink.lastAckDay?uplink.lastAckSlot:-1;
-    iotState["error"]=uplink.error;
+    iotState["error"]=jsonText(uplink.error);
     if(uplink.clockSkewKnown)iotState["clockSkewSeconds"]=uplink.clockSkewSeconds;
     else iotState["clockSkewSeconds"]=nullptr;
     if(uplink.profileBlocked){
-      iotState["bindingProfile"]=uplink.bindingProfile;
-      iotState["activeProfile"]=uplink.activeProfile;
+      iotState["bindingProfile"]=jsonText(uplink.bindingProfile);
+      iotState["activeProfile"]=jsonText(uplink.activeProfile);
     }
 
 }

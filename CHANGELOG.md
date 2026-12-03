@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.7
+
+- The rc.6 field station failed all 11 HTTPS heartbeats with `heartbeat_tls_out_of_memory` at 46.6 KB of free internal heap and a 31.7 KB largest block, leaving the website source Unverified. HTTPS now uses ESP-IDF's default TLS record buffers of 16 KB inbound and 4 KB outbound. This saves about 12 KB per connection and keeps support for full-size incoming records.
+- That change alone still ran out of heap during certificate verification (`MPI_ALLOC_FAILED`, 64 bytes minimum free). TLS now also uses ESP-IDF dynamic record buffers, which allocate each record at its real size (about 4 KB for the website's certificate record) and release it after each handshake step. ESP-IDF requires DTLS to be disabled for this, and the firmware does not use DTLS. ESP-IDF activates the feature through linker `--wrap` options that the Arduino link does not inherit, so `tools/pio_tls_wrap.py` now adds them when the compiled SDK enables dynamic buffers. The first field build lacked them and still used fixed buffers; the owner confirmed it connected, intermittently on its first boot.
+- Share one meter snapshot buffer between the Arduino loop and HTTP handlers to free approximately 5,640 bytes of static RAM. The loop refreshes its copy after HTTP dispatch.
+
 ## 4.2.0-rc.6
 
 - Fix the dashboard staying on **Connecting** with every control locked. ArduinoJson 7 stores a `const char[N]` value by pointer, as if it were a string literal. The Adaptive-LoRa status copied its view into a local variable and assigned `link.error` from it, so `/api/status` printed freed memory, including raw control bytes, and the browser rejected the JSON. Every char array written into a JSON response now goes through `jsonText()`, which makes ArduinoJson copy the text.

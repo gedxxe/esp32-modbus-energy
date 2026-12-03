@@ -93,10 +93,6 @@ extern crash::Summary crashSummary;
 void addCrashJSON(JsonObject d,bool history);
 bool requestFromProtectedAP();
 void recordBootHistory();
-void panelTask(void *);
-constexpr uint32_t PANEL_STACK_BYTES=8192;
-constexpr UBaseType_t PANEL_PRIORITY=2;
-constexpr TickType_t PANEL_PERIOD=pdMS_TO_TICKS(10);
 SemaphoreHandle_t i2cMutex,fsMutex;
 QueueHandle_t snapshotQueue,commandQueue,networkQueue;
 bool oledOK=false,apOK=false;
@@ -2235,7 +2231,12 @@ class JsonResponseWriter final : public Print {
   uint8_t buffer_[512];
   size_t used_=0;
 };
+// Sending headers allocates Strings. The finished document already holds its
+// pool, so re-check the heap here; closing the socket is recoverable, an
+// exception from operator new is an abort and a reboot.
+constexpr uint32_t WEB_SEND_MIN_BLOCK=4096;
 void sendJson(int code,const JsonDocument &d,bool noStore=true){
+  if(ESP.getMaxAllocHeap()<WEB_SEND_MIN_BLOCK){server.client().stop();return;}
   if(noStore)server.sendHeader("Cache-Control","no-store");
   server.setContentLength(measureJson(d));
   server.send(code,"application/json","");
@@ -2399,7 +2400,7 @@ AssetTag assetTag(const uint8_t *bytes,size_t length){
   AssetTag tag;snprintf(tag.value,sizeof(tag.value),"\"%08lx\"",(unsigned long)hash);return tag;
 }
 AssetTag indexTag,appTag,styleTag;
-constexpr uint32_t ASSET_SEND_DEADLINE_MS=15000;
+constexpr uint32_t ASSET_SEND_DEADLINE_MS=5000;
 void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetTag *tag=nullptr) {
   server.sendHeader("X-Content-Type-Options","nosniff");
   if(tag){
@@ -2411,7 +2412,6 @@ void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetT
   WiFiClient client=server.client();size_t offset=0;uint32_t start=millis();
   while(client.connected()&&offset<length&&millis()-start<ASSET_SEND_DEADLINE_MS) {
     esp_task_wdt_reset();
-    if(ESP.getMaxAllocHeap()<SEND_HEAP_FLOOR){vTaskDelay(pdMS_TO_TICKS(5));continue;}
     size_t amount=min(size_t(1024),length-offset);
     int sent=::send(client.fd(),bytes+offset,amount,MSG_DONTWAIT);
     if(sent>0)offset+=sent;
@@ -3377,46 +3377,8 @@ void setup() {
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",12288,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
-  if(xTaskCreatePinnedToCore(panelTask,"oled-buzzer",PANEL_STACK_BYTES,nullptr,PANEL_PRIORITY,nullptr,0)!=pdPASS)
-    Serial.println("[Panel] Could not start the OLED/buzzer task; the web server keeps running");
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
 }
-// The OLED, USER button and buzzer run in their own core-0 task above the
-// loopTask priority. HTTP serving in loop() can take seconds while a phone
-// downloads the dashboard; before this task existed the OLED animation and the
-// buzzer melody stalled during every page load.
-Snapshot panelSnapshot{};
-void panelTask(void *){
-  esp_task_wdt_add(nullptr);
-  Snapshot &s=panelSnapshot;
-  for(;;){
-    esp_task_wdt_reset();
-    readSnapshot(s);
-    const uint32_t now=millis();
-    const bool gas=flowReader(s);
-    const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
-    if(physicalReleased)waitForUserRelease=false;
-    const bool released=physicalReleased||waitForUserRelease;
-    IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
-    if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
-    const uint8_t event=userButton.update(released,now);
-    if(gas&&page==2)page=1;
-    if(!idle.consume&&event==1){page=(page+1)%5;if(gas&&page==2)page=3;lastPaint=now-300;}
-    if(!idle.consume&&event==2){
-      if(!gas&&(page==1||page==2)){++slotPage;lastPaint=now-300;}
-      else {Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}
-    }
-    const bool gasAlarm=gas&&s.gasAlarms&&!s.diagnosticActive;
-    const bool powerAlarm=!gas&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&
-      esp_timer_get_time()>20000000&&(!s.online||(powerReader(s)&&(!s.rtc||!s.storage)));
-    static BuzzerSequence buzzer;
-    setBuzzerTone(buzzer.poll(now,s.displaySettingsLoaded,s.display.startupSound,s.muted,gasAlarm||powerAlarm));
-    if(idle.sleeping&&!gasAlarm)drawIdleFrame(now);
-    else if(now-lastPaint>=300){lastPaint=now;drawOLED(s);}
-    vTaskDelay(PANEL_PERIOD);
-  }
-}
-
 void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
@@ -3460,5 +3422,24 @@ void loop() {
     adaptive::setAdaptiveHttpsHealthy(uplink.enabled&&uplink.lastHeartbeatUTC&&s.utc>=uplink.lastHeartbeatUTC&&
                                       s.utc-uplink.lastHeartbeatUTC<=180);
   }
+  const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
+  if(physicalReleased)waitForUserRelease=false;
+  const bool released=physicalReleased||waitForUserRelease;
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
+  if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
+  const uint8_t event=userButton.update(released,now);
+  if(gas&&page==2)page=1;
+  if(!idle.consume&&event==1){page=(page+1)%5;if(gas&&page==2)page=3;lastPaint=now-300;}
+  if(!idle.consume&&event==2){
+    if(!gas&&(page==1||page==2)){++slotPage;lastPaint=now-300;}
+    else {Command c{};c.type=TOGGLE_MUTE;xQueueSend(commandQueue,&c,0);}
+  }
+  const bool gasAlarm=gas&&s.gasAlarms&&!s.diagnosticActive;
+  const bool powerAlarm=!gas&&s.scan.phase!=SCAN_RUNNING&&!s.diagnosticActive&&!s.discoveryRunning&&
+    esp_timer_get_time()>20000000&&(!s.online||(powerReader(s)&&(!s.rtc||!s.storage)));
+  static BuzzerSequence buzzer;
+  setBuzzerTone(buzzer.poll(now,s.displaySettingsLoaded,s.display.startupSound,s.muted,gasAlarm||powerAlarm));
+  if(idle.sleeping&&!gasAlarm)drawIdleFrame(now);
+  else if(now-lastPaint>=300){lastPaint=now;drawOLED(s);}
   delay(5); // Both idle tasks must run; Wi-Fi needs scheduler headroom.
 }

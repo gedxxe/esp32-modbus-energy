@@ -6,8 +6,8 @@
 
 - Fix the dashboard staying on **Connecting** with every control locked. ArduinoJson 7 stores a `const char[N]` value by pointer, as if it were a string literal. The Adaptive-LoRa status copied its view into a local variable and assigned `link.error` from it, so `/api/status` printed freed memory, including raw control bytes, and the browser rejected the JSON. Every char array written into a JSON response now goes through `jsonText()`, which makes ArduinoJson copy the text.
 - Keep the last good status for nine seconds before the dashboard reports the station as unreachable, and retry a failed status request after 0.8 s. One slow reply on a busy access point no longer locks the settings.
-- Run the OLED, USER button and buzzer in their own core-0 task above the web server priority, so page loads no longer stall the display animation or the melody.
-- Answer repeated dashboard loads with `304 Not Modified` using entity tags computed from the asset bytes at boot, and pause response output while the largest free heap block is below 8 KB so Wi-Fi transmit buffers can drain. On the field station two phones loading the dashboard had driven the minimum free heap to 224 bytes.
+- Answer repeated dashboard loads with `304 Not Modified` using entity tags computed from the asset bytes at boot, so a refresh no longer re-sends about 240 KB per phone and stalls the OLED and buzzer loop. On the field station two phones loading the dashboard had driven the minimum free heap to 224 bytes.
+- Close the connection instead of aborting when the heap is too low to send a finished JSON document. A pre-release build of rc.6 that added a separate display task and an output floor ran out of heap and stalled responses on the field station; both were removed before release.
 
 ## 4.2.0-rc.5
 

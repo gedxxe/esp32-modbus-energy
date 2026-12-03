@@ -108,8 +108,6 @@ size_t BoundedWebServer::_currentClientWrite(const char *data,size_t size){
     [](){return millis();},
     [this](){return bool(_currentClient.connected());},
     [this](const char *bytes,size_t count){
-      // Let Wi-Fi drain its TX buffers before queueing more response bytes.
-      if(ESP.getMaxAllocHeap()<SEND_HEAP_FLOOR)return 0;
       int n=::send(_currentClient.fd(),bytes,count,MSG_DONTWAIT);
       return n>=0?n:(errno==EAGAIN||errno==EWOULDBLOCK||errno==EINTR?0:-1);
     },

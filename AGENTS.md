@@ -79,7 +79,7 @@ Schneider PM5110 field test (6 Nov 2026): production **D+R (Delivered + Received
 9. Active diagnostics must interrupt interval continuity, keep trial settings/values out of production persistence and restore board pins/saved serial configuration on resume. Stop/resume stays bounded. Never drop an accepted queued command silently. Read-only report/status inspection must not pause recording.
 10. Checkpoint captures persist immediately through core 1 to explicit CRC records in NVS and LittleFS. Protect an unarchived previous day before rollover, block further rollover when both recovery slots are occupied, and preserve valid backups/temporary records. Never infer a captured checkpoint merely from a live browser value.
 11. Boot without waiting for USB Serial. An absent OLED must not prevent AP/measurement startup.
-12. Write every char array into an ArduinoJson document through `fort::jsonText()` (`firmware/include/json_text.h`). ArduinoJson 7 stores a `const char[N]` by pointer, and a field of a copied or local view then prints freed memory and breaks the dashboard JSON. Keep the OLED, USER button and buzzer in the `oled-buzzer` panel task, outside the HTTP loop.
+12. Write every char array into an ArduinoJson document through `fort::jsonText()` (`firmware/include/json_text.h`). ArduinoJson 7 stores a `const char[N]` by pointer, and a field of a copied or local view then prints freed memory and breaks the dashboard JSON. Re-check the heap after building a JSON document and close the socket instead of sending when the largest block is below 4 KB, because a failed allocation inside `WebServer::sendHeader` aborts the firmware.
 
 ## Diagnostic evidence and operator instructions
 

@@ -6,8 +6,8 @@
 
 - Perbaiki dashboard yang tertahan di **Connecting** dengan semua kontrol terkunci. ArduinoJson 7 menyimpan nilai `const char[N]` sebagai pointer, seolah-olah literal string. Status Adaptive-LoRa menyalin view-nya ke variabel lokal lalu mengisi `link.error` dari variabel itu, sehingga `/api/status` mencetak memori yang sudah dibebaskan, termasuk byte kontrol mentah, dan browser menolak JSON tersebut. Setiap array char yang ditulis ke respons JSON kini melewati `jsonText()`, sehingga ArduinoJson menyalin teksnya.
 - Pertahankan status valid terakhir selama sembilan detik sebelum dashboard menyatakan stasiun tidak terjangkau, dan ulangi permintaan status yang gagal setelah 0,8 detik. Satu balasan lambat pada access point yang sibuk tidak lagi mengunci pengaturan.
-- Jalankan OLED, tombol USER dan buzzer pada task core 0 tersendiri dengan prioritas di atas server web, sehingga pemuatan halaman tidak lagi menghentikan animasi layar atau melodi.
-- Jawab pemuatan ulang dashboard dengan `304 Not Modified` memakai entity tag yang dihitung dari byte aset saat boot, dan tahan pengiriman respons selama blok heap bebas terbesar di bawah 8 KB agar buffer kirim Wi-Fi sempat kosong. Pada stasiun lapangan dua ponsel yang memuat dashboard membuat heap bebas minimum turun hingga 224 byte.
+- Jawab pemuatan ulang dashboard dengan `304 Not Modified` memakai entity tag yang dihitung dari byte aset saat boot, sehingga refresh tidak lagi mengirim ulang sekitar 240 KB per ponsel dan menghentikan loop OLED dan buzzer. Pada stasiun lapangan dua ponsel yang memuat dashboard membuat heap bebas minimum turun hingga 224 byte.
+- Tutup koneksi alih-alih abort ketika heap terlalu rendah untuk mengirim dokumen JSON yang sudah jadi. Build pra-rilis rc.6 yang menambahkan task layar terpisah dan batas pengiriman kehabisan heap dan menahan respons di stasiun lapangan; keduanya dihapus sebelum rilis.
 
 ## 4.2.0-rc.5
 

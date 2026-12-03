@@ -2,7 +2,7 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
-## Status jam gas untuk 4.2.0-rc.7
+## Heap HTTPS untuk 4.2.0-rc.7
 
 Pada 3 Desember 2026, stasiun lapangan dengan rc.6 dalam mode Gas terhubung ke Wi-Fi dengan RSSI −51 dBm dan memiliki sampel jam RTC valid berumur 220 ms. `/api/status` melaporkan 11 percobaan heartbeat, nol diterima dan 11 gagal, dengan `heartbeat_tls_out_of_memory`, galat TLS 32512 (`MBEDTLS_ERR_SSL_ALLOC_FAILED`), dan galat transport 28674 (`ESP_ERR_HTTP_CONNECT`). Sebelum pengiriman, heap internal bebas 46.604 byte dan blok terbesar 31.732 byte. Stasiun tidak memiliki PSRAM. Perbaikan buffer TLS asimetris masih menunggu verifikasi pada perangkat keras.
 
@@ -13,6 +13,8 @@ Pada 3 Desember 2026, stasiun lapangan dengan rc.6 dalam mode Gas terhubung ke W
 Setelah perubahan TLS, `pio run` membangun ulang SDK dan aplikasi. Konfigurasi SDK yang dihasilkan dan header SDK yang dipakai saat kompilasi sama-sama mengaktifkan rekaman TLS asimetris dengan 16.384 byte untuk data masuk dan 4.096 byte untuk data keluar. Aplikasi tanpa provisi memakai RAM statis 145.340 byte (44,4%) dan flash 2.103.137 byte (66,9%), berkurang 24 byte flash dari build diagnosis jam gas.
 
 Build asimetris yang sudah diprovisi di-flash ke stasiun lapangan. Handshake kemudian gagal lebih lambat, saat verifikasi sertifikat: serial menampilkan `esp-x509-crt-bundle: PK verify failed with error 0x10` (`MBEDTLS_ERR_MPI_ALLOC_FAILED`), galat TLS 0x3000, dan heap bebas minimum 64 byte, juga tanpa klien dashboard. Rekaman sertifikat TLS 1.2 website terukur 3.978 byte. Build berikutnya menambahkan `CONFIG_MBEDTLS_SSL_PROTO_DTLS=n` dan `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`; header SDK hasil kompilasi memastikan `CONFIG_MBEDTLS_DYNAMIC_BUFFER 1` tanpa DTLS. Berbagi snapshot core 0 menurunkan RAM statis build terprovisi dari 147.436 menjadi 141.804 byte. Pada boot pertama, log serial masih menampilkan kegagalan alokasi di dalam operasi RSA (`0x4290`) dengan heap minimum 596 byte, sehingga keberhasilannya belum konsisten. Pemilik kemudian memastikan stasiun tersambung ke website dengan build ini. Arduino 3.3.11 mengganti jumlah buffer RX Wi-Fi dinamis dari SDK menjadi 32 saat runtime, dan ini dugaan tersisa untuk heap yang terpakai selama handshake; perbaikan lanjutan membatasinya dan perlu pengujian perangkat keras tersendiri.
+
+Tinjauan independen terhadap ELF lapangan kemudian tidak menemukan simbol `__wrap_mbedtls_ssl_*` maupun opsi `--wrap` di `ld_flags` Arduino, padahal `libmbedtls_2.a` mendefinisikan kedua belas wrapper tersebut. Build yang di-flash karena itu masih memakai buffer TLS tetap. `tools/pio_tls_wrap.py` menambahkan dua belas opsi `--wrap` yang sama dengan CMakeLists mbedTLS milik ESP-IDF saat header SDK hasil kompilasi mengaktifkan buffer dinamis. Diagnosis `waiting_for_gas_clock` dari kandidat ini ditarik karena dapat menggantikan status percobaan ulang dan mereset `lastHttp`. Image hasil build ulang dengan wrapper yang ter-link belum di-flash dan diukur.
 
 ## Pemulihan dashboard dan penyimpanan lokal untuk 4.2.0-rc.2
 

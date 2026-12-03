@@ -684,7 +684,6 @@ void worker(void *){
   uint32_t lastPulse=0;
   uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
   const bool gas=gasBinding(binding);
-  bool gasClockStale=false;
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
     // reading. A stalled HTTP task leaves its last pulse visibly stale.
@@ -790,18 +789,7 @@ void worker(void *){
     }
     if(gas){
       const uint32_t clockAge=now-input.flow.clockSampleMs;
-      if(clockAge>=5000){
-        // A stale core-1 clock snapshot would timestamp gas events wrongly. Keep the
-        // gate, but say why nothing is sent instead of leaving an older status.
-        gasClockStale=true;
-        if(status.phase!=4&&strcmp(status.error,"waiting_for_gas_clock"))
-          report("waiting_for_gas_clock",1);
-        continue;
-      }
-      if(gasClockStale){
-        gasClockStale=false;
-        if(status.phase!=4&&!strcmp(status.error,"waiting_for_gas_clock"))report(nullptr,1);
-      }
+      if(clockAge>=5000)continue;
       const uint32_t utc=input.utc+clockAge/1000;
       if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
          !retryDelayPending(monotonic,heartbeatNotBefore)){

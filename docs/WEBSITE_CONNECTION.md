@@ -86,7 +86,6 @@ Follow the power steps with these differences.
 | `iot_header_not_compiled` | The build did not contain `iot_credentials.local.h` | Place the header in `firmware/include/` and rebuild |
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | The header was edited or truncated | Download a fresh header and do not edit it |
 | `waiting_for_wifi_rtc` | No station connection or no valid clock | Check the network settings and the clock status on the local dashboard |
-| `waiting_for_gas_clock` | In Gas mode, heartbeats and gas uploads pause when the clock snapshot from the recording core is at least five seconds old | Check the clock source and `clockSampleAgeMs` in the local dashboard's `/api/status` response. The station resumes on its own when fresh clock samples return. |
 | `waiting_for_meter_mode` | No verified meter mode is saved | Save the meter mode on the station |
 | `active_meter_profile_mismatch` | Saved meter mode differs from the compiled profile | Save the mode named by the header, or flash an image built for this meter |
 | `heartbeat_accepted` | Authenticated contact works | None. Readings follow on their own schedule |

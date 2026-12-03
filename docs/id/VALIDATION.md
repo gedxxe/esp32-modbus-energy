@@ -4,9 +4,13 @@
 
 ## Status jam gas untuk 4.2.0-rc.7
 
+Pada 3 Desember 2026, stasiun lapangan dengan rc.6 dalam mode Gas terhubung ke Wi-Fi dengan RSSI −51 dBm dan memiliki sampel jam RTC valid berumur 220 ms. `/api/status` melaporkan 11 percobaan heartbeat, nol diterima dan 11 gagal, dengan `heartbeat_tls_out_of_memory`, galat TLS 32512 (`MBEDTLS_ERR_SSL_ALLOC_FAILED`), dan galat transport 28674 (`ESP_ERR_HTTP_CONNECT`). Sebelum pengiriman, heap internal bebas 46.604 byte dan blok terbesar 31.732 byte. Stasiun tidak memiliki PSRAM. Perbaikan buffer TLS asimetris masih menunggu verifikasi pada perangkat keras.
+
 `./tools/test.ps1` lulus untuk 13 program uji native dan empat pemeriksaan pendamping. `python tools/test_iot_status_schema.py` lulus untuk 55 field dan field kondisional. `python tools/check_iot_provision.py --self-test` lulus. `python tools/security_audit.py --current` lulus setelah memindai 397 file dan mengekstrak empat aliran teks PDF.
 
 `python tools/check_docs.py` lulus setelah build ulang memperbarui versi bundle dan hash metadata npm. Payload gzip tetap 171.555 byte dalam batas 168 KiB. Build `pio run` tanpa provisi lulus dengan RAM statis 145.340 byte (44,4%) dan flash aplikasi 2.103.161 byte (66,9%). `python tools/package.py` memverifikasi ZIP rilis berisi 405 file, termasuk tata letak partisi, CRC ZIP, dan hash manifest. Pengujian perangkat keras masih tertunda.
+
+Setelah perubahan TLS, `pio run` membangun ulang SDK dan aplikasi. Konfigurasi SDK yang dihasilkan dan header SDK yang dipakai saat kompilasi sama-sama mengaktifkan rekaman TLS asimetris dengan 16.384 byte untuk data masuk dan 4.096 byte untuk data keluar. Aplikasi tanpa provisi memakai RAM statis 145.340 byte (44,4%) dan flash 2.103.137 byte (66,9%), berkurang 24 byte flash dari build diagnosis jam gas.
 
 ## Pemulihan dashboard dan penyimpanan lokal untuk 4.2.0-rc.2
 

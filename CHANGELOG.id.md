@@ -5,6 +5,7 @@
 ## 4.2.0-rc.7
 
 - Pada stasiun lapangan dengan rc.6, seluruh 11 heartbeat HTTPS gagal dengan `heartbeat_tls_out_of_memory` saat heap internal bebas 46,6 KB dan blok terbesarnya 31,7 KB. Akibatnya, sumber di website tetap berstatus Unverified. HTTPS sekarang memakai buffer rekaman TLS bawaan ESP-IDF, yaitu 16 KB untuk data masuk dan 4 KB untuk data keluar. Pengaturan ini menghemat sekitar 12 KB per koneksi dan tetap mendukung rekaman masuk berukuran penuh.
+- Perubahan itu saja masih kehabisan heap saat verifikasi sertifikat (`MPI_ALLOC_FAILED`, sisa heap minimum 64 byte). TLS sekarang juga memakai buffer rekaman dinamis ESP-IDF, yang mengalokasikan setiap rekaman sesuai ukuran sebenarnya (sekitar 4 KB untuk rekaman sertifikat website) dan melepaskannya setelah setiap tahap handshake. ESP-IDF mensyaratkan DTLS dimatikan untuk fitur ini, dan firmware tidak memakai DTLS. Pemilik memastikan stasiun lapangan tersambung ke website dengan build ini.
 - Dalam mode Gas, `/api/status` melaporkan `waiting_for_gas_clock` saat snapshot jam yang kedaluwarsa menjeda heartbeat dan unggahan gas, menggantikan status sebelumnya. Batas lima detik dan perilaku unggahan tetap sama.
 - Loop Arduino dan handler HTTP memakai satu buffer snapshot meter bersama untuk menghemat sekitar 5.640 byte RAM statis. Loop memperbarui salinan tersebut setelah pemrosesan HTTP.
 

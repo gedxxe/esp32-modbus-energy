@@ -444,8 +444,8 @@ uint32_t lastDiagnosticPublish=0,lastFlowPublish=0;
 void serviceDiagnostic();
 void uartEvent(uint8_t,const DiagnosticEngine::Link &,uint16_t,uint8_t,const uint8_t *,const uint8_t *,size_t,bool);
 Snapshot state{}; // UI reads queue copies. Only acquisition task mutates state.
-// One shared core-0 HTTP snapshot. WebServer dispatches handlers sequentially,
-// and the acquisition task never writes this buffer directly.
+// The loopTask owns this queue copy. HTTP handlers use it during synchronous
+// dispatch, then loop() refreshes it before using it for the rest of the cycle.
 Snapshot webRequestSnapshot{};
 Tracker tracker;
 CaptureTracker captureLog;
@@ -3449,8 +3449,7 @@ void setup() {
 }
 void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
-  // This long-lived UI buffer must not occupy the stack during nested HTTP callbacks.
-  static Snapshot s{};
+  Snapshot &s=webRequestSnapshot;
   sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){

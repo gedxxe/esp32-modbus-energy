@@ -6,6 +6,7 @@
 
 - The rc.6 field station failed all 11 HTTPS heartbeats with `heartbeat_tls_out_of_memory` at 46.6 KB of free internal heap and a 31.7 KB largest block, leaving the website source Unverified. HTTPS now uses ESP-IDF's default TLS record buffers of 16 KB inbound and 4 KB outbound. This saves about 12 KB per connection and keeps support for full-size incoming records.
 - In Gas mode, `/api/status` reports `waiting_for_gas_clock` when a stale clock snapshot pauses heartbeats and gas uploads, replacing the previous status. The five-second gate and upload behavior stay the same.
+- Share one meter snapshot buffer between the Arduino loop and HTTP handlers to free approximately 5,640 bytes of static RAM. The loop refreshes its copy after HTTP dispatch.
 
 ## 4.2.0-rc.6
 

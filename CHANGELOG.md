@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.7
+
+- In Gas mode, `/api/status` reports `waiting_for_gas_clock` when a stale clock snapshot pauses heartbeats and gas uploads, replacing the previous status. The five-second gate and upload behavior stay the same.
+
 ## 4.2.0-rc.6
 
 - Fix the dashboard staying on **Connecting** with every control locked. ArduinoJson 7 stores a `const char[N]` value by pointer, as if it were a string literal. The Adaptive-LoRa status copied its view into a local variable and assigned `link.error` from it, so `/api/status` printed freed memory, including raw control bytes, and the browser rejected the JSON. Every char array written into a JSON response now goes through `jsonText()`, which makes ArduinoJson copy the text.

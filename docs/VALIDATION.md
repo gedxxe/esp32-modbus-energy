@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Gas clock status for 4.2.0-rc.7
+
+`./tools/test.ps1` passed all 13 native executables and four companion checks. `python tools/test_iot_status_schema.py` passed its 55-field check and the conditional field checks. `python tools/check_iot_provision.py --self-test` passed. `python tools/security_audit.py --current` passed after scanning 397 files and extracting four PDF text streams.
+
+`python tools/check_docs.py` passed after regeneration updated the bundle version and npm metadata hashes. The gzip payload stayed at 171,555 bytes within the 168 KiB limit. The unprovisioned `pio run` build passed with 145,340 bytes of static RAM (44.4%) and 2,103,161 bytes of application flash (66.9%). `python tools/package.py` verified the 405-file release ZIP, including the partition layout, ZIP CRCs and manifest hashes. Hardware testing remains pending.
+
 ## Dashboard restoration and local recovery for 4.2.0-rc.2
 
 The Windows native suite passed, including the captured gas frames, power profiles, ModbusMaster transport, LoRa stores and delivery, and fragmented HTTP request framing. The HTTP server receives a request within a five-second budget while yielding to the scheduler. The Arduino parser reads the complete buffered request. This removes a path where the live parser could stall the UI core and trigger the watchdog.

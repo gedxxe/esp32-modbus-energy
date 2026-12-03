@@ -86,6 +86,7 @@ Ikuti langkah power dengan perbedaan berikut.
 | `iot_header_not_compiled` | Build tidak berisi `iot_credentials.local.h` | Letakkan header di `firmware/include/` lalu build ulang |
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | Header telah diedit atau terpotong | Unduh header baru dan jangan mengeditnya |
 | `waiting_for_wifi_rtc` | Belum ada koneksi station atau jam belum valid | Periksa pengaturan jaringan dan status jam di dashboard lokal |
+| `waiting_for_gas_clock` | Dalam mode Gas, heartbeat dan unggahan gas dijeda saat snapshot jam dari core perekaman berumur lima detik atau lebih | Periksa sumber jam dan `clockSampleAgeMs` dalam respons `/api/status` dashboard lokal. Stasiun melanjutkan pengiriman secara otomatis saat sampel jam terbaru kembali tersedia. |
 | `waiting_for_meter_mode` | Belum ada mode meter terverifikasi yang tersimpan | Simpan mode meter di stasiun |
 | `active_meter_profile_mismatch` | Mode meter tersimpan berbeda dari profil yang dikompilasi | Simpan mode sesuai header, atau flash image yang dibuat untuk meter ini |
 | `heartbeat_accepted` | Kontak terautentikasi berjalan | Tidak ada. Pembacaan mengikuti jadwalnya sendiri |

@@ -2,6 +2,12 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Status jam gas untuk 4.2.0-rc.7
+
+`./tools/test.ps1` lulus untuk 13 program uji native dan empat pemeriksaan pendamping. `python tools/test_iot_status_schema.py` lulus untuk 55 field dan field kondisional. `python tools/check_iot_provision.py --self-test` lulus. `python tools/security_audit.py --current` lulus setelah memindai 397 file dan mengekstrak empat aliran teks PDF.
+
+`python tools/check_docs.py` lulus setelah build ulang memperbarui versi bundle dan hash metadata npm. Payload gzip tetap 171.555 byte dalam batas 168 KiB. Build `pio run` tanpa provisi lulus dengan RAM statis 145.340 byte (44,4%) dan flash aplikasi 2.103.161 byte (66,9%). `python tools/package.py` memverifikasi ZIP rilis berisi 405 file, termasuk tata letak partisi, CRC ZIP, dan hash manifest. Pengujian perangkat keras masih tertunda.
+
 ## Pemulihan dashboard dan penyimpanan lokal untuk 4.2.0-rc.2
 
 Uji native Windows lulus untuk frame gas lapangan, profil listrik, transport ModbusMaster, penyimpanan dan pengiriman LoRa, serta request HTTP yang datang terpotong. Server memberi waktu lima detik untuk menerima request sambil tetap memberi giliran ke scheduler. Parser Arduino membaca request yang telah diterima lengkap. Perubahan ini menutup jalur yang bisa membuat core UI tertahan sampai watchdog aktif.

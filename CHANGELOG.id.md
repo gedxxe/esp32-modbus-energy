@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.7
+
+- Dalam mode Gas, `/api/status` melaporkan `waiting_for_gas_clock` saat snapshot jam yang kedaluwarsa menjeda heartbeat dan unggahan gas, menggantikan status sebelumnya. Batas lima detik dan perilaku unggahan tetap sama.
+
 ## 4.2.0-rc.6
 
 - Perbaiki dashboard yang tertahan di **Connecting** dengan semua kontrol terkunci. ArduinoJson 7 menyimpan nilai `const char[N]` sebagai pointer, seolah-olah literal string. Status Adaptive-LoRa menyalin view-nya ke variabel lokal lalu mengisi `link.error` dari variabel itu, sehingga `/api/status` mencetak memori yang sudah dibebaskan, termasuk byte kontrol mentah, dan browser menolak JSON tersebut. Setiap array char yang ditulis ke respons JSON kini melewati `jsonText()`, sehingga ArduinoJson menyalin teksnya.

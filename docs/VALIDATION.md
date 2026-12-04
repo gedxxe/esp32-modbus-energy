@@ -3,6 +3,10 @@
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
 
+## Shared diagnostic log for 4.2.0-rc.10
+
+The provisioned `pio run -d firmware -e heltec_v3` build passed with 133,452 bytes of static RAM, against 141,804 bytes for the same build of 4.2.0-rc.9. In the linked images `diagnosticView` fell from 8,352 to 160 bytes, which is also the queue item size, and `diagnosticLogView` added one 8,193-byte shared log. Hardware acceptance of `/api/diagnostic` and the heap figures in `/api/status` is pending.
+
 ## Rev.5 wiring for 4.2.0-rc.9
 
 On 4 December 2026 a bare-board pin test ran on the station Heltec V3.4 (MAC ending 6f:00:e0) with only jumper wires fitted. GPIO47 driven HIGH and LOW never reached GPIO48 and an 8-byte 9600-baud UART frame returned zero bytes in every round. GPIO4 to GPIO5, GPIO41 to GPIO42, GPIO42 to GPIO41, GPIO7 to GPIO40 and GPIO40 to GPIO7 passed both the level test and the UART frame comparison. With a scanner, the soldered Rev.3 path returned no byte for 1,198 FC03 and FC04 queries across eight baud rates and four frame formats, while the same flow meter answered over RS485 on ordinary GPIOs. The Rev.5 firmware was built without an SDK rebuild; hardware acceptance on the soldered Rev.5 board is pending.

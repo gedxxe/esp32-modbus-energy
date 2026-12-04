@@ -40,7 +40,7 @@ Patch pada source ModbusMaster menambah timeout runtime, pembatalan kooperatif d
 
 ![Kepemilikan task](../assets/architecture.svg)
 
-Core 1 memiliki UART1, ModbusMaster, GPIO arah, Preferences dan mutasi tracker. Core 0 menangani HTTP, tombol/OLED serta PWM buzzer. Perintah dan snapshot dikirim sebagai salinan melalui antrean RTOS. Buffer log mempertahankan 8 KiB terbaru berikut hitungan byte terbuang, sehingga layanan web tidak membaca UART atau NVS langsung.
+Core 1 memiliki UART1, ModbusMaster, GPIO arah, Preferences dan mutasi tracker. Core 0 menangani HTTP, tombol/OLED serta PWM buzzer. Perintah dan snapshot dikirim sebagai salinan melalui antrean RTOS. Buffer log mempertahankan 8 KiB terbaru berikut hitungan byte terbuang, sehingga layanan web tidak membaca UART atau NVS langsung. Salinan log untuk web hanya satu dan dijaga mutex: core 1 menunda publikasi ke putaran berikutnya alih-alih menunggu, dan handler HTTP memegang kunci hanya selama ArduinoJson menyalin teks.
 
 Perintah biasa membawa ID, waktu antre serta revisi mode dan divalidasi lagi oleh core 1. Perubahan yang mengganggu akuisisi ditolak jika lebih tua dari sepuluh detik atau berasal dari revisi mode lain. LED/mute/capture dieksekusi pada batas transaksi agar penulisan NVS tidak disengaja terjadi saat mengoleksi respons. Satu putaran menangani maksimal enam kontrol dan enam belas input diagnostik nonaktif.
 

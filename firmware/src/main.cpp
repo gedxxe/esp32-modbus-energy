@@ -435,10 +435,15 @@ struct DiagnosticView {
   uint32_t generation=0,discarded=0;bool active=false,busy=false;
   DiagnosticEngine::Evidence evidence{};
   DiagnosticEngine::Link link{};DiagnosticEngine::DebugOptions options{};uint8_t status=0xE2;
-  char log[DIAGNOSTIC_LOG_SIZE+1]={};
 };
 QueueHandle_t diagnosticInputQueue,diagnosticStopQueue,diagnosticViewQueue;
 DiagnosticView diagnosticView{}; // Core 1 writer; core 0 reads queue copies only.
+// One shared log copy instead of one per view, queue slot and HTTP handler.
+// Core 1 writes it with the queue update under diagnosticViewMutex and never
+// waits; core 0 holds the lock only while ArduinoJson copies the text.
+SemaphoreHandle_t diagnosticViewMutex;
+char diagnosticLogView[DIAGNOSTIC_LOG_SIZE+1]={};
+bool diagnosticPublishDue=false; // Core 1 only: a publish skipped while core 0 held the lock.
 bool diagnosticActive=false,resumeRequested=false,entryRequested=false;
 uint32_t lastDiagnosticPublish=0,lastFlowPublish=0;
 void serviceDiagnostic();
@@ -1548,10 +1553,12 @@ void publish() {
 }
 
 void publishDiagnostic(){
+  if(xSemaphoreTake(diagnosticViewMutex,0)!=pdTRUE){diagnosticPublishDue=true;return;}
+  diagnosticPublishDue=false;
   diagnosticView.active=diagnosticActive;diagnosticView.busy=diagnostic.busy();diagnosticView.evidence=diagnostic.evidence;
   diagnosticView.link=diagnosticActive?diagnostic.current:diagnosticLink(state.config);diagnosticView.options=diagnosticActive?diagnostic.options:normalReader.options;diagnosticView.status=diagnosticActive?diagnostic.lastStatus:normalReader.lastStatus;
-  diagnosticView.discarded=diagnostic.logDiscarded;diagnostic.copyLog(diagnosticView.log,sizeof(diagnosticView.log));
-  xQueueOverwrite(diagnosticViewQueue,&diagnosticView);lastDiagnosticPublish=millis();
+  diagnosticView.discarded=diagnostic.logDiscarded;diagnostic.copyLog(diagnosticLogView,sizeof(diagnosticLogView));
+  xQueueOverwrite(diagnosticViewQueue,&diagnosticView);xSemaphoreGive(diagnosticViewMutex);lastDiagnosticPublish=millis();
 }
 void serviceDiagnosticStop(){
   if(meterLabActive&&meterLabStopRun.load(std::memory_order_relaxed)==normalReader.discovery.run){normalReader.abortRequested=true;normalReader.discovery.cancel();}
@@ -1570,6 +1577,7 @@ void serviceDiagnostic(){
     }
     if(uint32_t(millis()-lastDiagnosticPublish)>=100){publishDiagnostic();publish();}
   }
+  if(diagnosticPublishDue)publishDiagnostic();
 }
 void enterDiagnostic(){
   if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
@@ -2725,9 +2733,11 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
-    static DiagnosticView view; // UI core only; avoid an 8 KiB stack frame.
-    if(xQueuePeek(diagnosticViewQueue,&view,0)!=pdTRUE){view.active=false;view.busy=false;view.log[0]=0;}
-    JsonDocument d;d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;d["log"]=jsonText(view.log);
+    DiagnosticView view;JsonDocument d;
+    xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // const char* values are copied into d.
+    if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView);else{view.active=false;view.busy=false;d["log"]="";}
+    xSemaphoreGive(diagnosticViewMutex);
+    d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;
     Snapshot &production=webRequestSnapshot;readSnapshot(production);
     DiagnosticEngine::DebugOptions o=view.active?view.options:DiagnosticEngine::DebugOptions{};
     auto link=view.active?view.link:diagnosticLink(production.config);
@@ -3348,12 +3358,12 @@ void setup() {
   }
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
-  i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();
+  i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();diagnosticViewMutex=xSemaphoreCreateMutex();
   snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
   state.flow.boot=esp_random();
-  if(!i2cMutex||!fsMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
   // Arduino starts loopTask unsubscribed. Both boot format paths run before
   // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.

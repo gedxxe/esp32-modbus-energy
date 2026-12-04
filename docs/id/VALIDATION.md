@@ -3,6 +3,10 @@
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
 
+## Log diagnostik bersama untuk 4.2.0-rc.10
+
+Build terprovisi `pio run -d firmware -e heltec_v3` lulus dengan RAM statis 133.452 byte, dibandingkan 141.804 byte untuk build yang sama dari 4.2.0-rc.9. Pada image hasil link, `diagnosticView` turun dari 8.352 menjadi 160 byte, yang juga menjadi ukuran item antrean, dan `diagnosticLogView` menambah satu log bersama 8.193 byte. Uji perangkat keras untuk `/api/diagnostic` dan angka heap di `/api/status` masih tertunda.
+
 ## Wiring Rev.5 untuk 4.2.0-rc.9
 
 Pada 4 Desember 2026 uji pin dijalankan pada Heltec V3.4 stasiun (MAC berakhiran 6f:00:e0) hanya dengan kabel jumper. GPIO47 yang dibuat HIGH dan LOW tidak pernah terbaca di GPIO48, dan frame UART 8 byte pada 9600 baud kembali nol byte di setiap putaran. GPIO4 ke GPIO5, GPIO41 ke GPIO42, GPIO42 ke GPIO41, GPIO7 ke GPIO40 dan GPIO40 ke GPIO7 lulus uji level dan perbandingan frame UART. Dengan scanner, jalur Rev.3 yang disolder tidak mengembalikan satu byte pun untuk 1.198 query FC03 dan FC04 pada delapan baud dan empat format frame, sedangkan flow meter yang sama menjawab lewat RS485 pada GPIO biasa. Firmware Rev.5 dibangun tanpa build ulang SDK; uji perangkat keras pada board Rev.5 yang disolder masih tertunda.

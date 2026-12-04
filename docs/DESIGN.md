@@ -44,7 +44,7 @@ Application code exposes only FC03 reads. A complete request echo is rejected an
 
 ![Core ownership](assets/architecture.svg)
 
-Core 1's acquisition task owns UART1, ModbusMaster, direction GPIO, Preferences and tracker mutation. Core 0 owns the synchronous WebServer, button/OLED UI and passive buzzer on the onboard target. Core 0 submits value-copy commands rather than entering the UART or NVS driver. Core 1 publishes snapshots through a single-element overwrite queue. The diagnostic log and view also cross bounded queues, with the log retaining the newest 8 KiB and a discard count.
+Core 1's acquisition task owns UART1, ModbusMaster, direction GPIO, Preferences and tracker mutation. Core 0 owns the synchronous WebServer, button/OLED UI and passive buzzer on the onboard target. Core 0 submits value-copy commands rather than entering the UART or NVS driver. Core 1 publishes snapshots through a single-element overwrite queue. The diagnostic view also crosses a single-element queue. Its log, which retains the newest 8 KiB and a discard count, is one shared copy under a mutex: core 1 skips and retries a publish instead of waiting, and the HTTP handler holds the lock only while ArduinoJson copies the text.
 
 Ordinary controls carry a command ID, admission time and mode revision. Core 1 validates disruptive controls again at execution, rejecting requests older than ten seconds or belonging to another mode revision. LED/mute/raw-capture controls execute at transaction boundaries, so their NVS writes do not intentionally interrupt UART collection. At most six ordinary controls and sixteen inactive diagnostic inputs are handled per outer pass, leaving time for acquisition and idle/system tasks.
 

@@ -9,7 +9,7 @@ import sys
 
 def ensure_sdk(env,repository):
     project=Path(env.subst("$PROJECT_DIR"))
-    keys=["platform","board","board_build.extra_flags","framework","custom_sdkconfig","board_build.arduino.memory_type","board_build.memory_type","board_build.psram_type","board_build.flash_mode","board_upload.flash_size","board_upload.maximum_size","board_build.partitions","build_flags","build_unflags"]
+    keys=["platform","board","board_build.extra_flags","framework","custom_sdkconfig","custom_component_add","board_build.arduino.memory_type","board_build.memory_type","board_build.psram_type","board_build.flash_mode","board_upload.flash_size","board_upload.maximum_size","board_build.partitions","build_flags","build_unflags"]
     options={key:env.GetProjectOption(key,None) for key in keys}
     options={key:value for key,value in options.items() if value is not None}
     # The standalone sketch and logger share the board and TLS allocator.

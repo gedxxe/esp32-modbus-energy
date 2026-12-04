@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.10
+
+- Simpan satu salinan bersama log diagnostik 8 KiB untuk tampilan web, menggantikan salinan terpisah di view core 1, slot antrean dan handler HTTP. Ukuran item antrean turun dari 8.352 menjadi 160 byte, menghemat 8.192 byte penyimpanan antrean. RAM statis turun 8.352 byte. Kedua perubahan ini membebaskan sekitar 16 KiB untuk HTTPS sebelum memperhitungkan penggunaan RAM oleh mutex baru. Core 1 langsung mencoba lagi pada putaran berikutnya jika kunci sedang dipakai. `/api/diagnostic` mengembalikan field yang sama.
+
 ## 4.2.0-rc.9
 
 - Jadikan wiring Rev.5 milik pemilik sebagai bawaan Heltec V3.4: TX UART1 GPIO42 ke DI RS485, RX GPIO40 dari RO, GPIO41 mengendalikan DE dan /RE yang disatukan, DS3231 tetap di GPIO6 SDA dan GPIO7 SCL, dan GPIO5 tetap mengendalikan buzzer aktif-LOW. Pada board stasiun, GPIO47 ke GPIO48 gagal uji loopback level maupun UART 9600 baud, sedangkan GPIO42 ke GPIO41, GPIO41 ke GPIO42 dan GPIO7 ke GPIO40 lulus; flow meter terbaca benar lewat RS485 pada GPIO biasa. GPIO47 dan GPIO48 tidak dipakai, dan pemeriksaan saat kompilasi menolaknya. Pasang pull-down 10 kΩ pada GPIO41. [Wiring Rev.5](docs/WIRING.md)

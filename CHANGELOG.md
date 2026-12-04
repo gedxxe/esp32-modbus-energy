@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.10
+
+- Keep one shared copy of the 8 KiB diagnostic log for the web view instead of separate copies in the core 1 view, the queue slot and the HTTP handler. The view queue item shrank from 8,352 to 160 bytes, saving 8,192 bytes of queue storage. Static RAM fell by 8,352 bytes. Together these changes free about 16 KiB for HTTPS before accounting for the new mutex. Core 1 never waits for the lock: it retries a skipped publish on its next pass. `/api/diagnostic` returns the same fields.
+
 ## 4.2.0-rc.9
 
 - Make the owner's Rev.5 wiring the Heltec V3.4 default: UART1 TX GPIO42 to RS485 DI, RX GPIO40 from RO, GPIO41 drives tied DE and /RE, the DS3231 stays on GPIO6 SDA and GPIO7 SCL, and GPIO5 still drives the active-low buzzer. On the station board GPIO47 to GPIO48 failed both level and 9600-baud UART loopback, while GPIO42 to GPIO41, GPIO41 to GPIO42 and GPIO7 to GPIO40 passed; the flow meter read correctly over RS485 on ordinary GPIOs. GPIO47 and GPIO48 stay unused, and a compile-time check rejects them. Fit a 10 kΩ pull-down on GPIO41. [Rev.5 wiring](docs/WIRING.md)

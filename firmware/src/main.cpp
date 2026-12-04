@@ -3435,6 +3435,19 @@ void setup() {
     if(xQueueSend(networkEventQueue,&event,0)!=pdTRUE)++networkEventDrops;
   });
   WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){WiFiScanDone result;result.status=info.wifi_scan_done.status;result.atMs=millis();xQueueOverwrite(wifiScanDoneQueue,&result);},ARDUINO_EVENT_WIFI_SCAN_DONE);
+  // Arduino 3.3 replaces the SDK Wi-Fi buffer counts with 32 dynamic RX buffers
+  // (WiFiGeneric.cpp wifiLowLevelInit) unless the driver is already initialised, in
+  // which case esp_wifi_init() returns ESP_OK to Arduino. That unbounded pool is the
+  // suspected consumer of the heap HTTPS handshakes needed (field, 2026-12-03). Initialise
+  // the driver first with Arduino's own values, capping only dynamic RX at the SDK's 12.
+  if(Network.begin()){
+    wifi_init_config_t wifiInit=WIFI_INIT_CONFIG_DEFAULT();
+    wifiInit.static_tx_buf_num=0;wifiInit.dynamic_tx_buf_num=32;wifiInit.tx_buf_type=1;
+    wifiInit.cache_tx_buf_num=4;wifiInit.static_rx_buf_num=4;
+    wifiInit.dynamic_rx_buf_num=CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM;
+    const esp_err_t wifiInitResult=esp_wifi_init(&wifiInit);
+    Serial.printf("[WiFi] driver init dynamic RX %d: %s\n",wifiInit.dynamic_rx_buf_num,esp_err_to_name(wifiInitResult));
+  }else Serial.println("[WiFi] network init failed; Arduino defaults apply");
   WiFi.persistent(false);
   if(!WiFi.setHostname(unitIdentity.hostname))Serial.println("[WiFi] Could not set station hostname");
   applyNetwork(NetworkSettings{});

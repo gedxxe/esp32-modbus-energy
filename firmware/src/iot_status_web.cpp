@@ -14,6 +14,9 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["cursorVerified"]=uplink.cursorVerified;
     iotState["accepted"]=uplink.accepted;iotState["duplicates"]=uplink.duplicates;
     iotState["expiredLiveRetries"]=uplink.expiredLiveRetries;
+    iotState["trendSent"]=uplink.trendSent;
+    iotState["trendDropped"]=uplink.trendDropped;
+    iotState["lastTrendUTC"]=uplink.lastTrendUTC;
     iotState["backfillCursorKnown"]=uplink.backfillCursorKnown;
     iotState["backfillDaysBehind"]=uplink.backfillDaysBehind;
     iotState["backfillRemainingDays"]=uplink.backfillRemainingDays;

@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.8
+
+- Kirim tren gas lima menitan melalui HTTPS setelah heartbeat terautentikasi, meskipun tidak ada pengguna yang membuka kartu gas. Setiap titik memakai pembacaan segar dari 30 detik pertama slot UTC. Website menyimpan tren selama 14 hari dengan migrasi 014.
+- Izinkan satu kali percobaan ulang untuk kegagalan sementara sebelum tenggat dua menit. Laporkan slot tren yang diterima dan dibuang di `/api/status`. Unggahan live gas menawarkan setiap sampel sekali dan memeriksa kembali umur sampel serta masa berlaku sesi live sebelum memulai HTTPS.
+
 ## 4.2.0-rc.7
 
 - Pada stasiun lapangan dengan rc.6, seluruh 11 heartbeat HTTPS gagal dengan `heartbeat_tls_out_of_memory` saat heap internal bebas 46,6 KB dan blok terbesarnya 31,7 KB. Akibatnya, sumber di website tetap berstatus Unverified. HTTPS sekarang memakai buffer rekaman TLS bawaan ESP-IDF, yaitu 16 KB untuk data masuk dan 4 KB untuk data keluar. Pengaturan ini menghemat sekitar 12 KB per koneksi dan tetap mendukung rekaman masuk berukuran penuh.

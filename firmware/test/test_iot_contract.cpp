@@ -309,6 +309,72 @@ int main(){
          largestHeartbeat.size<sizeof(largestHeartbeat.json));
   assert(largestHeartbeat.id[0]==0);
   {
+    constexpr uint32_t slot=1764565500; // 2025-12-01T05:05:00Z
+    iot::Binding gas;
+    strcpy(gas.device,"flow-01");
+    strcpy(gas.meter,"meterflow-01");
+    strcpy(gas.profile,"gas-turbine");
+    flow_meter::Sample sample;
+    sample.total=1234.567;
+    sample.standard=12.345f;
+    sample.actual=11.9f;
+    sample.pressure=101.3f;
+    sample.temperature=-1.25f;
+    iot::Event trend;
+    const char expected[]=
+      "{\"schema_version\":1,\"device_id\":\"flow-01\",\"meter_id\":\"meterflow-01\","
+      "\"meter_profile\":\"gas-turbine\",\"event_type\":\"trend\",\"event_id\":\"gast_20251201T0505Z\","
+      "\"scheduled_at\":\"2025-12-01T05:05:00Z\",\"captured_at\":\"2025-12-01T05:05:01Z\","
+      "\"quality\":\"valid\",\"readings\":{\"standard_volume_nm3\":\"1234.567000\","
+      "\"standard_flow_nm3h\":\"12.345000\",\"actual_flow_m3h\":\"11.900000\","
+      "\"pressure_kpa\":\"101.300000\",\"temperature_c\":\"-1.250000\"}}";
+    assert(iot::gasTrend(slot,slot+1,sample,gas,trend));
+    assert(trend.size==sizeof(expected)-1&&!strcmp(trend.json,expected));
+    assert(!strcmp(trend.id,"gast_20251201T0505Z"));
+    assert(!trend.day&&!trend.index);
+    assert(iot::gasTrend(slot,slot,sample,gas,trend));
+    assert(iot::gasTrend(slot,slot+30,sample,gas,trend));
+    assert(!iot::gasTrend(slot,slot+31,sample,gas,trend));
+    assert(!iot::gasTrend(slot,slot-1,sample,gas,trend));
+    assert(!iot::gasTrend(slot+1,slot+1,sample,gas,trend));
+    sample.actual=NAN;
+    sample.pressure=INFINITY;
+    sample.temperature=-INFINITY;
+    assert(iot::gasTrend(slot,slot,sample,gas,trend));
+    for(const char *field:{"actual_flow_m3h","pressure_kpa","temperature_c","alarms","started_at"})
+      assert(!strstr(trend.json,field));
+    sample.standard=NAN;
+    assert(!iot::gasTrend(slot,slot,sample,gas,trend));
+    sample.standard=-1;
+    assert(!iot::gasTrend(slot,slot,sample,gas,trend));
+    sample.standard=FLT_MAX;
+    sample.total=INFINITY;
+    assert(!iot::gasTrend(slot,slot,sample,gas,trend));
+    sample.total=double(flow_meter::TOTAL_HIGH_MAX)*flow_meter::TOTAL_COMPONENT_SCALE+99.999999;
+    sample.actual=sample.pressure=FLT_MAX;
+    sample.temperature=-FLT_MAX;
+    memset(gas.device,'d',64);
+    memset(gas.meter,'m',64);
+    assert(iot::gasTrend(slot,slot+30,sample,gas,trend));
+    assert(trend.size+64<sizeof(trend.json)); // Margin even at maximum ID and metric widths.
+
+    assert(iot::trendSlot(slot+299)==slot&&iot::trendSlot(slot+300)==slot+300);
+    assert(iot::trendDue(slot,0,slot,0));
+    assert(iot::trendDue(slot+33,slot-300,slot+30,3499));
+    assert(!iot::trendDue(slot+33,slot-300,slot+30,3500));
+    assert(!iot::trendDue(slot+31,0,slot+31,0));
+    assert(!iot::trendDue(slot,0,slot+1,0));
+    assert(!iot::trendDue(slot,0,slot-1,0));
+    assert(!iot::trendDue(slot,slot,slot,0));
+    assert(!iot::trendDue(slot,slot+300,slot,0));
+    assert(!iot::trendDue(slot+300,slot,slot+30,0));
+    assert(!iot::trendExpired(slot,slot+119)&&iot::trendExpired(slot,slot+120));
+    assert(iot::trendExpired(slot,slot-1));
+    for(int http:{0,500,502,503,599})assert(iot::trendRetryable(http,false));
+    for(int http:{200,201,301,400,401,409,429})assert(!iot::trendRetryable(http,false));
+    assert(!iot::trendRetryable(503,true));
+  }
+  {
     using namespace flow_meter;
     const uint32_t previousHour=scheduled-HOUR_SECONDS;
     assert(retryPendingHourOutsideFlow(scheduled,false,false));

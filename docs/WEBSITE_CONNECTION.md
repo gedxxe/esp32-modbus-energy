@@ -76,10 +76,13 @@ Follow the power steps with these differences.
 3. After flashing, the card should read **Connected** within about 15 seconds, because gas heartbeats run more often than power heartbeats.
 4. Open the gas card in the browser. While it stays visible, the website grants a live window and the station posts a fresh sample about every two seconds. Closing or hiding the card ends the window.
 5. The first hourly record arrives shortly after the next whole UTC hour. Missing hours remain gaps and are never estimated.
+6. With migration 014 applied, the website records gas trend points in five-minute UTC slots independently of the live window. The station uses a sample from the first 30 seconds of each slot and stops retrying at the two-minute deadline. The chart shows gaps for missing points.
 
 ## Read the station status
 
 `/api/status` reports the uploader under `iot`. `phase` is 0 when uploads are disabled, 1 when idle or healthy, 2 while a request is in progress, 3 while waiting to retry and 4 when blocked until someone fixes the cause. `iot.error` names the current state and `iot.heartbeatError` keeps the last heartbeat failure visible.
+
+For gas sources, `iot.trendSent` counts slots acknowledged by the website and `iot.trendDropped` counts discarded trend attempts since boot, once per slot. `iot.lastTrendUTC` is the scheduled Unix UTC second of the last acknowledged trend, or zero until the first acknowledgement. An absent trend migration can increase the drop counter while heartbeats, live and hourly uploads continue.
 
 | Status | Meaning | Action |
 | --- | --- | --- |

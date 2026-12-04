@@ -2,6 +2,16 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Five-minute gas trend for 4.2.0-rc.8
+
+`./tools/test.ps1` passed the native suite, including byte-exact trend JSON, slot boundaries, missing metrics, payload capacity and retry classification. `python tools/test_iot_status_schema.py` verified the three new status fields. `python tools/security_audit.py --current` passed. `node tools/test-iot-gas-contract.cjs` verified the firmware trend body against the website validator in the local gas-trend API checkout and exercised the existing heartbeat and live receipts using a stub database.
+
+With Node 24.22.1, `npm ci` and `npm run build:web` passed. The gzip payload stayed at 171,555 bytes. `python tools/check_docs.py` passed the version, documentation and asset checks.
+
+The unprovisioned Heltec `pio run` reused the verified SDK cache and used 139,708 bytes of static RAM (42.6%) and 2,093,265 bytes of application flash (66.5%). The ELF contains `__wrap_mbedtls_ssl_setup`. These figures are from the build that uses the stock HTTP request path and checks gas deadlines before starting HTTPS.
+
+`python tools/package.py` verified the release ZIP, partition layout and manifest hashes. Hardware validation remains pending.
+
 ## HTTPS heap for 4.2.0-rc.7
 
 On 3 December 2026, the field station on rc.6 in Gas mode had Wi-Fi at −51 dBm and a valid RTC sample 220 ms old. `/api/status` reported 11 heartbeat attempts, zero accepted and 11 failures, with `heartbeat_tls_out_of_memory`, TLS error 32512 (`MBEDTLS_ERR_SSL_ALLOC_FAILED`) and transport error 28674 (`ESP_ERR_HTTP_CONNECT`). Before posting, 46,604 bytes of internal heap were free and the largest block was 31,732 bytes. The station had no PSRAM. The asymmetric TLS buffer fix has yet to be verified on hardware.

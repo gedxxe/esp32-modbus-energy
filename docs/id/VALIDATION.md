@@ -2,6 +2,16 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Tren gas lima menitan untuk 4.2.0-rc.8
+
+`./tools/test.ps1` lulus seluruh pengujian native, termasuk kecocokan byte JSON tren, batas slot, metrik yang hilang, kapasitas payload, dan klasifikasi percobaan ulang. `python tools/test_iot_status_schema.py` memverifikasi tiga field status baru. `python tools/security_audit.py --current` lulus. `node tools/test-iot-gas-contract.cjs` memeriksa isi tren firmware terhadap validator pada checkout API tren gas lokal dan menguji konfirmasi heartbeat serta live dengan database tiruan.
+
+Dengan Node 24.22.1, `npm ci` dan `npm run build:web` lulus. Payload gzip tetap 171.555 byte. `python tools/check_docs.py` lulus pemeriksaan versi, dokumentasi, dan aset.
+
+`pio run` untuk Heltec tanpa provisi memakai cache SDK terverifikasi. Build menggunakan RAM statis 139.708 byte (42,6%) dan flash aplikasi 2.093.265 byte (66,5%). ELF memuat `__wrap_mbedtls_ssl_setup`. Angka ini berasal dari build yang memakai alur request HTTP bawaan dan memeriksa tenggat gas sebelum memulai HTTPS.
+
+`python tools/package.py` memverifikasi ZIP rilis, layout partisi, dan hash manifest. Pengujian perangkat keras masih tertunda.
+
 ## Heap HTTPS untuk 4.2.0-rc.7
 
 Pada 3 Desember 2026, stasiun lapangan dengan rc.6 dalam mode Gas terhubung ke Wi-Fi dengan RSSI −51 dBm dan memiliki sampel jam RTC valid berumur 220 ms. `/api/status` melaporkan 11 percobaan heartbeat, nol diterima dan 11 gagal, dengan `heartbeat_tls_out_of_memory`, galat TLS 32512 (`MBEDTLS_ERR_SSL_ALLOC_FAILED`), dan galat transport 28674 (`ESP_ERR_HTTP_CONNECT`). Sebelum pengiriman, heap internal bebas 46.604 byte dan blok terbesar 31.732 byte. Stasiun tidak memiliki PSRAM. Perbaikan buffer TLS asimetris masih menunggu verifikasi pada perangkat keras.

@@ -14,6 +14,7 @@ struct Status {
   uint8_t phase=0; // 0 disabled, 1 idle, 2 uploading, 3 retry, 4 blocked
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
+  uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
   // Warning only, independent of network availability and durable ACK writes.
   // cursorKnown=false means the distance cannot yet be calculated.
   uint32_t backfillDaysBehind=0,backfillRemainingDays=0;

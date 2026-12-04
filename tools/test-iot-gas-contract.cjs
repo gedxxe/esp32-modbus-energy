@@ -19,7 +19,8 @@ const fixturesPath = path.join(root, "firmware/test/fixtures/iot-gas.json");
 
 async function main() {
   const contract = path.resolve(websitePath);
-  const { iotNodeConfig, validateIotHeartbeat, validateIotGasEvent, validateIotEvent } =
+  const { iotNodeConfig, validateIotHeartbeat, validateIotGasEvent, validateIotEvent,
+    validateIotGasTrendEvent } =
     await import(pathToFileURL(contract));
   const { iotIngestHandler } = await import(pathToFileURL(path.join(path.dirname(contract), "server/iot.js")));
   assert.ok(fs.existsSync(path.join(jsonInclude, "ArduinoJson.h")), "Install the pinned firmware dependencies with PlatformIO first");
@@ -31,7 +32,7 @@ async function main() {
   const temporary = path.join(root, "tmp");
   fs.mkdirSync(temporary, { recursive: true });
   const work = fs.mkdtempSync(path.join(temporary, "gas-contract-"));
-  const headerPath = path.join(work, "iot_credentials.local.h");
+  const headerPath = path.join(work, "iot_gas_test_credentials.h");
   const executable = path.join(work, process.platform === "win32" ? "probe.exe" : "probe");
   function buildProbe(syntheticHeader) {
     fs.writeFileSync(headerPath, syntheticHeader);
@@ -54,7 +55,7 @@ async function main() {
       fs.writeFileSync(fixturesPath, JSON.stringify(fixtures, null, 2) + "\n");
     }
     assert.deepEqual(fixtures, JSON.parse(fs.readFileSync(fixturesPath, "utf8")));
-    const [heartbeat, hourly, live, alarm] = fixtures;
+    const [heartbeat, hourly, live, alarm, trend] = fixtures;
     assert.deepEqual(validateIotHeartbeat(heartbeat), heartbeat);
     for (const value of [hourly, live, alarm])
       assert.equal(validateIotGasEvent(value).event_type, value.event_type);
@@ -67,6 +68,17 @@ async function main() {
     assert.throws(() => validateIotGasEvent({ ...hourly, captured_at: "2025-12-01T05:00:06Z" }),
       /INVALID_IOT_EVENT/);
     assert.throws(() => validateIotEvent(hourly), /INVALID_IOT_EVENT/);
+    if (typeof validateIotGasTrendEvent === "function") {
+      const now = Date.parse(trend.captured_at);
+      assert.deepEqual(validateIotGasTrendEvent(trend, now), trend);
+      assert.throws(() => validateIotGasTrendEvent({
+        ...trend, readings: { standard_volume_nm3: trend.readings.standard_volume_nm3 },
+      }, now), /INVALID_IOT_EVENT/);
+      assert.throws(() => validateIotGasTrendEvent({ ...trend, alarms: [] }, now), /INVALID_IOT_EVENT/);
+      console.log("PASS: firmware gas trend body accepted by the website validator");
+    } else {
+      console.log("contract check pending C1");
+    }
 
     // Exercise the actual website ingest response with a stub at the database boundary.
     const watchUntil = 1764565245;

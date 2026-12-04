@@ -76,10 +76,13 @@ Ikuti langkah power dengan perbedaan berikut.
 3. Setelah flashing, kartu seharusnya menampilkan **Connected** dalam sekitar 15 detik, karena heartbeat gas berjalan lebih sering daripada heartbeat power.
 4. Buka kartu gas di browser. Selama kartu terlihat, website memberikan jendela live dan stasiun mengirim sampel baru kira-kira setiap dua detik. Menutup atau menyembunyikan kartu mengakhiri jendela tersebut.
 5. Rekaman per jam pertama tiba sesaat setelah jam UTC bulat berikutnya. Jam yang terlewat tetap kosong dan tidak pernah diperkirakan.
+6. Setelah migrasi 014 diterapkan, website mencatat titik tren gas pada slot UTC lima menitan tanpa bergantung pada jendela live. Stasiun memakai sampel dari 30 detik pertama setiap slot dan menghentikan percobaan ulang pada tenggat dua menit. Grafik menampilkan celah saat titik tidak tersedia.
 
 ## Membaca status stasiun
 
 `/api/status` melaporkan uploader di bawah `iot`. `phase` bernilai 0 saat unggahan nonaktif, 1 saat idle atau sehat, 2 saat request berjalan, 3 saat menunggu retry dan 4 saat diblokir sampai penyebabnya diperbaiki. `iot.error` menyebut keadaan saat ini dan `iot.heartbeatError` menyimpan kegagalan heartbeat terakhir agar tetap terlihat.
+
+Untuk sumber gas, `iot.trendSent` menghitung slot yang dikonfirmasi website dan `iot.trendDropped` menghitung percobaan tren yang dibuang sejak boot, sekali per slot. `iot.lastTrendUTC` adalah detik Unix UTC terjadwal dari tren terakhir yang dikonfirmasi, atau nol sampai konfirmasi pertama. Jika migrasi tren belum diterapkan, jumlah slot yang dibuang dapat bertambah sementara heartbeat, live, dan unggahan per jam terus berjalan.
 
 | Status | Arti | Tindakan |
 | --- | --- | --- |

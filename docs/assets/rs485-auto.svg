@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-labelledby="title desc"><title id="title">Automatic-direction module alternative</title><desc id="desc">Logical nets, not physical header positions. User-confirmed module TXD to ESP32 GPIO48, RXD from GPIO47. GPIO4 unconnected.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-labelledby="title desc"><title id="title">Automatic-direction module alternative</title><desc id="desc">Logical nets. Connect module TXD to GPIO40 and RXD to GPIO42. Leave GPIO41 unconnected.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
 <text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Alternative module · automatic direction</text>
 <text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Use only after selecting automatic direction in Meter setup. The confirmed installation uses the manual diagram.</text>
 <rect x="45" y="160" width="340" height="320" rx="16" fill="#ffffff" stroke="#cbdada"/>
@@ -18,12 +18,12 @@
 <text x="624" y="306" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
 <polyline points="385,300 610,300" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="385" cy="350" r="5" fill="#087e82"/>
-<text x="371" y="356" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO48 / RX</text>
+<text x="371" y="356" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
 <circle cx="610" cy="350" r="5" fill="#087e82"/>
 <text x="624" y="356" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">TXD → ESP RX</text>
 <polyline points="385,350 610,350" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="385" cy="400" r="5" fill="#28755e"/>
-<text x="371" y="406" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO47 / TX</text>
+<text x="371" y="406" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
 <circle cx="610" cy="400" r="5" fill="#28755e"/>
 <text x="624" y="406" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">RXD ← ESP TX</text>
 <polyline points="385,400 610,400" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
@@ -37,7 +37,7 @@
 <circle cx="1110" cy="365" r="5" fill="#28755e"/>
 <text x="1124" y="371" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">59 / B</text>
 <polyline points="940,365 1110,365" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="70" y="450" fill="#6d5897" font-family="Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">GPIO4: unconnected</text>
+<text x="70" y="450" fill="#6d5897" font-family="Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">GPIO41: unconnected</text>
 <text x="45" y="530" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Arrows show signal direction. Positions are logical ports. Follow the printed GPIO and module labels.</text>
 <text x="45" y="565" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.</text>
 </svg>

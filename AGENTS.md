@@ -6,7 +6,7 @@ Maintain firmware and documentation for a Heltec WiFi LoRa 32 V3.4 (ESP32-S3FN8)
 
 The root Fort PDF is the primary meter reference. It is a scanned document. Verify the relevant page image before changing terminal assignments, registers, scaling, or protocol details. The documented meter communication terminals are 58/A and 59/B. Terminal 70/COM belongs to the switch inputs and is not an RS485 ground connection.
 
-The Rev.3 perfboard uses manual RS485 direction: GPIO47 -> DI, GPIO48 <- RO and GPIO4 -> tied DE and /RE. Retain 100 µs settling before TX and after switching to RX. Automatic direction remains explicit. The DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 drives the three-pin passive buzzer with PWM. The owner confirmed on 2026-12-02 that the module is low-level triggered: hold GPIO5 HIGH from the first line of `setup()` and keep the LEDC output inverted (`BUZZER_ACTIVE_LOW` in `buzzer.h`), so duty 0 stays silent. See [wiring](docs/WIRING.md) for onboard connections and pad coordinates.
+Rev.5 uses GPIO42 for RS485 DI, GPIO40 for RO and GPIO41 for tied DE and /RE. Retain 100 µs settling before TX and after switching to RX. Automatic direction remains explicit. Keep VDD_SPI-domain GPIO47 and GPIO48 unused. Level and UART loopback failed on the V3.4 station on 2026-12-04, while the new UART pair passed and the station read the flow meter with GPIO41 direction. The DS3231 uses GPIO6 for SDA and GPIO7 for SCL. GPIO5 drives the three-pin passive buzzer with PWM. The owner confirmed on 2026-12-02 that the module is low-level triggered. Hold GPIO5 HIGH from the first line of `setup()` and keep the LEDC output inverted (`BUZZER_ACTIVE_LOW` in `buzzer.h`) so duty 0 stays silent. See [wiring](docs/WIRING.md) for onboard connections and pad coordinates.
 
 The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, internal RAM, onboard OLED and high-band SX1262. Use the same pin map for the application and diagnostic sketch. Follow the [release naming policy](CHANGELOG.md#version-names).
 
@@ -43,7 +43,7 @@ The only supported environment is heltec_v3 for Heltec V3.4 with 8 MB flash, int
 - `firmware/include/process_monitor.h`: bounded IRAM tick sampling. Do not present tick samples as exact instruction-time CPU accounting.
 - `firmware/include/trace.h`: fixed-size passive UART capture and diagnostic classification. Never bypass CRC/frame validation or silently strip echo bytes in the main firmware.
 - `examples/FortSerialDebug/`: standalone Arduino diagnostic. Keep it read-only and use the same FortMeter source library as production. Runtime options and the eight cases/*.txt recipes must match both language guides and the actual-INO host tests. Do not collapse transport detection into energy-profile acceptance.
-- The legacy RGB record and API remain readable. Heltec GPIO35 is a monochrome network status indicator. GPIO48 is UART1 RX.
+- The legacy RGB record and API remain readable. Heltec GPIO35 is a monochrome network status indicator. GPIO40 is UART1 RX.
 - The splash and idle animation use firmware/include/screen_saver.h, firmware/assets/oled and tools/build-oled.py. Retain the LSB-first splash image, three-second hold, wake press consumption and attribution.
 - The onboard USER button cycles pages. A long press changes the capture slot or toggles mute. Configure Wi-Fi and LoRa through the dashboard. Leave USER released during normal reset.
 

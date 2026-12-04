@@ -50,7 +50,7 @@ Sepuluh checkpoint kWh aktif tetap mengikuti jadwal WIB dengan DS3231 yang menyi
 
 ![Wiring lengkap Habuer](../assets/wiring-habuer.svg)
 
-Koneksi tetap GPIO47 ke DI, GPIO48 dari RO dan GPIO4 ke DE serta /RE yang disatukan. Adapter arah bersama memberi settling 100 µs sebelum TX dan setelah kembali ke RX. Gunakan label A/B pada meter yang terpasang. Nomor terminal Habuer tidak diberikan, sehingga diagram tidak meminjam nomor terminal Fort atau Acrel. Posisi port pada gambar bersifat logis, bukan foto posisi pin fisik.
+Sambungkan GPIO42 ke DI, GPIO40 dari RO dan GPIO41 ke DE serta /RE yang disatukan. Adapter arah bersama memberi settling 100 µs sebelum TX dan setelah kembali ke RX. Gunakan label A/B pada meter yang terpasang. Nomor terminal Habuer tidak diberikan, sehingga diagram tidak meminjam nomor terminal Fort atau Acrel. Posisi port pada gambar bersifat logis, bukan foto posisi pin fisik.
 
 Tes native mengeksekusi ModbusMaster asli untuk urutan empat request, respons hilang, float invalid, penolakan kandidat parsial, konversi langsung serta round trip checkpoint dan registry. Tes browser memakai byte gzip yang dikirim firmware. Sketch yang dilaporkan berhasil menjadi bukti peta referensi, sementara firmware terpadu ini tetap memerlukan perbandingan LCD serta pemeriksaan timing pada perangkat sebenarnya.
 

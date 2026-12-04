@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <Arduino.h>
+#include "HeltecBoardPins.h"
 #include "ModbusMaster.h"
 #include "MeterProfiles.h"
 #include <string.h>
@@ -19,7 +20,7 @@ inline uint16_t meterCRC(const uint8_t *data,size_t size){uint16_t crc=0xFFFF;wh
 constexpr uint8_t MAX_FC03_WORDS = 12;
 struct MeterLink {uint32_t baud=9600;uint8_t id=1;char parity='N';uint8_t stops=1;};
 struct TransportOptions {
-  int rx=18,tx=17,dir=16;
+  int rx=heltec_board::PIN_RX,tx=heltec_board::PIN_TX,dir=heltec_board::PIN_RS485_DE;
   bool manual=true,rawFC03=false;
   uint16_t responseMs=2000,settleUs=100,gapMs=200;
 };

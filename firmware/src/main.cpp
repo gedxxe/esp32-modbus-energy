@@ -407,7 +407,7 @@ struct Snapshot {
 LedSettings defaultLed() {
   LedSettings s{};s.brightness=RGB_LED_DEFAULT_BRIGHTNESS;s.periodMs=RGB_LED_DEFAULT_PERIOD_MS;return s;
 }
-// Core 0 owns playback and the Rev.3 passive module's PWM output.
+// Core 0 owns playback and the Rev.5 passive module's PWM output.
 bool buzzerReady=false;
 void setBuzzerTone(uint16_t hz){
   static uint16_t playing=0;

@@ -4,7 +4,7 @@
 
 ## Select and read the meter
 
-1. Connect the meter's A and B to the Rev.3 RS485 module. Match the serial settings with the meter's communication menu. [Rev.3 wiring](WIRING.md)
+1. Connect the meter's A and B to the Rev.5 RS485 module. Match the serial settings with the meter's communication menu. [Rev.5 wiring](WIRING.md)
 2. Open **Meter setup → Meter mode** and choose **Gas turbine flow meter**. Enter the ID, baud and poll interval, set the dial range, then save. Check **Active on device** to confirm the verified setting.
 3. Compare the standard flow and total with the meter display. Set the pressure interpretation in the meter menu. For LPG, configure the meter's density and compressibility for LPG.
 

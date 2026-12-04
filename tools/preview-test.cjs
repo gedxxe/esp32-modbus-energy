@@ -13,7 +13,7 @@ const version = fs
   .readFileSync(path.join(root, "firmware/include/version.h"), "utf8")
   .match(/FIRMWARE_VERSION\[\] = "([^"]+)"/)[1];
 // Legacy status fixture used only by the RGB compatibility checks.
-const rgbPin = 48;
+const rgbPin = 35;
 const manifest = JSON.parse(
   fs.readFileSync(path.join(root, "web/bundle.json")),
 );
@@ -81,8 +81,8 @@ const trace = {
   active: false,
   count: 0,
   capacity: 12,
-  txPin: 47,
-  rxPin: 48,
+  txPin: 42,
+  rxPin: 40,
   frames: [],
 };
 const calls = [],
@@ -193,7 +193,7 @@ const diagnostic = {
   busy: false,
   discardedBytes: 0,
   pendingCommands:0,
-  settings:{slave:1,baud:9600,parity:"N",rx:48,tx:47,dir:4,direction:"manual",timeout:2000,gap:200,settle:100,probe:88,words:2,status:0xE2},
+  settings:{slave:1,baud:9600,parity:"N",rx:40,tx:42,dir:41,direction:"manual",timeout:2000,gap:200,settle:100,probe:88,words:2,status:0xE2},
   evidence: { requests: 0 },
   log: "",
 };
@@ -215,7 +215,7 @@ function appendFlow(outcome="valid") {
       seq: ++flowSequence,
       atUs: (now - offset) >>> 0,
       kind,
-      rxPin:48,txPin:47,dirPin:4,
+      rxPin:40,txPin:42,dirPin:41,
       baud: 9600,
       parity: "N",
       slave,
@@ -554,7 +554,7 @@ const server = http.createServer((req, res) => {
               "[REPORT_BEGIN]\n[EVIDENCE] requests=8 valid_data=0\n[NO_RX_UNRESOLVED] No accepted reply.\n[REPORT_END]\n";
           } else
             diagnostic.log +=
-              "[SETTINGS] ID=1 baud=9600 8N1 RX=48 TX=47. RAM only\n";
+              "[SETTINGS] ID=1 baud=9600 8N1 RX=40 TX=42. RAM only\n";
         }
       }
       if (req.url === "/api/trace/start") {
@@ -1359,7 +1359,7 @@ async function checkVectors(browser, out) {
     const rawText = fs.readFileSync(await rawDownload.path(), "utf8");
     assert(
       rawText.includes("result=echo") &&
-        rawText.includes("GPIO47 / RX GPIO48") &&
+        rawText.includes("GPIO42 / RX GPIO40") &&
         rawText.includes("RX (8 captured bytes)"),
     );
     malformedTrace = true;

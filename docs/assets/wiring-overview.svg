@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1740" height="970" viewBox="0 0 1740 970" role="img" aria-labelledby="title desc"><title id="title">Heltec V3.4 to the RTC, passive buzzer and power meter</title><desc id="desc">Midea Fort schematic. Labels and colors identify connections. Screen values are simulated.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Heltec V3.4 · Rev.3 perfboard</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">UART1 uses GPIO47 and GPIO48. GPIO4 drives tied DE and /RE. The external modules share 3V3 and GND.</text>
+<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Heltec V3.4 · Rev.5 perfboard</text>
+<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">UART1 uses GPIO42 and GPIO40. GPIO41 drives tied DE and /RE. The external modules share 3V3 and GND.</text>
+<text x="45" y="123" fill="#587176" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">JP3 reference: TX GPIO42 (JP3.7), RX GPIO40 (JP3.9), DIR GPIO41 (JP3.8), SDA GPIO6 (JP3.17), SCL GPIO7 (JP3.18), PWM GPIO5 (JP3.16).</text>
 <rect x="585" y="145" width="470" height="680" rx="16" fill="#e5f1ef" stroke="#087e82"/>
 <text x="820" y="192" fill="#183438" font-family="Arial, sans-serif" font-size="27" font-weight="700" text-anchor="middle">Heltec WiFi LoRa 32 V3.4</text>
 <text x="820" y="223" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Onboard OLED, SX1262, USER and status LED</text>
@@ -59,17 +60,17 @@
 <text x="1204" y="416" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
 <polyline points="1055,410 1190,410" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="1055" cy="450" r="5" fill="#087e82"/>
-<text x="1041" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO48 / RX</text>
+<text x="1041" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
 <circle cx="1190" cy="450" r="5" fill="#087e82"/>
 <text x="1204" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">RO → RX</text>
 <polyline points="1055,450 1190,450" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="1055" cy="490" r="5" fill="#28755e"/>
-<text x="1041" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO47 / TX</text>
+<text x="1041" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
 <circle cx="1190" cy="490" r="5" fill="#28755e"/>
 <text x="1204" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">DI ← TX</text>
 <polyline points="1055,490 1190,490" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="1055" cy="557" r="5" fill="#6d5897"/>
-<text x="1041" y="563" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO4 / DIR</text>
+<text x="1041" y="563" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO41 / DIR</text>
 <circle cx="1190" cy="545" r="5" fill="#6d5897"/>
 <text x="1204" y="551" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">DE</text>
 <circle cx="1190" cy="590" r="5" fill="#6d5897"/>
@@ -90,5 +91,5 @@
 <text x="1190" y="705" fill="#906121" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Manual: terminal 58 = A, terminal 59 = B.</text>
 <text x="1190" y="736" fill="#587176" font-family="Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start">70 / COM is a switch input common, not RS485 ground.</text>
 <rect x="65" y="865" width="1630" height="70" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="90" y="900" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.3 pad table.</text>
+<text x="90" y="900" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.5 pad table.</text>
 </svg>

@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+
+## Wiring Rev.5 untuk 4.2.0-rc.9
+
+Pada 4 Desember 2026 uji pin dijalankan pada Heltec V3.4 stasiun (MAC berakhiran 6f:00:e0) hanya dengan kabel jumper. GPIO47 yang dibuat HIGH dan LOW tidak pernah terbaca di GPIO48, dan frame UART 8 byte pada 9600 baud kembali nol byte di setiap putaran. GPIO4 ke GPIO5, GPIO41 ke GPIO42, GPIO42 ke GPIO41, GPIO7 ke GPIO40 dan GPIO40 ke GPIO7 lulus uji level dan perbandingan frame UART. Dengan scanner, jalur Rev.3 yang disolder tidak mengembalikan satu byte pun untuk 1.198 query FC03 dan FC04 pada delapan baud dan empat format frame, sedangkan flow meter yang sama menjawab lewat RS485 pada GPIO biasa. Firmware Rev.5 dibangun tanpa build ulang SDK; uji perangkat keras pada board Rev.5 yang disolder masih tertunda.
+
 ## Tren gas lima menitan untuk 4.2.0-rc.8
 
 `./tools/test.ps1` lulus seluruh pengujian native, termasuk kecocokan byte JSON tren, batas slot, metrik yang hilang, kapasitas payload, dan klasifikasi percobaan ulang. `python tools/test_iot_status_schema.py` memverifikasi tiga field status baru. `python tools/security_audit.py --current` lulus. `node tools/test-iot-gas-contract.cjs` memeriksa isi tren firmware terhadap validator pada checkout API tren gas lokal dan menguji konfirmasi heartbeat serta live dengan database tiruan.
@@ -60,7 +65,7 @@ Angka PlatformIO menunjukkan alokasi statis. Catat heap bebas minimum, blok beru
 
 ## Penerimaan hardware
 
-Ikuti [wiring Rev.3](WIRING.md) untuk memeriksa catu, RTC, UART, dan PWM. Pastikan log USB menampilkan `4.0.0-rc.1` dan `heltec-v3.4`. Bandingkan sampel CRC-valid dengan total pada meter. Setelah restart, cek DS3231 dan pastikan checkpoint tersimpan pada hari WIB yang tepat. Uji kegagalan mount serta prosedur pemulihan secara terpisah.
+Prosedur awal `4.0.0-rc.1` memakai wiring Rev.3 dan mengharapkan `heltec-v3.4` pada log USB. Prosedur itu membandingkan sampel CRC-valid dengan total meter, memeriksa apakah DS3231 tetap berjalan setelah power cycle, dan memeriksa apakah checkpoint tersimpan pada hari WIB yang tepat. Pengujian kegagalan mount dan pemulihan dilakukan secara terpisah.
 
 Uji AP, station, dual, dan kehilangan router. Dengan akun uji IT, periksa PEAP, pemulihan lease, penolakan tanggal/sertifikat, serta kapasitas heap internal. Uji LoRa saat dashboard terbuka. Bukti awal link mencakup ACK HELLO terautentikasi, sampel yang cocok, dan permintaan checkpoint. Ukur retry dan paket hilang sebelum memperluas pemasangan. Catu, timing UART, OLED, buzzer, RF, dan Enterprise aktif tetap perlu diuji di lapangan.
 

@@ -5,7 +5,7 @@
 ## 4.2.0-rc.8
 
 - Upload five-minute gas trend readings over HTTPS after an authenticated heartbeat, even when nobody is watching. Each point uses a fresh reading captured in the first 30 seconds of its UTC slot. The website retains the trend for 14 days with migration 014.
-- Allow one retry for transient trend failures before the two-minute slot deadline. Report accepted and dropped trend slots in `/api/status`. Gas live uploads offer each sample once and check its age again after TLS connects.
+- Allow one retry for transient trend failures before the two-minute slot deadline. Report accepted and dropped trend slots in `/api/status`. Gas live uploads offer each sample once and recheck the sample age and watch lease before starting HTTPS.
 
 ## 4.2.0-rc.7
 

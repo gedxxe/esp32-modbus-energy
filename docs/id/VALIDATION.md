@@ -8,7 +8,7 @@
 
 Dengan Node 24.22.1, `npm ci` dan `npm run build:web` lulus. Payload gzip tetap 171.555 byte. `python tools/check_docs.py` lulus pemeriksaan versi, dokumentasi, dan aset.
 
-`pio run` untuk Heltec tanpa provisi memakai cache SDK terverifikasi. Build menggunakan RAM statis 139.708 byte (42,6%) dan flash aplikasi 2.093.265 byte (66,5%). ELF memuat `__wrap_mbedtls_ssl_setup`. Build terpisah dengan binding gas sintetis yang sama memakai RAM statis 141.804 byte pada kedua versi. Flash aplikasi bertambah dari 2.162.705 byte pada rc.7 menjadi 2.165.157 byte pada rc.8.
+`pio run` untuk Heltec tanpa provisi memakai cache SDK terverifikasi. Build menggunakan RAM statis 139.708 byte (42,6%) dan flash aplikasi 2.093.265 byte (66,5%). ELF memuat `__wrap_mbedtls_ssl_setup`. Angka ini berasal dari build yang memakai alur request HTTP bawaan dan memeriksa tenggat gas sebelum memulai HTTPS.
 
 `python tools/package.py` memverifikasi ZIP rilis, layout partisi, dan hash manifest. Pengujian perangkat keras masih tertunda.
 

@@ -8,7 +8,7 @@
 
 With Node 24.22.1, `npm ci` and `npm run build:web` passed. The gzip payload stayed at 171,555 bytes. `python tools/check_docs.py` passed the version, documentation and asset checks.
 
-The unprovisioned Heltec `pio run` reused the verified SDK cache and used 139,708 bytes of static RAM (42.6%) and 2,093,265 bytes of application flash (66.5%). The ELF contains `__wrap_mbedtls_ssl_setup`. Separate builds with the same synthetic gas binding measured 141,804 bytes of static RAM on both revisions. Application flash increased from 2,162,705 bytes on rc.7 to 2,165,157 bytes on rc.8.
+The unprovisioned Heltec `pio run` reused the verified SDK cache and used 139,708 bytes of static RAM (42.6%) and 2,093,265 bytes of application flash (66.5%). The ELF contains `__wrap_mbedtls_ssl_setup`. These figures are from the build that uses the stock HTTP request path and checks gas deadlines before starting HTTPS.
 
 `python tools/package.py` verified the release ZIP, partition layout and manifest hashes. Hardware validation remains pending.
 

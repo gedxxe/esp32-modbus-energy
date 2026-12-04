@@ -5,7 +5,7 @@
 ## 4.2.0-rc.8
 
 - Kirim tren gas lima menitan melalui HTTPS setelah heartbeat terautentikasi, meskipun tidak ada pengguna yang membuka kartu gas. Setiap titik memakai pembacaan segar dari 30 detik pertama slot UTC. Website menyimpan tren selama 14 hari dengan migrasi 014.
-- Izinkan satu kali percobaan ulang untuk kegagalan sementara sebelum tenggat dua menit. Laporkan slot tren yang diterima dan dibuang di `/api/status`. Unggahan live gas menawarkan setiap sampel sekali dan memeriksa kembali umur sampel setelah TLS terhubung.
+- Izinkan satu kali percobaan ulang untuk kegagalan sementara sebelum tenggat dua menit. Laporkan slot tren yang diterima dan dibuang di `/api/status`. Unggahan live gas menawarkan setiap sampel sekali dan memeriksa kembali umur sampel serta masa berlaku sesi live sebelum memulai HTTPS.
 
 ## 4.2.0-rc.7
 

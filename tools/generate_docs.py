@@ -67,9 +67,22 @@ for name,key,label,icon,c in [
     ('rtclib','adafruit/RTClib','RTClib','clock',PURPLE),
     ('arduinojson','bblanchon/ArduinoJson','ArduinoJson','code',BLUE)]:badge(name,label,libs[key],c,icon)
 
+board_pins=(ROOT/'firmware/lib/FortMeter/src/HeltecBoardPins.h').read_text(encoding='utf-8')
+pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',board_pins)}
+def gpio(signal):
+    return f"GPIO{pins['PIN_'+signal]}"
+
+# JP3 pin numbers from the Heltec V3.2 reference schematic.
+header_positions={5:16,6:17,7:18,40:9,41:8,42:7}
+def jp3(signal):
+    return f"{gpio(signal)} (JP3.{header_positions[pins['PIN_'+signal]]})"
+
 # Logical board wiring. Perfboard positions are documented separately.
 s=SVG(1740,970,'Heltec V3.4 to the RTC, passive buzzer and power meter')
-s.heading('Heltec V3.4 · Rev.3 perfboard','UART1 uses GPIO47 and GPIO48. GPIO4 drives tied DE and /RE. The external modules share 3V3 and GND.')
+s.heading('Heltec V3.4 · Rev.5 perfboard',
+          f"UART1 uses {gpio('TX')} and {gpio('RX')}. {gpio('RS485_DE')} drives tied DE and /RE. The external modules share 3V3 and GND.")
+s.text(45,123,f"JP3 reference: TX {jp3('TX')}, RX {jp3('RX')}, DIR {jp3('RS485_DE')}, "
+              f"SDA {jp3('SDA')}, SCL {jp3('SCL')}, PWM {jp3('BUZZER')}.",16,MUTED)
 s.rect(585,145,470,680,'#e5f1ef',BLUE)
 s.text(820,192,'Heltec WiFi LoRa 32 V3.4',27,weight=700,anchor='middle')
 s.text(820,223,'Onboard OLED, SX1262, USER and status LED',17,MUTED,anchor='middle')
@@ -77,14 +90,14 @@ s.text(820,260,'Power via USB-C or isolated 5 V DC',17,MUTED,anchor='middle')
 for x,y,w,h,title in [(65,290,375,246,'DS3231 RTC · 0x68'),(65,595,375,218,'Passive buzzer module'),
                       (1190,290,240,375,'RS485 · 3V3'),(1510,290,185,375,'FORT')]:
     s.rect(x,y,w,h);s.text(x+24,y+40,title,23,weight=700)
-for y,board,module,c in [(370,'3V3','VCC',RED),(410,'GND','GND',GRAY),(450,'GPIO6 / SDA','SDA',BLUE),
-                         (490,'GPIO7 / SCL','SCL',GREEN),(676,'3V3','VCC',RED),
-                         (724,'GPIO5 / PWM','I/O',AMBER),(772,'GND','GND',GRAY)]:
+for y,board,module,c in [(370,'3V3','VCC',RED),(410,'GND','GND',GRAY),(450,gpio('SDA')+' / SDA','SDA',BLUE),
+                         (490,gpio('SCL')+' / SCL','SCL',GREEN),(676,'3V3','VCC',RED),
+                         (724,gpio('BUZZER')+' / PWM','I/O',AMBER),(772,'GND','GND',GRAY)]:
     s.port(440,y,module,c);s.port(585,y,board,c,'left');s.wire([(440,y),(585,y)],c)
 for y,board,module,c in [(370,'3V3','VCC',RED),(410,'GND','GND',GRAY),
-                         (450,'GPIO48 / RX','RO → RX',BLUE),(490,'GPIO47 / TX','DI ← TX',GREEN)]:
+                         (450,gpio('RX')+' / RX','RO → RX',BLUE),(490,gpio('TX')+' / TX','DI ← TX',GREEN)]:
     s.port(1055,y,board,c);s.port(1190,y,module,c,'left');s.wire([(1055,y),(1190,y)],c)
-s.port(1055,557,'GPIO4 / DIR',PURPLE)
+s.port(1055,557,gpio('RS485_DE')+' / DIR',PURPLE)
 s.port(1190,545,'DE',PURPLE,'left');s.port(1190,590,'/RE',PURPLE,'left')
 s.wire([(1055,557),(1115,557),(1115,545),(1190,545)],PURPLE)
 s.wire([(1115,557),(1115,590),(1190,590)],PURPLE);s.dot(1115,557,PURPLE)
@@ -93,7 +106,7 @@ for y,source,meter,c in [(440,'A','58 / A',AMBER),(495,'B','59 / B',GREEN)]:
 s.text(1190,705,'Manual: terminal 58 = A, terminal 59 = B.',16,AMBER)
 s.text(1190,736,'70 / COM is a switch input common, not RS485 ground.',15,MUTED)
 s.rect(65,865,1630,70)
-s.text(90,900,'Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.3 pad table.',17,MUTED)
+s.text(90,900,'Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.5 pad table.',17,MUTED)
 s.save('wiring-overview.svg')
 # Same local electronics, alternate meter port from ADL400 V1.3 PDF page 9.
 fort_parts=s.parts
@@ -104,17 +117,17 @@ s.save('wiring-habuer.svg')
 s.parts=fort_parts
 
 
-# Confirmed four-pin installation, kept separate from manual DE-/RE alternative.
-s=SVG(1400,620,'Automatic-direction module alternative','Logical nets, not physical header positions. User-confirmed module TXD to ESP32 GPIO48, RXD from GPIO47. GPIO4 unconnected.')
+# Optional automatic-direction module.
+s=SVG(1400,620,'Automatic-direction module alternative',f"Logical nets. Connect module TXD to {gpio('RX')} and RXD to {gpio('TX')}. Leave {gpio('RS485_DE')} unconnected.")
 s.heading('Alternative module · automatic direction','Use only after selecting automatic direction in Meter setup. The confirmed installation uses the manual diagram.')
 s.rect(45,160,340,320);s.text(70,200,'Heltec V3.4',25,weight=700)
 s.rect(610,160,330,320);s.text(635,200,'4-pin TTL module',25,weight=700)
 s.rect(1110,160,245,320);s.text(1135,200,'FORT meter',25,weight=700)
-for y,left,right,color in [(250,'3V3','VCC',RED),(300,'GND','GND',GRAY),(350,'GPIO48 / RX','TXD → ESP RX',BLUE),(400,'GPIO47 / TX','RXD ← ESP TX',GREEN)]:
+for y,left,right,color in [(250,'3V3','VCC',RED),(300,'GND','GND',GRAY),(350,gpio('RX')+' / RX','TXD → ESP RX',BLUE),(400,gpio('TX')+' / TX','RXD ← ESP TX',GREEN)]:
     s.port(385,y,left,color);s.port(610,y,right,color,'left');s.wire([(385,y),(610,y)],color)
 for y,lab,target,color in [(290,'A+','58 / A',AMBER),(365,'B−','59 / B',GREEN)]:
     s.port(940,y,lab,color);s.port(1110,y,target,color,'left');s.wire([(940,y),(1110,y)],color)
-s.text(70,450,'GPIO4: unconnected',18,PURPLE,600)
+s.text(70,450,gpio('RS485_DE')+': unconnected',18,PURPLE,600)
 s.text(45,530,'Arrows show signal direction. Positions are logical ports. Follow the printed GPIO and module labels.',18,MUTED)
 s.text(45,565,'Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.',18,MUTED)
 s.save('rs485-auto.svg')
@@ -155,8 +168,6 @@ for i,(title,lines) in enumerate(screens):
 s.text(45,634,'USER tap: next page  ·  Hold on capture page: next point  ·  Hold elsewhere: alarm mute',18,MUTED)
 s.save('oled-pages.svg')
 
-board_pins=(ROOT/'firmware/lib/FortMeter/src/HeltecBoardPins.h').read_text(encoding='utf-8')
-pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',board_pins)}
 rows=[('P01','3V3','ESP32.3V3','rail.3V3'),('P02','GND','ESP32.GND','rail.GND'),
       ('P03','5V','EXTERNAL.5V','ESP32.5V'),('P04','GND','EXTERNAL.GND','rail.GND')]
 for part in ['DS3231','RS485','BUZZER']:
@@ -183,19 +194,19 @@ write_generated(ROOT/'docs/wiring-habuer.csv',stream.getvalue().replace('FORT.58
 
 
 
-s=SVG(1400,740,'UART1 RTU frame and transceiver direction','Timing is schematic, not to scale. Hardware UART generates serial bits. GPIO4 controls direction.')
-s.heading('ModbusMaster transaction · manual direction','GPIO4 drives DE and /RE. The UART generates serial bits and CRC is checked in software.')
+s=SVG(1400,740,'UART1 RTU frame and transceiver direction',f"Timing is schematic. Hardware UART generates serial bits. {gpio('RS485_DE')} controls direction.")
+s.heading('ModbusMaster transaction · manual direction',f"{gpio('RS485_DE')} drives DE and /RE. The UART generates serial bits and CRC is checked in software.")
 labels=[('ID','01'),('FUNCTION','03'),('ADDR HI','00'),('ADDR LO','82'),('COUNT HI','00'),('COUNT LO','02'),('CRC LO','CRC[7:0]'),('CRC HI','CRC[15:8]')]
 for i,(a,b) in enumerate(labels):
  x=45+i*164;s.rect(x,135,153,86);s.text(x+14,163,a,12,MUTED,600);s.text(x+14,199,b,22,BLUE,600,mono=True)
 s.text(45,254,'Energy read request: 0x0082, two words. CRC covers the first six bytes. Low CRC byte is sent first.',18,MUTED)
-s.text(45,327,'GPIO4',18,PURPLE,600);s.text(45,353,'DE + /RE',15,MUTED)
+s.text(45,327,gpio('RS485_DE'),18,PURPLE,600);s.text(45,353,'DE + /RE',15,MUTED)
 s.wire([(190,355),(440,355),(440,305),(690,305),(690,355),(1345,355)],PURPLE,3)
 s.text(275,389,'RX / idle',15,MUTED);s.text(508,289,'TX enabled',15,PURPLE);s.text(900,389,'RX enabled',15,MUTED)
 s.text(45,447,'UART1',18,BLUE,600)
 s.rect(440,416,250,54,'#e5f1ef',BLUE,5);s.text(565,449,'8 request bytes',18,BLUE,600,anchor='middle')
 s.rect(825,416,445,54,'#eef6f2',GREEN,5);s.text(1047,449,'Response: ID / 03 / count / data / CRC',16,GREEN,anchor='middle')
-for x,top,bottom in [(440,'GPIO4 HIGH','wait 100 µs before TX'),(690,'UART.flush()','LOW, then wait 100 µs')]:
+for x,top,bottom in [(440,gpio('RS485_DE')+' HIGH','wait 100 µs before TX'),(690,'UART.flush()','LOW, then wait 100 µs')]:
  s.wire([(x,490),(x,515)],GRAY,1);s.text(x,542,top,16,anchor='middle');s.text(x,568,bottom,14,MUTED,anchor='middle')
 s.rect(45,614,1300,88);s.text(70,645,'ModbusMaster reads the expected response length within 2000 ms. Complete replies do not wait for a software gap.',18)
 s.text(70,678,'UART and I2C use hardware peripherals. GPIO direction switching and software CRC are not serial bit banging.',17,MUTED)

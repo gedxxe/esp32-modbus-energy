@@ -4,7 +4,7 @@
 
 ## Pilih dan baca meter
 
-1. Sambungkan A dan B meter ke modul RS485 Rev.3. Cocokkan setelan serial dengan menu komunikasi meter. [Wiring Rev.3](WIRING.md)
+1. Sambungkan A dan B meter ke modul RS485 Rev.5. Cocokkan setelan serial dengan menu komunikasi meter. [Wiring Rev.5](WIRING.md)
 2. Buka **Koneksi meter → Mode meter** dan pilih **Flow meter turbin gas**. Isi ID, baud, serta interval polling. Atur skala dial dan simpan. Periksa **Aktif di perangkat** untuk memastikan setelan sudah diterapkan.
 3. Bandingkan debit standar dan total dengan tampilan meter. Atur jenis tekanan dari menu meter. Untuk jalur LPG, atur densitas dan koreksi kompresibilitas sesuai LPG.
 

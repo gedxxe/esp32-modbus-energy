@@ -32,7 +32,7 @@ Direct current, voltage, frequency and power values follow the conversions in th
 
 ![Manual direction sequence](assets/rtu-timing.svg)
 
-The confirmed module uses TX47→DI, RX48←RO and GPIO4→DE+/RE. FortTransport configures the line in receive mode before beginning UART1. ModbusMaster drains the receive stream, calls preTransmission to assert direction and wait 100 µs, writes its eight-byte request, flushes the UART transmitter, and calls postTransmission to deassert direction and wait 100 µs. Reception then completes when the expected response length has been collected, or returns a status at the configured timeout. A complete reply does not need a task-observed t3.5 delimiter.
+The Rev.5 wiring uses TX4→DI, RX5←RO and GPIO41→DE+/RE. FortTransport configures the line in receive mode before beginning UART1. ModbusMaster drains the receive stream, calls preTransmission to assert direction and wait 100 µs, writes its eight-byte request, flushes the UART transmitter, and calls postTransmission to deassert direction and wait 100 µs. Reception then completes when the expected response length has been collected, or returns a status at the configured timeout. A complete reply does not need a task-observed t3.5 delimiter.
 
 The default inter-request spacing is 200 ms and the response timeout is 2000 ms, matching the successful sketch. The waiting path cooperates with the scheduler, services the watchdog and checks stop/resume. The adapter bounds pre-TX draining and capture storage so continuous input cannot turn a buffer operation into an unbounded loop. Automatic direction is an explicit connection setting, with no DE-/RE GPIO transitions in that mode.
 

@@ -30,7 +30,7 @@ Kolom panjang energi sekunder tercetak 3 meski nilainya bertipe unsigned long da
 
 ![Urutan arah manual](../assets/rtu-timing.svg)
 
-Instalasi terkonfirmasi memakai TX47→DI, RX48←RO dan GPIO4→DE+/RE. ModbusMaster membuang RX lama dari buffer, memanggil preTransmission untuk HIGH serta settling 100 µs, menulis request, menunggu flush UART, kemudian memanggil postTransmission untuk LOW dan settling 100 µs sebelum menerima. Respons lengkap selesai berdasarkan panjang yang diharapkan dalam timeout, tanpa menunggu gap t3.5 yang diamati task.
+Wiring Rev.5 memakai TX4→DI, RX5←RO dan GPIO41→DE+/RE. ModbusMaster membuang RX lama dari buffer, memanggil preTransmission untuk HIGH serta settling 100 µs, menulis request, menunggu flush UART, kemudian memanggil postTransmission untuk LOW dan settling 100 µs sebelum menerima. Respons lengkap selesai berdasarkan panjang yang diharapkan dalam timeout, tanpa menunggu gap t3.5 yang diamati task.
 
 Default timeout dua detik dan jarak request 200 ms mengikuti acuan. Penantian memberi waktu ke scheduler, watchdog dan pemeriksaan Stop/Resume. Pre-drain serta capture dibatasi agar RX kontinu tidak membuat loop tanpa batas. Pilihan arah otomatis tetap tersedia secara eksplisit dan tidak mengubah GPIO arah saat transaksi.
 

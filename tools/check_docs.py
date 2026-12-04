@@ -100,7 +100,7 @@ for library,ver in re.findall(r'^\s+([^\n]+)@([\d.]+)\s*$',(ROOT/'firmware/platf
     need(ver in readme,f'README missing pinned version {library}@{ver}')
 board_pins=(ROOT/'firmware/lib/FortMeter/src/HeltecBoardPins.h').read_text(encoding='utf-8')
 pins={k:int(v) for k,v in re.findall(r'(PIN_[A-Z0-9_]+)\s*=\s*(\d+)',board_pins)}
-expected={'PIN_SDA':6,'PIN_SCL':7,'PIN_RX':48,'PIN_TX':47,'PIN_RS485_DE':4,'PIN_BUZZER':5,
+expected={'PIN_SDA':6,'PIN_SCL':7,'PIN_RX':40,'PIN_TX':42,'PIN_RS485_DE':41,'PIN_BUZZER':5,
           'PIN_USER':0,'PIN_OLED_SDA':17,'PIN_OLED_SCL':18,'PIN_OLED_RESET':21,'PIN_VEXT':36,'PIN_LED':35}
 need(pins==expected,'GPIO assignment changed: update schematic routes and expected pin map together')
 lora_pins={k:int(v) for k,v in re.findall(r'LORA_([A-Z0-9_]+)\s*=\s*(\d+)\b(?!\.)',board_pins)}

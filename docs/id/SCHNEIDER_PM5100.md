@@ -2,7 +2,7 @@
 
 [English](../SCHNEIDER_PM5100.md) · **Bahasa Indonesia**
 
-Pilih **Schneider PM5110 (D+R kWh)** untuk pencatatan baru. Profil membaca energi aktif Delivered + Received dalam kWh langsung dari register 2704. Cocokkan setelan serial dengan menu meter. Profil Delivered-only lama tetap dibaca dari arsip. [Wiring Rev.3](WIRING.md)
+Pilih **Schneider PM5110 (D+R kWh)** untuk pencatatan baru. Profil membaca energi aktif Delivered + Received dalam kWh langsung dari register 2704. Cocokkan setelan serial dengan menu meter. Profil Delivered-only lama tetap dibaca dari arsip. [Wiring Rev.5](WIRING.md)
 
 ## Hasil pengujian perangkat pada 6 November 2026
 
@@ -46,7 +46,7 @@ Scanner LCD memakai arus rata-rata di register 3010 dan tegangan L-L rata-rata d
 
 ## Pengaturan dan debugging
 
-Pada dashboard ESP32, buka **Meter setup**, pilih **Schneider PM5110 (D+R kWh)**, isi ID **1**, baud **19200**, parity **Even**, arah **Manual GPIO4**, lalu simpan.
+Pada dashboard ESP32, buka **Meter setup**, pilih **Schneider PM5110 (D+R kWh)**, isi ID **1**, baud **19200**, parity **Even**, arah **Manual GPIO41**, lalu simpan.
 
 Di **Meter setup → Diagnostic console**, masukkan baris berikut **satu per satu** pada kolom **Command input**, tekan **Run command** setiap kali. Alternatifnya gunakan **Arduino IDE Serial Monitor INPUT** dengan baud **115200**, line ending **Newline**, lalu Enter/Send.
 

@@ -1,6 +1,6 @@
 {
   "name": "midea-fort-development-tools",
-  "version": "4.2.0-rc.8",
+  "version": "4.2.0-rc.9",
   "private": true,
   "license": "GPL-3.0-only",
   "description": "Build and test the offline React dashboard served by ESP32-S3",

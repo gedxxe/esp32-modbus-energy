@@ -2,6 +2,11 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.9
+
+- Make the owner's Rev.5 wiring the Heltec V3.4 default: UART1 TX GPIO42 to RS485 DI, RX GPIO40 from RO, GPIO41 drives tied DE and /RE, the DS3231 stays on GPIO6 SDA and GPIO7 SCL, and GPIO5 still drives the active-low buzzer. On the station board GPIO47 to GPIO48 failed both level and 9600-baud UART loopback, while GPIO42 to GPIO41, GPIO41 to GPIO42 and GPIO7 to GPIO40 passed; the flow meter read correctly over RS485 on ordinary GPIOs. GPIO47 and GPIO48 stay unused, and a compile-time check rejects them. Fit a 10 kΩ pull-down on GPIO41. [Rev.5 wiring](docs/WIRING.md)
+- Apply the dynamic Wi-Fi RX cap before Arduino starts the Wi-Fi driver. This keeps Arduino from restoring its 32-buffer default and preserves heap for HTTPS (PR #51).
+
 ## 4.2.0-rc.8
 
 - Upload five-minute gas trend readings over HTTPS after an authenticated heartbeat, even when nobody is watching. Each point uses a fresh reading captured in the first 30 seconds of its UTC slot. The website retains the trend for 14 days with migration 014.

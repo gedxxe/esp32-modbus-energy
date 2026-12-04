@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/COMMISSIONING.md)
 
-Start with the actual model and serial settings. For Fort, the standalone ModbusMaster sketch read the meter successfully with a manual transceiver and GPIO4 direction. Use those wiring settings for the installed station and record its own results. [Power meter profiles](METER_PROFILES.md) · [Gas flow setup](FLOW_METER.md)
+Start with the actual model and serial settings. For Fort, use the Rev.5 manual transceiver with GPIO41 direction. Verify that the standalone ModbusMaster sketch reads the installed meter and record its results. [Power meter profiles](METER_PROFILES.md) · [Gas flow setup](FLOW_METER.md)
 
 ## Checkpoint acceptance
 
@@ -14,11 +14,11 @@ After exporting a test day's records, perform a planned power-cycle test and ver
 
 Boot the Heltec without a serial monitor, join its AP and confirm the firmware and target in the dashboard footer. Test the onboard OLED, USER button and passive buzzer. A failed archive mount requires the physical procedure in [storage recovery](POWER_LOSS.md).
 
-With A/B disconnected, run a bounded diagnostic and retain its output. RX with the meter disconnected is local activity. For a UART-only loopback on Rev.3, remove the module TTL leads and temporarily join TX GPIO47 to RX GPIO48. The expected result is an exact TX echo, which the validator rejects. Remove the jumper and reconnect the module before testing the meter.
+With A/B disconnected, run a bounded diagnostic and retain its output. RX with the meter disconnected is local activity. For a UART-only loopback on Rev.5, remove the module TTL leads and temporarily join TX GPIO42 to RX GPIO40. The expected result is an exact TX echo, which the validator rejects. Remove the jumper and reconnect the module before testing the meter.
 
 ## Fort connection and scaling
 
-Follow [Rev.3 wiring](WIRING.md), then match ID, baud and parity with CONi. Use the web **Command input + Run command** for each command in the table. Keep the resulting **OUTPUT**, including raw TX/RX and the 0x00 result from the 0x0058 probe. Copy that output to the support chat if needed.
+Follow [Rev.5 wiring](WIRING.md), then match ID, baud and parity with CONi. Use the web **Command input + Run command** for each command in the table. Keep the resulting **OUTPUT**, including raw TX/RX and the 0x00 result from the 0x0058 probe. Copy that output to the support chat if needed.
 
 | Command | What to compare |
 | --- | --- |

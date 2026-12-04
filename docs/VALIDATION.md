@@ -2,6 +2,11 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+
+## Rev.5 wiring for 4.2.0-rc.9
+
+On 4 December 2026 a bare-board pin test ran on the station Heltec V3.4 (MAC ending 6f:00:e0) with only jumper wires fitted. GPIO47 driven HIGH and LOW never reached GPIO48 and an 8-byte 9600-baud UART frame returned zero bytes in every round. GPIO4 to GPIO5, GPIO41 to GPIO42, GPIO42 to GPIO41, GPIO7 to GPIO40 and GPIO40 to GPIO7 passed both the level test and the UART frame comparison. With a scanner, the soldered Rev.3 path returned no byte for 1,198 FC03 and FC04 queries across eight baud rates and four frame formats, while the same flow meter answered over RS485 on ordinary GPIOs. The Rev.5 firmware was built without an SDK rebuild; hardware acceptance on the soldered Rev.5 board is pending.
+
 ## Five-minute gas trend for 4.2.0-rc.8
 
 `./tools/test.ps1` passed the native suite, including byte-exact trend JSON, slot boundaries, missing metrics, payload capacity and retry classification. `python tools/test_iot_status_schema.py` verified the three new status fields. `python tools/security_audit.py --current` passed. `node tools/test-iot-gas-contract.cjs` verified the firmware trend body against the website validator in the local gas-trend API checkout and exercised the existing heartbeat and live receipts using a stub database.
@@ -88,7 +93,7 @@ The checks exercised host software, builds and a stubbed website handler. Hardwa
 
 ## Hardware acceptance
 
-Use the [Rev.3 wiring](WIRING.md) for the power, RTC, UART and PWM check. Verify the USB log identifies `4.0.0-rc.1` and `heltec-v3.4`. Read a CRC-valid sample on the installed meter and compare it to the same meter total. Verify the DS3231 advances after a power cycle and an admitted checkpoint is saved under the expected WIB day. Check the mount-failure path and recovery separately.
+The `4.0.0-rc.1` baseline procedure used Rev.3 wiring and expected `heltec-v3.4` in the USB log. The procedure called for comparing a CRC-valid sample to the installed meter total, checking that the DS3231 advanced across a power cycle, and verifying that an admitted checkpoint landed on the expected WIB day. The mount-failure and recovery checks were separate.
 
 Test AP, station, dual and router loss. Use an IT test account to confirm PEAP, lease recovery, certificate/date rejection and internal heap margin. Test LoRa while the dashboard is open. An authenticated HELLO ACK, one matching live sample and a checkpoint request establish the initial link. Measure retries and packet loss before expanding the deployment. Physical power, UART timing, OLED, buzzer, RF and live Enterprise remain field checks.
 

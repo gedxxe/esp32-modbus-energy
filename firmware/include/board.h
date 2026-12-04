@@ -22,6 +22,6 @@ constexpr uint8_t RGB_LED_DEFAULT_BRIGHTNESS = 128; // 0..255; web can override.
 constexpr uint32_t RGB_LED_DEFAULT_PERIOD_MS = 8000;
 static_assert(RGB_LED_DEFAULT_PERIOD_MS>=500&&RGB_LED_DEFAULT_PERIOD_MS<=30000,"LED cycle must be 500..30000 ms");
 
-// Rev.3: GPIO4 drives tied DE and /RE.
+// Rev.5: GPIO41 drives tied DE and /RE.
 // Connection settings can explicitly select the automatic-module alternative.
 constexpr bool RS485_AUTO_DIRECTION = false;

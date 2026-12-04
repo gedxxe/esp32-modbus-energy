@@ -33,7 +33,7 @@ int main(){
   port.replies.push_back(response({1,3,4,0,0,0xC3,0x17}));assert(engine.readRegisters(engine.current,0x58,2,out));
   assert(meter::u32((out[0]<<8)|out[1],(out[2]<<8)|out[3])==49943);
   const uint8_t tx[]={1,3,0,0x58,0,2,0x45,0xD8};assert(port.transmitted[0]==std::vector<uint8_t>(tx,tx+8));
-  assert(pinEvents.size()>=4);bool high=false,lowAfter=false;for(const auto &e:pinEvents){if(e.pin==16&&e.value==HIGH)high=true;if(high&&e.pin==16&&e.value==LOW)lowAfter=true;}assert(high&&lowAfter);
+  assert(pinEvents.size()>=4);bool high=false,lowAfter=false;for(const auto &e:pinEvents){if(e.pin==heltec_board::PIN_RS485_DE&&e.value==HIGH)high=true;if(high&&e.pin==heltec_board::PIN_RS485_DE&&e.value==LOW)lowAfter=true;}assert(high&&lowAfter);
  }
  // Field fixture 57 exercises transport and decoder rejection paths.
  {HardwareSerial port(1);FortDiagnostics engine(port);uint8_t bytes[flow_meter::WORD_COUNT*2]={};

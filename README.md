@@ -2,15 +2,15 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.2.0-rc.8](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.9](docs/assets/badges/firmware.svg) ![Heltec V3.4](docs/assets/badges/board.svg) ![License](docs/assets/badges/license.svg)
 
 The Heltec WiFi LoRa 32 V3.4 reads one RS485 meter over Modbus RTU. In power mode it records ten cumulative kWh readings a day. In gas mode it shows flow, pressure and temperature, raises configured alarms and records the totalizer each hour. Both modes record locally when the router or browser is offline.
 
 ## 1. Wire the board
 
-| Module | Rev.3 connections |
+| Module | Rev.5 connections |
 | --- | --- |
-| 3.3 V RS485 module | GPIO47 → DI, GPIO48 ← RO, GPIO4 → tied DE and /RE |
+| 3.3 V RS485 module | GPIO42 → DI, GPIO40 ← RO, GPIO41 → tied DE and /RE |
 | DS3231 | GPIO6 → SDA, GPIO7 → SCL |
 | Passive buzzer module | GPIO5 → I/O |
 | External modules | Shared 3V3 and GND |
@@ -25,7 +25,7 @@ Use the `heltec_v3` PlatformIO environment or the matching 8 MB Heltec release i
 ## 3. First startup and meter scan
 
 1. Join **Midea Engineering-XXXXXXXXXXXX** with **betahdijre12345**, then open **http://192.168.4.1**. The suffix is the board's factory Device ID. Use **EN / ID** in the dashboard header to change the language.
-2. Under **Meter setup → Meter mode**, choose the meter type and save. For **Power meter**, select the actual model, enter the meter's address and serial format, select **Manual direction** for Rev.3 and save the connection. A new unit needs an explicit save. ACR and APM also need a verified saved-device binding. [Power meter profiles](docs/METER_PROFILES.md) · [Discovery and binding](docs/METER_DISCOVERY.md)
+2. Under **Meter setup → Meter mode**, choose the meter type and save. For **Power meter**, select the actual model, enter the meter's address and serial format, select **Manual direction** for Rev.5 and save the connection. A new unit needs an explicit save. ACR and APM also need a verified saved-device binding. [Power meter profiles](docs/METER_PROFILES.md) · [Discovery and binding](docs/METER_DISCOVERY.md)
 3. For **Gas turbine flow meter**, enter its ID, baud rate and polling interval. Save the settings and compare the live flow and total with the meter display. Set the dial range and enable only the alarms needed for the installation. [Flow meter setup](docs/FLOW_METER.md#select-and-read-the-meter)
 4. Confirm the time and storage status before relying on scheduled records. If the archive cannot mount, use the dashboard to retry the mount and restart. Formatting erases LittleFS archives and requires a failed retry and typed confirmation through the dashboard, or the physical confirmation procedure. [Storage recovery](docs/POWER_LOSS.md#dashboard-storage-recovery)
 5. If the station restarts unexpectedly, open **Device** and read the reset reason. A stored crash record shows the faulting task and backtrace, and the core dump can be downloaded from the station access point. [Crash diagnosis](docs/CRASH_DIAGNOSIS.md)

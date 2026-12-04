@@ -2,7 +2,7 @@
 
 [English](../COMMISSIONING.md) · **Bahasa Indonesia**
 
-Mulai dari model dan setelan serial yang terpasang. Untuk Fort, sketch ModbusMaster mandiri berhasil membaca meter dengan transceiver manual dan GPIO4 sebagai kendali arah. Gunakan susunan tersebut pada station terpasang dan catat hasil pengujiannya. [Profil meter listrik](METER_PROFILES.md) · [Pengaturan flow meter](FLOW_METER.md)
+Mulai dari model dan setelan serial yang terpasang. Untuk Fort, gunakan transceiver manual Rev.5 dengan GPIO41 sebagai kendali arah. Periksa pembacaan meter yang terpasang dengan sketch ModbusMaster mandiri dan catat hasilnya. [Profil meter listrik](METER_PROFILES.md) · [Pengaturan flow meter](FLOW_METER.md)
 
 ## Penerimaan checkpoint
 
@@ -14,11 +14,11 @@ Setelah mengekspor rekaman hari uji, lakukan power-cycle terencana dan periksa b
 
 Nyalakan Heltec tanpa Serial Monitor, masuk ke AP, lalu periksa versi firmware dan target pada footer. Uji OLED, USER dan buzzer pasif. Jika arsip gagal dimuat, ikuti prosedur fisik pada [pemulihan storage](POWER_LOSS.md).
 
-Saat A/B dilepas, jalankan diagnostik terbatas dan simpan hasilnya. RX pada kondisi itu berasal dari jalur lokal. Untuk uji loopback UART Rev.3, lepas kabel TTL modul dan hubungkan TX GPIO47 ke RX GPIO48 sementara. Hasilnya harus dikenali sebagai echo request dan ditolak. Lepas jumper dan sambungkan lagi modul sebelum menguji meter.
+Saat A/B dilepas, jalankan diagnostik terbatas dan simpan hasilnya. RX pada kondisi itu berasal dari jalur lokal. Untuk uji loopback UART Rev.5, lepas kabel TTL modul dan hubungkan TX GPIO42 ke RX GPIO40 sementara. Hasilnya harus dikenali sebagai echo request dan ditolak. Lepas jumper dan sambungkan lagi modul sebelum menguji meter.
 
 ## Meter Fort
 
-Ikuti [wiring Rev.3](WIRING.md), lalu samakan ID, baud, dan parity dengan CONi. Jalankan setiap perintah di tabel melalui **Input perintah + Jalankan perintah** di web. Simpan **OUTPUT** yang memuat TX/RX mentah serta hasil 0x00 pada probe 0x0058. Salin hasil itu ke chat bantuan jika diperlukan.
+Ikuti [wiring Rev.5](WIRING.md), lalu samakan ID, baud, dan parity dengan CONi. Jalankan setiap perintah di tabel melalui **Input perintah + Jalankan perintah** di web. Simpan **OUTPUT** yang memuat TX/RX mentah serta hasil 0x00 pada probe 0x0058. Salin hasil itu ke chat bantuan jika diperlukan.
 
 | Perintah | Yang dibandingkan |
 | --- | --- |

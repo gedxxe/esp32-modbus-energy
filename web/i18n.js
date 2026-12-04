@@ -214,10 +214,13 @@ export const catalog = {
     register_note: "The main imported-energy counter applies CT/PT once to the secondary kWh counter. Values here show the direct register conversion. A missing or rejected reading is left blank rather than replaced with zero.",
     register_intro: "These readings use the same validated FC03 transport as diagnostics. Register addresses follow the saved meter model, and the secondary energy counter remains visible while CT/PT validation is pending.",
     register_title: "Live register readings",
-    direction_auto_note: "Choose this only for an automatic-direction module. Its TTL input connects to GPIO47, its TTL output connects to GPIO48, and GPIO4 stays disconnected. This selection is saved with the reader connection.",
-    direction_manual_note: "This installation uses manual direction. GPIO47 connects to DI, GPIO48 receives from RO, and GPIO4 drives DE and /RE together. The driver settles for 100 µs before transmission and the receiver settles for 100 µs after UART flush.",
+    wiring_ttl_input: "TTL input",
+    wiring_ttl_output: "TTL output",
+    wiring_unconnected: "unconnected",
+    direction_auto_note: "Choose this only for an automatic-direction module. Its TTL input connects to GPIO42, its TTL output connects to GPIO40, and GPIO41 stays disconnected. This selection is saved with the reader connection.",
+    direction_manual_note: "This installation uses manual direction. GPIO42 connects to DI, GPIO40 receives from RO, and GPIO41 drives DE and /RE together. The driver settles for 100 µs before transmission and the receiver settles for 100 µs after UART flush.",
     direction_auto: "Automatic module: no direction GPIO",
-    direction_manual: "Manual: GPIO4 drives DE and /RE",
+    direction_manual: "Manual: GPIO41 drives DE and /RE",
     direction_label: "RS485 direction control",
     diag_queued: "Command queued · waiting for the UART owner",
     scan_formats: "Serial formats",
@@ -792,13 +795,16 @@ export const catalog = {
 
     register_title: "Pembacaan register langsung",
 
-    direction_auto_note: "Pilih ini hanya untuk modul dengan arah otomatis. Input TTL modul terhubung ke GPIO47, output TTL ke GPIO48, dan GPIO4 tidak dihubungkan. Pilihan ini disimpan bersama koneksi pembaca.",
+    wiring_ttl_input: "input TTL",
+    wiring_ttl_output: "output TTL",
+    wiring_unconnected: "tidak dihubungkan",
+    direction_auto_note: "Pilih ini hanya untuk modul dengan arah otomatis. Input TTL modul terhubung ke GPIO42, output TTL ke GPIO40, dan GPIO41 tidak dihubungkan. Pilihan ini disimpan bersama koneksi pembaca.",
 
-    direction_manual_note: "Instalasi ini memakai arah manual. GPIO47 terhubung ke DI, GPIO48 menerima dari RO, dan GPIO4 mengendalikan DE serta /RE yang disatukan. Driver diberi waktu 100 µs sebelum TX dan receiver diberi waktu 100 µs setelah UART selesai mengirim.",
+    direction_manual_note: "Instalasi ini memakai arah manual. GPIO42 terhubung ke DI, GPIO40 menerima dari RO, dan GPIO41 mengendalikan DE serta /RE yang disatukan. Driver diberi waktu 100 µs sebelum TX dan receiver diberi waktu 100 µs setelah UART selesai mengirim.",
 
     direction_auto: "Modul otomatis: tanpa GPIO arah",
 
-    direction_manual: "Manual: GPIO4 mengendalikan DE dan /RE",
+    direction_manual: "Manual: GPIO41 mengendalikan DE dan /RE",
 
     direction_label: "Kontrol arah RS485",
 

@@ -17,7 +17,7 @@ class FortDiagnostics {
   static uint32_t clockMs(){return millis();}
 // Defaults only: all diagnostic parameters below can be changed at runtime.
 struct DebugOptions {
-  int rx=18,tx=17,dir=16;
+  int rx=heltec_board::PIN_RX,tx=heltec_board::PIN_TX,dir=heltec_board::PIN_RS485_DE;
   bool manualDirection=true;uint16_t settleUs=100,gapMs=200;
   uint32_t responseMs=2000,pollMs=2000;
   uint16_t probeAddress=profiles::get(profiles::FORT).probe.address,energyAddress=profiles::get(profiles::FORT).energy.address,ratioAddress=profiles::get(profiles::FORT).ratios;
@@ -364,7 +364,7 @@ void captureCheck(bool connected){
 
 uint16_t scanTotal(){return uint16_t(lastID-firstID+1)*(options.scanCurrent?1:baudCount*parityCount);}
 bool validQuery(unsigned address,unsigned words){return address<=65535&&words>=1&&words<=3&&address+words<=65536UL;}
-bool allowedPin(unsigned pin){if(pinReserved&&pinReserved(pin))return false;if(options.manualDirection&&pin==unsigned(options.dir))return false;return (pin>=10&&pin<=21)||(pin>=39&&pin<=42)||pin==47||pin==48;}
+bool allowedPin(unsigned pin){if(pinReserved&&pinReserved(pin))return false;if(options.manualDirection&&pin==unsigned(options.dir))return false;return pin==heltec_board::PIN_RX||pin==heltec_board::PIN_TX||(pin>=10&&pin<=21)||(pin>=39&&pin<=42);}
 void showPlan(){for(uint8_t i=0;i<auditCount;++i)LOG("[PLAN] %u address=0x%04X words=%u\n",i+1,auditPlan[i].address,auditPlan[i].words);}
 void showDiscovery(const MeterDiscovery *source=nullptr){
   const auto &survey=source?*source:discovery;
@@ -386,7 +386,7 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 4.2.0-rc.8 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.2.0-rc.9 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");

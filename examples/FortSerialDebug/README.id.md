@@ -1,4 +1,4 @@
-# FortSerialDebug 4.2.0-rc.8 / panduan diagnosis lapangan
+# FortSerialDebug 4.2.0-rc.9 / panduan diagnosis lapangan
 
 Pilih Habuer dengan `profile habuer` pada **Arduino IDE Serial Monitor INPUT, 115200 baud, Newline, lalu Enter/Send**, atau **web Command input + Run command** setelah masuk diagnostik. Ketik `read` pada input yang sama untuk empat pembacaan wajib atau `deeper` untuk parameter mentah dan konversi. Habuer memakai total meter tanpa pengali CT/PT tambahan. [Panduan Habuer](../../docs/id/HABUER.md) menjelaskan peta serta aturan penolakannya.
 
@@ -8,11 +8,11 @@ Sketch ini juga mendukung Acrel ADL400 melalui `profile acrel-adl400`. Baca [Pro
 
 [English](README.md) · **Bahasa Indonesia**
 
-Sketch ini menjalankan source FortMeter/ModbusMaster yang sama dengan firmware 4.2.0-rc.8 melalui konsol CP2102 pada USB-C. Default mengikuti transceiver manual terkonfirmasi: TX47→DI, RX48←RO, DIR4→DE+/RE, settling 100 µs, jeda request 200 ms dan timeout dua detik. Seluruh request merupakan FC03 read dan konfigurasi uji hanya disimpan di RAM.
+Sketch ini menjalankan source FortMeter/ModbusMaster yang sama dengan firmware 4.2.0-rc.9 melalui konsol CP2102 pada USB-C. Default mengikuti transceiver manual terkonfirmasi: TX4→DI, RX5←RO, DIR6→DE+/RE, settling 100 µs, jeda request 200 ms dan timeout dua detik. Seluruh request merupakan FC03 read dan konfigurasi uji hanya disimpan di RAM.
 
 ## 1. Upload satu kali
 
-Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.8.zip** melalui **Sketch → Include Library → Add .ZIP Library**, kemudian buka `FortSerialDebug.ino`. ZIP menyertakan ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster stok saja belum menyediakan hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke folder `libraries` pada Sketchbook yang dipilih di Preferences.
+Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.9.zip** melalui **Sketch → Include Library → Add .ZIP Library**, kemudian buka `FortSerialDebug.ino`. ZIP menyertakan ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster stok saja belum menyediakan hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke folder `libraries` pada Sketchbook yang dipilih di Preferences.
 
 Pilih board ESP32-S3 dengan flash 8 MB, PSRAM disabled serta USB CDC aktif dan gunakan Arduino ESP32 3.3.11. Alternatif PlatformIO dijalankan dari **terminal komputer pada root repository** dengan `pio run -d examples/FortSerialDebug`, atau tambahkan `-t upload`. Library lokal ditemukan otomatis. Build React tidak diperlukan untuk menjalankan sketch ini.
 
@@ -20,7 +20,7 @@ Pilih board ESP32-S3 dengan flash 8 MB, PSRAM disabled serta USB CDC aktif dan g
 
 ![Urutan direction manual](../../docs/assets/rtu-timing.svg)
 
-TX47 menuju DI, RX48 menerima dari RO, dan GPIO4 terhubung ke DE serta /RE yang disatukan. Catu/GND modul kompatibel berbagi rangkaian tegangan rendah dengan ESP32. A menuju Fort 58/A dan B menuju 59/B, sedangkan 70/COM bukan ground RS485. `direction auto` hanya dipakai untuk modul yang memang mengendalikan arah otomatis dan tidak memakai kabel GPIO4.
+TX4 menuju DI, RX5 menerima dari RO, dan GPIO41 terhubung ke DE serta /RE yang disatukan. Catu/GND modul kompatibel berbagi rangkaian tegangan rendah dengan ESP32. A menuju Fort 58/A dan B menuju 59/B, sedangkan 70/COM bukan ground RS485. `direction auto` hanya dipakai untuk modul yang memang mengendalikan arah otomatis dan tidak memakai kabel GPIO41.
 
 ## 3. Ketik perintah di INPUT Serial Monitor
 
@@ -49,7 +49,7 @@ Pada sketch mandiri, x menghentikan pekerjaan sambil mempertahankan setting uji 
 
 | Parameter atau aksi | Contoh dan arti |
 | --- | --- |
-| Link | `id 1`, `baud 9600`, `parity N`, `pins 48 47` (RX lalu TX) |
+| Link | `id 1`, `baud 9600`, `parity N`, `pins 5 4` (RX lalu TX) |
 | Arah dan settling | `direction manual`, `settle 100`, `gap 200`, satuan µs lalu ms |
 | Timing | `timeout 2000`, `interval 2000`, milidetik |
 | Probe kontak | `probe 0058 2`, lalu `intermediate` |

@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.9
+
+- Jadikan wiring Rev.5 milik pemilik sebagai bawaan Heltec V3.4: TX UART1 GPIO42 ke DI RS485, RX GPIO40 dari RO, GPIO41 mengendalikan DE dan /RE yang disatukan, DS3231 tetap di GPIO6 SDA dan GPIO7 SCL, dan GPIO5 tetap mengendalikan buzzer aktif-LOW. Pada board stasiun, GPIO47 ke GPIO48 gagal uji loopback level maupun UART 9600 baud, sedangkan GPIO42 ke GPIO41, GPIO41 ke GPIO42 dan GPIO7 ke GPIO40 lulus; flow meter terbaca benar lewat RS485 pada GPIO biasa. GPIO47 dan GPIO48 tidak dipakai, dan pemeriksaan saat kompilasi menolaknya. Pasang pull-down 10 kΩ pada GPIO41. [Wiring Rev.5](docs/WIRING.md)
+- Terapkan batas buffer RX Wi-Fi dinamis sebelum Arduino memulai driver Wi-Fi. Dengan begitu Arduino tidak mengembalikan nilai bawaan 32 buffer dan heap tersedia untuk HTTPS (PR #51).
+
 ## 4.2.0-rc.8
 
 - Kirim tren gas lima menitan melalui HTTPS setelah heartbeat terautentikasi, meskipun tidak ada pengguna yang membuka kartu gas. Setiap titik memakai pembacaan segar dari 30 detik pertama slot UTC. Website menyimpan tren selama 14 hari dengan migrasi 014.

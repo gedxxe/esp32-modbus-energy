@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](id/SCHNEIDER_PM5100.md)
 
-Select **Schneider PM5110 (D+R kWh)** for new recordings. It reads active Delivered + Received energy directly in kWh from register 2704. Match the serial settings with the meter menu. The earlier Delivered-only profile remains available when reading archives. [Rev.3 wiring](WIRING.md)
+Select **Schneider PM5110 (D+R kWh)** for new recordings. It reads active Delivered + Received energy directly in kWh from register 2704. Match the serial settings with the meter menu. The earlier Delivered-only profile remains available when reading archives. [Rev.5 wiring](WIRING.md)
 
 ## Proven on the physical meter (6 November 2026)
 
@@ -57,7 +57,7 @@ The production firmware now selects the existing **bounded CRC-validated raw FC0
 
 ## Commissioning and website integration
 
-1. Open ESP32 **Meter setup**. Choose **Schneider PM5110 (D+R kWh)** and set slave **1**, baud **19200**, parity **Even**, one stop bit, and manual GPIO4 direction for the Heltec. Save the configuration.
+1. Open ESP32 **Meter setup**. Choose **Schneider PM5110 (D+R kWh)** and set slave **1**, baud **19200**, parity **Even**, one stop bit, and manual GPIO41 direction for the Heltec. Save the configuration.
 2. In **Meter setup → Diagnostic console**, type each of these commands separately in **web Command input**, click **Run command** after each (or use Arduino IDE Serial Monitor INPUT at 115200 baud, *Newline*, then Enter/Send):
 
    ```text

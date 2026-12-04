@@ -184,6 +184,31 @@ inline bool decodeHistory(const uint8_t *bytes, size_t length, BootHistory &hist
   return true;
 }
 
+enum class ElfMatch : uint8_t { Unknown, Match, Different };
+
+inline const char *elfMatchName(ElfMatch match) {
+  switch(match){
+    case ElfMatch::Match: return "match";
+    case ElfMatch::Different: return "different";
+    default: return "unknown";
+  }
+}
+
+inline ElfMatch compareElfPrefixes(const char *stored,const char *running) {
+  bool equal=true;
+  size_t count=0;
+  for(;count<16&&stored[count]&&running[count];++count){
+    const unsigned char a=static_cast<unsigned char>(stored[count])|0x20;
+    const unsigned char b=static_cast<unsigned char>(running[count])|0x20;
+    const auto hex=[](unsigned char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');};
+    if(!hex(a)||!hex(b))return ElfMatch::Unknown;
+    equal=equal&&a==b;
+  }
+  // The SDK currently stores nine hex digits. Ignore damaged short prefixes.
+  if(count<8)return ElfMatch::Unknown;
+  return equal?ElfMatch::Match:ElfMatch::Different;
+}
+
 // Copied from esp_core_dump_summary_t at boot so HTTP never touches flash for
 // the summary. `present` means the stored image passed its checksum.
 struct Summary {
@@ -194,6 +219,7 @@ struct Summary {
   char task[16] = {};
   char reason[64] = {};
   char elfSha[17] = {};    // first 16 hex digits, enough to match a build
+  ElfMatch elfMatch = ElfMatch::Unknown;
   uint32_t pc = 0;
   uint32_t cause = 0;
   uint32_t vaddr = 0;

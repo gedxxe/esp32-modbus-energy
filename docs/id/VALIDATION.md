@@ -3,6 +3,10 @@
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
 
+## Diagnostik live gas dan crash untuk 4.2.0-rc.11
+
+Uji native Windows mencakup penghitungan keputusan pada sampel berulang serta prefiks ELF yang cocok, berbeda, dan tidak diketahui. Uji skema IoT memeriksa field status live, dan uji dashboard hasil build menampilkan dump dari build lain bersama data heap dari sesi sebelumnya. Verifikasi serial, lease penonton, dan hasil POST live memerlukan stasiun terprovisi dengan meter tersambung dan tampilan live website terbuka.
+
 ## Log diagnostik bersama untuk 4.2.0-rc.10
 
 Build terprovisi `pio run -d firmware -e heltec_v3` lulus dengan RAM statis 133.452 byte, dibandingkan 141.804 byte untuk build yang sama dari 4.2.0-rc.9. Pada image hasil link, `diagnosticView` turun dari 8.352 menjadi 160 byte, yang juga menjadi ukuran item antrean, dan `diagnosticLogView` menambah satu log bersama 8.193 byte. Uji perangkat keras untuk `/api/diagnostic` dan angka heap di `/api/status` masih tertunda.

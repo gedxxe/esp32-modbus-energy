@@ -859,13 +859,14 @@ async function checkVectors(browser, out) {
       await page.locator("#boot-history").waitFor();
       assert.equal(await page.locator("#boot-history").getAttribute("href"),"/api/crash");
       assert.equal(await page.locator("#crash-report").count(),0);
-      state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",
+      state.recovery.crash={size:24576,task:"loopTask",reason:"abort() was called at PC 0x42034e2b",elf:"6445df2bc0123456",elfMatch:"different",
         pc:"0x4037a1b2",cause:29,vaddr:"0x00000000",backtrace:"0x4037a1b2 0x42034e2b 0x4200f00d",backtraceCorrupted:false};
       state.recovery.previousRun={uptime:123,heapFree:12000,heapLargest:4096,heapMin:3800,apClients:1,lastApiId:28};
       await page.reload();
       await page.locator("#crash-report").getByText("loopTask",{exact:false}).waitFor();
       await page.locator("#crash-report").getByText("0x4037a1b2 0x42034e2b 0x4200f00d").waitFor();
       const panel=page.locator("#crash-report"), button=panel.getByRole("button",{name:"Download core dump"});
+      await panel.getByText("This dump is from a different firmware build. The latest reset has separate diagnostics.").waitFor();
       await panel.getByText("Before the last restart: uptime 123 s, free heap 12,000 bytes, largest block 4,096 bytes, minimum 3,800 bytes.").waitFor();
       await button.click();
       await panel.getByRole("alert").getByText("Join Midea Engineering-020000123456 and open its access point address (192.168.4.1) to download the core dump.").waitFor();

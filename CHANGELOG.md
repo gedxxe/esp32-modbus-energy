@@ -2,6 +2,11 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.11
+
+- Report gas live lease, sample age, decision counts and POST outcomes in `/api/status` and the serial console. Include current heap minimum and largest block in `/api/status`.
+- Identify whether a stored core dump's ELF prefix matches the active build and distinguish stored dump evidence from the most recent reset.
+
 ## 4.2.0-rc.10
 
 - Keep one shared copy of the 8 KiB diagnostic log for the web view instead of separate copies in the core 1 view, the queue slot and the HTTP handler. The view queue item shrank from 8,352 to 160 bytes, saving 8,192 bytes of queue storage. Static RAM fell by 8,352 bytes. Together these changes free about 16 KiB for HTTPS before accounting for the new mutex. Core 1 never waits for the lock: it retries a skipped publish on its next pass. `/api/diagnostic` returns the same fields.

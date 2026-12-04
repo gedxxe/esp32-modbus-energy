@@ -112,6 +112,16 @@ Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setela
 
 `iot.clockSkewSeconds` adalah waktu website dikurangi waktu stasiun, diukur pada setiap heartbeat yang diterima. Website menolak pembacaan yang bercap waktu lebih dari lima menit di masa depan, jadi jam stasiun yang terlalu cepat harus dikoreksi sebelum pembacaan dapat diterima. Gunakan **Sync RTC from this browser** dari komputer yang jamnya benar.
 
+### Status live gas
+
+Pada `GET /api/status`, `iot.liveUntilUTC` adalah batas waktu dari ACK gas terakhir yang diterima, `iot.liveLeaseSeenUTC` mencatat kapan batas waktu positif terakhir didekode, dan `iot.liveIntervalSeconds` adalah interval dari ACK. Batas waktu nol berarti ACK tersebut tidak memberikan lease. Perubahan sumber waktu atau galat unggahan juga dapat membatalkan lease aktif di stasiun.
+
+`liveAttempts` menghitung awal POST. `liveAccepted` dan `liveFailures` menghitung hasil, sedangkan `liveLastHttp` dan `liveLastError` menjelaskan hasil terakhir. HTTP nol berarti permintaan tidak menghasilkan status HTTP. `liveDropped` mengelompokkan keputusan yang dilewati menjadi `stale`, `noLease`, `noSample`, atau `sameSample`. Worker menghitung setiap perubahan alasan dan setiap sampel berbeda dengan alasan yang sama. Kondisi yang bertahan tanpa sampel baru dihitung sekali.
+
+`lastLiveSentUTC`, `lastLiveCapturedUTC`, dan `lastLiveSampleAgeMs` mencatat awal POST dan sampel yang dipilih. `lastGasSampleQueuedUTC` mencatat waktu antre sampel gas segar terbaru yang dikonsumsi worker, sedangkan `lastGasSampleAgeMs` adalah umurnya sejak respons Modbus. Cap waktu menggunakan detik UTC. Nilai nol berarti cap waktu belum tersedia. Field heap `heap`, `heapMin`, dan `heapLargest` menggunakan byte.
+
+Baca **OUTPUT Arduino IDE Serial Monitor** pada **115200 baud**. Baris `[Gas live status]` muncul tiap menit selama worker gas berjalan. Urutan `drops` adalah stale/no lease/no sample/same sample, dan `effective` adalah batas waktu lokal yang aktif. Salin OUTPUT ke percakapan dukungan saat melaporkan masalah.
+
 ## Identitas LoRa
 
 Link LoRa onboard bersifat opsional dan nonaktif secara bawaan. Link ini tidak menggantikan binding website. Saat ini link memakai protokol wire v1 yang dijelaskan di [protokol LoRa](LORA_PROTOCOL.md) dan berkomunikasi dengan firmware gateway yang terpisah.

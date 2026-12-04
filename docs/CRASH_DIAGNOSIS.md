@@ -27,6 +27,8 @@ The station also prints `[Heap] free=... min=... largest=... ap_clients=... upti
 
 ## Reading the crash summary
 
+`crash.elfMatch` compares the stored ELF prefix with the running build and reports `match`, `different` or `unknown`. A different prefix identifies a dump from another build. A matching prefix identifies the build, and the dump may still come from an earlier boot. The latest reset reason is reported separately.
+
 When a valid core dump exists, the dashboard shows a **Stored crash record** panel with the task name, the faulting program counter, the panic reason and the backtrace as one line of hexadecimal addresses. The same fields are available as `recovery.crash` in `/api/status` and as `crash` in `/api/crash`.
 
 To decode the backtrace you need the `firmware.elf` of exactly the build that crashed. The panel shows the first 16 hex digits of that ELF's SHA-256 so you can match it against `firmware/.pio/build/heltec_v3/firmware.elf` or the release package. On a computer terminal in the repository, run:

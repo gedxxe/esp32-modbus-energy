@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## 4.2.0-rc.11
+
+- Laporkan lease live gas, umur sampel, penghitung keputusan, dan hasil POST melalui `/api/status` dan konsol serial. Sertakan heap minimum dan ukuran blok terbesar di `/api/status`.
+- Tandai kecocokan prefiks ELF core dump tersimpan dengan build aktif dan bedakan bukti dump tersimpan dari reset terakhir.
+
 ## 4.2.0-rc.10
 
 - Simpan satu salinan bersama log diagnostik 8 KiB untuk tampilan web, menggantikan salinan terpisah di view core 1, slot antrean dan handler HTTP. Ukuran item antrean turun dari 8.352 menjadi 160 byte, menghemat 8.192 byte penyimpanan antrean. RAM statis turun 8.352 byte. Kedua perubahan ini membebaskan sekitar 16 KiB untuk HTTPS sebelum memperhitungkan penggunaan RAM oleh mutex baru. Core 1 langsung mencoba lagi pada putaran berikutnya jika kunci sedang dipakai. `/api/diagnostic` mengembalikan field yang sama.

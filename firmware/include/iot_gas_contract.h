@@ -6,6 +6,27 @@
 
 namespace fort { namespace iot {
 constexpr uint32_t GAS_HEARTBEAT_DEFAULT = 15, GAS_LIVE_DEFAULT = 2;
+constexpr uint32_t GAS_TREND_SECONDS = 300;
+constexpr uint32_t GAS_TREND_CAPTURE_WINDOW_SECONDS = 30;
+constexpr uint32_t GAS_TREND_ACK_SECONDS = 120;
+constexpr uint32_t GAS_LIVE_MAX_AGE_MS = 5000;
+
+inline uint32_t trendSlot(uint32_t utc) { return utc - utc % GAS_TREND_SECONDS; }
+inline bool trendExpired(uint32_t slot, uint32_t utc) {
+    return utc < slot || utc - slot >= GAS_TREND_ACK_SECONDS;
+}
+inline bool trendCaptureInWindow(uint32_t slot, uint32_t captured) {
+    return slot && slot == trendSlot(slot) && captured >= slot &&
+           captured - slot <= GAS_TREND_CAPTURE_WINDOW_SECONDS;
+}
+inline bool trendDue(uint32_t utc, uint32_t lastSlot, uint32_t captured, uint32_t sampleAgeMs) {
+    const uint32_t slot = trendSlot(utc);
+    return slot > lastSlot && captured <= utc && trendCaptureInWindow(slot, captured) &&
+           sampleAgeMs < flow_meter::FRESH_MS && !trendExpired(slot, utc);
+}
+inline bool trendRetryable(int http, bool trendNotReady) {
+    return !http || (http >= 500 && http <= 599 && !trendNotReady);
+}
 
 inline bool gasBinding(const Binding &binding) {
     return strcmp(binding.profile, flow_meter::PROFILE_KEY) == 0;
@@ -31,24 +52,48 @@ inline bool gasFloatDecimal(float value, bool signedValue, char (&out)[50]) {
            gasDecimal(std::strtod(significant, nullptr), signedValue, out);
 }
 
-inline bool gasReadings(const flow_meter::Sample &sample, char (&out)[340]) {
+inline bool gasReadings(const flow_meter::Sample &sample, char (&out)[340],
+                        bool requireStandard = false) {
     char number[50];
     if (!gasDecimal(sample.total, false, number)) return false;
     size_t used = size_t(snprintf(out, sizeof(out), "{\"standard_volume_nm3\":\"%s\"", number));
-    const struct { const char *key; float value; bool signedValue; } fields[] = {
-        {"standard_flow_nm3h", sample.standard, false},
-        {"actual_flow_m3h", sample.actual, false},
-        {"pressure_kpa", sample.pressure, false},
-        {"temperature_c", sample.temperature, true}
+    const struct { const char *key; float value; bool signedValue, required; } fields[] = {
+        {"standard_flow_nm3h", sample.standard, false, requireStandard},
+        {"actual_flow_m3h", sample.actual, false, false},
+        {"pressure_kpa", sample.pressure, false, false},
+        {"temperature_c", sample.temperature, true, false}
     };
     for (const auto &field : fields) {
-        if (!gasFloatDecimal(field.value, field.signedValue, number)) continue;
+        if (!gasFloatDecimal(field.value, field.signedValue, number)) {
+            if (field.required) return false;
+            continue;
+        }
         const int n = snprintf(out + used, sizeof(out) - used, ",\"%s\":\"%s\"", field.key, number);
         if (n <= 0 || size_t(n) >= sizeof(out) - used) return false;
         used += size_t(n);
     }
     if (used + 2 > sizeof(out)) return false;
     memcpy(out + used, "}", 2);
+    return true;
+}
+
+inline bool gasTrend(uint32_t slot, uint32_t capturedUTC, const flow_meter::Sample &sample,
+                     const Binding &binding, Event &out) {
+    out = Event{};
+    if (!valid(binding) || !gasBinding(binding) || !trendCaptureInWindow(slot, capturedUTC))
+        return false;
+    char scheduled[21], captured[21], readings[340];
+    if (!utcText(slot, scheduled) || !utcText(capturedUTC, captured) ||
+        !gasReadings(sample, readings, true)) return false;
+    snprintf(out.id, sizeof(out.id), "gast_%.4s%.2s%.2sT%.2s%.2sZ", scheduled, scheduled + 5,
+             scheduled + 8, scheduled + 11, scheduled + 14);
+    const int n = snprintf(out.json, sizeof(out.json),
+        "{\"schema_version\":1,\"device_id\":\"%s\",\"meter_id\":\"%s\",\"meter_profile\":\"%s\","
+        "\"event_type\":\"trend\",\"event_id\":\"%s\",\"scheduled_at\":\"%s\","
+        "\"captured_at\":\"%s\",\"quality\":\"valid\",\"readings\":%s}",
+        binding.device, binding.meter, binding.profile, out.id, scheduled, captured, readings);
+    if (n <= 0 || n >= int(sizeof(out.json))) return false;
+    out.size = size_t(n);
     return true;
 }
 

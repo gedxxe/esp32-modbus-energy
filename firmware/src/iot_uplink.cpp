@@ -14,6 +14,7 @@
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <esp_http_client.h>
+#include <esp_idf_version.h>
 #include <esp_crt_bundle.h>
 #include <esp_system.h>
 #include <esp_err.h>
@@ -74,6 +75,8 @@
 #if IOT_DEV_ENABLED
 static_assert(-MBEDTLS_ERR_SSL_ALLOC_FAILED==0x7F00,"Unexpected Mbed TLS allocation failure code");
 #endif
+static_assert(ESP_IDF_VERSION==ESP_IDF_VERSION_VAL(5,5,5),
+              "Re-audit the staged gas POST against the ESP-IDF HTTP client state machine");
 
 namespace fort { namespace iot {
 namespace {
@@ -105,11 +108,13 @@ struct Response {
   char body[RESPONSE_BODY_BYTES]={};
   size_t used=0;
   uint32_t retrySeconds=0;
+  int httpStatus=0;
   bool overflow=false;
 };
 struct PostResult {
   int http=0;
   int32_t transportError=0,socketErrno=0,tlsError=0,tlsFlags=0;
+  bool expiredBeforeBody=false;
 };
 QueueHandle_t incoming=nullptr,statusQ=nullptr;
 SemaphoreHandle_t filesystem=nullptr;
@@ -299,7 +304,7 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
-PostResult request(const Event *event,Response &response){
+PostResult request(const Event *event,Response &response,uint64_t bodyDeadline=0){
   PostResult result{};
   if(event){
     status.freeHeapBeforePost=esp_get_free_heap_size();
@@ -315,6 +320,9 @@ PostResult request(const Event *event,Response &response){
   cfg.crt_bundle_attach=esp_crt_bundle_attach;
   cfg.skip_cert_common_name_check=false;
   cfg.timeout_ms=6000;cfg.disable_auto_redirect=true;
+  // Only the scheduler may retry a timed post. A challenge must not cause
+  // esp_http_client_perform() to resend a body past its freshness deadline.
+  if(bodyDeadline)cfg.max_authorization_retries=-1;
   cfg.event_handler=onHttp;cfg.user_data=&response;
   esp_http_client_handle_t client=esp_http_client_init(&cfg);
   if(!client){result.transportError=ESP_ERR_NO_MEM;return result;}
@@ -333,8 +341,25 @@ PostResult request(const Event *event,Response &response){
       return result;
     }
   }
-  const esp_err_t transport=esp_http_client_perform(client);
-  if(transport==ESP_OK)result.http=esp_http_client_get_status_code(client);
+  esp_err_t transport=ESP_OK;
+  if(bodyDeadline){
+    // IDF 5.5.5 open() connects and writes headers, leaving perform() at
+    // HTTP_STATE_REQ_COMPLETE_HEADER with the post field and length intact.
+    // Check after TLS and before writing the body. perform() then streams the
+    // response to onHttp without the fetch_headers() body cache allocation.
+    const uint64_t now=uptimeMs();
+    if(now<bodyDeadline){
+      esp_http_client_set_timeout_ms(client,int(std::min<uint64_t>(6000,bodyDeadline-now)));
+      transport=esp_http_client_open(client,int(event->size));
+    }
+    const uint64_t afterOpen=uptimeMs();
+    result.expiredBeforeBody=afterOpen>=bodyDeadline;
+    if(transport==ESP_OK&&!result.expiredBeforeBody)
+      esp_http_client_set_timeout_ms(client,int(std::min<uint64_t>(6000,bodyDeadline-afterOpen)));
+  }
+  if(transport==ESP_OK&&!result.expiredBeforeBody)transport=esp_http_client_perform(client);
+  response.httpStatus=esp_http_client_get_status_code(client);
+  if(transport==ESP_OK)result.http=response.httpStatus;
   else{
     result.transportError=transport;
     result.socketErrno=esp_http_client_get_errno(client);
@@ -347,15 +372,19 @@ PostResult request(const Event *event,Response &response){
   memset(auth,0,sizeof(auth));
   return result;
 }
-PostResult post(const Event &event,Response &response){return request(&event,response);}
+PostResult post(const Event &event,Response &response,uint64_t bodyDeadline=0){
+  return request(&event,response,bodyDeadline);
+}
+uint64_t backoffUntil(unsigned failures,uint32_t retrySeconds=0){
+  uint32_t delayMs=5000UL<<std::min(failures-1,6U);
+  if(delayMs>300000)delayMs=300000;
+  if(retrySeconds)delayMs=std::max(delayMs,std::min(retrySeconds,900UL)*1000UL);
+  return uptimeMs()+delayMs+esp_random()%1500UL;
+}
 void backoff(const char *reason,uint32_t retrySeconds=0){
   ++status.failures;
   if(consecutiveFailures<7)++consecutiveFailures;
-  uint32_t delayMs=5000UL<<std::min(unsigned(consecutiveFailures-1),6U);
-  if(delayMs>300000)delayMs=300000;
-  if(retrySeconds)delayMs=std::max(delayMs,std::min(retrySeconds,900UL)*1000UL);
-  delayMs+=esp_random()%1500UL;
-  notBefore=uptimeMs()+delayMs;
+  notBefore=backoffUntil(consecutiveFailures,retrySeconds);
   if(reason&&!strcmp(reason,"http_rate_limited"))
     serverRateLimitUntil=notBefore;
   report(reason,3,status.httpStatus);
@@ -510,11 +539,16 @@ bool transmitHeartbeat(uint32_t utc){
   heartbeatBackoff(code>=500?"heartbeat_http_server_error":"heartbeat_unexpected_http_status");
   return false;
 }
-bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
+bool transmit(const Event &event,bool checkpointEvent,uint64_t liveDeadline=0){
+  const bool watchedGas=liveDeadline!=0;
   Response response{};
   report("uploading",2);
   lastSend=millis();
-  const PostResult result=post(event,response);
+  const PostResult result=post(event,response,liveDeadline);
+  if(result.expiredBeforeBody){
+    report("gas_live_post_expired",1);
+    return false;
+  }
   const int code=result.http;
   status.httpStatus=code;
   status.transportError=result.transportError;
@@ -584,6 +618,21 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   }
   backoff(code>=500?"http_server_error":"http_unexpected_status");
   return false;
+}
+enum class TrendResult : uint8_t { Accepted, Retry, Drop };
+TrendResult transmitTrend(const Event &event,uint64_t deadline){
+  Response response{};
+  lastSend=millis();
+  const int completedHttp=post(event,response,deadline).http;
+  // Even a truncated error response or an authentication challenge can
+  // complete its headers. Honor 4xx and Retry-After without claiming an ACK.
+  const int code=response.httpStatus>=300?response.httpStatus:completedHttp;
+  if(code==429)serverRateLimitUntil=backoffUntil(1,response.retrySeconds);
+  if(uptimeMs()>=deadline)return TrendResult::Drop;
+  if((completedHttp==200||completedHttp==201)&&receiptMatches(response,event))
+    return TrendResult::Accepted;
+  const bool notReady=code==503&&serverError(response,"IOT_GAS_TREND_NOT_READY");
+  return trendRetryable(code,notReady)?TrendResult::Retry:TrendResult::Drop;
 }
 enum class ArchiveAttempt : uint8_t { None, Sent, Paused };
 ArchiveAttempt uploadNextCheckpoint(const Input &input){
@@ -683,6 +732,9 @@ void worker(void *){
   uint8_t backfillBurst=0;
   uint32_t lastPulse=0;
   uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
+  uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
+  bool gasLiveSampleAttempted=false;
+  uint64_t trendDeadline=0,trendRetryAt=0;
   const bool gas=gasBinding(binding);
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
@@ -695,6 +747,13 @@ void worker(void *){
     }
     Input next{};
     if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    if(trendRetryAt&&(uptimeMs()>=trendDeadline||
+                     observedClockRevision!=input.flow.clockRevision||
+                     !input.flow.sourceReady||!input.flow.active||!input.clock)){
+      trendRetryAt=0;
+      ++status.trendDropped;
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
     // Warn locally even while offline. A missing/corrupt cursor is UNKNOWN,
     // not a reason to invent an ACK or advance history to today's date.
     const BackfillHealth archiveHealth=archiveCursorReady?
@@ -776,8 +835,8 @@ void worker(void *){
       continue;
     }
     if(status.phase==4&&!readingsBlocked)continue;
-    uint32_t now=millis();
     const uint64_t monotonic=uptimeMs();
+    const uint32_t now=uint32_t(monotonic);
     if(retryDelayPending(monotonic,serverRateLimitUntil)||
        uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))continue;
     const bool readingPaused=retryDelayPending(monotonic,notBefore);
@@ -796,16 +855,52 @@ void worker(void *){
         transmitHeartbeat(utc);
         continue;
       }
-      const bool gasLiveDue=!readingPaused&&
-        serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds)<gasLiveUntil&&
+      const uint32_t sampleAge=now-input.flow.receivedAtMs;
+      const bool retryTrend=trendRetryAt&&!retryDelayPending(monotonic,trendRetryAt)&&
+        !trendExpired(lastTrendSlot,utc)&&monotonic<trendDeadline;
+      const bool newTrend=!trendRetryAt&&std::isfinite(input.flow.sample.standard)&&
+        input.flow.sample.standard>=0&&trendDue(utc,lastTrendSlot,input.flow.capturedUTC,sampleAge);
+      if(readingsAllowed&&!readingPaused&&(retryTrend||newTrend)){
+        // Gas and power are provisioned exclusively. Reuse the power live
+        // buffer for this one immutable retry without adding a queued event.
+        if(!retryTrend){
+          lastTrendSlot=trendSlot(utc);
+          trendDeadline=monotonic+uint64_t(lastTrendSlot+GAS_TREND_ACK_SECONDS-input.utc)*1000-clockAge;
+          if(!gasTrend(lastTrendSlot,input.flow.capturedUTC,input.flow.sample,binding,outstandingLive)){
+            ++status.trendDropped;
+            if(statusQ)xQueueOverwrite(statusQ,&status);
+            continue;
+          }
+        }
+        trendRetryAt=0;
+        const auto attempt=transmitTrend(outstandingLive,trendDeadline);
+        if(attempt==TrendResult::Accepted){
+          ++status.trendSent;
+          status.lastTrendUTC=lastTrendSlot;
+        }else if(attempt==TrendResult::Retry&&!retryTrend){
+          const uint64_t nextRetry=backoffUntil(1);
+          if(nextRetry<trendDeadline)trendRetryAt=nextRetry;
+          else ++status.trendDropped;
+        }else ++status.trendDropped;
+        if(statusQ)xQueueOverwrite(statusQ,&status);
+        continue;
+      }
+      const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
+      const bool gasLiveDue=!readingPaused&&serverUTC<gasLiveUntil&&
         input.flow.capturedUTC&&
-        uint32_t(now-input.flow.receivedAtMs)<flow_meter::FRESH_MS&&
+        sampleAge<flow_meter::FRESH_MS&&
+        (!gasLiveSampleAttempted||lastGasLiveSampleMs!=input.flow.receivedAtMs)&&
         (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds);
       if(readingsAllowed&&gasLiveDue){
         Event event;
         lastGasLiveAttempt=now;
-        if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event))
-          transmit(event,false,true);
+        if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event)){
+          gasLiveSampleAttempted=true;
+          lastGasLiveSampleMs=input.flow.receivedAtMs;
+          const uint64_t sampleDeadline=monotonic+GAS_LIVE_MAX_AGE_MS-sampleAge;
+          const uint64_t leaseDeadline=monotonic+1000ULL*(gasLiveUntil-serverUTC)-clockAge%1000;
+          transmit(event,false,std::min(sampleDeadline,leaseDeadline));
+        }
         continue;
       }
       const uint32_t day=utc/86400;

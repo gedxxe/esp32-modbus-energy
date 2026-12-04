@@ -18,8 +18,10 @@ sdkconfig.*
 /firmware/CMakeLists.txt
 /firmware/dependencies.lock
 /firmware/src/idf_component.yml
+/firmware/src/idf_component.yml.orig
 /examples/FortSerialDebug/CMakeLists.txt
 /examples/FortSerialDebug/dependencies.lock
+/examples/FortSerialDebug/idf_component.yml.orig
 /examples/FortSerialDebug/FortSerialDebug.ino.cpp
 
 # Local-only configuration and temporary artifacts

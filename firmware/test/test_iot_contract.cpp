@@ -1,5 +1,6 @@
 #include "iot_contract.h"
 #include "iot_gas_contract.h"
+#include "gas_live_status.h"
 #include "flow_alarms.h"
 #include "iot_archive_path.h"
 #include "iot_provision.h"
@@ -11,6 +12,21 @@
 #include <string>
 using namespace fort;
 int main(){
+  {
+    iot::GasLiveStatus live;
+    iot::LiveDecisionObservation observation;
+    using Decision=iot::LiveDecision;
+    assert(observation.observe(live,Decision::NoSample,0));
+    assert(!observation.observe(live,Decision::NoSample,0)&&live.noSample==1);
+    assert(observation.observe(live,Decision::NoLease,100));
+    assert(!observation.observe(live,Decision::NoLease,100)&&live.noLease==1);
+    assert(!observation.observe(live,Decision::NoLease,101)&&live.noLease==2);
+    assert(observation.observe(live,Decision::Stale,101)&&live.stale==1);
+    assert(observation.observe(live,Decision::Selected,102));
+    assert(observation.observe(live,Decision::SameSample,102));
+    assert(!observation.observe(live,Decision::SameSample,102)&&live.sameSample==1);
+    assert(observation.observe(live,Decision::Clock,0)&&live.liveAttempts==0);
+  }
   iot::Binding b;strcpy(b.device,"dev_source");strcpy(b.meter,"meter_1");strcpy(b.profile,"fort");
   assert(iot::valid(b)&&iot::identifier("n-0_1"));
   // The same validator runs on ESP32 and native CI with synthetic credentials.

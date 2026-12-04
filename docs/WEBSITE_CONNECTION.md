@@ -112,6 +112,16 @@ From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each 
 
 `iot.clockSkewSeconds` is the website time minus the station time, measured on each accepted heartbeat. The website rejects readings stamped more than five minutes in the future, so a station clock running ahead needs correction before readings can be accepted. Use **Sync RTC from this browser** on a computer with correct time.
 
+### Gas live status
+
+In `GET /api/status`, `iot.liveUntilUTC` is the deadline from the last accepted gas ACK, `iot.liveLeaseSeenUTC` records when a positive deadline was last decoded, and `iot.liveIntervalSeconds` is the decoded cadence. A deadline of zero means that ACK did not grant a lease. The effective lease can also clear locally after a clock revision or an upload error.
+
+`liveAttempts` counts POST starts. `liveAccepted` and `liveFailures` count results, and `liveLastHttp` and `liveLastError` describe the last result. HTTP zero means the request produced no HTTP status. `liveDropped` groups skipped work as `stale`, `noLease`, `noSample` or `sameSample`. The worker counts each reason transition and each distinct sample under the same reason. A persistent condition without a new sample counts once.
+
+`lastLiveSentUTC`, `lastLiveCapturedUTC` and `lastLiveSampleAgeMs` record the last POST start and selected sample. `lastGasSampleQueuedUTC` records the queue time of the latest fresh gas sample consumed by the worker, and `lastGasSampleAgeMs` is its age since the Modbus response. Timestamps are UTC seconds. An unset timestamp is zero. Heap fields `heap`, `heapMin` and `heapLargest` are in bytes.
+
+Read the **Arduino IDE Serial Monitor OUTPUT** at **115200 baud**. The `[Gas live status]` line prints once per minute while the gas uplink worker runs. Its `drops` order is stale/no lease/no sample/same sample, and `effective` is the current local deadline. Copy the resulting OUTPUT into the support chat when reporting a problem.
+
 ## LoRa identifiers
 
 The onboard LoRa link is optional and disabled by default. It does not replace the website binding. Today it uses the wire v1 protocol described in [LoRa protocol](LORA_PROTOCOL.md) and talks to the separate gateway firmware.

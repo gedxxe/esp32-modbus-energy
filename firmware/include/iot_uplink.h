@@ -2,6 +2,7 @@
 #pragma once
 #include "checkpoint_log.h"
 #include "flow_meter.h"
+#include "gas_live_status.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <cstdint>
@@ -15,6 +16,7 @@ struct Status {
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
+  GasLiveStatus gasLive{};
   // Warning only, independent of network availability and durable ACK writes.
   // cursorKnown=false means the distance cannot yet be calculated.
   uint32_t backfillDaysBehind=0,backfillRemainingDays=0;
@@ -46,9 +48,9 @@ struct Status {
 };
 struct FlowInput {
   flow_meter::Sample sample{};
-  uint32_t capturedUTC=0,receivedAtMs=0,clockSampleMs=0,clockRevision=0,archiveRevision=0;
+  uint32_t capturedUTC=0,receivedAtMs=0,clockSampleMs=0,clockRevision=0,archiveRevision=0,queuedUTC=0;
   uint8_t alarms=0;
-  bool active=false,sourceReady=false,archiveReady=false;
+  bool active=false,sourceReady=false,archiveReady=false,samplePresent=false;
 };
 bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted);
 void update(const CaptureDay &active,const CaptureDay &previous,

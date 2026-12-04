@@ -3,6 +3,10 @@
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
 
+## Gas live and crash diagnostics for 4.2.0-rc.11
+
+Windows native tests covered decision counts across repeated samples and ELF prefix match, mismatch and unknown cases. The IoT schema test checked the live status fields, and the generated dashboard test showed a different-build dump alongside retained previous-run heap data. Serial delivery, the active viewer lease and live POST results require a provisioned station with its meter connected and the website live view open.
+
 ## Shared diagnostic log for 4.2.0-rc.10
 
 The provisioned `pio run -d firmware -e heltec_v3` build passed with 133,452 bytes of static RAM, against 141,804 bytes for the same build of 4.2.0-rc.9. In the linked images `diagnosticView` fell from 8,352 to 160 bytes, which is also the queue item size, and `diagnosticLogView` added one 8,193-byte shared log. Hardware acceptance of `/api/diagnostic` and the heap figures in `/api/status` is pending.

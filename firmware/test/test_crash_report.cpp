@@ -47,6 +47,12 @@ int main() {
   const uint8_t junk[] = {'a', 'b', 0x07, 'c', 0};
   copyElfPrefix(junk, sizeof(junk), prefix);
   assert(!strcmp(prefix, "ab"));
+  assert(compareElfPrefixes("6391c10a1","6391C10A190505dd")==ElfMatch::Match);
+  assert(compareElfPrefixes("6391c10a1","0c31ad322")==ElfMatch::Different);
+  assert(compareElfPrefixes("","0c31ad322")==ElfMatch::Unknown);
+  assert(compareElfPrefixes("6391c10","6391c10")==ElfMatch::Unknown);
+  assert(compareElfPrefixes("6391c10a?","6391c10a1")==ElfMatch::Unknown);
+  assert(!strcmp(elfMatchName(ElfMatch::Different),"different"));
 
   const uint8_t downloadId = apiPathId("/api/crash/download");
   assert(downloadId > 1 && !strcmp(API_PATHS[downloadId], "/api/crash/download"));

@@ -12,9 +12,21 @@ EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "wo
 source = (ROOT / "firmware/src/iot_status_web.cpp").read_text()
 main = (ROOT / "firmware/src/main.cpp").read_text()
 actual = tuple(re.findall(r'\biotState\["([^"]+)"\]\s*=', source))
+LIVE_FIELDS = (
+    "liveUntilUTC", "liveLeaseSeenUTC", "liveIntervalSeconds", "liveAttempts",
+    "liveAccepted", "liveFailures", "liveLastHttp", "liveLastError",
+    "lastLiveSentUTC", "lastLiveCapturedUTC", "lastLiveSampleAgeMs",
+    "lastGasSampleQueuedUTC", "lastGasSampleAgeMs",
+)
+live_start = EXPECTED.index("lastTrendUTC") + 1
+EXPECTED = EXPECTED[:live_start] + LIVE_FIELDS + EXPECTED[live_start:]
 assert actual == EXPECTED + ("clockSkewSeconds", "clockSkewSeconds", "bindingProfile", "activeProfile"), (
     f"IoT status schema changed: expected {EXPECTED!r}, got {actual!r}"
 )
+assert 'iotState["liveDropped"].to<JsonObject>()' in source
+assert tuple(re.findall(r'\bdropped\["([^"]+)"\]\s*=', source)) == ("stale", "noLease", "noSample", "sameSample")
+assert 'iotState["liveLastError"]=jsonText(live.liveLastError)' in source
+assert 'c["elfMatch"]=crash::elfMatchName(crashSummary.elfMatch)' in main
 assert 'if(uplink.profileBlocked){' in source
 assert main.count('addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis())') == 1
 assert 'uint32_t(nowMs-uplink.workerPulseMs)' in source

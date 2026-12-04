@@ -271,16 +271,19 @@ bool heartbeatReceiptMatches(const Response &response,int http){
   return heartbeatAckFields(http,kind,device,binding);
 }
 
-void applyGasWatch(const GasAck &reply){
+void applyGasWatch(const GasAck &reply,uint32_t utc){
   gasLiveUntil=reply.until;
   gasLiveSeconds=reply.interval;
+  status.gasLive.liveUntilUTC=reply.until;
+  status.gasLive.liveIntervalSeconds=reply.interval;
+  if(reply.until)status.gasLive.liveLeaseSeenUTC=utc;
 }
 
-bool gasLiveReceiptMatches(const Response &response,int http){
+bool gasLiveReceiptMatches(const Response &response,int http,uint32_t utc){
   GasAck reply;
   if(response.overflow||!decodeGasAck(response.body,response.used,http,GasAckKind::Live,binding,reply))
     return false;
-  applyGasWatch(reply);
+  applyGasWatch(reply,utc);
   return true;
 }
 esp_err_t onHttp(esp_http_client_event_t *event){
@@ -446,7 +449,7 @@ bool transmitHeartbeat(uint32_t utc){
     // Older website versions omit it; never trust unmatched/overflowed replies.
     if(gas){
       gasHeartbeatSeconds=gasReply.heartbeat;
-      applyGasWatch(gasReply);
+      applyGasWatch(gasReply,utc+uint32_t(millis()-lastHeartbeatAttempt)/1000);
     }else{
       JsonDocument reply;
       if(!deserializeJson(reply,response.body,response.used)){
@@ -525,7 +528,8 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   status.socketErrno=result.socketErrno;
   status.tlsError=result.tlsError;
   status.tlsFlags=result.tlsFlags;
-  const bool accepted=watchedGas?gasLiveReceiptMatches(response,code):
+  const bool accepted=watchedGas?gasLiveReceiptMatches(response,code,
+    status.gasLive.lastLiveSentUTC+uint32_t(millis()-lastSend)/1000):
                                  (code==200||code==201)&&receiptMatches(response,event);
   if(accepted){
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
@@ -707,6 +711,24 @@ void worker(void *){
   bool gasLiveSampleAttempted=false;
   uint64_t trendDeadline=0,trendRetryAt=0;
   const bool gas=gasBinding(binding);
+  auto &live=status.gasLive;
+  LiveDecisionObservation liveDecision;
+  uint64_t lastDecisionLog[static_cast<unsigned>(LiveDecision::Count)]={};
+  uint64_t lastResultLog[2]={},lastLiveStatusLog=0;
+  const auto observeLive=[&](LiveDecision decision,uint32_t receivedMs,uint64_t now){
+    if(!liveDecision.observe(live,decision,receivedMs))return;
+    static constexpr const char *names[]={
+      "no_lease","no_sample","stale","same_sample","backoff","clock","blocked","interval","selected","payload",
+      "offline","profile"
+    };
+    const unsigned index=static_cast<unsigned>(decision);
+    static_assert(sizeof(names)/sizeof(names[0])==static_cast<unsigned>(LiveDecision::Count),"live decision names");
+    auto &last=lastDecisionLog[index];
+    if(last&&now-last<10000)return;
+    last=now;
+    Serial.printf("[Gas live] decision=%s lease=%lu effective=%lu interval=%lu\n",
+      names[index],(unsigned long)live.liveUntilUTC,(unsigned long)gasLiveUntil,(unsigned long)live.liveIntervalSeconds);
+  };
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
     // reading. A stalled HTTP task leaves its last pulse visibly stale.
@@ -718,6 +740,25 @@ void worker(void *){
     }
     Input next{};
     if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    if(gas){
+      if(input.flow.capturedUTC&&input.flow.queuedUTC&&
+         (!live.lastGasSampleQueuedUTC||input.flow.receivedAtMs!=live.lastGasSampleReceivedMs)){
+        live.lastGasSampleQueuedUTC=input.flow.queuedUTC;
+        live.lastGasSampleReceivedMs=input.flow.receivedAtMs;
+      }
+      const uint64_t logTime=uptimeMs();
+      if(logTime-lastLiveStatusLog>=60000){
+        lastLiveStatusLog=logTime;
+        Serial.printf("[Gas live status] uptime=%lu lease=%lu effective=%lu leaseSeen=%lu interval=%lu attempts=%lu accepted=%lu failures=%lu drops=%lu/%lu/%lu/%lu http=%ld error=%s sent=%lu captured=%lu selectedAgeMs=%lu queued=%lu sampleAgeMs=%lu\n",
+          (unsigned long)(logTime/1000),(unsigned long)live.liveUntilUTC,(unsigned long)gasLiveUntil,
+          (unsigned long)live.liveLeaseSeenUTC,(unsigned long)live.liveIntervalSeconds,
+          (unsigned long)live.liveAttempts,(unsigned long)live.liveAccepted,(unsigned long)live.liveFailures,
+          (unsigned long)live.stale,(unsigned long)live.noLease,(unsigned long)live.noSample,(unsigned long)live.sameSample,
+          (long)live.liveLastHttp,live.liveLastError,(unsigned long)live.lastLiveSentUTC,(unsigned long)live.lastLiveCapturedUTC,
+          (unsigned long)live.lastLiveSampleAgeMs,(unsigned long)live.lastGasSampleQueuedUTC,
+          (unsigned long)(live.lastGasSampleQueuedUTC?uint32_t(millis()-live.lastGasSampleReceivedMs):0));
+      }
+    }
     if(trendRetryAt&&(uptimeMs()>=trendDeadline||
                      observedClockRevision!=input.flow.clockRevision||
                      !input.flow.sourceReady||!input.flow.active||!input.clock)){
@@ -779,6 +820,7 @@ void worker(void *){
     }
     if(!activeProfile||profileBlocked){
       gasLiveUntil=0;
+      if(gas)observeLive(LiveDecision::Profile,0,uptimeMs());
       hasOutstandingLive=false;outstandingManualUTC=0;pendingManualUTC=0;
       if(status.phase!=4)
         report(profileBlocked?"active_meter_profile_mismatch":"waiting_for_meter_mode",
@@ -802,10 +844,14 @@ void worker(void *){
     }
     const bool readingsAllowed=!readingsBlocked&&clockSafe;
     if(!input.station||!input.clock||!input.utc){
+      if(gas)observeLive(input.station?LiveDecision::Clock:LiveDecision::Offline,0,uptimeMs());
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
       continue;
     }
-    if(status.phase==4&&!readingsBlocked)continue;
+    if(status.phase==4&&!readingsBlocked){
+      if(gas)observeLive(LiveDecision::Blocked,0,uptimeMs());
+      continue;
+    }
     const uint64_t monotonic=uptimeMs();
     const uint32_t now=uint32_t(monotonic);
     if(retryDelayPending(monotonic,serverRateLimitUntil)||
@@ -819,7 +865,10 @@ void worker(void *){
     }
     if(gas){
       const uint32_t clockAge=now-input.flow.clockSampleMs;
-      if(clockAge>=5000)continue;
+      if(clockAge>=5000){
+        observeLive(LiveDecision::Clock,0,monotonic);
+        continue;
+      }
       const uint32_t utc=input.utc+clockAge/1000;
       if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
          !retryDelayPending(monotonic,heartbeatNotBefore)){
@@ -859,27 +908,70 @@ void worker(void *){
         continue;
       }
       const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
-      const bool gasLiveDue=!readingPaused&&serverUTC<gasLiveUntil&&
-        input.flow.capturedUTC&&
-        sampleAge<flow_meter::FRESH_MS&&
-        (!gasLiveSampleAttempted||lastGasLiveSampleMs!=input.flow.receivedAtMs)&&
-        (!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds);
+      const bool leaseActive=serverUTC<gasLiveUntil;
+      const bool sameSample=gasLiveSampleAttempted&&lastGasLiveSampleMs==input.flow.receivedAtMs;
+      const bool intervalDue=!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds;
+      const bool gasLiveDue=!readingPaused&&leaseActive&&input.flow.capturedUTC&&
+        sampleAge<flow_meter::FRESH_MS&&!sameSample&&intervalDue;
       if(readingsAllowed&&gasLiveDue){
+        live.lastLiveCapturedUTC=input.flow.capturedUTC;
+        live.lastLiveSampleAgeMs=sampleAge;
         Event event;
         lastGasLiveAttempt=now;
         if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event)){
           const uint32_t start=millis();
           const uint32_t startClockAge=start-input.flow.clockSampleMs;
-          if(uint32_t(start-input.flow.receivedAtMs)>=GAS_LIVE_MAX_AGE_MS||startClockAge>=5000||
-             serverReferencedUTC(input.utc+startClockAge/1000,status.clockSkewKnown,
-                                 status.clockSkewSeconds)>=gasLiveUntil)continue;
+          if(uint32_t(start-input.flow.receivedAtMs)>=GAS_LIVE_MAX_AGE_MS){
+            observeLive(LiveDecision::Stale,input.flow.receivedAtMs,monotonic);
+            continue;
+          }
+          if(startClockAge>=5000){
+            observeLive(LiveDecision::Clock,0,monotonic);
+            continue;
+          }
+          if(serverReferencedUTC(input.utc+startClockAge/1000,status.clockSkewKnown,
+                                 status.clockSkewSeconds)>=gasLiveUntil){
+            observeLive(LiveDecision::NoLease,input.flow.receivedAtMs,monotonic);
+            continue;
+          }
           gasLiveSampleAttempted=true;
           lastGasLiveSampleMs=input.flow.receivedAtMs;
           lastGasLiveAttempt=start;
-          transmit(event,false,true);
+          live.lastLiveSentUTC=input.utc+startClockAge/1000;
+          ++live.liveAttempts;
+          const bool accepted=transmit(event,false,true);
+          const uint32_t elapsed=millis()-start;
+          live.liveLastHttp=status.httpStatus;
+          if(accepted){
+            ++live.liveAccepted;
+            live.liveLastError[0]=0;
+          }else{
+            ++live.liveFailures;
+            strlcpy(live.liveLastError,status.error,sizeof(live.liveLastError));
+          }
+          if(statusQ)xQueueOverwrite(statusQ,&status);
+          const uint64_t finished=uptimeMs();
+          observeLive(LiveDecision::Selected,input.flow.receivedAtMs,finished);
+          auto &last=lastResultLog[accepted?1:0];
+          if(!last||finished-last>=10000){
+            last=finished;
+            Serial.printf("[Gas live] result=%s http=%ld error=%s durationMs=%lu lease=%lu\n",
+              accepted?"accepted":"failed",(long)live.liveLastHttp,live.liveLastError,
+              (unsigned long)elapsed,(unsigned long)live.liveUntilUTC);
+          }
+        }else{
+          observeLive(LiveDecision::Payload,input.flow.receivedAtMs,monotonic);
         }
         continue;
       }
+      LiveDecision reason=LiveDecision::Interval;
+      if(!readingsAllowed)reason=readingsBlocked?LiveDecision::Blocked:LiveDecision::Clock;
+      else if(readingPaused)reason=LiveDecision::Backoff;
+      else if(!leaseActive)reason=LiveDecision::NoLease;
+      else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
+      else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
+      else if(intervalDue&&sameSample)reason=LiveDecision::SameSample;
+      observeLive(reason,input.flow.samplePresent?input.flow.receivedAtMs:0,monotonic);
       const uint32_t day=utc/86400;
       if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
         observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;

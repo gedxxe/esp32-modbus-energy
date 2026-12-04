@@ -154,6 +154,7 @@ export default function DeviceRecords({ device }) {
         {(crash||previousRun)&&<div className="hint" id="crash-report"><h3 className="panel-title"><Icon name="shield" size={20}/>{t(crash?"crash_title":"crash_previous_title")}</h3>
           {previousRun&&<p>{t("crash_previous_run",{uptime:number(previousRun.uptime,0),free:number(previousRun.heapFree,0),largest:number(previousRun.heapLargest,0),min:number(previousRun.heapMin,0)})}</p>}
           {crash&&<>
+            <p>{t(crash.elfMatch==="different"?"crash_elf_different":crash.elfMatch==="match"?"crash_elf_match":"crash_elf_unknown")}</p>
             <p>{t("crash_summary",{task:crash.task||"?",pc:crash.pc,reason:crash.reason||""})}</p>
             {crash.backtrace&&<><p>{t("crash_trace_hint",{elf:crash.elf||"?"})}</p><code className="crash-trace">{crash.backtrace}</code></>}
             <p>{t("crash_ap_note")}</p>

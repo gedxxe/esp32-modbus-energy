@@ -13,6 +13,7 @@
 #include <esp_partition.h>
 #include <esp_littlefs.h>
 #include <esp_core_dump.h>
+#include <esp_app_desc.h>
 #include <esp_attr.h>
 #ifndef CONFIG_ESP_BROWNOUT_DET
 #error "Brownout detection must remain enabled for the physical logger"
@@ -2678,7 +2679,7 @@ void webSetup() {
     scan["slave"]=s.scan.candidate.slave;scan["baud"]=s.scan.candidate.baud;scan["parity"]=String(s.scan.candidate.parity);
     scan["busBusy"]=s.scan.busBusy;scan["exceptions"]=s.scan.exceptions;scan["timeouts"]=s.scan.timeouts;scan["crcErrors"]=s.scan.crcErrors;scan["rejected"]=s.scan.rejected;
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
-    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
+    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
     d["clockSource"]=clockSourceName(s.clockSource);
     if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
@@ -3254,6 +3255,9 @@ void readCrashSummary(){
     crashSummary.summaryValid=true;
     strlcpy(crashSummary.task,summary->exc_task,sizeof(crashSummary.task));
     crash::copyElfPrefix(summary->app_elf_sha256,sizeof(summary->app_elf_sha256),crashSummary.elfSha);
+    char runningElf[17]={};
+    esp_app_get_elf_sha256(runningElf,sizeof(runningElf));
+    crashSummary.elfMatch=crash::compareElfPrefixes(crashSummary.elfSha,runningElf);
     crashSummary.pc=summary->exc_pc;crashSummary.cause=summary->ex_info.exc_cause;crashSummary.vaddr=summary->ex_info.exc_vaddr;
     const uint32_t depth=summary->exc_bt_info.depth<16?summary->exc_bt_info.depth:16;
     for(uint32_t i=0;i<depth;++i)crashSummary.backtrace[i]=summary->exc_bt_info.bt[i];
@@ -3302,6 +3306,7 @@ void addCrashJSON(JsonObject d,bool history){
   if(!crashSummary.present)return;
   JsonObject c=d["crash"].to<JsonObject>();
   c["size"]=crashSummary.size;c["task"]=jsonText(crashSummary.task);c["reason"]=jsonText(crashSummary.reason);c["elf"]=jsonText(crashSummary.elfSha);
+  c["elfMatch"]=crash::elfMatchName(crashSummary.elfMatch);
   char hex[11];
   snprintf(hex,sizeof(hex),"0x%08lx",(unsigned long)crashSummary.pc);c["pc"]=hex;
   c["cause"]=crashSummary.cause;
@@ -3324,7 +3329,7 @@ void setup() {
   retainedRun.bytes[0]=0; // Do not attribute this sample to another boot if setup fails.
   readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
-  if(crashSummary.present)Serial.printf("[Boot] Last crash task=%s pc=0x%08lx reason=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.reason);
+  if(crashSummary.present)Serial.printf("[Boot] Stored dump task=%s pc=0x%08lx elf=%s match=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.elfSha,crash::elfMatchName(crashSummary.elfMatch));
   if(previousRunPresent)
     Serial.printf("[Boot] Previous run uptime=%lu free=%lu min=%lu largest=%lu ap_clients=%u last_api=%u (%s)\n",
                   (unsigned long)previousRun.uptime,(unsigned long)previousRun.heapFree,
@@ -3497,7 +3502,11 @@ void loop() {
     flow.clockSampleMs=s.utcSampleMs;flow.clockRevision=s.clockRevision;
     if(gas){
       flow.sample=s.gas.sample;flow.receivedAtMs=s.gas.receivedAt;
-      if(!s.diagnosticActive&&s.gas.fresh(now))flow.capturedUTC=s.gas.capturedUTC;
+      flow.samplePresent=!s.diagnosticActive&&s.gas.accepted;
+      if(!s.diagnosticActive&&s.gas.fresh(now)){
+        flow.capturedUTC=s.gas.capturedUTC;
+        if(s.utc&&uint32_t(now-s.utcSampleMs)<5000)flow.queuedUTC=s.utc+uint32_t(now-s.utcSampleMs)/1000;
+      }
       flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveOK;
       flow.alarms=s.gasAlarms;
     }

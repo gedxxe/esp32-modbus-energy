@@ -27,6 +27,8 @@ Stasiun juga mencetak `[Heap] free=... min=... largest=... ap_clients=... uptime
 
 ## Membaca ringkasan crash
 
+`crash.elfMatch` membandingkan prefiks ELF tersimpan dengan build aktif dan melaporkan `match`, `different`, atau `unknown`. Prefiks yang berbeda menunjukkan dump dari build lain. Prefiks yang cocok mengidentifikasi build dan dump itu masih bisa berasal dari boot sebelumnya. Alasan reset terakhir dilaporkan terpisah.
+
 Jika core dump yang valid tersedia, dashboard menampilkan panel **Catatan crash tersimpan** berisi nama task, program counter tempat fault terjadi, alasan panic, dan backtrace sebagai satu baris alamat heksadesimal. Field yang sama tersedia sebagai `recovery.crash` di `/api/status` dan sebagai `crash` di `/api/crash`.
 
 Untuk mendekode backtrace Anda memerlukan `firmware.elf` dari build yang persis mengalami crash. Panel menampilkan 16 digit heksadesimal pertama SHA-256 ELF tersebut sehingga dapat dicocokkan dengan `firmware/.pio/build/heltec_v3/firmware.elf` atau paket rilis. Pada terminal komputer di dalam repositori, jalankan:

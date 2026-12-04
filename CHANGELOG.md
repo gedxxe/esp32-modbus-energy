@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.10
 
-- Keep one shared copy of the 8 KiB diagnostic log for the web view instead of separate copies in the core 1 view, the queue slot and the HTTP handler. The view queue now carries 160 bytes of metadata. Static RAM fell by 8,352 bytes and the queue no longer allocates 8,352 bytes of heap, leaving about 16 KB more internal heap for HTTPS. Core 1 never waits for the lock: it retries a skipped publish on its next pass. `/api/diagnostic` returns the same fields.
+- Keep one shared copy of the 8 KiB diagnostic log for the web view instead of separate copies in the core 1 view, the queue slot and the HTTP handler. The view queue item shrank from 8,352 to 160 bytes, saving 8,192 bytes of queue storage. Static RAM fell by 8,352 bytes. Together these changes free about 16 KiB for HTTPS before accounting for the new mutex. Core 1 never waits for the lock: it retries a skipped publish on its next pass. `/api/diagnostic` returns the same fields.
 
 ## 4.2.0-rc.9
 

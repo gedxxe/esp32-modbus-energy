@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.10
 
-- Simpan satu salinan bersama log diagnostik 8 KiB untuk tampilan web, menggantikan salinan terpisah di view core 1, slot antrean dan handler HTTP. Antrean view kini hanya membawa metadata 160 byte. RAM statis turun 8.352 byte dan antrean tidak lagi mengalokasikan 8.352 byte heap, sehingga heap internal untuk HTTPS bertambah sekitar 16 KB. Core 1 tidak pernah menunggu kunci: publikasi yang terlewat diulang pada putaran berikutnya. `/api/diagnostic` mengembalikan field yang sama.
+- Simpan satu salinan bersama log diagnostik 8 KiB untuk tampilan web, menggantikan salinan terpisah di view core 1, slot antrean dan handler HTTP. Ukuran item antrean turun dari 8.352 menjadi 160 byte, menghemat 8.192 byte penyimpanan antrean. RAM statis turun 8.352 byte. Kedua perubahan ini membebaskan sekitar 16 KiB untuk HTTPS sebelum memperhitungkan penggunaan RAM oleh mutex baru. Core 1 langsung mencoba lagi pada putaran berikutnya jika kunci sedang dipakai. `/api/diagnostic` mengembalikan field yang sama.
 
 ## 4.2.0-rc.9
 

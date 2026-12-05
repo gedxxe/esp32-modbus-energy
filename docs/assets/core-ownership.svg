@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="552" viewBox="0 0 1120 552" role="img" aria-labelledby="title desc"><title id="title">Core and lock ownership</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="550.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Core ownership and handoffs</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Core 1 owns acquisition and recording. Core 0 owns user-facing and network drivers.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="128" width="320" height="272" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,144 80,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Core 0 · UI and connectivity</text>
+<text x="56" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">HTTP, Wi-Fi driver and SNTP</text>
+<text x="56" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">OLED bus · Wire1</text>
+<text x="56" y="248" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Passive buzzer PWM · GPIO5</text>
+<text x="56" y="272" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">SX1262 · SPI and IRQ processing</text>
+<text x="56" y="296" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Monochrome network LED · GPIO35</text>
+<rect x="760" y="128" width="320" height="272" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="776,144 800,144" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="776" y="171" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Core 1 · acquisition</text>
+<text x="776" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">UART1 and RS485 direction</text>
+<text x="776" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Preferences and tracker mutation</text>
+<text x="776" y="248" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">External DS3231 bus · Wire</text>
+<text x="776" y="272" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Clock selection and capture admission</text>
+<text x="776" y="296" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Archive writes and recovery</text>
+<text x="560" y="166" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Commands · 6 slots</text>
+<polyline points="360,176 760,176" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="750.0,172.0 760,176 750.0,180.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="222" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">SNTP sample · 1 slot</text>
+<polyline points="360,232 760,232" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="750.0,228.0 760,232 750.0,236.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="278" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Snapshot · 1 slot</text>
+<polyline points="760,288 360,288" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="370.0,292.0 360,288 370.0,284.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="334" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Saved network settings · 1 slot</text>
+<polyline points="760,344 360,344" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="370.0,348.0 360,344 370.0,340.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="416" width="1040" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,432 80,432" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="459" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Shared mutexes</text>
+<text x="56" y="488" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">The filesystem mutex serializes LittleFS access. The I²C mutex guards bus operations.</text>
+</svg>

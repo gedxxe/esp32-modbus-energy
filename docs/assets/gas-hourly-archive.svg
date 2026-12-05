@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="520" viewBox="0 0 1120 520" role="img" aria-labelledby="title desc"><title id="title">Gas hourly capture and retention</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="518.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Gas hourly archive</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Core 1 observes a whole-hour transition and schedules a fresh FC03 sample.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="136" width="320" height="160" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,152 80,152" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="179" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Hour admission</text>
+<text x="56" y="208" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Start at or after the hour.</text>
+<text x="56" y="232" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Finish within 5 s of the hour.</text>
+<text x="56" y="256" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Request duration is at most 2 s.</text>
+<rect x="400" y="136" width="320" height="160" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="416,152 440,152" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="416" y="179" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">CRC record and staging</text>
+<text x="416" y="208" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Keep actual timestamps and</text>
+<text x="416" y="232" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">gas readings in an immutable slot.</text>
+<text x="416" y="256" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Read back LittleFS before promotion.</text>
+<rect x="760" y="136" width="320" height="160" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="776,152 800,152" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="776" y="179" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">62-day retention ring</text>
+<text x="776" y="208" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">24 slots per UTC day</text>
+<text x="776" y="232" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Daily file indexed by day mod 62</text>
+<text x="776" y="256" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">HTTP/OLED present hours in WIB</text>
+<polyline points="360,216 400,216" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="390.0,212.0 400,216 390.0,220.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="720,216 760,216" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="750.0,212.0 760,216 750.0,220.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="328" width="1040" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,344 80,344" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="371" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Gas history follows its own data path</text>
+<text x="56" y="400" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Hourly records can enter the gas HTTPS outbox or Adaptive-LoRa gas stream.</text>
+<text x="56" y="424" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Gas Nm³ and Nm³/h stay out of power checkpoints, power HTTPS payloads and power LoRa frames.</text>
+<text x="40" y="484" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Admission uses the valid active clock. Missed hours are never reconstructed from later samples.</text>
+</svg>

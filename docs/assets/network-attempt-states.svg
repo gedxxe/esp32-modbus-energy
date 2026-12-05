@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="552" viewBox="0 0 1120 552" role="img" aria-labelledby="title desc"><title id="title">Wi-Fi connection attempt states</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="550.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Wi-Fi attempt state machine</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">AP only skips station join. Client mode retains a recovery AP. Dual mode retains both interfaces.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="144" width="248" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,160 80,160" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="187" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Preparation</text>
+<text x="56" y="216" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Stage limit · 5 s</text>
+<text x="56" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Clear prior link state</text>
+<rect x="304" y="144" width="248" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="320,160 344,160" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="320" y="187" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Authentication</text>
+<text x="320" y="216" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Join the saved SSID</text>
+<text x="320" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Personal, open or PEAP</text>
+<rect x="568" y="144" width="248" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="584,160 608,160" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="584" y="187" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">DHCP</text>
+<text x="584" y="216" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">After association</text>
+<text x="584" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Stage limit · 15 s</text>
+<rect x="832" y="144" width="248" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="848,160 872,160" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="848" y="187" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Online</text>
+<text x="848" y="216" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Fresh matching GOT_IP</text>
+<text x="848" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Client address confirmed</text>
+<polyline points="288,208 304,208" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="294.0,204.0 304,208 294.0,212.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="552,208 568,208" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="558.0,204.0 568,208 558.0,212.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="816,208 832,208" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="822.0,204.0 832,208 822.0,212.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="328" width="600" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,344 80,344" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="371" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">PEAP trust and leaf pinning</text>
+<text x="56" y="400" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PEAP uses EAP-MSCHAPv2 inside the authenticated tunnel.</text>
+<text x="56" y="424" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Use the public bundle, custom CA, or an explicit leaf pin.</text>
+<text x="56" y="448" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Save and verify a first authenticated pin before marking online.</text>
+<polyline points="488,272 488,328" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="492.0,318.0 488,328 484.0,318.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="664" y="328" width="416" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="680,344 704,344" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="680" y="371" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Failed attempt and retry</text>
+<text x="680" y="400" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Retain stage error and driver reason in RAM.</text>
+<text x="680" y="424" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Retry after 30 s. Recovery AP stays available.</text>
+<polyline points="164,296 872,296" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<polyline points="164,272 164,296" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<polyline points="416,272 416,296" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<polyline points="692,272 692,296" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<polyline points="872,296 872,328" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<polyline points="876.0,318.0 872,328 868.0,318.0" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="40" y="512" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Overall join budget after preparation is 30 s for Personal or 60 s for Enterprise, including DHCP.</text>
+</svg>

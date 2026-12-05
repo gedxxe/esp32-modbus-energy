@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="648" viewBox="0 0 1120 648" role="img" aria-labelledby="title desc"><title id="title">Immutable power meter profile matrix</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="646.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Active-energy profile matrix</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">All eight energy descriptors read two FC03 words in ABCD order. Addresses are zero-based PDU offsets.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="128" width="1040" height="424" rx="12" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<rect x="40" y="128" width="1040" height="48" rx="8" fill="#eaf3fc" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="56" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">ID</text>
+<text x="112" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Profile</text>
+<text x="472" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Energy start</text>
+<text x="664" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Type</text>
+<text x="776" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Scale</text>
+<text x="880" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Energy basis</text>
+<text x="984" y="158" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Selectable</text>
+<polyline points="40,176 1080,176" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">0</text>
+<text x="112" y="206" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Fort</text>
+<text x="472" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0082</text>
+<text x="664" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">UInt32</text>
+<text x="776" y="206" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 0.001</text>
+<text x="880" y="206" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PT × CT</text>
+<text x="984" y="206" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes</text>
+<polyline points="40,223 1080,223" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="253" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">1</text>
+<text x="112" y="253" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">ADL400 · legacy forward</text>
+<text x="472" y="253" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x000A</text>
+<text x="664" y="253" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">UInt32</text>
+<text x="776" y="253" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 0.01</text>
+<text x="880" y="253" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PT × CT</text>
+<text x="984" y="253" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">No</text>
+<polyline points="40,270 1080,270" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="300" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">2</text>
+<text x="112" y="300" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Habuer</text>
+<text x="472" y="300" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0034</text>
+<text x="664" y="300" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">UInt32</text>
+<text x="776" y="300" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 0.1</text>
+<text x="880" y="300" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Direct</text>
+<text x="984" y="300" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes</text>
+<polyline points="40,317 1080,317" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="347" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">3</text>
+<text x="112" y="347" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">ACR10R-DxxTE</text>
+<text x="472" y="347" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0047</text>
+<text x="664" y="347" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">Float32</text>
+<text x="776" y="347" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 1</text>
+<text x="880" y="347" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Direct</text>
+<text x="984" y="347" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes¹</text>
+<polyline points="40,364 1080,364" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="394" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">4</text>
+<text x="112" y="394" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">APM800/801/810</text>
+<text x="472" y="394" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">3000 (0x0BB8)</text>
+<text x="664" y="394" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">Float32</text>
+<text x="776" y="394" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 0.001</text>
+<text x="880" y="394" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Direct</text>
+<text x="984" y="394" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes¹</text>
+<polyline points="40,411 1080,411" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="441" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">5</text>
+<text x="112" y="441" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">ADL400 · total</text>
+<text x="472" y="441" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0000</text>
+<text x="664" y="441" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">UInt32</text>
+<text x="776" y="441" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 0.01</text>
+<text x="880" y="441" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PT × CT</text>
+<text x="984" y="441" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes</text>
+<polyline points="40,458 1080,458" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="488" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">6</text>
+<text x="112" y="488" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PM5100 · Delivered only</text>
+<text x="472" y="488" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0A8B</text>
+<text x="664" y="488" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">Float32</text>
+<text x="776" y="488" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 1</text>
+<text x="880" y="488" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Direct</text>
+<text x="984" y="488" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">No</text>
+<polyline points="40,505 1080,505" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="535" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="600" text-anchor="start">7</text>
+<text x="112" y="535" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">PM5110 · Delivered + Received</text>
+<text x="472" y="535" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">0x0A8F</text>
+<text x="664" y="535" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">Float32</text>
+<text x="776" y="535" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">× 1</text>
+<text x="880" y="535" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Direct</text>
+<text x="984" y="535" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Yes</text>
+<text x="40" y="588" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">¹ ACR and APM require a verified saved-device binding before production.</text>
+<text x="40" y="616" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">IDs 1 and 6 remain readable for archived data. ACR ABCD/kWh is a commissioning candidate.</text>
+</svg>

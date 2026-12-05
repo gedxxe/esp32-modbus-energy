@@ -1,95 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1740" height="970" viewBox="0 0 1740 970" role="img" aria-labelledby="title desc"><title id="title">Heltec V3.4 to the RTC, passive buzzer and Habuer</title><desc id="desc">Midea Habuer schematic. Labels and colors identify connections. Screen values are simulated.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Heltec V3.4 · Rev.5 perfboard</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">UART1 uses GPIO42 and GPIO40. GPIO41 drives tied DE and /RE. The external modules share 3V3 and GND.</text>
-<text x="45" y="123" fill="#587176" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">JP3 reference: TX GPIO42 (JP3.7), RX GPIO40 (JP3.9), DIR GPIO41 (JP3.8), SDA GPIO6 (JP3.17), SCL GPIO7 (JP3.18), PWM GPIO5 (JP3.16).</text>
-<rect x="585" y="145" width="470" height="680" rx="16" fill="#e5f1ef" stroke="#087e82"/>
-<text x="820" y="192" fill="#183438" font-family="Arial, sans-serif" font-size="27" font-weight="700" text-anchor="middle">Heltec WiFi LoRa 32 V3.4</text>
-<text x="820" y="223" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Onboard OLED, SX1262, USER and status LED</text>
-<text x="820" y="260" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Power via USB-C or isolated 5 V DC</text>
-<rect x="65" y="290" width="375" height="246" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="89" y="330" fill="#183438" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">DS3231 RTC · 0x68</text>
-<rect x="65" y="595" width="375" height="218" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="89" y="635" fill="#183438" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">Passive buzzer module</text>
-<rect x="1190" y="290" width="240" height="375" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="1214" y="330" fill="#183438" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">RS485 · 3V3</text>
-<rect x="1510" y="290" width="185" height="375" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="1534" y="330" fill="#183438" font-family="Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">HABUER</text>
-<circle cx="440" cy="370" r="5" fill="#b5534a"/>
-<text x="426" y="376" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">VCC</text>
-<circle cx="585" cy="370" r="5" fill="#b5534a"/>
-<text x="599" y="376" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">3V3</text>
-<polyline points="440,370 585,370" fill="none" stroke="#b5534a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="410" r="5" fill="#5d6f76"/>
-<text x="426" y="416" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
-<circle cx="585" cy="410" r="5" fill="#5d6f76"/>
-<text x="599" y="416" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
-<polyline points="440,410 585,410" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="450" r="5" fill="#087e82"/>
-<text x="426" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">SDA</text>
-<circle cx="585" cy="450" r="5" fill="#087e82"/>
-<text x="599" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO6 / SDA</text>
-<polyline points="440,450 585,450" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="490" r="5" fill="#28755e"/>
-<text x="426" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">SCL</text>
-<circle cx="585" cy="490" r="5" fill="#28755e"/>
-<text x="599" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO7 / SCL</text>
-<polyline points="440,490 585,490" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="676" r="5" fill="#b5534a"/>
-<text x="426" y="682" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">VCC</text>
-<circle cx="585" cy="676" r="5" fill="#b5534a"/>
-<text x="599" y="682" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">3V3</text>
-<polyline points="440,676 585,676" fill="none" stroke="#b5534a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="724" r="5" fill="#906121"/>
-<text x="426" y="730" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">I/O</text>
-<circle cx="585" cy="724" r="5" fill="#906121"/>
-<text x="599" y="730" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO5 / PWM</text>
-<polyline points="440,724 585,724" fill="none" stroke="#906121" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="440" cy="772" r="5" fill="#5d6f76"/>
-<text x="426" y="778" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
-<circle cx="585" cy="772" r="5" fill="#5d6f76"/>
-<text x="599" y="778" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
-<polyline points="440,772 585,772" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1055" cy="370" r="5" fill="#b5534a"/>
-<text x="1041" y="376" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">3V3</text>
-<circle cx="1190" cy="370" r="5" fill="#b5534a"/>
-<text x="1204" y="376" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">VCC</text>
-<polyline points="1055,370 1190,370" fill="none" stroke="#b5534a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1055" cy="410" r="5" fill="#5d6f76"/>
-<text x="1041" y="416" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
-<circle cx="1190" cy="410" r="5" fill="#5d6f76"/>
-<text x="1204" y="416" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
-<polyline points="1055,410 1190,410" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1055" cy="450" r="5" fill="#087e82"/>
-<text x="1041" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
-<circle cx="1190" cy="450" r="5" fill="#087e82"/>
-<text x="1204" y="456" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">RO → RX</text>
-<polyline points="1055,450 1190,450" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1055" cy="490" r="5" fill="#28755e"/>
-<text x="1041" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
-<circle cx="1190" cy="490" r="5" fill="#28755e"/>
-<text x="1204" y="496" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">DI ← TX</text>
-<polyline points="1055,490 1190,490" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1055" cy="557" r="5" fill="#6d5897"/>
-<text x="1041" y="563" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO41 / DIR</text>
-<circle cx="1190" cy="545" r="5" fill="#6d5897"/>
-<text x="1204" y="551" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">DE</text>
-<circle cx="1190" cy="590" r="5" fill="#6d5897"/>
-<text x="1204" y="596" fill="#6d5897" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">/RE</text>
-<polyline points="1055,557 1115,557 1115,545 1190,545" fill="none" stroke="#6d5897" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="1115,557 1115,590 1190,590" fill="none" stroke="#6d5897" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1115" cy="557" r="4" fill="#6d5897"/>
-<circle cx="1430" cy="440" r="5" fill="#906121"/>
-<text x="1416" y="446" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">A</text>
-<circle cx="1510" cy="440" r="5" fill="#906121"/>
-<text x="1524" y="446" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">A label</text>
-<polyline points="1430,440 1510,440" fill="none" stroke="#906121" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="1430" cy="495" r="5" fill="#28755e"/>
-<text x="1416" y="501" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">B</text>
-<circle cx="1510" cy="495" r="5" fill="#28755e"/>
-<text x="1524" y="501" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">B label</text>
-<polyline points="1430,495 1510,495" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="1190" y="705" fill="#906121" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Habuer: use the A and B labels on the installed meter.</text>
-<text x="1190" y="736" fill="#587176" font-family="Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start">Numeric terminal assignments were not supplied for this model.</text>
-<rect x="65" y="865" width="1630" height="70" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="90" y="900" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.5 pad table.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1740" height="970" viewBox="0 0 1740 970" role="img" aria-labelledby="title desc"><title id="title">Heltec V3.4 to the RTC, passive buzzer and Habuer</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1738.5" height="968.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Heltec V3.4 · Rev.5 perfboard</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">UART1 uses GPIO42 and GPIO40. GPIO41 drives tied DE and /RE. The external modules share 3V3 and GND.</text>
+<polyline points="40,104 1700,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="45" y="123" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">JP3 reference: TX GPIO42 (JP3.7), RX GPIO40 (JP3.9), DIR GPIO41 (JP3.8), SDA GPIO6 (JP3.17), SCL GPIO7 (JP3.18), PWM GPIO5 (JP3.16).</text>
+<rect x="585" y="145" width="470" height="680" rx="16" fill="#eaf3fc" stroke="#165ca6" stroke-width="1.25"/>
+<text x="820" y="192" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="27" font-weight="700" text-anchor="middle">Heltec WiFi LoRa 32 V3.4</text>
+<text x="820" y="223" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Onboard OLED, SX1262, USER and status LED</text>
+<text x="820" y="260" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">Power via USB-C or isolated 5 V DC</text>
+<rect x="65" y="290" width="375" height="246" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="89" y="330" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">DS3231 RTC · 0x68</text>
+<rect x="65" y="595" width="375" height="218" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="89" y="635" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">Passive buzzer module</text>
+<rect x="1190" y="290" width="240" height="375" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="1214" y="330" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">RS485 · 3V3</text>
+<rect x="1510" y="290" width="185" height="375" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="1534" y="330" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start">HABUER</text>
+<circle cx="440" cy="370" r="5" fill="#854a13"/>
+<text x="426" y="376" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">VCC</text>
+<circle cx="585" cy="370" r="5" fill="#854a13"/>
+<text x="599" y="376" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">3V3</text>
+<polyline points="440,370 585,370" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="410" r="5" fill="#46586c"/>
+<text x="426" y="416" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
+<circle cx="585" cy="410" r="5" fill="#46586c"/>
+<text x="599" y="416" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
+<polyline points="440,410 585,410" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="450" r="5" fill="#165ca6"/>
+<text x="426" y="456" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">SDA</text>
+<circle cx="585" cy="450" r="5" fill="#165ca6"/>
+<text x="599" y="456" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO6 / SDA</text>
+<polyline points="440,450 585,450" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="490" r="5" fill="#126655"/>
+<text x="426" y="496" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">SCL</text>
+<circle cx="585" cy="490" r="5" fill="#126655"/>
+<text x="599" y="496" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO7 / SCL</text>
+<polyline points="440,490 585,490" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="676" r="5" fill="#854a13"/>
+<text x="426" y="682" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">VCC</text>
+<circle cx="585" cy="676" r="5" fill="#854a13"/>
+<text x="599" y="682" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">3V3</text>
+<polyline points="440,676 585,676" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="724" r="5" fill="#854a13"/>
+<text x="426" y="730" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">I/O</text>
+<circle cx="585" cy="724" r="5" fill="#854a13"/>
+<text x="599" y="730" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GPIO5 / PWM</text>
+<polyline points="440,724 585,724" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="440" cy="772" r="5" fill="#46586c"/>
+<text x="426" y="778" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
+<circle cx="585" cy="772" r="5" fill="#46586c"/>
+<text x="599" y="778" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
+<polyline points="440,772 585,772" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1055" cy="370" r="5" fill="#854a13"/>
+<text x="1041" y="376" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">3V3</text>
+<circle cx="1190" cy="370" r="5" fill="#854a13"/>
+<text x="1204" y="376" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">VCC</text>
+<polyline points="1055,370 1190,370" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1055" cy="410" r="5" fill="#46586c"/>
+<text x="1041" y="416" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
+<circle cx="1190" cy="410" r="5" fill="#46586c"/>
+<text x="1204" y="416" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
+<polyline points="1055,410 1190,410" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1055" cy="450" r="5" fill="#165ca6"/>
+<text x="1041" y="456" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
+<circle cx="1190" cy="450" r="5" fill="#165ca6"/>
+<text x="1204" y="456" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">RO → RX</text>
+<polyline points="1055,450 1190,450" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1055" cy="490" r="5" fill="#126655"/>
+<text x="1041" y="496" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
+<circle cx="1190" cy="490" r="5" fill="#126655"/>
+<text x="1204" y="496" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">DI ← TX</text>
+<polyline points="1055,490 1190,490" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1055" cy="557" r="5" fill="#64458e"/>
+<text x="1041" y="563" fill="#64458e" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO41 / DIR</text>
+<circle cx="1190" cy="545" r="5" fill="#64458e"/>
+<text x="1204" y="551" fill="#64458e" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">DE</text>
+<circle cx="1190" cy="590" r="5" fill="#64458e"/>
+<text x="1204" y="596" fill="#64458e" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">/RE</text>
+<polyline points="1055,557 1115,557 1115,545 1190,545" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1115,557 1115,590 1190,590" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1115" cy="557" r="4" fill="#64458e"/>
+<circle cx="1430" cy="440" r="5" fill="#854a13"/>
+<text x="1416" y="446" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">A</text>
+<circle cx="1510" cy="440" r="5" fill="#854a13"/>
+<text x="1524" y="446" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">A label</text>
+<polyline points="1430,440 1510,440" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1430" cy="495" r="5" fill="#126655"/>
+<text x="1416" y="501" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">B</text>
+<circle cx="1510" cy="495" r="5" fill="#126655"/>
+<text x="1524" y="501" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">B label</text>
+<polyline points="1430,495 1510,495" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1190" y="705" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Habuer: use the A and B labels on the installed meter.</text>
+<text x="1190" y="736" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start">Numeric terminal assignments were not supplied for this model.</text>
+<rect x="65" y="865" width="1630" height="70" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="90" y="895" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Repeated 3V3 and GND labels denote shared nets. Logical port positions are not a board photograph.</text>
+<text x="90" y="920" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Match printed labels to the Rev.5 pad table. The passive buzzer module uses active-low PWM.</text>
 </svg>

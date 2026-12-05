@@ -1,25 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">Tasks, queues and peripheral ownership</title><desc id="desc">Midea Fort schematic. Labels and colors identify connections. Screen values are simulated.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Task ownership and data flow</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Commands and snapshots are copied through queues. I2C and filesystem operations use mutexes.</text>
-<rect x="55" y="160" width="510" height="300" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="80" y="204" fill="#087e82" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">CORE 0 / UI · PRIORITY 1</text>
-<text x="80" y="260" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">HTTP + browser API</text>
-<text x="80" y="303" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">USER / 35 ms debounce</text>
-<text x="80" y="346" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">OLED / passive buzzer PWM</text>
-<text x="80" y="389" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">Wi-Fi, SNTP and system clock</text>
-<rect x="835" y="160" width="510" height="300" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="860" y="204" fill="#087e82" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">CORE 1 / ACQUISITION · PRIORITY 2</text>
-<text x="860" y="260" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">ModbusMaster / direction / scan</text>
-<text x="860" y="303" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">DS3231 / NTP + CT/PT + kWh</text>
-<text x="860" y="346" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">10 raw kWh checkpoints / WIB</text>
-<text x="860" y="389" fill="#183438" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">CRC records / NVS + LittleFS</text>
-<polyline points="565,250 835,250" fill="none" stroke="#6d5897" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="700" y="228" fill="#6d5897" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="middle">Command →</text>
-<text x="700" y="277" fill="#587176" font-family="Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">queue: 6 values</text>
-<polyline points="835,380 565,380" fill="none" stroke="#28755e" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="700" y="355" fill="#28755e" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="middle">← Snapshot</text>
-<text x="700" y="407" fill="#587176" font-family="Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">queue: 1 value</text>
-<rect x="55" y="500" width="1290" height="100" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="85" y="539" fill="#183438" font-family="Arial, sans-serif" font-size="21" font-weight="600" text-anchor="start">2 s acquisition target  ·  2.5 s browser refresh  ·  8 s watchdog</text>
-<text x="85" y="575" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Yield while waiting: idle and system tasks must run. Target periods are not hard real-time deadlines.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">Tasks, queues and peripheral ownership</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1398.5" height="648.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Task ownership and data flow</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Commands and snapshots are copied through queues. I2C and filesystem operations use mutexes.</text>
+<polyline points="40,104 1360,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="55" y="160" width="510" height="300" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="80" y="204" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">CORE 0 / UI · PRIORITY 1</text>
+<text x="80" y="260" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">HTTP + browser API</text>
+<text x="80" y="303" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">USER / 35 ms debounce</text>
+<text x="80" y="346" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">OLED / passive buzzer PWM</text>
+<text x="80" y="389" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">Wi-Fi, SNTP and system clock</text>
+<rect x="835" y="160" width="510" height="300" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="860" y="204" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start">CORE 1 / ACQUISITION · PRIORITY 2</text>
+<text x="860" y="260" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">ModbusMaster / direction / scan</text>
+<text x="860" y="303" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">DS3231 / NTP + CT/PT + kWh</text>
+<text x="860" y="346" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">10 raw kWh checkpoints / WIB</text>
+<text x="860" y="389" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start">CRC records / NVS + LittleFS</text>
+<polyline points="565,250 835,250" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="825.0,246.0 835,250 825.0,254.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="700" y="228" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="middle">Command</text>
+<text x="700" y="277" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">queue: 6 values</text>
+<polyline points="835,380 565,380" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="575.0,384.0 565,380 575.0,376.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="700" y="355" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="middle">Snapshot</text>
+<text x="700" y="407" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle">queue: 1 value</text>
+<rect x="55" y="500" width="1290" height="100" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="85" y="539" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="start">2 s acquisition target  ·  2.5 s browser refresh  ·  8 s watchdog</text>
+<text x="85" y="575" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Yield while waiting: idle and system tasks must run. Target periods are not hard real-time deadlines.</text>
 </svg>

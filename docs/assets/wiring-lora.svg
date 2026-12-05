@@ -1,44 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="670" viewBox="0 0 1240 670" role="img" aria-labelledby="title desc"><title id="title">Heltec onboard SX1262 connections</title><desc id="desc">Midea Fort schematic. Labels and colors identify connections. Screen values are simulated.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Onboard SX1262 · 915 MHz default</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Radio and OLED are routed on the board. Fit a high-band antenna to the LoRa U.FL port.</text>
-<rect x="55" y="150" width="325" height="430" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="85" y="195" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">ESP32-S3</text>
-<rect x="825" y="150" width="350" height="430" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="855" y="195" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">Onboard SX1262</text>
-<circle cx="380" cy="240" r="5" fill="#087e82"/>
-<text x="366" y="246" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO8</text>
-<polyline points="380,240 825,240" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="240" r="5" fill="#087e82"/>
-<text x="839" y="246" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">NSS</text>
-<circle cx="380" cy="287" r="5" fill="#087e82"/>
-<text x="366" y="293" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO9</text>
-<polyline points="380,287 825,287" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="287" r="5" fill="#087e82"/>
-<text x="839" y="293" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">SCK</text>
-<circle cx="380" cy="334" r="5" fill="#087e82"/>
-<text x="366" y="340" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO10</text>
-<polyline points="380,334 825,334" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="334" r="5" fill="#087e82"/>
-<text x="839" y="340" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">MOSI</text>
-<circle cx="380" cy="381" r="5" fill="#087e82"/>
-<text x="366" y="387" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO11</text>
-<polyline points="380,381 825,381" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="381" r="5" fill="#087e82"/>
-<text x="839" y="387" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">MISO</text>
-<circle cx="380" cy="428" r="5" fill="#087e82"/>
-<text x="366" y="434" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO12</text>
-<polyline points="380,428 825,428" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="428" r="5" fill="#087e82"/>
-<text x="839" y="434" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">RESET</text>
-<circle cx="380" cy="475" r="5" fill="#087e82"/>
-<text x="366" y="481" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO13</text>
-<polyline points="380,475 825,475" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="475" r="5" fill="#087e82"/>
-<text x="839" y="481" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">BUSY</text>
-<circle cx="380" cy="522" r="5" fill="#087e82"/>
-<text x="366" y="528" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO14</text>
-<polyline points="380,522 825,522" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="825" cy="522" r="5" fill="#087e82"/>
-<text x="839" y="528" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">DIO1</text>
-<text x="55" y="624" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">DIO2 controls the RF switch. DIO3 powers the 1.8 V TCXO.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="670" viewBox="0 0 1240 670" role="img" aria-labelledby="title desc"><title id="title">Heltec onboard SX1262 connections</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1238.5" height="668.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Onboard SX1262 · 915 MHz default</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Radio and OLED are routed on the board. Fit a high-band antenna to the LoRa U.FL port.</text>
+<polyline points="40,104 1200,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="55" y="150" width="325" height="430" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="85" y="195" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">ESP32-S3</text>
+<rect x="825" y="150" width="350" height="430" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="855" y="195" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">Onboard SX1262</text>
+<circle cx="380" cy="240" r="5" fill="#165ca6"/>
+<text x="366" y="246" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO8</text>
+<polyline points="380,240 825,240" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="240" r="5" fill="#165ca6"/>
+<text x="839" y="246" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">NSS</text>
+<circle cx="380" cy="287" r="5" fill="#165ca6"/>
+<text x="366" y="293" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO9</text>
+<polyline points="380,287 825,287" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="287" r="5" fill="#165ca6"/>
+<text x="839" y="293" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">SCK</text>
+<circle cx="380" cy="334" r="5" fill="#165ca6"/>
+<text x="366" y="340" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO10</text>
+<polyline points="380,334 825,334" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="334" r="5" fill="#165ca6"/>
+<text x="839" y="340" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">MOSI</text>
+<circle cx="380" cy="381" r="5" fill="#165ca6"/>
+<text x="366" y="387" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO11</text>
+<polyline points="380,381 825,381" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="381" r="5" fill="#165ca6"/>
+<text x="839" y="387" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">MISO</text>
+<circle cx="380" cy="428" r="5" fill="#165ca6"/>
+<text x="366" y="434" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO12</text>
+<polyline points="380,428 825,428" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="428" r="5" fill="#165ca6"/>
+<text x="839" y="434" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">RESET</text>
+<circle cx="380" cy="475" r="5" fill="#165ca6"/>
+<text x="366" y="481" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO13</text>
+<polyline points="380,475 825,475" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="475" r="5" fill="#165ca6"/>
+<text x="839" y="481" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">BUSY</text>
+<circle cx="380" cy="522" r="5" fill="#165ca6"/>
+<text x="366" y="528" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO14</text>
+<polyline points="380,522 825,522" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="825" cy="522" r="5" fill="#165ca6"/>
+<text x="839" y="528" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">DIO1</text>
+<text x="55" y="624" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">DIO2 controls the RF switch. DIO3 powers the 1.8 V TCXO.</text>
+<text x="1175" y="624" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="end">Logical port positions are not a board photograph.</text>
 </svg>

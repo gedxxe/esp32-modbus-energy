@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="174" height="30" viewBox="0 0 174 30" role="img" aria-labelledby="title desc"><title id="title">ArduinoJson 7.3.1</title><desc id="desc">ArduinoJson: 7.3.1. Metadata project.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<rect x="0" y="0" width="174" height="30" rx="6" fill="#ffffff" stroke="#cbdada"/>
-<rect x="119" y="0" width="55" height="30" rx="5" fill="#087e82" stroke="#087e82"/>
-<text x="7" y="21" fill="#183438" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">{ }</text>
-<text x="35" y="20" fill="#183438" font-family="Arial, sans-serif" font-size="12" font-weight="600" text-anchor="start">ArduinoJson</text>
-<text x="146.5" y="20" fill="#f5f8f8" font-family="Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">7.3.1</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="174" height="30" viewBox="0 0 174 30" role="img" aria-labelledby="title desc"><title id="title">ArduinoJson 7.3.1</title><desc id="desc">Pinned project metadata.</desc>
+<rect x="0.75" y="0.75" width="172.5" height="28.5" rx="6" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<rect x="119" y="1" width="54" height="28" rx="5" fill="#165ca6" stroke="#165ca6" stroke-width="1.25"/>
+<text x="7" y="21" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">{ }</text>
+<text x="35" y="20" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" text-anchor="start">ArduinoJson</text>
+<text x="146.5" y="20" fill="#f4f7fb" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">7.3.1</text>
 </svg>

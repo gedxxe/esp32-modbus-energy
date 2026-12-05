@@ -1,41 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">Firmware startup sequence</title><desc id="desc">After the ESP32-S3 ROM and bootloader transfer control to Arduino setup().</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Startup sequence</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">After ROM / bootloader → setup() → core-0 UI loop + core-1 acquisition task</text>
-<rect x="45" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="67" y="179" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">00</text>
-<text x="109" y="179" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">First OLED frame</text>
-<text x="67" y="228" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">DE LOW + button pull-ups</text>
-<text x="67" y="261" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">I2C init + 180° rotation</text>
-<text x="67" y="294" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Midea bitmap held 3 s</text>
-<rect x="495" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="517" y="179" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">01</text>
-<text x="559" y="179" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">RTOS + loading</text>
-<text x="517" y="228" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Queues, I2C / FS mutexes</text>
-<text x="517" y="261" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Boot artwork and loading screen</text>
-<text x="517" y="294" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Configure buzzer PWM</text>
-<rect x="945" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="967" y="179" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">02</text>
-<text x="1009" y="179" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">LittleFS mount</text>
-<text x="967" y="228" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">begin(false): no auto-format</text>
-<text x="967" y="261" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Hold OK 5 s if mount failed</text>
-<text x="967" y="294" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Manual format erases CSV</text>
-<rect x="45" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="67" y="414" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">03</text>
-<text x="109" y="414" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">AP + HTTP + watchdog</text>
-<text x="67" y="463" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">AP first, then saved Wi-Fi mode</text>
-<text x="67" y="496" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Per-boot POST token</text>
-<text x="67" y="529" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Start 8 s watchdog</text>
-<rect x="495" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="517" y="414" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">04</text>
-<text x="559" y="414" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Core 1 acquisition</text>
-<text x="517" y="463" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Load checked NVS records</text>
-<text x="517" y="496" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Start UART1</text>
-<text x="517" y="529" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Clock / ratio / energy / scan</text>
-<rect x="945" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="967" y="414" fill="#087e82" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">05</text>
-<text x="1009" y="414" fill="#183438" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Core 0 UI loop</text>
-<text x="967" y="463" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">HTTP + queued commands</text>
-<text x="967" y="496" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Buttons / OLED / startup tones</text>
-<text x="967" y="529" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Publish/read copied state</text>
-<text x="45" y="633" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">No wait for a USB Serial host. Missing meter/RTC/OLED/storage is reported. Startup does not wait indefinitely.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">Firmware startup sequence</title><desc id="desc">After the ESP32-S3 ROM and bootloader transfer control to Arduino setup().</desc>
+<rect x="0.75" y="0.75" width="1398.5" height="648.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Startup sequence</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">After ROM / bootloader → setup() → core-0 UI loop + core-1 acquisition task</text>
+<polyline points="40,104 1360,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="45" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="67" y="179" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">00</text>
+<text x="109" y="179" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">First OLED frame</text>
+<text x="67" y="228" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Buzzer held silent, then PWM setup</text>
+<text x="67" y="261" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">DE LOW and USER pull-up</text>
+<text x="67" y="294" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">OLED init and bitmap</text>
+<rect x="495" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="517" y="179" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">01</text>
+<text x="559" y="179" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">RTOS + loading</text>
+<text x="517" y="228" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Queues and I²C / FS mutexes</text>
+<text x="517" y="261" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Hold bitmap for 3 s</text>
+<text x="517" y="294" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Show loading screen</text>
+<rect x="945" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="967" y="179" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">02</text>
+<text x="1009" y="179" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">LittleFS mount</text>
+<text x="967" y="228" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Auto-init only if all bytes are 0xFF</text>
+<text x="967" y="261" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">On failure, hold USER for 5 s to erase</text>
+<text x="967" y="294" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Physical format erases LittleFS</text>
+<rect x="45" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="67" y="414" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">03</text>
+<text x="109" y="414" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">AP + HTTP + watchdog</text>
+<text x="67" y="463" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">AP first, then saved Wi-Fi mode</text>
+<text x="67" y="496" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Per-boot POST token</text>
+<text x="67" y="529" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Start 8 s watchdog</text>
+<rect x="495" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="517" y="414" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">04</text>
+<text x="559" y="414" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Core 1 acquisition</text>
+<text x="517" y="463" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Load checked NVS records</text>
+<text x="517" y="496" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Start UART1</text>
+<text x="517" y="529" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Clock / ratio / energy / scan</text>
+<rect x="945" y="380" width="410" height="205" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="967" y="414" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="start">05</text>
+<text x="1009" y="414" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">Core 0 UI loop</text>
+<text x="967" y="463" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">HTTP + queued commands</text>
+<text x="967" y="496" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">USER / OLED / startup tones</text>
+<text x="967" y="529" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Publish/read copied state</text>
+<text x="45" y="633" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">No wait for a USB Serial host. Missing meter/RTC/OLED/storage is reported. Startup does not wait indefinitely.</text>
 </svg>

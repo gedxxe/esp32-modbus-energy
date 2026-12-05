@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="552" viewBox="0 0 1120 552" role="img" aria-labelledby="title desc"><title id="title">Firmware build, verification and flash layout</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="550.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">From pinned Core to Heltec flash</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">The Heltec V3.4 build uses Arduino 3.3.11, ESP-IDF 5.5.5 and an 8 MB partition layout.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="128" width="248" height="136" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,144 80,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Setup Core</text>
+<text x="56" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">tools/setup-core.py</text>
+<text x="56" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">pioarduino 6.1.19</text>
+<rect x="304" y="128" width="248" height="136" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="320,144 344,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="320" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Pinned platform</text>
+<text x="320" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">espressif32 55.03.311</text>
+<text x="320" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">heltec_v3 environment</text>
+<rect x="568" y="128" width="248" height="136" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="584,144 608,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="584" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">SDK cache</text>
+<text x="584" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Keyed by selected INI values</text>
+<text x="584" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">First build compiles the SDK</text>
+<rect x="832" y="128" width="248" height="136" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="848,144 872,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="848" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Application build</text>
+<text x="848" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Verify web, OLED and fonts</text>
+<text x="848" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Reuse SDK on matching key</text>
+<polyline points="288,196 304,196" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="294.0,192.0 304,196 294.0,200.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="552,196 568,196" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="558.0,192.0 568,196 558.0,200.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="816,196 832,196" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="822.0,192.0 832,196 822.0,200.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="40" y="312" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start">esptool · component offsets in flash bytes</text>
+<rect x="40" y="336" width="248" height="96" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="56" y="372" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="22" font-weight="700" text-anchor="start">0x0000</text>
+<text x="56" y="403" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">bootloader.bin</text>
+<rect x="304" y="336" width="248" height="96" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="320" y="372" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="22" font-weight="700" text-anchor="start">0x8000</text>
+<text x="320" y="403" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">partitions.bin</text>
+<rect x="568" y="336" width="248" height="96" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="584" y="372" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="22" font-weight="700" text-anchor="start">0xE000</text>
+<text x="584" y="403" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">boot_app0.bin</text>
+<rect x="832" y="336" width="248" height="96" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="848" y="372" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="22" font-weight="700" text-anchor="start">0x10000</text>
+<text x="848" y="403" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">energy-station-app.bin</text>
+<text x="40" y="480" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Use the app-only offset for updates when the installed layout and app0 boot slot match.</text>
+<text x="40" y="510" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Component offsets are listed in order. Distances between cards do not represent flash lengths.</text>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="592" viewBox="0 0 1120 592" role="img" aria-labelledby="title desc"><title id="title">Checkpoint storage and recovery pipeline</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="590.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Checkpoint persistence and recovery</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Core 1 records accepted cumulative kWh with actual request and response timestamps.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="144" width="280" height="152" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,160 80,160" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="187" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Accepted capture</text>
+<text x="56" y="216" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Core 1 encodes schema 3</text>
+<text x="56" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">446-byte record with CRC</text>
+<text x="56" y="264" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Captured points are immutable</text>
+<rect x="416" y="128" width="264" height="120" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="432,144 456,144" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="432" y="171" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">NVS checkpoint</text>
+<text x="432" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Write and verify exact bytes.</text>
+<rect x="416" y="264" width="264" height="120" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="432,280 456,280" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="432" y="307" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">LittleFS staging</text>
+<text x="432" y="336" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Write, reopen and validate</text>
+<text x="432" y="360" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">under the filesystem lock.</text>
+<rect x="776" y="264" width="304" height="120" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="792,280 816,280" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="792" y="307" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Verified promotion</text>
+<text x="792" y="336" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Keep a valid backup. Quarantine</text>
+<text x="792" y="360" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">a corrupt canonical file.</text>
+<polyline points="320,220 368,220 368,188 416,188" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="406.0,184.0 416,188 406.0,192.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="368,220 368,324 416,324" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="406.0,320.0 416,324 406.0,328.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="680,324 776,324" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="766.0,320.0 776,324 766.0,328.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="416" width="552" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,432 80,432" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="459" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Recovery slots and restart</text>
+<text x="56" y="488" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Protect an unarchived day before rollover. Block rollover if</text>
+<text x="56" y="512" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">both recovery slots are occupied. At boot compare valid NVS,</text>
+<text x="56" y="536" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">canonical, backup and staged records.</text>
+<rect x="616" y="416" width="464" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="632,432 656,432" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="632" y="459" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Mount failure</text>
+<text x="632" y="488" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Boot initializes an entirely 0xFF partition only.</text>
+<text x="632" y="512" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Other failures require explicit recovery.</text>
+</svg>

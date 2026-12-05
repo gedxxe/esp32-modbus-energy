@@ -1,40 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">Daily cumulative kWh checkpoints</title><desc id="desc">Configured WIB checkpoint schedule. Cumulative values are saved locally by the ESP32. Representative layout, not hardware evidence.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Daily kWh checkpoints · WIB</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Store the cumulative meter reading at each point, then collect it later through local Wi-Fi.</text>
-<text x="60" y="170" fill="#087e82" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start">MORNING</text>
-<polyline points="95,236 1305,236" fill="none" stroke="#cbdada" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="95.0" cy="236" r="7" fill="#087e82"/>
-<text x="95.0" y="205" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">06:00</text>
-<text x="95.0" y="281" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="397.5" cy="236" r="7" fill="#087e82"/>
-<text x="397.5" y="205" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">06:30</text>
-<text x="397.5" y="281" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="700.0" cy="236" r="7" fill="#087e82"/>
-<text x="700.0" y="205" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">07:00</text>
-<text x="700.0" y="281" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="1002.5" cy="236" r="7" fill="#087e82"/>
-<text x="1002.5" y="205" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">07:30</text>
-<text x="1002.5" y="281" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="1305.0" cy="236" r="7" fill="#087e82"/>
-<text x="1305.0" y="205" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">08:00</text>
-<text x="1305.0" y="281" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<text x="60" y="365" fill="#087e82" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start">EVENING</text>
-<polyline points="95,431 1305,431" fill="none" stroke="#cbdada" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="95.0" cy="431" r="7" fill="#087e82"/>
-<text x="95.0" y="400" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">17:00</text>
-<text x="95.0" y="476" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="397.5" cy="431" r="7" fill="#087e82"/>
-<text x="397.5" y="400" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">17:30</text>
-<text x="397.5" y="476" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="700.0" cy="431" r="7" fill="#087e82"/>
-<text x="700.0" y="400" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">18:00</text>
-<text x="700.0" y="476" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="1002.5" cy="431" r="7" fill="#087e82"/>
-<text x="1002.5" y="400" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">18:30</text>
-<text x="1002.5" y="476" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<circle cx="1305.0" cy="431" r="7" fill="#087e82"/>
-<text x="1305.0" y="400" fill="#183438" font-family="Arial, sans-serif" font-size="24" font-weight="600" text-anchor="middle">19:00</text>
-<text x="1305.0" y="476" fill="#587176" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="middle">saved kWh</text>
-<rect x="45" y="555" width="1310" height="62" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="70" y="594" fill="#087e82" font-family="Arial, sans-serif" font-size="19" font-weight="600" text-anchor="start">DS3231 clock  →  validated FC03 read  →  NVS + LittleFS  →  phone / OLED / checkpoint CSV</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="472" viewBox="0 0 1120 472" role="img" aria-labelledby="title desc"><title id="title">Daily cumulative kWh checkpoints</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="470.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Daily kWh checkpoints</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">One full day in WIB (UTC+7). The station records the accepted cumulative reading at each target.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="80,184 1040,184" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="80,184 80,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="80" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">00:00</text>
+<polyline points="120,184 120,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="160,184 160,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="200,184 200,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="200" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">03:00</text>
+<polyline points="240,184 240,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="280,184 280,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="320,184 320,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="320" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">06:00</text>
+<polyline points="360,184 360,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="400,184 400,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="440,184 440,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="440" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">09:00</text>
+<polyline points="480,184 480,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="520,184 520,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="560,184 560,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">12:00</text>
+<polyline points="600,184 600,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="640,184 640,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="680,184 680,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="680" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">15:00</text>
+<polyline points="720,184 720,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="760,184 760,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="800,184 800,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="800" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">18:00</text>
+<polyline points="840,184 840,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="880,184 880,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="920,184 920,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="920" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">21:00</text>
+<polyline points="960,184 960,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1000,184 1000,190" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1040,184 1040,196" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1040" y="219" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="15" font-weight="400" text-anchor="middle">24:00</text>
+<polyline points="320.0,159 320.0,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="320.0" cy="159" r="4" fill="#165ca6"/>
+<polyline points="340.0,159 340.0,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="340.0" cy="159" r="4" fill="#165ca6"/>
+<polyline points="360.0,159 360.0,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="360.0" cy="159" r="4" fill="#165ca6"/>
+<polyline points="380.0,159 380.0,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="380.0" cy="159" r="4" fill="#165ca6"/>
+<polyline points="400.0,159 400.0,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="400.0" cy="159" r="4" fill="#165ca6"/>
+<polyline points="760.0,159 760.0,184" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="760.0" cy="159" r="4" fill="#126655"/>
+<polyline points="780.0,159 780.0,184" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="780.0" cy="159" r="4" fill="#126655"/>
+<polyline points="800.0,159 800.0,184" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="800.0" cy="159" r="4" fill="#126655"/>
+<polyline points="820.0,159 820.0,184" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="820.0" cy="159" r="4" fill="#126655"/>
+<polyline points="840.0,159 840.0,184" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="840.0" cy="159" r="4" fill="#126655"/>
+<text x="1040" y="146" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="end">Local time (h:min WIB)</text>
+<rect x="40" y="248" width="512" height="104" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="56" y="279" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start">Morning</text>
+<text x="56" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">06:00</text>
+<text x="154" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">06:30</text>
+<text x="252" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">07:00</text>
+<text x="350" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">07:30</text>
+<text x="448" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">08:00</text>
+<rect x="568" y="248" width="512" height="104" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="584" y="279" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="start">Evening</text>
+<text x="584" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">17:00</text>
+<text x="682" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">17:30</text>
+<text x="780" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">18:00</text>
+<text x="878" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">18:30</text>
+<text x="976" y="322" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="18" font-weight="650" text-anchor="start">19:00</text>
+<text x="40" y="396" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="start">Admit an accepted read started at or after the target and completed within 5 seconds of it.</text>
+<text x="40" y="426" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">The DS3231 stores UTC. Missing points stay missed. Saved captures remain available through OLED, Wi-Fi and CSV.</text>
 </svg>

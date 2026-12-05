@@ -8,8 +8,23 @@ import sys
 
 ROOT=Path(__file__).resolve().parent.parent
 ASSETS=ROOT/'docs/assets'
-BG='#f5f8f8'; PANEL='#ffffff'; LINE='#cbdada'; TEXT='#183438'; MUTED='#587176'
-RED='#b5534a'; GRAY='#5d6f76'; BLUE='#087e82'; GREEN='#28755e'; PURPLE='#6d5897'; AMBER='#906121'
+BG = '#f4f7fb'
+PANEL = '#ffffff'
+LINE = '#c6d1df'
+TEXT = '#142338'
+MUTED = '#46586c'
+ACCENT = '#165ca6'
+CORE_0 = NETWORK = ACCENT
+CORE_1 = STORAGE = '#126655'
+RADIO = '#64458e'
+WARNING = '#854a13'
+BLUE, GREEN, PURPLE, AMBER, RED, GRAY = ACCENT, STORAGE, RADIO, WARNING, WARNING, MUTED
+BLUE_WASH = '#eaf3fc'
+GREEN_WASH = '#eaf5f0'
+OLED_OFF = '#06090e'
+OLED_ON = '#ffffff'
+SANS = 'Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif'
+MONO = 'Cascadia Mono, Consolas, Liberation Mono, monospace'
 version=re.search(r'FIRMWARE_VERSION\[\] = "([^"]+)"',(ROOT/'firmware/include/version.h').read_text(encoding='utf-8')).group(1)
 ini=(ROOT/'firmware/platformio.ini').read_text(encoding='utf-8')
 libs=dict(re.findall(r'^\s+([^\n]+)@([\d.]+)\s*$',ini,re.M))
@@ -18,29 +33,42 @@ def write_generated(path,contents):
         if not path.exists() or path.read_text(encoding='utf-8')!=contents:
             raise SystemExit(f'Stale generated asset: {path.relative_to(ROOT)}; run tools/generate_docs.py')
     else:
-        path.parent.mkdir(parents=True,exist_ok=True);path.write_text(contents,encoding='utf-8')
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(contents.encode('utf-8'))
 
 class SVG:
-    def __init__(self,w,h,title,desc='Midea Fort schematic. Labels and colors identify connections. Screen values are simulated.'):
-        self.w=w;self.h=h;self.parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-labelledby="title desc"><title id="title">{escape(title)}</title><desc id="desc">{escape(desc)}</desc><rect width="100%" height="100%" fill="{BG}"/>']
+    def __init__(self,w,h,title,desc='Logical diagram for Midea Energy Station.'):
+        self.w=w;self.h=h;self.parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-labelledby="title desc"><title id="title">{escape(title)}</title><desc id="desc">{escape(desc)}</desc>']
+        self.rect(.75,.75,w-1.5,h-1.5,BG,LINE,16 if h>40 else 6)
     def rect(self,x,y,w,h,fill=PANEL,stroke=LINE,r=16):
-        self.parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}" stroke="{stroke}"/>')
+        self.parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}" stroke="{stroke}" stroke-width="1.25"/>')
     def text(self,x,y,s,size=18,color=TEXT,weight=400,anchor='start',mono=False):
-        self.parts.append(f'<text x="{x}" y="{y}" fill="{color}" font-family="{("Consolas, monospace" if mono else "Arial, sans-serif")}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}">{escape(str(s))}</text>')
-    def wire(self,points,color=BLUE,width=3,dash=False):
-        self.parts.append(f'<polyline points="{" ".join(f"{x},{y}" for x,y in points)}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round"'+(' stroke-dasharray="7 6"' if dash else '')+'/>')
+        label = str(s).replace('—', ' · ').replace('; ', '. ')
+        self.parts.append(f'<text x="{x}" y="{y}" fill="{color}" font-family="{MONO if mono else SANS}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}">{escape(label)}</text>')
+    def wire(self,points,color=BLUE,width=1.5,dash=False):
+        self.parts.append(f'<polyline points="{" ".join(f"{x},{y}" for x,y in points)}" fill="none" stroke="{color}" stroke-width="{min(width, 1.5)}" stroke-linejoin="round" stroke-linecap="round"'+(' stroke-dasharray="7 6"' if dash else '')+'/>')
+    def arrow(self, points, color=BLUE, dash=False):
+        self.wire(points, color, dash=dash)
+        x, y = points[-1]
+        px, py = points[-2]
+        length = ((x-px)**2 + (y-py)**2)**.5
+        dx, dy = (x-px)/length, (y-py)/length
+        self.wire([(round(x-10*dx+4*dy, 2), round(y-10*dy-4*dx, 2)), (x,y),
+                   (round(x-10*dx-4*dy, 2), round(y-10*dy+4*dx, 2))], color)
     def dot(self,x,y,color=TEXT,r=4):
         self.parts.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{color}"/>')
     def port(self,x,y,label,color=TEXT,side='right'):
         self.dot(x,y,color,5);self.text(x+14 if side=='left' else x-14,y+6,label,17,color,anchor='start' if side=='left' else 'end',mono=True)
     def heading(self,title,sub):
-        self.text(45,60,title,32,weight=700);self.text(45,96,sub,18,MUTED)
+        self.text(40,56,title,32,weight=700)
+        self.text(40,88,sub,18,MUTED)
+        self.wire([(40,104),(self.w-40,104)],LINE)
     def save(self,name):
         write_generated(ASSETS/name,'\n'.join(self.parts+['</svg>'])+'\n')
 
 def badge(name,label,value,color,icon):
     left=42+len(label)*7;right=max(50,20+len(value)*7);w=left+right
-    s=SVG(w,30,label+' '+value,label+': '+value+'. Metadata project.');s.rect(0,0,w,30,PANEL,LINE,6);s.rect(left,0,right,30,color,color,5)
+    s=SVG(w,30,label+' '+value,'Pinned project metadata.');s.rect(left,1,right-1,28,color,color,5)
     if icon=='chip':
         s.rect(10,8,14,14,'none',TEXT,2)
         for z in (12,17,22):s.wire([(z,5),(z,8)],TEXT,1);s.wire([(z,22),(z,25)],TEXT,1)
@@ -83,7 +111,7 @@ s.heading('Heltec V3.4 · Rev.5 perfboard',
           f"UART1 uses {gpio('TX')} and {gpio('RX')}. {gpio('RS485_DE')} drives tied DE and /RE. The external modules share 3V3 and GND.")
 s.text(45,123,f"JP3 reference: TX {jp3('TX')}, RX {jp3('RX')}, DIR {jp3('RS485_DE')}, "
               f"SDA {jp3('SDA')}, SCL {jp3('SCL')}, PWM {jp3('BUZZER')}.",16,MUTED)
-s.rect(585,145,470,680,'#e5f1ef',BLUE)
+s.rect(585,145,470,680,BLUE_WASH,BLUE)
 s.text(820,192,'Heltec WiFi LoRa 32 V3.4',27,weight=700,anchor='middle')
 s.text(820,223,'Onboard OLED, SX1262, USER and status LED',17,MUTED,anchor='middle')
 s.text(820,260,'Power via USB-C or isolated 5 V DC',17,MUTED,anchor='middle')
@@ -106,7 +134,8 @@ for y,source,meter,c in [(440,'A','58 / A',AMBER),(495,'B','59 / B',GREEN)]:
 s.text(1190,705,'Manual: terminal 58 = A, terminal 59 = B.',16,AMBER)
 s.text(1190,736,'70 / COM is a switch input common, not RS485 ground.',15,MUTED)
 s.rect(65,865,1630,70)
-s.text(90,900,'Repeated 3V3 and GND labels denote shared nets. Port positions are logical. Match the physical module labels to the Rev.5 pad table.',17,MUTED)
+s.text(90,895,'Repeated 3V3 and GND labels denote shared nets. Logical port positions are not a board photograph.',17,MUTED)
+s.text(90,920,'Match printed labels to the Rev.5 pad table. The passive buzzer module uses active-low PWM.',17,MUTED)
 s.save('wiring-overview.svg')
 # Same local electronics, alternate meter port from ADL400 V1.3 PDF page 9.
 fort_parts=s.parts
@@ -128,7 +157,7 @@ for y,left,right,color in [(250,'3V3','VCC',RED),(300,'GND','GND',GRAY),(350,gpi
 for y,lab,target,color in [(290,'A+','58 / A',AMBER),(365,'B−','59 / B',GREEN)]:
     s.port(940,y,lab,color);s.port(1110,y,target,color,'left');s.wire([(940,y),(1110,y)],color)
 s.text(70,450,gpio('RS485_DE')+': unconnected',18,PURPLE,600)
-s.text(45,530,'Arrows show signal direction. Positions are logical ports. Follow the printed GPIO and module labels.',18,MUTED)
+s.text(45,530,'Logical port positions are not a board photograph. Follow the printed GPIO and module labels.',18,MUTED)
 s.text(45,565,'Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.',18,MUTED)
 s.save('rs485-auto.svg')
 
@@ -137,8 +166,8 @@ s=SVG(1400,760,'Main firmware diagnostic ownership','Logical RTOS ownership. Cor
 s.heading('Diagnostics · one UART owner','Phone dashboard + USB console · same strict transport as production polling · bounded RAM')
 for x,title,sub in [(45,'CORE 0','HTTP / UI / OLED / LoRa'),(535,'RTOS MAILBOXES','Commands and copied snapshots'),(1010,'CORE 1','UART / tracker / persistence')]:
     s.rect(x,160,345,160);s.text(x+22,200,title,23,weight=700);s.text(x+22,237,sub,16,MUTED)
-s.wire([(390,220),(535,220)],BLUE);s.text(462,205,'16 lines',15,BLUE,anchor='middle')
-s.wire([(880,220),(1010,220)],GREEN);s.text(945,205,'FC03 only',15,GREEN,anchor='middle')
+s.arrow([(390,220),(535,220)],BLUE);s.text(462,205,'16 lines',15,BLUE,anchor='middle')
+s.arrow([(880,220),(1010,220)],GREEN);s.text(945,205,'FC03 only',15,GREEN,anchor='middle')
 s.rect(45,390,600,205);s.text(70,430,'OBSERVED EVIDENCE',21,weight=700)
 for y,line in [(466,'32 timestamped UART events. Gaps stay explicit'),(501,'8 KiB diagnostic log. Export from the phone'),(536,'Core samples / heap / stack high-water')]:s.text(70,y,line,17,MUTED)
 s.rect(745,390,610,205);s.text(770,430,'MAINTENANCE BOUNDARY',21,weight=700)
@@ -153,19 +182,52 @@ s.heading('Task ownership and data flow','Commands and snapshots are copied thro
 for x,title,lines in [(55,'CORE 0 / UI · PRIORITY 1',['HTTP + browser API','USER / 35 ms debounce','OLED / passive buzzer PWM','Wi-Fi, SNTP and system clock']),(835,'CORE 1 / ACQUISITION · PRIORITY 2',['ModbusMaster / direction / scan','DS3231 / NTP + CT/PT + kWh','10 raw kWh checkpoints / WIB','CRC records / NVS + LittleFS'])]:
     s.rect(x,160,510,300);s.text(x+25,204,title,22,BLUE,700)
     for i,line in enumerate(lines):s.text(x+25,260+i*43,line,20)
-s.wire([(565,250),(835,250)],PURPLE,4);s.text(700,228,'Command →',18,PURPLE,anchor='middle');s.text(700,277,'queue: 6 values',15,MUTED,anchor='middle')
-s.wire([(835,380),(565,380)],GREEN,4);s.text(700,355,'← Snapshot',18,GREEN,anchor='middle');s.text(700,407,'queue: 1 value',15,MUTED,anchor='middle')
+s.arrow([(565,250),(835,250)],CORE_0);s.text(700,228,'Command',18,CORE_0,anchor='middle');s.text(700,277,'queue: 6 values',15,MUTED,anchor='middle')
+s.arrow([(835,380),(565,380)],CORE_1);s.text(700,355,'Snapshot',18,CORE_1,anchor='middle');s.text(700,407,'queue: 1 value',15,MUTED,anchor='middle')
 s.rect(55,500,1290,100);s.text(85,539,'2 s acquisition target  ·  2.5 s browser refresh  ·  8 s watchdog',21,weight=600)
 s.text(85,575,'Yield while waiting: idle and system tasks must run. Target periods are not hard real-time deadlines.',18,MUTED)
 s.save('architecture.svg')
 
-s=SVG(1400,650,'OLED screen and button reference')
-s.heading('OLED 128 × 64 · five pages + boot','Representative firmware screens, not hardware photographs. All sample values are simulated.')
-screens=[('BOOT',['MIDEA ENGINEERING','ENERGY','[============      ]']),('MAIN',['MIDEA | ENERGY','128432.73','kWh | Fort','08:42:16 WIB       OK','IP 192.168.4.1']),('MORNING',['MORNING CAPTURES','2026-10-28 07:00','128400.000','07:00:01 saved']),('EVENING',['EVENING CAPTURES','2026-10-28 18:00','128480.000','18:00:01 saved']),('CONNECTIONS',['WI-FI / LORA','STA --','AP 192.168.4.1','LoRa OFF','Setup via dashboard']),('DIAGNOSTICS',['DIAGNOSTICS','CRC:0 T/O:2','Time:NTP FS:OK','ID:1 9600N','ALARM ENABLED'])]
-for i,(title,lines) in enumerate(screens):
-    x=45+i%3*450;y=145+i//3*230;s.rect(x,y,410,205);s.text(x+20,y+30,title,14,BLUE,700);s.rect(x+20,y+45,370,140,'#030b13',LINE,7)
-    for j,line in enumerate(lines):s.text(x+35,y+70+j*23,line,16,color='#e2f4f0',mono=True)
-s.text(45,634,'USER tap: next page  ·  Hold on capture page: next point  ·  Hold elsewhere: alarm mute',18,MUTED)
+def oled_frame(s, x, y, label, lines, title=None):
+    """Simulate the firmware's logical cursor positions on a 128 × 64 canvas."""
+    s.rect(x,y,328,216)
+    s.text(x+24,y+34,label,16,ACCENT,700)
+    s.rect(x+24,y+48,280,144,OLED_OFF,LINE,8)
+    s.parts.append(f'<svg x="{x+36}" y="{y+56}" width="256" height="128" viewBox="0 0 128 64">')
+    if title:
+        s.text(0,7,title,8,OLED_ON,mono=True)
+        s.wire([(0,11),(127,11)],OLED_ON,1)
+    for left,top,size,value in lines:
+        s.text(left,min(top+7*size,63),value,8*size,OLED_ON,mono=True)
+    if not title:
+        s.wire([(105,19),(95,33),(106,33),(96,46)],OLED_ON,1)
+        s.rect(10,53,108,6,'none',OLED_ON,0)
+        s.rect(12,55,70,2,OLED_ON,OLED_ON,0)
+    s.parts.append('</svg>')
+
+
+def station_oled(sta, ap, lora):
+    return [(0,16,1,'STA '+sta),(0,24,1,'AP  '+ap),(0,32,1,'LoRa '+lora),
+            (0,56,1,'Setup via dashboard')]
+
+
+s=SVG(1120,624,'OLED screen and button reference')
+s.heading('OLED 128 × 64 · five power pages and loading','Representative firmware layouts. Display values and network states are simulated.')
+screens=[
+    ('Startup loading',None,[(15,7,1,'MIDEA ENGINEERING'),(18,24,2,'ENERGY')]),
+    ('Main','MIDEA | ENERGY',[(0,16,2,'128432.73'),(0,32,1,'kWh | Fort'),
+        (0,45,1,'08:42:16 WIB'),(98,45,1,'OK'),(0,56,1,'192.168.4.1')]),
+    ('Morning','MORNING CAPTURES',[(0,16,1,'2026-10-28 07:00'),(0,29,2,'128400.000'),
+        (0,49,1,'07:00:01 saved'),(0,57,1,'Fort')]),
+    ('Evening','EVENING CAPTURES',[(0,16,1,'2026-10-28 18:00'),(0,29,2,'128480.000'),
+        (0,49,1,'18:00:01 saved'),(0,57,1,'Fort')]),
+    ('Connections','WI-FI / LORA',station_oled('--','192.168.4.1','OFF')),
+    ('Diagnostics','DIAGNOSTICS',[(0,16,1,'CRC:0 T/O:2'),(0,24,1,'Time:NTP FS:OK'),
+        (0,32,1,'ID:1 9600N'),(0,40,1,'ALARM ENABLED'),(0,48,1,'Fort')]),
+]
+for i,(label,title,lines) in enumerate(screens):
+    oled_frame(s,40+i%3*356,120+i//3*232,label,lines,title)
+s.text(40,603,'Tap USER to cycle pages. Hold on a capture page for the next point, or elsewhere to toggle alarm mute.',17,MUTED)
 s.save('oled-pages.svg')
 
 rows=[('P01','3V3','ESP32.3V3','rail.3V3'),('P02','GND','ESP32.GND','rail.GND'),
@@ -201,20 +263,20 @@ for i,(a,b) in enumerate(labels):
  x=45+i*164;s.rect(x,135,153,86);s.text(x+14,163,a,12,MUTED,600);s.text(x+14,199,b,22,BLUE,600,mono=True)
 s.text(45,254,'Energy read request: 0x0082, two words. CRC covers the first six bytes. Low CRC byte is sent first.',18,MUTED)
 s.text(45,327,gpio('RS485_DE'),18,PURPLE,600);s.text(45,353,'DE + /RE',15,MUTED)
-s.wire([(190,355),(440,355),(440,305),(690,305),(690,355),(1345,355)],PURPLE,3)
+s.wire([(190,355),(440,355),(440,305),(730,305),(730,355),(1345,355)],PURPLE,3)
 s.text(275,389,'RX / idle',15,MUTED);s.text(508,289,'TX enabled',15,PURPLE);s.text(900,389,'RX enabled',15,MUTED)
 s.text(45,447,'UART1',18,BLUE,600)
-s.rect(440,416,250,54,'#e5f1ef',BLUE,5);s.text(565,449,'8 request bytes',18,BLUE,600,anchor='middle')
-s.rect(825,416,445,54,'#eef6f2',GREEN,5);s.text(1047,449,'Response: ID / 03 / count / data / CRC',16,GREEN,anchor='middle')
-for x,top,bottom in [(440,gpio('RS485_DE')+' HIGH','wait 100 µs before TX'),(690,'UART.flush()','LOW, then wait 100 µs')]:
+s.rect(500,416,230,54,BLUE_WASH,BLUE,5);s.text(615,449,'8 request bytes',18,BLUE,600,anchor='middle')
+s.rect(825,416,445,54,GREEN_WASH,GREEN,5);s.text(1047,449,'Response: ID / 03 / count / data / CRC',16,GREEN,anchor='middle')
+for x,top,bottom in [(440,gpio('RS485_DE')+' HIGH','wait 100 µs before TX'),(730,'UART.flush()','LOW, then wait 100 µs')]:
  s.wire([(x,490),(x,515)],GRAY,1);s.text(x,542,top,16,anchor='middle');s.text(x,568,bottom,14,MUTED,anchor='middle')
 s.rect(45,614,1300,88);s.text(70,645,'ModbusMaster reads the expected response length within 2000 ms. Complete replies do not wait for a software gap.',18)
-s.text(70,678,'UART and I2C use hardware peripherals. GPIO direction switching and software CRC are not serial bit banging.',17,MUTED)
+s.text(70,678,'This sequence is schematic. See the direction waveform for the time axis in µs.',17,MUTED)
 s.save('rtu-timing.svg')
 
 s=SVG(1400,650,'Firmware startup sequence','After the ESP32-S3 ROM and bootloader transfer control to Arduino setup().')
 s.heading('Startup sequence','After ROM / bootloader → setup() → core-0 UI loop + core-1 acquisition task')
-steps=[('00','First OLED frame',['DE LOW + button pull-ups','I2C init + 180° rotation','Midea bitmap held 3 s']),('01','RTOS + loading',['Queues, I2C / FS mutexes','Boot artwork and loading screen','Configure buzzer PWM']),('02','LittleFS mount',['begin(false): no auto-format','Hold OK 5 s if mount failed','Manual format erases CSV']),('03','AP + HTTP + watchdog',['AP first, then saved Wi-Fi mode','Per-boot POST token','Start 8 s watchdog']),('04','Core 1 acquisition',['Load checked NVS records','Start UART1','Clock / ratio / energy / scan']),('05','Core 0 UI loop',['HTTP + queued commands','Buttons / OLED / startup tones','Publish/read copied state'])]
+steps=[('00','First OLED frame',['Buzzer held silent, then PWM setup','DE LOW and USER pull-up','OLED init and bitmap']),('01','RTOS + loading',['Queues and I²C / FS mutexes','Hold bitmap for 3 s','Show loading screen']),('02','LittleFS mount',['Auto-init only if all bytes are 0xFF','On failure, hold USER for 5 s to erase','Physical format erases LittleFS']),('03','AP + HTTP + watchdog',['AP first, then saved Wi-Fi mode','Per-boot POST token','Start 8 s watchdog']),('04','Core 1 acquisition',['Load checked NVS records','Start UART1','Clock / ratio / energy / scan']),('05','Core 0 UI loop',['HTTP + queued commands','USER / OLED / startup tones','Publish/read copied state'])]
 for i,(num,title,lines) in enumerate(steps):
  x=45+(i%3)*450;y=145+(i//3)*235;s.rect(x,y,410,205);s.text(x+22,y+34,num,15,BLUE,700);s.text(x+64,y+34,title,19,weight=600)
  for j,line in enumerate(lines):s.text(x+22,y+83+j*33,line,17,MUTED)
@@ -238,27 +300,27 @@ s.text(70,728,'Keep the AP while joining. Restore it after a lost link. Request 
 s.text(70,767,'Read the current AP and client IP from the web panel or OLED after a transition.',19,MUTED)
 s.save('network-modes.svg')
 
-s=SVG(1400,860,'OLED network controls','Representative screens for the three physical buttons. Password is masked. No hardware acceptance is implied.')
-s.heading('Network options on the OLED','PREV / NEXT selects or edits. OK confirms. Hold OK opens tools or returns to the menu.')
-frames=[('OPTIONS',['NETWORK OPTIONS','> Wi-Fi mode','  Scan / select SSID','  AP IPv4 address','Hold OK: tools/back']),('MODE',['NETWORK OPTIONS','  AP only','> Client + AP recovery','  AP + client','Hold OK: tools/back']),('SSID SCAN',['NETWORK OPTIONS','1/8  -48 dBm','Plant WiFi','Secured: key needed','Hold OK: tools/back']),('PASSWORD',['NETWORK OPTIONS','Key: 12/63 characters','************','Choose: [a]','OK:add Hold:tools']),('PASSWORD TOOLS',['NETWORK OPTIONS','Save and connect','PREV/NEXT to choose','OK to confirm','Hold OK: tools/back']),('AP ADDRESS',['NETWORK OPTIONS','192.168.8.1','Edit octet 3 / 4','OK:next Hold:save','Hold OK: tools/back'])]
-for i,(title,lines) in enumerate(frames):
- x=45+i%3*450;y=150+i//3*265;s.rect(x,y,410,225);s.text(x+20,y+30,title,14,BLUE,700);s.rect(x+20,y+48,370,155,'#08162e',LINE,9)
- for j,line in enumerate(lines):s.text(x+34,y+76+j*25,line,16,color='#d9e8ff',mono=True)
-s.text(45,744,'Hold PREV / NEXT for faster character or IP editing. Save uses the same core 1 NVS queue as the web.',18,MUTED)
-s.text(45,785,'Changing mode or AP IP applies after 8 s. The client link and actual AP address remain visible on the Network page.',17,MUTED)
+s=SVG(1120,416,'OLED connection page states','Representative 128 × 64 connection page with simulated network information.')
+s.heading('OLED connection page','Representative views of Wi-Fi addresses and wire-v1 LoRa status. Configure Wi-Fi and LoRa in the dashboard.')
+frames=[('AP only','--','192.168.4.1','OFF'),
+        ('Client · recovery AP closed','192.0.2.42','--','WAITING FOR ACK'),
+        ('Dual · radio paired','192.0.2.42','192.168.4.1','PAIRED')]
+for i,(label,sta,ap,lora) in enumerate(frames):
+    oled_frame(s,40+i*356,128,label,station_oled(sta,ap,lora),'WI-FI / LORA')
+s.text(40,384,'Tap USER until WI-FI / LORA appears. STA shows the client address once the station confirms GOT_IP.',17,MUTED)
 s.save('oled-network.svg')
 
 import json
 animation=json.loads((ROOT/'firmware/assets/oled/idle.json').read_text(encoding='utf-8'));packets=(ROOT/'firmware/assets/oled/idle.rle').read_bytes()
 s=SVG(1400,500,'OLED idle animation samples','Exact logical frames from the supplied artwork. Representative screen illustrations, not hardware photographs.')
-s.heading('Idle animation · 772 frames / 128 × 64','The first physical button press wakes the monitoring page and is consumed before it can run a control action.')
+s.heading(f"Idle animation · {len(animation['offsets'])-1} frames / 128 × 64",'Representative artwork. The first USER press wakes the screen and is consumed before running a control action.')
 for position,index in enumerate([0,250,500]):
  source=packets[animation['offsets'][index]:animation['offsets'][index+1]];raw=bytearray();at=0
  while at<len(source):
   token=source[at];at+=1
   if token<128:n=token+1;raw.extend(source[at:at+n]);at+=n
   else:raw.extend([source[at]]*(token-127));at+=1
- x=45+position*450;s.rect(x,145,410,245);s.text(x+22,180,'FRAME '+str(index),15,BLUE,700);s.rect(x+28,200,352,176,'#000000',LINE,8)
+ x=45+position*450;s.rect(x,145,410,245);s.text(x+22,180,'FRAME '+str(index),15,BLUE,700);s.rect(x+26,198,356,180,OLED_OFF,LINE,8)
  path=[]
  for y in range(64):
   start=None
@@ -267,7 +329,7 @@ for position,index in enumerate([0,250,500]):
    if white and start is None:start=pixel
    if not white and start is not None:
     length=pixel-start;path.append(f'M{start},{y}h{length}v1h-{length}z');start=None
- s.parts.append(f'<g transform="translate({x+31},202) scale(2.7)"><path d="{" ".join(path)}" fill="#ffffff"/></g>')
+ s.parts.append(f'<g transform="translate({x+31},202) scale(2.7)" shape-rendering="crispEdges"><path d="{" ".join(path)}" fill="{OLED_ON}"/></g>')
 s.text(45,443,'Default idle: 60 s. Web setting: 10–3600 s, or disabled. Playback targets 42 ms and skips late frames.',18,MUTED)
 s.save('oled-screensaver.svg')
 
@@ -276,26 +338,45 @@ s.save('oled-screensaver.svg')
 # Exact logical pixels from the user-supplied LSB-first XBM, before mount rotation.
 boot_source=(ROOT/'firmware/assets/oled/boot-logo.xbm').read_text(encoding='utf-8')
 boot_bytes=bytes(int(value,16) for value in re.findall(r'0x([0-9a-fA-F]{2})',boot_source))
-s=SVG(768,470,'Boot stage 0 artwork','Representative logical 128x64 rendering of the supplied bitmap. Actual display follows OLED_ROTATE_180. Not a hardware photograph.')
-s.text(32,36,'Boot stage 0 · 3 seconds',24,weight=700)
-s.rect(0,58,768,384,'#05080d','#05080d',0)
+s=SVG(768,528,'Boot stage 0 artwork','Representative logical 128 × 64 rendering of the supplied bitmap. Actual rotation follows OLED_ROTATE_180.')
+s.heading('Boot artwork · 3 seconds','Representative 128 × 64 bitmap shown before the loading animation.')
+s.rect(64,128,640,320,OLED_OFF,LINE,8)
+s.parts.append('<g transform="translate(64,128) scale(5)" shape-rendering="crispEdges">')
 for y in range(64):
  for x in range(128):
   sx,sy=x-4,y+17
   if 0<=sx<120 and 0<=sy<90 and boot_bytes[sy*15+sx//8]&(1<<(sx%8)):
-   s.parts.append(f'<rect x="{x*6}" y="{58+y*6}" width="6" height="6" fill="#e9f4ff"/>')
-s.text(32,464,'Representative logical pixels · followed by the existing loading screen',14,MUTED)
+   s.parts.append(f'<rect x="{x}" y="{y}" width="1" height="1" fill="{OLED_ON}"/>')
+s.parts.append('</g>')
+s.text(64,488,'USER should remain released during a normal reset.',16,MUTED)
 s.save('oled-boot.svg')
 
-# Primary cumulative-reading schedule. Values are representative, not a hardware test.
-s=SVG(1400,650,'Daily cumulative kWh checkpoints','Configured WIB checkpoint schedule. Cumulative values are saved locally by the ESP32. Representative layout, not hardware evidence.')
-s.heading('Daily kWh checkpoints · WIB','Store the cumulative meter reading at each point, then collect it later through local Wi-Fi.')
-for y,title,times in [(170,'MORNING',['06:00','06:30','07:00','07:30','08:00']),(365,'EVENING',['17:00','17:30','18:00','18:30','19:00'])]:
-    s.text(60,y,title,19,BLUE,700)
-    s.wire([(95,y+66),(1305,y+66)],LINE,3)
-    for i,label in enumerate(times):
-        x=95+i*302.5;s.dot(x,y+66,BLUE,7);s.text(x,y+35,label,24,TEXT,600,anchor='middle');s.text(x,y+111,'saved kWh',17,MUTED,anchor='middle')
-s.rect(45,555,1310,62);s.text(70,594,'DS3231 clock  →  validated FC03 read  →  NVS + LittleFS  →  phone / OLED / checkpoint CSV',19,BLUE,600)
+# Primary cumulative-reading schedule, using the configured minute offsets.
+checkpoint_source = (ROOT/'firmware/include/checkpoint_log.h').read_text(encoding='utf-8')
+checkpoint_minutes = [int(value) for value in re.search(r'CAPTURE_MINUTES\[CAPTURE_COUNT\]=\{([^}]+)\}',checkpoint_source)[1].split(',')]
+s=SVG(1120,472,'Daily cumulative kWh checkpoints')
+s.heading('Daily kWh checkpoints','One full day in WIB (UTC+7). The station records the accepted cumulative reading at each target.')
+axis_x = 80
+hour_pitch = 40
+s.wire([(axis_x,184),(1040,184)],MUTED)
+for hour in range(25):
+    x=axis_x+hour*hour_pitch
+    s.wire([(x,184),(x,196 if hour%3==0 else 190)],MUTED)
+    if hour%3==0:
+        s.text(x,219,f'{hour:02}:00',15,MUTED,anchor='middle',mono=True)
+for i,minute in enumerate(checkpoint_minutes):
+    x=axis_x+minute/60*hour_pitch
+    color=ACCENT if i<5 else STORAGE
+    s.wire([(x,159),(x,184)],color)
+    s.dot(x,159,color,4)
+s.text(1040,146,'Local time (h:min WIB)',16,MUTED,anchor='end')
+for x,label,color,minutes in [(40,'Morning',ACCENT,checkpoint_minutes[:5]),(568,'Evening',STORAGE,checkpoint_minutes[5:])]:
+    s.rect(x,248,512,104,PANEL,LINE,8)
+    s.text(x+16,279,label,20,color,700)
+    for i,minute in enumerate(minutes):
+        s.text(x+16+i*98,322,f'{minute//60:02}:{minute%60:02}',18,TEXT,650,mono=True)
+s.text(40,396,'Admit an accepted read started at or after the target and completed within 5 seconds of it.',17,TEXT,650)
+s.text(40,426,'The DS3231 stores UTC. Missing points stay missed. Saved captures remain available through OLED, Wi-Fi and CSV.',16,MUTED)
 s.save('checkpoint-schedule.svg')
 
 # Bounded discovery and saved-device architecture, with no claim of automatic identity.
@@ -339,6 +420,7 @@ for index,(signal,pin) in enumerate(radio_pins.items()):
     s.port(825,y,signal,BLUE,'left')
     radio_nets.append((f'ESP32.GPIO{pin}',f'SX1262.{signal}'))
 s.text(55,624,'DIO2 controls the RF switch. DIO3 powers the 1.8 V TCXO.',18,MUTED)
+s.text(1175,624,'Logical port positions are not a board photograph.',18,MUTED,anchor='end')
 s.save('wiring-lora.svg')
 radio_nets.extend([('SX1262.DIO2','RF_SWITCH.control'),('SX1262.DIO3','TCXO.1V8'),
                    ('SX1262.RF','LORA_UFL.antenna')])
@@ -371,5 +453,317 @@ s.wire([(435,275),(505,275)]);s.wire([(895,275),(965,275)])
 s.rect(45,460,1310,165);s.text(75,505,'After restart',25,weight=700);s.text(75,545,'Break continuity, keep completed checkpoints, and mark elapsed capture windows as missed.',20,MUTED);s.text(75,582,'If saved meter configuration is invalid or missing beside old data, require verified settings before production resumes.',18,MUTED)
 s.text(45,675,'Unfinished writes can still be lost. CRC detects corruption and does not repair it. Supply stability remains a hardware requirement.',17,BLUE)
 s.save('power-recovery.svg')
+
+def panel(s, x, y, w, h, title, lines, color=ACCENT):
+    s.rect(x,y,w,h)
+    s.wire([(x+16,y+16),(x+40,y+16)],color)
+    s.text(x+16,y+43,title,21,color,650)
+    for i,line in enumerate(lines):
+        s.text(x+16,y+72+i*24,line,16)
+
+
+def strip(s, y, title, lines, color=ACCENT):
+    panel(s,40,y,s.w-80,80+24*len(lines),title,lines,color)
+
+
+s=SVG(1120,616,'Midea Energy Station system overview')
+s.heading('Midea Energy Station','Heltec WiFi LoRa 32 V3.4 with one active Modbus RTU reader and local recording')
+s.rect(424,120,328,376,BLUE_WASH,ACCENT)
+s.text(448,151,'ESP32-S3 station',24,ACCENT,700)
+panel(s,448,168,280,128,'Core 0',['HTTP, Wi-Fi and HTTPS worker','Onboard OLED and SX1262'],CORE_0)
+panel(s,448,344,280,128,'Core 1',['UART, Preferences and tracker','Clock selection and recording'],CORE_1)
+s.arrow([(564,296),(564,344)],CORE_0)
+s.arrow([(608,344),(608,296)],CORE_1)
+panel(s,40,216,296,128,'Selected Modbus meter',['Power meter or gas turbine meter','Station is the RTU master'])
+panel(s,40,360,296,104,'RS485 transceiver',['A/B bus to 3.3 V UART logic'])
+s.arrow([(188,344),(188,360)])
+s.arrow([(336,408),(448,408)])
+panel(s,800,120,280,104,'Local dashboard',['Browser over AP or client Wi-Fi'],NETWORK)
+panel(s,800,232,280,104,'Website',['HTTPS uplink with provisioning'],NETWORK)
+panel(s,800,344,280,104,'LoRa gateway',['Optional link via onboard SX1262'],RADIO)
+for y,start,bend,color in [(172,200,776,NETWORK),(284,232,784,NETWORK),(396,264,768,RADIO)]:
+    s.arrow([(728,start),(bend,start),(bend,y),(800,y)],color)
+panel(s,448,512,280,80,'DS3231',[],CORE_1)
+s.text(464,576,'External I²C bus · UTC',16)
+s.arrow([(588,512),(588,472)],CORE_1)
+s.text(800,488,'OLED and radio hardware are onboard.',16,MUTED)
+s.save('system-overview.svg')
+
+s=SVG(1120,552,'Core and lock ownership')
+s.heading('Core ownership and handoffs','Core 1 owns acquisition and recording. Core 0 owns user-facing and network drivers.')
+panel(s,40,128,320,272,'Core 0 · UI and connectivity',[
+    'HTTP, Wi-Fi driver and SNTP','OLED bus · Wire1',
+    f"Passive buzzer PWM · {gpio('BUZZER')}",'SX1262 · SPI and IRQ processing',
+    f"Monochrome network LED · {gpio('LED')}"],CORE_0)
+panel(s,760,128,320,272,'Core 1 · acquisition',[
+    'UART1 and RS485 direction','Preferences and tracker mutation',
+    'External DS3231 bus · Wire','Clock selection and capture admission',
+    'Archive writes and recovery'],CORE_1)
+for y,label,left,right,color in [
+    (176,'Commands · 6 slots',360,760,CORE_0),(232,'SNTP sample · 1 slot',360,760,CORE_0),
+    (288,'Snapshot · 1 slot',760,360,CORE_1),(344,'Saved network settings · 1 slot',760,360,CORE_1)]:
+    s.text(560,y-10,label,17,color,650,anchor='middle')
+    s.arrow([(left,y),(right,y)],color)
+strip(s,416,'Shared mutexes',['The filesystem mutex serializes LittleFS access. The I²C mutex guards bus operations.'],STORAGE)
+s.save('core-ownership.svg')
+
+
+def crc16(frame):
+    crc = 0xffff
+    for byte in frame:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0xa001 if crc & 1 else 0)
+    return crc.to_bytes(2, 'little')
+
+
+def frame_row(s, y, label, labels, values):
+    s.text(40,y,label,19,ACCENT,700)
+    for i,(name,value) in enumerate(zip(labels,values)):
+        x = 40+i*116
+        s.rect(x,y+16,112,72,BLUE_WASH if name.startswith('CRC') else PANEL,LINE,8)
+        s.text(x+12,y+40,name,14,MUTED,600)
+        s.text(x+12,y+70,f'{value:02X}',23,TEXT,700,mono=True)
+
+
+s=SVG(1120,552,'Modbus RTU FC03 request and response')
+s.heading('FC03 · read holding registers','Synthetic Fort example for slave 01, starting PDU address 0x0082, two words')
+request=bytes.fromhex('01 03 00 82 00 02')
+response=bytes.fromhex('01 03 04 00 01 E2 40')
+frame_row(s,136,'Station → meter',('Address','Function','Start HI','Start LO','Count HI','Count LO','CRC LO','CRC HI'),request+crc16(request))
+frame_row(s,264,'Meter → station',('Address','Function','Byte count','A','B','C','D','CRC LO','CRC HI'),response+crc16(response))
+s.text(40,392,'00 01  |  E2 40  →  0x0001E240  →  UInt32 ABCD = 123456',21,TEXT,650,mono=True)
+strip(s,416,'Frame acceptance',['Reject bad CRC, wrong address, function or length, and exception function 0x83.',
+                             'CRC covers the preceding bytes. The low CRC byte is sent first.'],WARNING)
+s.save('modbus-fc03-frame.svg')
+
+s=SVG(1120,592,'RS485 direction switching on Rev.5')
+s.heading('RS485 direction around an FC03 transaction','Illustrative waveform · varying frame lengths and peer response delay are compressed')
+for x,label in [(232,'0'),(352,'100'),(600,'t₁'),(720,'t₁ + 100')]:
+    s.wire([(x,164),(x,484)],LINE,dash=True)
+    s.text(x,511,label,16,TEXT,anchor='middle',mono=True)
+s.arrow([(184,488),(1064,488)],TEXT)
+s.text(1072,512,'t (µs)',16,TEXT,anchor='end',mono=True)
+for y,signal,name in [(214,'RS485_DE','DE + /RE'),(318,'TX','DI → driver'),(422,'RX','RO → station')]:
+    s.text(40,y-8,gpio(signal),20,TEXT,700,mono=True)
+    s.text(40,y+20,name,16,MUTED)
+s.wire([(184,228),(232,228),(232,188),(600,188),(600,228),(1064,228)],RADIO)
+s.text(392,178,'HIGH · transmit enabled',16,RADIO,650)
+s.text(758,252,'LOW · receive enabled',16,RADIO,650)
+s.wire([(184,296),(352,296),(352,336),(600,336),(600,296),(1064,296)],ACCENT)
+s.rect(352,296,248,40,BLUE_WASH,ACCENT,4)
+s.text(476,322,'Request bytes · UART TX',16,ACCENT,600,anchor='middle')
+s.wire([(184,416),(232,416)],STORAGE)
+s.wire([(232,416),(600,416)],LINE,dash=True)
+s.wire([(600,416),(808,416),(808,456),(1032,456),(1032,416),(1064,416)],STORAGE)
+s.rect(808,416,224,40,GREEN_WASH,STORAGE,4)
+s.text(920,442,'Reply bytes · UART RX',16,STORAGE,600,anchor='middle')
+for left,right,label in [(232,352,'100 µs'),(600,720,'100 µs')]:
+    s.wire([(left,152),(right,152)],ACCENT)
+    s.text((left+right)/2,144,label,16,ACCENT,700,anchor='middle',mono=True)
+s.text(40,552,'t₁ is the end of TX flush. Firmware drives DIR low, then waits 100 µs before processing RX.',17,MUTED)
+s.save('rs485-direction-timing.svg')
+
+s=SVG(1120,576,'Energy decoding and atomic snapshot acceptance')
+s.heading('From Modbus words to accepted kWh','The profile determines register addresses, required fields, numeric type and scaling.')
+for x,title,lines in [
+    (40,'FC03 registers',['CRC-valid responses','Profile-defined requests']),
+    (304,'ABCD byte order',['High word, then low word','High byte first per word']),
+    (568,'Typed decode',['UInt32 or IEEE754 Float32','Raw 32-bit energy retained']),
+    (832,'Register scale',['Multiply by profile factor','Decode numerically in double'])]:
+    panel(s,x,128,248,144,title,lines)
+for x in (288,552,816):
+    s.arrow([(x,196),(x+16,196)])
+panel(s,72,320,456,128,'Secondary counter · Fort and ADL400',[
+    'Apply PT × CT once for primary kWh.','Fort PT is a numerator / denominator.'],CORE_1)
+panel(s,592,320,456,128,'Meter-reported total · direct energy',[
+    'The scaled register already represents meter energy.','Use it directly without another CT/PT multiplier.'],CORE_1)
+s.arrow([(956,272),(956,296),(300,296),(300,320)],CORE_1)
+s.arrow([(820,296),(820,320)],CORE_1)
+s.rect(40,472,1040,72,PANEL,LINE,8)
+s.text(56,498,'Validation and atomic acceptance',18,CORE_1,700)
+s.text(56,525,'Require every configured field to pass. A rejected candidate leaves the last accepted snapshot intact.',16)
+s.arrow([(300,448),(300,472)],CORE_1)
+s.arrow([(820,448),(820,472)],CORE_1)
+s.save('energy-decode-pipeline.svg')
+
+s=SVG(1120,648,'Immutable power meter profile matrix')
+s.heading('Active-energy profile matrix','All eight energy descriptors read two FC03 words in ABCD order. Addresses are zero-based PDU offsets.')
+profile_rows = [
+    ('0','Fort','0x0082','UInt32','× 0.001','PT × CT','Yes'),
+    ('1','ADL400 · legacy forward','0x000A','UInt32','× 0.01','PT × CT','No'),
+    ('2','Habuer','0x0034','UInt32','× 0.1','Direct','Yes'),
+    ('3','ACR10R-DxxTE','0x0047','Float32','× 1','Direct','Yes¹'),
+    ('4','APM800/801/810','3000 (0x0BB8)','Float32','× 0.001','Direct','Yes¹'),
+    ('5','ADL400 · total','0x0000','UInt32','× 0.01','PT × CT','Yes'),
+    ('6','PM5100 · Delivered only','0x0A8B','Float32','× 1','Direct','No'),
+    ('7','PM5110 · Delivered + Received','0x0A8F','Float32','× 1','Direct','Yes'),
+]
+s.rect(40,128,1040,424,PANEL,LINE,12)
+s.rect(40,128,1040,48,BLUE_WASH,LINE,8)
+columns=(56,112,472,664,776,880,984)
+for x,label in zip(columns,('ID','Profile','Energy start','Type','Scale','Energy basis','Selectable')):
+    s.text(x,158,label,16,ACCENT,700)
+for i,row in enumerate(profile_rows):
+    y=176+i*47
+    s.wire([(40,y),(1080,y)],LINE)
+    for j,(x,label) in enumerate(zip(columns,row)):
+        s.text(x,y+30,label,16,MUTED if row[-1]=='No' else TEXT,600 if j==0 else 400,mono=j in (0,2,3))
+s.text(40,588,'¹ ACR and APM require a verified saved-device binding before production.',16,WARNING)
+s.text(40,616,'IDs 1 and 6 remain readable for archived data. ACR ABCD/kWh is a commissioning candidate.',16,MUTED)
+s.save('meter-profile-matrix.svg')
+
+s=SVG(1120,552,'Clock selection and RTC repair')
+s.heading('DS3231-first clock selection','Core 1 selects the recording clock. The DS3231 stores UTC and the station displays WIB.')
+panel(s,40,128,312,144,'1 · Is RTC usable?',['Valid oscillator and calendar','UTC protects retained WIB day'],CORE_1)
+panel(s,404,128,312,144,'2 · Is SNTP usable?',['Sample age under 6 hours','Extrapolated UTC protects day'],NETWORK)
+panel(s,768,128,312,144,'3 · No valid source',['Pause timed recording','Keep completed records'],WARNING)
+s.arrow([(352,200),(404,200)])
+s.arrow([(716,200),(768,200)])
+s.text(378,188,'No',14,MUTED,anchor='middle')
+s.text(742,188,'No',14,MUTED,anchor='middle')
+panel(s,40,320,312,104,'Use RTC',['RTC wins when both are usable.'],CORE_1)
+panel(s,404,320,312,104,'Use SNTP holdover',['Extrapolate from monotonic time.'],NETWORK)
+panel(s,768,320,312,112,'Guarded RTC repair',['Present but invalid RTC only.','One automatic attempt per boot.'],WARNING)
+for x in (196,560):
+    s.arrow([(x,272),(x,320)])
+    s.text(x+14,301,'Yes',14,MUTED)
+s.arrow([(716,373),(768,373)],WARNING)
+s.rect(40,448,1040,80,PANEL,LINE,8)
+s.text(56,477,'Continuity breaks on source loss or change, reboot, counter reset, ratio change or excessive gap.',16,TEXT,650)
+s.text(56,506,'A readable RTC that precedes retained records is protected from automatic repair.',16,MUTED)
+s.save('clock-source.svg')
+
+s=SVG(1120,592,'Checkpoint storage and recovery pipeline')
+s.heading('Checkpoint persistence and recovery','Core 1 records accepted cumulative kWh with actual request and response timestamps.')
+panel(s,40,144,280,152,'Accepted capture',['Core 1 encodes schema 3','446-byte record with CRC','Captured points are immutable'],CORE_1)
+panel(s,416,128,264,120,'NVS checkpoint',['Write and verify exact bytes.'],STORAGE)
+panel(s,416,264,264,120,'LittleFS staging',['Write, reopen and validate','under the filesystem lock.'],STORAGE)
+panel(s,776,264,304,120,'Verified promotion',['Keep a valid backup. Quarantine','a corrupt canonical file.'],STORAGE)
+s.arrow([(320,220),(368,220),(368,188),(416,188)],STORAGE)
+s.arrow([(368,220),(368,324),(416,324)],STORAGE)
+s.arrow([(680,324),(776,324)],STORAGE)
+panel(s,40,416,552,144,'Recovery slots and restart',['Protect an unarchived day before rollover. Block rollover if',
+    'both recovery slots are occupied. At boot compare valid NVS,',
+    'canonical, backup and staged records.'],STORAGE)
+panel(s,616,416,464,144,'Mount failure',['Boot initializes an entirely 0xFF partition only.','Other failures require explicit recovery.'],WARNING)
+s.save('storage-pipeline.svg')
+
+s=SVG(1120,552,'Wi-Fi connection attempt states')
+s.heading('Wi-Fi attempt state machine','AP only skips station join. Client mode retains a recovery AP. Dual mode retains both interfaces.')
+for x,title,lines in [(40,'Preparation',['Stage limit · 5 s','Clear prior link state']),
+    (304,'Authentication',['Join the saved SSID','Personal, open or PEAP']),
+    (568,'DHCP',['After association','Stage limit · 15 s']),
+    (832,'Online',['Fresh matching GOT_IP','Client address confirmed'])]:
+    panel(s,x,144,248,128,title,lines,NETWORK)
+for x in (288,552,816):
+    s.arrow([(x,208),(x+16,208)],NETWORK)
+panel(s,40,328,600,144,'PEAP trust and leaf pinning',[
+    'PEAP uses EAP-MSCHAPv2 inside the authenticated tunnel.',
+    'Use the public bundle, custom CA, or an explicit leaf pin.',
+    'Save and verify a first authenticated pin before marking online.'],NETWORK)
+s.arrow([(488,272),(488,328)],NETWORK)
+panel(s,664,328,416,144,'Failed attempt and retry',[
+    'Retain stage error and driver reason in RAM.',
+    'Retry after 30 s. Recovery AP stays available.'],WARNING)
+s.wire([(164,296),(872,296)],WARNING,dash=True)
+for x in (164,416,692):
+    s.wire([(x,272),(x,296)],WARNING,dash=True)
+s.arrow([(872,296),(872,328)],WARNING,dash=True)
+s.text(40,512,'Overall join budget after preparation is 30 s for Personal or 60 s for Enterprise, including DHCP.',17,MUTED)
+s.save('network-attempt-states.svg')
+
+s=SVG(1120,616,'Website HTTPS worker, lease and delivery cursors')
+s.heading('HTTPS uplink and delivery receipts','One worker handles the provisioned mode and profile binding against <website origin>.')
+panel(s,40,128,288,120,'Heartbeat',['Reports station status','Receives gas live lease'],NETWORK)
+panel(s,40,264,288,120,'Gas live sample',['Fresh sample + active lease','Ephemeral · outside outbox'],NETWORK)
+panel(s,40,400,288,120,'Durable outbox sources',['Power checkpoints or','hourly gas capture archive'],STORAGE)
+panel(s,424,248,264,152,'Shared HTTPS worker',['Power or gas payloads','Validate receipt or ACK','Back off on retryable errors'],NETWORK)
+panel(s,784,128,296,120,'<website origin>',['Authenticated station binding','Returns receipt or denial'],NETWORK)
+panel(s,784,400,296,120,'Durable ACK cursor',['Separate power and gas banks','Advance on verified receipt + save'],STORAGE)
+s.arrow([(328,188),(376,188),(376,272),(424,272)],NETWORK)
+s.arrow([(328,324),(424,324)],NETWORK)
+s.arrow([(328,460),(376,460),(376,376),(424,376)],STORAGE)
+s.arrow([(688,280),(736,280),(736,168),(784,168)],NETWORK)
+s.arrow([(784,208),(760,208),(760,320),(688,320)],NETWORK)
+s.arrow([(688,376),(736,376),(736,460),(784,460)],STORAGE)
+s.text(40,560,'Rejections include credentials, binding, payload, event conflict or ACK mismatch.',17,WARNING,650)
+s.text(40,587,'Transport and TLS failures, rate limits and upstream errors have separate status and retry paths.',16,MUTED)
+s.save('iot-uplink.svg')
+
+s=SVG(1120,520,'Gas hourly capture and retention')
+s.heading('Gas hourly archive','Core 1 observes a whole-hour transition and schedules a fresh FC03 sample.')
+panel(s,40,136,320,160,'Hour admission',['Start at or after the hour.','Finish within 5 s of the hour.','Request duration is at most 2 s.'],CORE_1)
+panel(s,400,136,320,160,'CRC record and staging',['Keep actual timestamps and','gas readings in an immutable slot.','Read back LittleFS before promotion.'],STORAGE)
+panel(s,760,136,320,160,'62-day retention ring',['24 slots per UTC day','Daily file indexed by day mod 62','HTTP/OLED present hours in WIB'],STORAGE)
+s.arrow([(360,216),(400,216)],STORAGE)
+s.arrow([(720,216),(760,216)],STORAGE)
+strip(s,328,'Gas history follows its own data path',[
+    'Hourly records can enter the gas HTTPS outbox or Adaptive-LoRa gas stream.',
+    'Gas Nm³ and Nm³/h stay out of power checkpoints, power HTTPS payloads and power LoRa frames.'],STORAGE)
+s.text(40,484,'Admission uses the valid active clock. Missed hours are never reconstructed from later samples.',16,MUTED)
+s.save('gas-hourly-archive.svg')
+
+s=SVG(1120,608,'Adaptive-LoRa v7 transaction')
+s.heading('Adaptive-LoRa · durable delivery sequence','Station and gateway use the same fixed 915.0 MHz PHY.')
+for x,title,sub in [(264,'Heltec station','SX1262 on core 0'),(856,'Adaptive gateway','Separate firmware')]:
+    s.rect(x-160,128,320,72,PANEL,LINE,8)
+    s.text(x,156,title,22,RADIO,700,anchor='middle')
+    s.text(x,183,sub,16,MUTED,anchor='middle')
+    s.wire([(x,200),(x,488)],LINE,dash=True)
+for y,left,right,label in [(240,856,264,'Signed beacon'),
+    (288,264,856,'Slot request'),(336,856,264,'Slot grant'),
+    (384,264,856,'Encrypted DATA · queued durable record'),
+    (432,856,264,'Signed bitmap · accepted slot')]:
+    s.text(560,y-10,label,17,RADIO,650,anchor='middle')
+    s.arrow([(left,y),(right,y)],RADIO)
+panel(s,40,488,1040,104,'Core 1 verifies and saves the delivery cursor',[
+    'An accepted bitmap advances the cursor. A missing or unknown result re-offers the same durable bytes.'],STORAGE)
+s.save('adaptive-lora-sequence.svg')
+
+s=SVG(1120,552,'Firmware build, verification and flash layout')
+s.heading('From pinned Core to Heltec flash','The Heltec V3.4 build uses Arduino 3.3.11, ESP-IDF 5.5.5 and an 8 MB partition layout.')
+for x,title,lines in [(40,'Setup Core',['tools/setup-core.py','pioarduino 6.1.19']),
+    (304,'Pinned platform',['espressif32 55.03.311','heltec_v3 environment']),
+    (568,'SDK cache',['Keyed by selected INI values','First build compiles the SDK']),
+    (832,'Application build',['Verify web, OLED and fonts','Reuse SDK on matching key'])]:
+    panel(s,x,128,248,136,title,lines)
+for x in (288,552,816):
+    s.arrow([(x,196),(x+16,196)])
+s.text(40,312,'esptool · component offsets in flash bytes',20,ACCENT,700)
+for x,address,filename in [(40,'0x0000','bootloader.bin'),(304,'0x8000','partitions.bin'),
+    (568,'0xE000','boot_app0.bin'),(832,'0x10000','energy-station-app.bin')]:
+    s.rect(x,336,248,96,PANEL,LINE,8)
+    s.text(x+16,372,address,22,ACCENT,700,mono=True)
+    s.text(x+16,403,filename,16,TEXT,mono=True)
+s.text(40,480,'Use the app-only offset for updates when the installed layout and app0 boot slot match.',17,MUTED)
+s.text(40,510,'Component offsets are listed in order. Distances between cards do not represent flash lengths.',17,MUTED)
+s.save('build-pipeline.svg')
+
+s=SVG(1120,728,'Symptom-first troubleshooting tree')
+s.heading('Troubleshoot from the observed symptom','Follow the matching branch and collect evidence before substituting hardware or changing settings.')
+panel(s,40,128,288,88,'What do you observe?',['Choose the first failing stage.'])
+branches=[
+    ('No meter reply','Check slave ID, baud, parity, stop bits and A/B. Compare RX evidence.'),
+    ('CRC errors','Check framing settings, polarity and cable noise. Preserve the raw frame.'),
+    ('Wrong kWh scale','Check the selected profile, CT/PT and active-energy basis against the LCD.'),
+    ('Wi-Fi stays offline','Check attempt stage, driver reason, PEAP trust or DHCP and the recovery AP.'),
+    ('Website rejects readings','Check device binding, last HTTP error, endpoint and clock state.'),
+    ('LoRa does not pair','Check matching stack, addressing, keys and PHY. Look for a valid ACK.'),
+    ('Error removing framework libs','Close tools holding framework files. Retry with the pinned isolated Core.'),
+]
+s.wire([(184,216),(184,544)],LINE)
+for i,(symptom,action) in enumerate(branches):
+    y=128+i*64
+    if i==0:
+        s.arrow([(328,160),(376,160)])
+    else:
+        s.arrow([(184,y+32),(376,y+32)])
+    s.rect(376,y,704,58,PANEL,LINE,8)
+    s.text(392,y+22,symptom,17,ACCENT,700)
+    s.text(392,y+45,action,16)
+strip(s,600,'Interpret serial silence carefully',[
+    'UART silence does not prove the transceiver is absent, unpowered or damaged.'],WARNING)
+s.save('troubleshooting-tree.svg')
 
 print(f'Generated {len(list(ASSETS.rglob("*.svg")))} SVG assets for firmware {version}')

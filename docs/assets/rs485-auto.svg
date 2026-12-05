@@ -1,43 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-labelledby="title desc"><title id="title">Automatic-direction module alternative</title><desc id="desc">Logical nets. Connect module TXD to GPIO40 and RXD to GPIO42. Leave GPIO41 unconnected.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Alternative module · automatic direction</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Use only after selecting automatic direction in Meter setup. The confirmed installation uses the manual diagram.</text>
-<rect x="45" y="160" width="340" height="320" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="70" y="200" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">Heltec V3.4</text>
-<rect x="610" y="160" width="330" height="320" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="635" y="200" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">4-pin TTL module</text>
-<rect x="1110" y="160" width="245" height="320" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="1135" y="200" fill="#183438" font-family="Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">FORT meter</text>
-<circle cx="385" cy="250" r="5" fill="#b5534a"/>
-<text x="371" y="256" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">3V3</text>
-<circle cx="610" cy="250" r="5" fill="#b5534a"/>
-<text x="624" y="256" fill="#b5534a" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">VCC</text>
-<polyline points="385,250 610,250" fill="none" stroke="#b5534a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="385" cy="300" r="5" fill="#5d6f76"/>
-<text x="371" y="306" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
-<circle cx="610" cy="300" r="5" fill="#5d6f76"/>
-<text x="624" y="306" fill="#5d6f76" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
-<polyline points="385,300 610,300" fill="none" stroke="#5d6f76" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="385" cy="350" r="5" fill="#087e82"/>
-<text x="371" y="356" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
-<circle cx="610" cy="350" r="5" fill="#087e82"/>
-<text x="624" y="356" fill="#087e82" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">TXD → ESP RX</text>
-<polyline points="385,350 610,350" fill="none" stroke="#087e82" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="385" cy="400" r="5" fill="#28755e"/>
-<text x="371" y="406" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
-<circle cx="610" cy="400" r="5" fill="#28755e"/>
-<text x="624" y="406" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">RXD ← ESP TX</text>
-<polyline points="385,400 610,400" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="940" cy="290" r="5" fill="#906121"/>
-<text x="926" y="296" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">A+</text>
-<circle cx="1110" cy="290" r="5" fill="#906121"/>
-<text x="1124" y="296" fill="#906121" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">58 / A</text>
-<polyline points="940,290 1110,290" fill="none" stroke="#906121" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="940" cy="365" r="5" fill="#28755e"/>
-<text x="926" y="371" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="end">B−</text>
-<circle cx="1110" cy="365" r="5" fill="#28755e"/>
-<text x="1124" y="371" fill="#28755e" font-family="Consolas, monospace" font-size="17" font-weight="400" text-anchor="start">59 / B</text>
-<polyline points="940,365 1110,365" fill="none" stroke="#28755e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="70" y="450" fill="#6d5897" font-family="Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">GPIO41: unconnected</text>
-<text x="45" y="530" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Arrows show signal direction. Positions are logical ports. Follow the printed GPIO and module labels.</text>
-<text x="45" y="565" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-labelledby="title desc"><title id="title">Automatic-direction module alternative</title><desc id="desc">Logical nets. Connect module TXD to GPIO40 and RXD to GPIO42. Leave GPIO41 unconnected.</desc>
+<rect x="0.75" y="0.75" width="1398.5" height="618.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Alternative module · automatic direction</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Use only after selecting automatic direction in Meter setup. The confirmed installation uses the manual diagram.</text>
+<polyline points="40,104 1360,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="45" y="160" width="340" height="320" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="70" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">Heltec V3.4</text>
+<rect x="610" y="160" width="330" height="320" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="635" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">4-pin TTL module</text>
+<rect x="1110" y="160" width="245" height="320" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="1135" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="25" font-weight="700" text-anchor="start">FORT meter</text>
+<circle cx="385" cy="250" r="5" fill="#854a13"/>
+<text x="371" y="256" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">3V3</text>
+<circle cx="610" cy="250" r="5" fill="#854a13"/>
+<text x="624" y="256" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">VCC</text>
+<polyline points="385,250 610,250" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="385" cy="300" r="5" fill="#46586c"/>
+<text x="371" y="306" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GND</text>
+<circle cx="610" cy="300" r="5" fill="#46586c"/>
+<text x="624" y="306" fill="#46586c" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">GND</text>
+<polyline points="385,300 610,300" fill="none" stroke="#46586c" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="385" cy="350" r="5" fill="#165ca6"/>
+<text x="371" y="356" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO40 / RX</text>
+<circle cx="610" cy="350" r="5" fill="#165ca6"/>
+<text x="624" y="356" fill="#165ca6" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">TXD → ESP RX</text>
+<polyline points="385,350 610,350" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="385" cy="400" r="5" fill="#126655"/>
+<text x="371" y="406" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">GPIO42 / TX</text>
+<circle cx="610" cy="400" r="5" fill="#126655"/>
+<text x="624" y="406" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">RXD ← ESP TX</text>
+<polyline points="385,400 610,400" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="940" cy="290" r="5" fill="#854a13"/>
+<text x="926" y="296" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">A+</text>
+<circle cx="1110" cy="290" r="5" fill="#854a13"/>
+<text x="1124" y="296" fill="#854a13" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">58 / A</text>
+<polyline points="940,290 1110,290" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="940" cy="365" r="5" fill="#126655"/>
+<text x="926" y="371" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="end">B−</text>
+<circle cx="1110" cy="365" r="5" fill="#126655"/>
+<text x="1124" y="371" fill="#126655" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="17" font-weight="400" text-anchor="start">59 / B</text>
+<polyline points="940,365 1110,365" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="70" y="450" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">GPIO41: unconnected</text>
+<text x="45" y="530" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Logical port positions are not a board photograph. Follow the printed GPIO and module labels.</text>
+<text x="45" y="565" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Fort 70 / COM belongs to switch inputs. Do not connect it as RS485 ground.</text>
 </svg>

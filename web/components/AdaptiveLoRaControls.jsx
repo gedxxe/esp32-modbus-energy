@@ -23,7 +23,7 @@ export default function AdaptiveLoRaControls({ device }) {
   }, [v]);
   const blocked = !v || !device.fresh || device.pending;
   const c = v?.credential, l = v?.link, d = v?.delivery;
-  // Codes without a dedicated sentence are shown verbatim: they match docs/ADAPTIVE_LORA.md.
+  // Codes without a dedicated sentence are shown verbatim: they match docs/MANUAL.md#adaptive-lora.
   const say = code => setNote(catalog.en[code] ? t(code) : t("alora_error", { code }));
   const fail = r => say(r?.error || r?.body?.code || "request_failed");
   const set = (k, x) => setDraft(o => ({ ...o, [k]: x }));

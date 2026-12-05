@@ -1006,10 +1006,15 @@ async function checkVectors(browser, out) {
     const refresh = async () => {
       await page.locator("#refresh").click();
     };
+    flowAuto = false;
     await page.goto(origin);
     await page.waitForFunction(
       () => document.querySelectorAll("#intervals tr").length === 6,
     );
+    await page.locator("#flow-phase").getByText("Waiting for UART events").waitFor();
+    assert.deepEqual(await page.locator(".flow-equipment-grid code").allTextContents(),
+      ["TX42 / RX40", "GPIO41 · DE + /RE", "58 / A · 59 / B"]);
+    flowAuto = true;
     assert.equal(await page.locator("html").getAttribute("lang"), "en");
     await page.waitForFunction(()=>document.querySelectorAll("#checkpoint-rows tr").length===5);
     assert((await page.locator("#checkpoint-rows").innerText()).includes("06:00"));

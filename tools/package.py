@@ -36,7 +36,7 @@ for folder in folders:
         relative = path.relative_to(root)
         if not path.is_file() or skip.intersection(relative.parts):
             continue
-        if path.suffix in {".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
+        if path.suffix in {".orig", ".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
             continue
         if relative.parts[:2] == ("docs", "assets") and path.match("ui-*.png"):
             continue
@@ -100,9 +100,12 @@ images = {
 }
 for name, image in images.items():
     (release_firmware / name).write_bytes(image)
-guide = (root / "docs/FLASHING.md").read_text(encoding="utf-8")
+manual = (root / "docs/MANUAL.md").read_text(encoding="utf-8")
+flashing_chapter = manual.split('<a id="building-and-flashing"></a>', 1)[1]
+guide = flashing_chapter.split('<a id="first-commissioning"></a>', 1)[0].strip()
+guide = re.sub(r"^<p align=.*</p>\n", "", guide, flags=re.M)
 guide = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", guide)
-(release_firmware / "FLASHING.md").write_text(guide, encoding="utf-8")
+(release_firmware / "FLASHING.md").write_text(guide.strip() + "\n", encoding="utf-8")
 subprocess.run([sys.executable, str(root / "tools/package-library.py")], check=True)
 library = root / f"output/FortMeter-library-v{version}.zip"
 shutil.copy2(library, release / library.name)

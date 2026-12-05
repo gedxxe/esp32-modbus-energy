@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="616" viewBox="0 0 1120 616" role="img" aria-labelledby="title desc"><title id="title">Midea Energy Station system overview</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="614.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Midea Energy Station</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Heltec WiFi LoRa 32 V3.4 with one active Modbus RTU reader and local recording</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="424" y="120" width="328" height="376" rx="16" fill="#eaf3fc" stroke="#165ca6" stroke-width="1.25"/>
+<text x="448" y="151" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start">ESP32-S3 station</text>
+<rect x="448" y="168" width="280" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="464,184 488,184" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="464" y="211" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Core 0</text>
+<text x="464" y="240" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">HTTP, Wi-Fi and HTTPS worker</text>
+<text x="464" y="264" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Onboard OLED and SX1262</text>
+<rect x="448" y="344" width="280" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="464,360 488,360" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="464" y="387" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Core 1</text>
+<text x="464" y="416" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">UART, Preferences and tracker</text>
+<text x="464" y="440" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Clock selection and recording</text>
+<polyline points="564,296 564,344" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="568.0,334.0 564,344 560.0,334.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="608,344 608,296" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="604.0,306.0 608,296 612.0,306.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="216" width="296" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,232 80,232" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="259" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Selected Modbus meter</text>
+<text x="56" y="288" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Power meter or gas turbine meter</text>
+<text x="56" y="312" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Station is the RTU master</text>
+<rect x="40" y="360" width="296" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,376 80,376" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="403" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">RS485 transceiver</text>
+<text x="56" y="432" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">A/B bus to 3.3 V UART logic</text>
+<polyline points="188,344 188,360" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="192.0,350.0 188,360 184.0,350.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="336,408 448,408" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="438.0,404.0 448,408 438.0,412.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="800" y="120" width="280" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="816,136 840,136" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="816" y="163" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Local dashboard</text>
+<text x="816" y="192" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Browser over AP or client Wi-Fi</text>
+<rect x="800" y="232" width="280" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="816,248 840,248" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="816" y="275" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Website</text>
+<text x="816" y="304" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">HTTPS uplink with provisioning</text>
+<rect x="800" y="344" width="280" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="816,360 840,360" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="816" y="387" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">LoRa gateway</text>
+<text x="816" y="416" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Optional link via onboard SX1262</text>
+<polyline points="728,200 776,200 776,172 800,172" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="790.0,168.0 800,172 790.0,176.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="728,232 784,232 784,284 800,284" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="790.0,280.0 800,284 790.0,288.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="728,264 768,264 768,396 800,396" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="790.0,392.0 800,396 790.0,400.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="448" y="512" width="280" height="80" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="464,528 488,528" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="464" y="555" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">DS3231</text>
+<text x="464" y="576" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">External I²C bus · UTC</text>
+<polyline points="588,512 588,472" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="584.0,482.0 588,472 592.0,482.0" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="800" y="488" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">OLED and radio hardware are onboard.</text>
+</svg>

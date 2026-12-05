@@ -6,7 +6,7 @@ Baca [AGENTS.md](AGENTS.md) sebelum mengubah firmware. UART, Preferences dan tra
 
 ## Lingkungan dan pemeriksaan
 
-PlatformIO Core 6.1.16, g++ C++11 dan Python 3.10+ diperlukan untuk firmware/tes. Source browser memakai Node **24.22.1** dan `npm ci`. Build PlatformIO biasa tidak memerlukan Node karena header web sudah disertakan dan diverifikasi hash.
+Jalankan `python tools/setup-core.py` dari terminal komputer di root repositori untuk memasang pioarduino Core 6.1.19. Pengujian logika memerlukan g++ dengan dukungan C++11, sedangkan generator dan alat pemeriksaan memakai Python 3.10 atau lebih baru. Source browser memakai Node **24.22.1** dan `npm ci`. Build PlatformIO biasa tidak memerlukan Node karena header web sudah disertakan dan diverifikasi hash.
 
 ```powershell
 .\tools\test.ps1
@@ -22,9 +22,9 @@ Pada Linux/macOS: `g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmw
 
 ## Source web dan dokumentasi
 
-Ubah `web/Application.jsx`, view di `web/views/`, `web/i18n.js`, atau `web/styles.css`, kemudian `npm run build:web`. Jangan mengedit header gzip hasil generasi. `npm run check:web` membandingkan hasil build di memori. Guard PlatformIO memeriksa hash tanpa Node. Batas payload 160 KiB gzip.
+Ubah `web/Application.jsx`, view di `web/views/`, `web/i18n.js`, atau `web/styles.css`, kemudian `npm run build:web`. Jangan mengedit header gzip hasil generasi. `npm run check:web` membandingkan hasil build di memori. Guard PlatformIO memeriksa hash tanpa Node. Payload gzip dibatasi hingga 168 KiB.
 
-English menjadi bahasa utama README/panduan. Pertahankan README.id.md dan docs/id sebagai edisi Indonesia. Edit SVG melalui `tools/generate_docs.py`, lalu periksa render dan overflow. Screenshot harus dilabeli simulasi. Pin, terminal Fort 58/59, dan perbedaan 70/COM harus konsisten dengan firmware serta manual.
+Bahasa Inggris menjadi bahasa utama. Tambahkan panduan pengoperasian ke [manual](docs/id/MANUAL.md) dan spesifikasi teknis ke [referensi](docs/id/REFERENCE.md). Perbarui edisi Inggris dan Indonesia bersama-sama. Edit SVG melalui `tools/generate_docs.py`, lalu periksa render dan overflow. Screenshot harus dilabeli simulasi. Pin, terminal Fort 58/59, dan perbedaan 70/COM harus konsisten dengan firmware serta manual.
 
 Tes logika diperlukan untuk perubahan parsing, kualitas interval, recovery dan debounce. Tes browser memakai byte gzip firmware dengan API simulasi. Tes tidak membuktikan performa fisik UART/I2C/radio. Catat hasil nyata dan batasnya pada [VALIDATION](docs/id/VALIDATION.md).
 
@@ -32,7 +32,7 @@ Cache build lokal dan dependency terpasang boleh dihapus setelah verifikasi. Pla
 
 ## Versi, paket dan lisensi
 
-Samakan version.h, package.json, lockfile, badge dan changelog. Build target N16R8 setelah edit terakhir. Salin BIN hardware terbaru dan merge sesuai [FLASHING](docs/id/FLASHING.md). Jalankan `python tools/package.py`. Manifest dan ZIP harus memuat source web, notice lisensi, panduan/aset, tanpa `.pio`, dependency terpasang atau file sementara.
+Samakan versi di `version.h`, `package.json`, lockfile, lencana, dan changelog. Build `heltec_v3` setelah perubahan terakhir pada firmware atau web, lalu jalankan `python tools/package.py` dari terminal komputer di root repositori. Periksa offset komponen melalui [panduan flashing](docs/id/MANUAL.md#release-images) dan cocokkan SHA-256 pada manifest dengan isi ZIP. Sertakan source web, pemberitahuan lisensi, manual, referensi, dan aset. Keluarkan cache build, dependency terpasang, serta file sementara.
 
 Kode orisinal tetap GPL-3.0-only. React Bits memakai MIT + Commons Clause, bukan plain MIT atau GPL. Simpan lisensi dan provenance upstream-nya. React/React DOM/GSAP serta manual Fort tetap memakai ketentuan masing-masing. Lihat [NOTICE](NOTICE). Publikasi source dan publikasi binary merupakan operasi terpisah.
 
@@ -40,4 +40,4 @@ Kode orisinal tetap GPL-3.0-only. React Bits memakai MIT + Commons Clause, bukan
 
 Perubahan transport serta diagnostik dilakukan pada FortTransport.h dan FortDiagnostics.h dalam firmware/lib/FortMeter, lalu diuji dengan source ModbusMaster sebenarnya. Header/generator lama merupakan jalur kompatibilitas, sedangkan perubahan source upstream harus dicatat pada hash serta patch provenance. INO mandiri dan ZIP Arduino tetap memakai source yang sama dengan produksi.
 
-Tuliskan alur dan alasan desain dalam paragraf yang tersambung, dengan langkah konkret atau tabel ketika pembaca perlu bertindak dan membandingkan. Kurangi kalimat terpotong, titik koma berulang serta em dash agar penjelasan tetap alami dan cukup rinci untuk engineer.
+Tuliskan alur dan alasan desain dalam paragraf yang tersambung, dengan langkah konkret atau tabel ketika pembaca perlu bertindak dan membandingkan. Gunakan kalimat lengkap dan hubungkan rincian yang menjelaskan keputusan teknis yang sama.

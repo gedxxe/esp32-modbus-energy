@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="552" viewBox="0 0 1120 552" role="img" aria-labelledby="title desc"><title id="title">Modbus RTU FC03 request and response</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="550.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">FC03 · read holding registers</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Synthetic Fort example for slave 01, starting PDU address 0x0082, two words</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="40" y="136" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start">Station → meter</text>
+<rect x="40" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="52" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Address</text>
+<text x="52" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">01</text>
+<rect x="156" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="168" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Function</text>
+<text x="168" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">03</text>
+<rect x="272" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="284" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Start HI</text>
+<text x="284" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">00</text>
+<rect x="388" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="400" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Start LO</text>
+<text x="400" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">82</text>
+<rect x="504" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="516" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Count HI</text>
+<text x="516" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">00</text>
+<rect x="620" y="152" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="632" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Count LO</text>
+<text x="632" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">02</text>
+<rect x="736" y="152" width="112" height="72" rx="8" fill="#eaf3fc" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="748" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">CRC LO</text>
+<text x="748" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">64</text>
+<rect x="852" y="152" width="112" height="72" rx="8" fill="#eaf3fc" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="864" y="176" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">CRC HI</text>
+<text x="864" y="206" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">23</text>
+<text x="40" y="264" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start">Meter → station</text>
+<rect x="40" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="52" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Address</text>
+<text x="52" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">01</text>
+<rect x="156" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="168" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Function</text>
+<text x="168" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">03</text>
+<rect x="272" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="284" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">Byte count</text>
+<text x="284" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">04</text>
+<rect x="388" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="400" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">A</text>
+<text x="400" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">00</text>
+<rect x="504" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="516" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">B</text>
+<text x="516" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">01</text>
+<rect x="620" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="632" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">C</text>
+<text x="632" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">E2</text>
+<rect x="736" y="280" width="112" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="748" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">D</text>
+<text x="748" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">40</text>
+<rect x="852" y="280" width="112" height="72" rx="8" fill="#eaf3fc" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="864" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">CRC LO</text>
+<text x="864" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">E2</text>
+<rect x="968" y="280" width="112" height="72" rx="8" fill="#eaf3fc" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="980" y="304" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="start">CRC HI</text>
+<text x="980" y="334" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="23" font-weight="700" text-anchor="start">A3</text>
+<text x="40" y="392" fill="#142338" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="21" font-weight="650" text-anchor="start">00 01  |  E2 40  →  0x0001E240  →  UInt32 ABCD = 123456</text>
+<rect x="40" y="416" width="1040" height="128" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,432 80,432" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="459" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Frame acceptance</text>
+<text x="56" y="488" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Reject bad CRC, wrong address, function or length, and exception function 0x83.</text>
+<text x="56" y="512" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">CRC covers the preceding bytes. The low CRC byte is sent first.</text>
+</svg>

@@ -4,6 +4,7 @@ from urllib.parse import unquote,urlsplit
 import csv
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,7 +30,19 @@ def slugs(text):
     found.update(re.findall(r'id="([^" ]+)"',text))
     return found
 
-markdown=[*ROOT.glob('*.md'),*sorted((ROOT/'docs').rglob('*.md')),*sorted((ROOT/'web/vendor').rglob('*.md')),*(p for p in sorted((ROOT/'examples').rglob('*.md')) if '.pio' not in p.parts)]
+if (ROOT / '.git').exists():
+    markdown = [
+        ROOT / name.decode('utf-8')
+        for name in subprocess.check_output(['git', 'ls-files', '-z', '*.md'], cwd=ROOT).split(b'\0')
+        if name
+    ]
+else:
+    markdown = [
+        *ROOT.glob('*.md'), *sorted((ROOT / 'docs').rglob('*.md')),
+        *sorted((ROOT / 'web/vendor').rglob('*.md')),
+        *sorted((ROOT / 'firmware/lib/AdaptiveLoRa').rglob('*.md')),
+        *(p for p in sorted((ROOT / 'examples').rglob('*.md')) if '.pio' not in p.parts),
+    ]
 link_count=0
 for file in markdown:
     text=file.read_text(encoding='utf-8')
@@ -41,8 +54,10 @@ for file in markdown:
         target=target.strip().strip('<>');parsed=urlsplit(target)
         if parsed.scheme or parsed.netloc:continue
         link_count+=1
-        path=(file.parent/unquote(parsed.path)).resolve() if parsed.path else file
-        if not path.is_relative_to(ROOT):errors.append(f'{file.relative_to(ROOT)}: link escapes repository: {target}');continue
+        path=Path(os.path.abspath(file.parent/unquote(parsed.path))) if parsed.path else file
+        if not path.is_relative_to(ROOT) or not path.resolve().is_relative_to(ROOT):
+            errors.append(f'{file.relative_to(ROOT)}: link escapes repository: {target}')
+            continue
         need(path.exists(),f'{file.relative_to(ROOT)}: missing link {target}')
         if path.exists():need(exact_case(path),f'{file.relative_to(ROOT)}: wrong filename case: {target}')
         if parsed.fragment and path.suffix=='.md' and path.exists():
@@ -72,9 +87,16 @@ if recovery_page.is_file():
     web_source+='\n'+recovery_page.read_text(encoding='utf-8')
 web_routes=set(re.findall(r'/api/[a-z0-9_/-]+',web_source))
 need(device_routes==web_routes,f'Web/firmware API integration differs: {device_routes ^ web_routes}')
-for language_guide in ['docs/WEB.md','docs/id/WEB.md']:
-    documented=set(re.findall(r'/api/[a-z0-9_/-]+',(ROOT/language_guide).read_text(encoding='utf-8')))
-    need(documented==device_routes,f'{language_guide}: incomplete API integration map')
+for language_guide in ['docs/MANUAL.md', 'docs/id/MANUAL.md']:
+    manual = (ROOT / language_guide).read_text(encoding='utf-8')
+    documented = set()
+    for anchor in ('integration-map', 'discovery-and-named-device-api'):
+        section = re.search(rf'<a id="{anchor}"></a>(.*?)(?=\n<a id=|\Z)', manual, re.S)
+        need(section is not None, f'{language_guide}: missing #{anchor}')
+        if section:
+            documented.update(re.findall(r'/api/[a-z0-9_/-]+', section.group(1)))
+    need(documented == device_routes,
+         f'{language_guide}: API integration map differs: {documented ^ device_routes}')
 
 capture_header=(ROOT/'firmware/include/checkpoint_log.h').read_text(encoding='utf-8')
 capture_minutes=[int(value) for value in re.search(r'CAPTURE_MINUTES\[CAPTURE_COUNT\]=\{([^}]+)\}',capture_header).group(1).split(',')]
@@ -119,11 +141,14 @@ debug_source=(ROOT/'firmware/lib/FortMeter/src/FortDiagnostics.h').read_text(enc
 debug_version=re.search(r'Meter diagnostics ([0-9a-z.-]+) \|',debug_source).group(1)
 library_version=re.search(r'^version=(.+)$',(ROOT/'firmware/lib/FortMeter/library.properties').read_text(),re.M).group(1)
 need(debug_version==library_version==version,'Firmware, FortMeter and diagnostic version differ')
-for name in ['README.md','README.id.md']:
-    guide=(ROOT/'examples/FortSerialDebug'/name).read_text(encoding='utf-8')
-    need('FortSerialDebug '+debug_version in guide,f'{name}: diagnostic version mismatch')
-    for token in ['Serial Monitor','INPUT','OUTPUT','Newline','REPORT_END','rxcheck','check connected','check isolated']:
-        need(token in guide,f'{name}: missing explicit diagnostic workflow {token}')
+for name, manual_path in [('README.md', 'docs/MANUAL.md'), ('README.id.md', 'docs/id/MANUAL.md')]:
+    sketch_guide = (ROOT / 'examples/FortSerialDebug' / name).read_text(encoding='utf-8')
+    need('FortSerialDebug ' + debug_version in sketch_guide, f'{name}: diagnostic version mismatch')
+    for token in ('Serial Monitor', 'INPUT', 'OUTPUT', 'Newline'):
+        need(token in sketch_guide, f'{name}: missing explicit diagnostic workflow {token}')
+    manual = (ROOT / manual_path).read_text(encoding='utf-8')
+    for token in ('REPORT_END', 'rxcheck', 'check connected', 'check isolated'):
+        need(token in manual, f'{manual_path}: missing diagnostic workflow {token}')
 for recipe in (ROOT/'examples/FortSerialDebug/cases').glob('*.txt'):
     text=recipe.read_text(encoding='utf-8')
     need(text.startswith('# INPUT: Arduino IDE Serial Monitor'),f'{recipe.name}: command destination missing')

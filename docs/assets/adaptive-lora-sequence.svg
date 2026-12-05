@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="608" viewBox="0 0 1120 608" role="img" aria-labelledby="title desc"><title id="title">Adaptive-LoRa v7 transaction</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="606.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Adaptive-LoRa · durable delivery sequence</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Station and gateway use the same fixed 915.0 MHz PHY.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="104" y="128" width="320" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="264" y="156" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Heltec station</text>
+<text x="264" y="183" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle">SX1262 on core 0</text>
+<polyline points="264,200 264,488" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<rect x="696" y="128" width="320" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="856" y="156" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Adaptive gateway</text>
+<text x="856" y="183" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle">Separate firmware</text>
+<polyline points="856,200 856,488" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 6"/>
+<text x="560" y="230" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Signed beacon</text>
+<polyline points="856,240 264,240" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="274.0,244.0 264,240 274.0,236.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="278" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Slot request</text>
+<polyline points="264,288 856,288" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="846.0,284.0 856,288 846.0,292.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="326" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Slot grant</text>
+<polyline points="856,336 264,336" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="274.0,340.0 264,336 274.0,332.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="374" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Encrypted DATA · queued durable record</text>
+<polyline points="264,384 856,384" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="846.0,380.0 856,384 846.0,388.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560" y="422" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="650" text-anchor="middle">Signed bitmap · accepted slot</text>
+<polyline points="856,432 264,432" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="274.0,436.0 264,432 274.0,428.0" fill="none" stroke="#64458e" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="488" width="1040" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,504 80,504" fill="none" stroke="#126655" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="531" fill="#126655" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Core 1 verifies and saves the delivery cursor</text>
+<text x="56" y="560" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">An accepted bitmap advances the cursor. A missing or unknown result re-offers the same durable bytes.</text>
+</svg>

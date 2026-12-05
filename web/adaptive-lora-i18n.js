@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Compact on purpose: the dashboard must stay within the 160 KiB gzip budget.
-// The operator guide (docs/ADAPTIVE_LORA.md) carries the full explanations.
+// The operator guide (docs/MANUAL.md#adaptive-lora) carries the full explanations.
 export const adaptiveLoRaText = {
   "en": {
     "alora_title": "Adaptive-LoRa v7",

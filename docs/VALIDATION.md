@@ -2,6 +2,11 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-05 repository consolidation
+
+The bilingual manual, technical reference and landing pages now link to the same topics in both languages. The cleanup retired 52 guides and removed four unused source or tool files. The generator reproduced the 48 SVGs checked by the documentation tool. Relative links and images were checked against exact filename case.
+
+The Windows native suite, documentation checker, tracked-file security audit, Adaptive-LoRa provenance check and IoT status schema check passed. The web build and its reproducibility check ran with Node 24.22.1 and produced 171,754 gzip bytes within the 168 KiB budget. The browser suite exercised the embedded bundle against a simulated API and rendered all 48 SVGs. This verification covered source and browser behavior. Firmware compilation, release packaging and hardware tests remain pending.
 
 ## Gas live and crash diagnostics for 4.2.0-rc.11
 
@@ -13,7 +18,7 @@ The provisioned `pio run -d firmware -e heltec_v3` build passed with 133,452 byt
 
 ## Rev.5 wiring for 4.2.0-rc.9
 
-On 4 December 2026 a bare-board pin test ran on the station Heltec V3.4 (MAC ending 6f:00:e0) with only jumper wires fitted. GPIO47 driven HIGH and LOW never reached GPIO48 and an 8-byte 9600-baud UART frame returned zero bytes in every round. GPIO4 to GPIO5, GPIO41 to GPIO42, GPIO42 to GPIO41, GPIO7 to GPIO40 and GPIO40 to GPIO7 passed both the level test and the UART frame comparison. With a scanner, the soldered Rev.3 path returned no byte for 1,198 FC03 and FC04 queries across eight baud rates and four frame formats, while the same flow meter answered over RS485 on ordinary GPIOs. The Rev.5 firmware was built without an SDK rebuild; hardware acceptance on the soldered Rev.5 board is pending.
+On 4 December 2026 a bare-board pin test ran on the station Heltec V3.4 with only jumper wires fitted. GPIO47 driven HIGH and LOW never reached GPIO48 and an 8-byte 9600-baud UART frame returned zero bytes in every round. GPIO4 to GPIO5, GPIO41 to GPIO42, GPIO42 to GPIO41, GPIO7 to GPIO40 and GPIO40 to GPIO7 passed both the level test and the UART frame comparison. With a scanner, the soldered Rev.3 path returned no byte for 1,198 FC03 and FC04 queries across eight baud rates and four frame formats, while the same flow meter answered over RS485 on ordinary GPIOs. The Rev.5 firmware was built without an SDK rebuild. Hardware acceptance on the soldered Rev.5 board is pending.
 
 ## Five-minute gas trend for 4.2.0-rc.8
 
@@ -35,7 +40,7 @@ On 3 December 2026, the field station on rc.6 in Gas mode had Wi-Fi at −51 dBm
 
 With the TLS change, `pio run` rebuilt the SDK and application. The generated SDK configuration and the compiled SDK header both enable asymmetric TLS records with 16,384 bytes inbound and 4,096 bytes outbound. The unprovisioned application uses 145,340 bytes of static RAM (44.4%) and 2,103,137 bytes of flash (66.9%), a decrease of 24 flash bytes from the gas clock diagnostic build.
 
-The provisioned asymmetric build was flashed to the field station. Handshakes then failed later, during certificate verification: serial showed `esp-x509-crt-bundle: PK verify failed with error 0x10` (`MBEDTLS_ERR_MPI_ALLOC_FAILED`), TLS error 0x3000 and a 64-byte minimum free heap, also with no dashboard client. The website's TLS 1.2 certificate record measured 3,978 bytes. The next build adds `CONFIG_MBEDTLS_SSL_PROTO_DTLS=n` and `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`; the compiled SDK header confirmed `CONFIG_MBEDTLS_DYNAMIC_BUFFER 1` without DTLS. Sharing the core-0 snapshot lowered provisioned static RAM from 147,436 to 141,804 bytes. On the first boot the serial log still showed allocation failures inside the RSA operation (`0x4290`) with a 596-byte minimum, so success was intermittent. The owner then confirmed that the station connected to the website with this build. Arduino 3.3.11 replaces the SDK dynamic Wi-Fi RX buffer count with 32 at runtime, which is the remaining suspect for the heap consumed during a handshake; a follow-up caps it and needs its own hardware check.
+The provisioned asymmetric build was flashed to the field station. Handshakes then failed later, during certificate verification: serial showed `esp-x509-crt-bundle: PK verify failed with error 0x10` (`MBEDTLS_ERR_MPI_ALLOC_FAILED`), TLS error 0x3000 and a 64-byte minimum free heap, also with no dashboard client. The website's TLS 1.2 certificate record measured 3,978 bytes. The next build adds `CONFIG_MBEDTLS_SSL_PROTO_DTLS=n` and `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`. The compiled SDK header confirmed `CONFIG_MBEDTLS_DYNAMIC_BUFFER 1` without DTLS. Sharing the core-0 snapshot lowered provisioned static RAM from 147,436 to 141,804 bytes. On the first boot the serial log still showed allocation failures inside the RSA operation (`0x4290`) with a 596-byte minimum, so success was intermittent. The owner then confirmed that the station connected to the website with this build. Arduino 3.3.11 replaces the SDK dynamic Wi-Fi RX buffer count with 32 at runtime, which is the remaining suspect for the heap consumed during a handshake. The follow-up caps it and needs a separate hardware check.
 
 An independent review of the field ELF then found no `__wrap_mbedtls_ssl_*` symbols and no `--wrap` options in the Arduino `ld_flags`, although `libmbedtls_2.a` defines all twelve wrappers. The flashed build therefore still used fixed TLS buffers. `tools/pio_tls_wrap.py` adds the same twelve `--wrap` options as ESP-IDF's mbedTLS CMakeLists when the compiled SDK header enables dynamic buffers. The `waiting_for_gas_clock` diagnostic from this candidate was withdrawn because it could replace a retry status and reset `lastHttp`. The rebuilt image with linked wrappers has yet to be flashed and measured.
 
@@ -65,7 +70,7 @@ Chromium exercised the embedded gzip against a simulated API. The checks include
 
 The website contract check compiled an unchanged synthetic header generated by the website. The website validators accepted the firmware's heartbeat, hourly and live bodies and rejected mixed readings and a late capture. The firmware parser accepted watched and idle replies from the website ingest handler with a stub database, and rejected the rate-limit response as an acknowledgement.
 
-The meter map has been identified on the standalone reader and compared with the meter display. The combined Rev.3 firmware, DS3231 hour timing on the board, actual website HTTPS delivery and viewing, local alarm output, and physical totalizer rollover remain to be checked in service. No board was flashed and the meter bus was untouched during these software checks. [Flow meter guide](FLOW_METER.md)
+The meter map has been identified on the standalone reader and compared with the meter display. The combined Rev.3 firmware, DS3231 hour timing on the board, actual website HTTPS delivery and viewing, local alarm output, and physical totalizer rollover remain to be checked in service. No board was flashed and the meter bus was untouched during these software checks. [Flow meter guide](MANUAL.md#gas-flow-operation)
 
 ## Software audit on 1 December 2026
 
@@ -73,7 +78,7 @@ The meter map has been identified on the standalone reader and compared with the
 | --- | --- |
 | Wiring and board ownership | The Rev.3 drawing matches UART1 GPIO47/48, direction GPIO4, DS3231 GPIO6/7 and PWM GPIO5. Heltec V3.2 is the reference for the onboard routes on the owner-specified V3.4 target. Generated netlists check the external and internal assignments for overlap. |
 | Firmware and diagnostic | Both compiled using pioarduino 55.03.311, Arduino ESP32 3.3.11 and ESP-IDF 5.5.5. Main uses 1,908,785 of 3,145,728 app-slot bytes and 156,940 of 327,680 bytes of static RAM reported by PlatformIO. The sketch uses 336,051 app-slot bytes and 35,064 static RAM bytes. The compiled SDK reports 8 MB flash, no PSRAM, internal TLS and certificate-date checks. |
-| Native tests | Passed ModbusMaster FC03 frames and errors, actual INO recipes, checkpoint timing and interrupted writes, settings recovery, station and PEAP adapter behavior, LoRa address/session/ACK rules and the 863–928 MHz bounds. The independent Energy Station v1 HMAC vector passed. |
+| Native tests | Passed ModbusMaster FC03 frames and errors, actual INO recipes, checkpoint timing and interrupted writes, settings recovery, station and PEAP adapter behavior, LoRa address/session/ACK rules and the 863 to 928 MHz bounds. The independent Energy Station v1 HMAC vector passed. |
 | Dashboard and diagrams | Microsoft Edge exercised the actual firmware gzip with local simulated APIs, including EN/ID, traces, AP/client/dual recovery, LoRa state, key handling and pairing controls. The 34 generated and local SVGs rendered. Gzip payload is 163,717 bytes against 163,840. |
 | Release package | The packager checks the 8 MB partition table and its MD5, app0 selection, component offsets, merged application bytes, ZIP CRC and per-file SHA-256. The public image was built from a clean tree without the local IoT header. |
 
@@ -97,7 +102,7 @@ From `firmware/`, `pio run` built `heltec_v3` with 49.9% static RAM (163,420 of 
 
 `python tools/check_docs.py` passed for 61 Markdown files, 447 links and anchors, 34 SVGs, 25 wires, the pin map and the existing 4.2.0-rc.1 build version.
 
-The checks exercised host software, builds and a stubbed website handler. Hardware, RF and a website deployment were outside this verification. The coordinator deferred the release ZIP rebuild to the release cut. [Application payload specification](LORA_APP_PAYLOAD.md)
+The checks exercised host software, builds and a stubbed website handler. Hardware, RF and a website deployment were outside this verification. The coordinator deferred the release ZIP rebuild to the release cut. [Application payload specification](REFERENCE.md#lora-application-payload)
 
 ## Hardware acceptance
 
@@ -125,7 +130,7 @@ The owner reported on 2 December 2026 that the buzzer sounded continuously from 
 
 ## Dashboard crash, RTC bus and blank storage for 4.2.0-rc.3
 
-The owner's Serial log showed `abort()` on core 0. The backtrace, decoded against the matching local ELF (`6445df2bc`), runs from `operator new` in `WebServer::sendHeader` through `WebServer::send` in the `/api/status` handler: the heap was exhausted while that handler held the full JSON document and a full `String` copy. Large responses now stream from the document with `measureJson()` and a 512-byte writer, the status checkpoints are built in place, large polled routes refuse with `503 low_memory` below a 12 KiB contiguous block, and the server drops a request below a 4 KiB block before WebServer allocates its arguments. The same log showed a continuous `ESP_ERR_INVALID_STATE` I2C flood from the DS3231 reads; the bus is now reinitialised after three failures and probed every five seconds. A fully erased LittleFS partition is initialised at boot.
+The owner's Serial log showed `abort()` on core 0. The backtrace, decoded against the matching local ELF (`6445df2bc`), runs from `operator new` in `WebServer::sendHeader` through `WebServer::send` in the `/api/status` handler: the heap was exhausted while that handler held the full JSON document and a full `String` copy. Large responses now stream from the document with `measureJson()` and a 512-byte writer, the status checkpoints are built in place, large polled routes refuse with `503 low_memory` below a 12 KiB contiguous block, and the server drops a request below a 4 KiB block before WebServer allocates its arguments. The same log showed a continuous `ESP_ERR_INVALID_STATE` I2C flood from the DS3231 reads. The bus is now reinitialised after three failures and probed every five seconds. A fully erased LittleFS partition is initialised at boot.
 
 `./tools/test.ps1` passed and `pio run` built `heltec_v3` with the local HTTPS header at 170,212 bytes of static RAM. Heap headroom while the dashboard, HTTPS and LoRa run together, the RTC wiring and the radio start still need confirmation on the station.
 
@@ -139,7 +144,7 @@ The framework's prebuilt SDK configuration already enables ELF core dumps to fla
 
 ## RTC deadlock, storage and memory on the field station for 4.2.0-rc.5
 
-These checks ran on the owner's Heltec V3.4 (unit 8053E06F00E0) over USB on 2 and 3 December 2026.
+These checks ran on the owner's Heltec V3.4 over USB on 2 and 3 December 2026.
 
 The core dump stored by the rc.4 reset was decoded with GDB against the matching ELF (`e7506e3031f9`). The `meter-acquisition` thread was blocked in `xQueueSemaphoreTake` called from `TwoWire::end()` (`Wire.cpp:330`) inside `rtcRead()`. This confirms the deadlock described in the changelog.
 
@@ -153,7 +158,7 @@ The rc.5 build was then flashed. The station booted with the DS3231 still discon
 
 ## Dashboard heap budget on the field station for 4.2.0-rc.6
 
-All measurements ran on the owner's Heltec V3.4 (unit 8053E06F00E0) with the DS3231 disconnected (open SCL joint) on 3 December 2026. A computer joined the station access point, while Serial was recorded on COM8. Each request's heap low-water mark was taken with `heap_caps_monitor_local_minimum_free_size_start()` around the handler.
+All measurements ran on the owner's Heltec V3.4 with the DS3231 disconnected (open SCL joint) on 3 December 2026. A computer joined the station access point, while Serial was recorded on COM8. Each request's heap low-water mark was taken with `heap_caps_monitor_local_minimum_free_size_start()` around the handler.
 
 **Why the dashboard stayed on Connecting.** The rc.5 `/api/status` contained raw control bytes in `adaptiveLora.link.error`, which browsers reject. ArduinoJson 7 stores a `const char[N]` value by pointer, and the field came from a local copy that no longer existed at serialization. All 29 char-array assignments now copy their text through `jsonText()`.
 

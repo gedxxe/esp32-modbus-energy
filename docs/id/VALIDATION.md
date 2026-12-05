@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Konsolidasi repositori pada 5 Desember 2026
+
+Manual, referensi teknis, dan halaman awal kini tersedia dalam dua bahasa dengan tautan ke topik yang sama. Lima puluh dua panduan lama dan empat file sumber atau alat yang tidak terpakai dihapus. Generator menghasilkan kembali 48 SVG yang diperiksa alat dokumentasi. Tautan relatif dan gambar diperiksa hingga kapitalisasi nama file.
+
+Pengujian native Windows, pemeriksaan dokumen, audit keamanan untuk file terlacak, verifikasi provenance Adaptive-LoRa, dan pemeriksaan skema status IoT lulus. Build dan pemeriksaan web dengan Node 24.22.1 menghasilkan 171.754 byte gzip, di bawah batas 168 KiB. Uji browser memakai bundle firmware dan API simulasi, serta merender 48 SVG. Pekerjaan ini tidak mencakup build firmware, perakitan paket rilis, atau uji perangkat fisik.
 
 ## Diagnostik live gas dan crash untuk 4.2.0-rc.11
 
@@ -13,7 +18,7 @@ Build terprovisi `pio run -d firmware -e heltec_v3` lulus dengan RAM statis 133.
 
 ## Wiring Rev.5 untuk 4.2.0-rc.9
 
-Pada 4 Desember 2026 uji pin dijalankan pada Heltec V3.4 stasiun (MAC berakhiran 6f:00:e0) hanya dengan kabel jumper. GPIO47 yang dibuat HIGH dan LOW tidak pernah terbaca di GPIO48, dan frame UART 8 byte pada 9600 baud kembali nol byte di setiap putaran. GPIO4 ke GPIO5, GPIO41 ke GPIO42, GPIO42 ke GPIO41, GPIO7 ke GPIO40 dan GPIO40 ke GPIO7 lulus uji level dan perbandingan frame UART. Dengan scanner, jalur Rev.3 yang disolder tidak mengembalikan satu byte pun untuk 1.198 query FC03 dan FC04 pada delapan baud dan empat format frame, sedangkan flow meter yang sama menjawab lewat RS485 pada GPIO biasa. Firmware Rev.5 dibangun tanpa build ulang SDK; uji perangkat keras pada board Rev.5 yang disolder masih tertunda.
+Pada 4 Desember 2026 uji pin dijalankan pada Heltec V3.4 stasiun hanya dengan kabel jumper. GPIO47 yang dibuat HIGH dan LOW tidak pernah terbaca di GPIO48, dan frame UART 8 byte pada 9600 baud kembali nol byte di setiap putaran. GPIO4 ke GPIO5, GPIO41 ke GPIO42, GPIO42 ke GPIO41, GPIO7 ke GPIO40 dan GPIO40 ke GPIO7 lulus uji level dan perbandingan frame UART. Dengan scanner, jalur Rev.3 yang disolder tidak mengembalikan satu byte pun untuk 1.198 query FC03 dan FC04 pada delapan baud dan empat format frame, sedangkan flow meter yang sama menjawab lewat RS485 pada GPIO biasa. Firmware Rev.5 dibangun tanpa build ulang SDK. Uji perangkat keras pada board Rev.5 yang disolder masih tertunda.
 
 ## Tren gas lima menitan untuk 4.2.0-rc.8
 
@@ -35,7 +40,7 @@ Pada 3 Desember 2026, stasiun lapangan dengan rc.6 dalam mode Gas terhubung ke W
 
 Setelah perubahan TLS, `pio run` membangun ulang SDK dan aplikasi. Konfigurasi SDK yang dihasilkan dan header SDK yang dipakai saat kompilasi sama-sama mengaktifkan rekaman TLS asimetris dengan 16.384 byte untuk data masuk dan 4.096 byte untuk data keluar. Aplikasi tanpa provisi memakai RAM statis 145.340 byte (44,4%) dan flash 2.103.137 byte (66,9%), berkurang 24 byte flash dari build diagnosis jam gas.
 
-Build asimetris yang sudah diprovisi di-flash ke stasiun lapangan. Handshake kemudian gagal lebih lambat, saat verifikasi sertifikat: serial menampilkan `esp-x509-crt-bundle: PK verify failed with error 0x10` (`MBEDTLS_ERR_MPI_ALLOC_FAILED`), galat TLS 0x3000, dan heap bebas minimum 64 byte, juga tanpa klien dashboard. Rekaman sertifikat TLS 1.2 website terukur 3.978 byte. Build berikutnya menambahkan `CONFIG_MBEDTLS_SSL_PROTO_DTLS=n` dan `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`; header SDK hasil kompilasi memastikan `CONFIG_MBEDTLS_DYNAMIC_BUFFER 1` tanpa DTLS. Berbagi snapshot core 0 menurunkan RAM statis build terprovisi dari 147.436 menjadi 141.804 byte. Pada boot pertama, log serial masih menampilkan kegagalan alokasi di dalam operasi RSA (`0x4290`) dengan heap minimum 596 byte, sehingga keberhasilannya belum konsisten. Pemilik kemudian memastikan stasiun tersambung ke website dengan build ini. Arduino 3.3.11 mengganti jumlah buffer RX Wi-Fi dinamis dari SDK menjadi 32 saat runtime, dan ini dugaan tersisa untuk heap yang terpakai selama handshake; perbaikan lanjutan membatasinya dan perlu pengujian perangkat keras tersendiri.
+Build asimetris yang sudah diprovisi di-flash ke stasiun lapangan. Handshake kemudian gagal lebih lambat, saat verifikasi sertifikat: serial menampilkan `esp-x509-crt-bundle: PK verify failed with error 0x10` (`MBEDTLS_ERR_MPI_ALLOC_FAILED`), galat TLS 0x3000, dan heap bebas minimum 64 byte, juga tanpa klien dashboard. Rekaman sertifikat TLS 1.2 website terukur 3.978 byte. Build berikutnya menambahkan `CONFIG_MBEDTLS_SSL_PROTO_DTLS=n` dan `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y`. Header SDK hasil kompilasi memastikan `CONFIG_MBEDTLS_DYNAMIC_BUFFER 1` tanpa DTLS. Berbagi snapshot core 0 menurunkan RAM statis build terprovisi dari 147.436 menjadi 141.804 byte. Pada boot pertama, log serial masih menampilkan kegagalan alokasi di dalam operasi RSA (`0x4290`) dengan heap minimum 596 byte, sehingga keberhasilannya belum konsisten. Pemilik kemudian memastikan stasiun tersambung ke website dengan build ini. Arduino 3.3.11 mengganti jumlah buffer RX Wi-Fi dinamis dari SDK menjadi 32 saat runtime, dan ini dugaan tersisa untuk heap yang terpakai selama handshake. Perbaikan lanjutan membatasi jumlah buffer ini dan masih perlu diuji pada perangkat.
 
 Tinjauan independen terhadap ELF lapangan kemudian tidak menemukan simbol `__wrap_mbedtls_ssl_*` maupun opsi `--wrap` di `ld_flags` Arduino, padahal `libmbedtls_2.a` mendefinisikan kedua belas wrapper tersebut. Build yang di-flash karena itu masih memakai buffer TLS tetap. `tools/pio_tls_wrap.py` menambahkan dua belas opsi `--wrap` yang sama dengan CMakeLists mbedTLS milik ESP-IDF saat header SDK hasil kompilasi mengaktifkan buffer dinamis. Diagnosis `waiting_for_gas_clock` dari kandidat ini ditarik karena dapat menggantikan status percobaan ulang dan mereset `lastHttp`. Image hasil build ulang dengan wrapper yang ter-link belum di-flash dan diukur.
 
@@ -57,7 +62,7 @@ Chromium menguji gzip firmware melalui API simulasi. Uji mencakup penyimpanan pe
 
 Uji kontrak situs mengompilasi header sintetis keluaran situs tanpa modifikasi. Validator situs menerima isi heartbeat, catatan per jam, dan pembacaan live dari firmware serta menolak data campuran dan catatan yang terlambat. Parser firmware menerima respons saat kartu dilihat atau tidak dilihat dari handler situs dengan database simulasi, dan menolak respons pembatasan laju sebagai konfirmasi.
 
-Peta meter sudah diidentifikasi pada reader terpisah dan dibandingkan dengan tampilan meter. Firmware gabungan Rev.3, waktu per jam DS3231 pada board, pengiriman dan tampilan live melalui HTTPS situs, keluaran alarm lokal, dan rollover fisik totalizer masih perlu diuji di lapangan. Board dan bus meter tidak disentuh selama uji software ini. [Panduan flow meter](FLOW_METER.md)
+Peta meter sudah diidentifikasi pada reader terpisah dan dibandingkan dengan tampilan meter. Firmware gabungan Rev.3, waktu per jam DS3231 pada board, pengiriman dan tampilan live melalui HTTPS situs, keluaran alarm lokal, dan rollover fisik totalizer masih perlu diuji di lapangan. Board dan bus meter tidak disentuh selama uji software ini. [Panduan flow meter](MANUAL.md#gas-flow-operation)
 
 ## Audit software 1 Desember 2026
 
@@ -65,7 +70,7 @@ Peta meter sudah diidentifikasi pada reader terpisah dan dibandingkan dengan tam
 | --- | --- |
 | Wiring dan alokasi pin | Gambar Rev.3 sesuai dengan UART1 GPIO47/48, arah GPIO4, DS3231 GPIO6/7, dan PWM GPIO5. Skematik Heltec V3.2 menjadi referensi jalur bawaan target V3.4 sesuai konfirmasi pemilik. Netlist memeriksa konflik pin internal dan eksternal. |
 | Firmware dan diagnostik | Keduanya berhasil dikompilasi memakai pioarduino 55.03.311, Arduino ESP32 3.3.11, dan ESP-IDF 5.5.5. Firmware utama memakai 1.908.785 dari 3.145.728 byte slot aplikasi dan 156.940 dari 327.680 byte RAM statis menurut PlatformIO. Sketch memakai 336.051 byte flash aplikasi dan 35.064 byte RAM statis. SDK terkompilasi memakai flash 8 MB, tanpa PSRAM, TLS internal, dan pengecekan tanggal sertifikat. |
-| Tes native | Lulus untuk frame dan kesalahan ModbusMaster FC03, resep pada INO yang sebenarnya, waktu checkpoint, simulasi putus saat penyimpanan, pemulihan setting, adapter station/PEAP, serta aturan alamat, sesi, ACK, dan batas 863–928 MHz. Vektor HMAC Energy Station v1 lulus. |
+| Tes native | Lulus untuk frame dan kesalahan ModbusMaster FC03, resep pada INO yang sebenarnya, waktu checkpoint, simulasi putus saat penyimpanan, pemulihan setting, adapter station/PEAP, serta aturan alamat, sesi, ACK, dan batas 863 sampai 928 MHz. Vektor HMAC Energy Station v1 lulus. |
 | Dashboard dan diagram | Microsoft Edge menguji aset gzip yang ditanam ke firmware dengan API lokal tiruan, termasuk EN/ID, trace, pemulihan AP/client/dual, state dan kunci LoRa, serta kontrol pairing. Sebanyak 34 SVG dirender. Payload gzip 163.717 byte dari batas 163.840 byte. |
 | Paket rilis | Tool memeriksa tabel partisi flash 8 MB beserta MD5, pemilihan app0, offset dan isi binary gabungan, integritas ZIP, serta SHA-256 setiap file. Image publik dibangun dari source bersih tanpa header IoT lokal. |
 
@@ -79,7 +84,7 @@ Uji AP, station, dual, dan kehilangan router. Dengan akun uji IT, periksa PEAP, 
 
 ## Crash dashboard, bus RTC dan storage kosong untuk 4.2.0-rc.3
 
-Log Serial dari pemilik menunjukkan `abort()` di core 0. Backtrace yang didekode terhadap ELF lokal yang cocok (`6445df2bc`) berjalan dari `operator new` di `WebServer::sendHeader` melalui `WebServer::send` pada handler `/api/status`: heap habis saat handler memegang dokumen JSON penuh beserta salinan `String` penuh. Respons besar kini dialirkan dari dokumen dengan `measureJson()` dan penulis 512 byte, checkpoint status dibangun di tempat, route besar yang dipolling menolak dengan `503 low_memory` jika blok bersambung di bawah 12 KiB, dan server membuang request di bawah blok 4 KiB sebelum WebServer mengalokasikan argumennya. Log yang sama memperlihatkan banjir I2C `ESP_ERR_INVALID_STATE` dari pembacaan DS3231; bus kini diinisialisasi ulang setelah tiga kegagalan dan diperiksa setiap lima detik. Partisi LittleFS yang terhapus total diinisialisasi saat boot.
+Log Serial dari pemilik menunjukkan `abort()` di core 0. Backtrace yang didekode terhadap ELF lokal yang cocok (`6445df2bc`) berjalan dari `operator new` di `WebServer::sendHeader` melalui `WebServer::send` pada handler `/api/status`: heap habis saat handler memegang dokumen JSON penuh beserta salinan `String` penuh. Respons besar kini dialirkan dari dokumen dengan `measureJson()` dan penulis 512 byte, checkpoint status dibangun di tempat, route besar yang dipolling menolak dengan `503 low_memory` jika blok bersambung di bawah 12 KiB, dan server membuang request di bawah blok 4 KiB sebelum WebServer mengalokasikan argumennya. Log yang sama memperlihatkan banjir I2C `ESP_ERR_INVALID_STATE` dari pembacaan DS3231. Bus kini diinisialisasi ulang setelah tiga kegagalan dan diperiksa setiap lima detik. Partisi LittleFS yang terhapus total diinisialisasi saat boot.
 
 `./tools/test.ps1` lulus dan `pio run` membangun `heltec_v3` dengan header HTTPS lokal pada 170.212 byte RAM statis. Ruang heap saat dashboard, HTTPS dan LoRa berjalan bersamaan, kabel RTC dan start radio masih perlu dikonfirmasi di stasiun.
 
@@ -93,7 +98,7 @@ Konfigurasi SDK bawaan framework sudah mengaktifkan core dump ELF ke flash denga
 
 ## Deadlock RTC, penyimpanan dan memori pada stasiun lapangan untuk 4.2.0-rc.5
 
-Pemeriksaan ini dijalankan pada Heltec V3.4 milik pemilik (unit 8053E06F00E0) melalui USB pada 2 dan 3 Desember 2026.
+Pemeriksaan ini dijalankan pada Heltec V3.4 milik pemilik melalui USB pada 2 dan 3 Desember 2026.
 
 Core dump yang tersimpan dari reset rc.4 didekode dengan GDB terhadap ELF yang cocok (`e7506e3031f9`). Thread `meter-acquisition` tertahan di `xQueueSemaphoreTake` yang dipanggil dari `TwoWire::end()` (`Wire.cpp:330`) di dalam `rtcRead()`. Ini memastikan deadlock yang dijelaskan di changelog.
 
@@ -107,7 +112,7 @@ Build rc.5 kemudian di-flash. Stasiun boot dengan DS3231 masih terputus. Firmwar
 
 ## Anggaran heap dashboard pada stasiun lapangan untuk 4.2.0-rc.6
 
-Semua pengukuran dijalankan pada Heltec V3.4 milik pemilik (unit 8053E06F00E0) dengan DS3231 terlepas (sambungan solder SCL putus) pada 3 Desember 2026. Sebuah komputer terhubung ke access point stasiun, sementara Serial direkam di COM8. Titik terendah heap setiap permintaan diukur dengan `heap_caps_monitor_local_minimum_free_size_start()` di sekitar handler.
+Semua pengukuran dijalankan pada Heltec V3.4 milik pemilik dengan DS3231 terlepas (sambungan solder SCL putus) pada 3 Desember 2026. Sebuah komputer terhubung ke access point stasiun, sementara Serial direkam di COM8. Titik terendah heap setiap permintaan diukur dengan `heap_caps_monitor_local_minimum_free_size_start()` di sekitar handler.
 
 **Mengapa dashboard tertahan di Connecting.** `/api/status` rc.5 berisi byte kontrol mentah pada `adaptiveLora.link.error` yang ditolak browser. ArduinoJson 7 menyimpan nilai `const char[N]` sebagai pointer, dan field tersebut berasal dari salinan lokal yang sudah tidak ada saat serialisasi. Ke-29 penugasan array char kini menyalin teksnya melalui `jsonText()`.
 

@@ -1,49 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="650" viewBox="0 0 1400 650" role="img" aria-labelledby="title desc"><title id="title">OLED screen and button reference</title><desc id="desc">Midea Fort schematic. Labels and colors identify connections. Screen values are simulated.</desc><rect width="100%" height="100%" fill="#f5f8f8"/>
-<text x="45" y="60" fill="#183438" font-family="Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">OLED 128 × 64 · five pages + boot</text>
-<text x="45" y="96" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Representative firmware screens, not hardware photographs. All sample values are simulated.</text>
-<rect x="45" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="65" y="175" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">BOOT</text>
-<rect x="65" y="190" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="80" y="215" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">MIDEA ENGINEERING</text>
-<text x="80" y="238" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">ENERGY</text>
-<text x="80" y="261" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">[============      ]</text>
-<rect x="495" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="515" y="175" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">MAIN</text>
-<rect x="515" y="190" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="530" y="215" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">MIDEA | ENERGY</text>
-<text x="530" y="238" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">128432.73</text>
-<text x="530" y="261" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">kWh | Fort</text>
-<text x="530" y="284" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">08:42:16 WIB       OK</text>
-<text x="530" y="307" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">IP 192.168.4.1</text>
-<rect x="945" y="145" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="965" y="175" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">MORNING</text>
-<rect x="965" y="190" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="980" y="215" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">MORNING CAPTURES</text>
-<text x="980" y="238" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">2026-10-28 07:00</text>
-<text x="980" y="261" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">128400.000</text>
-<text x="980" y="284" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">07:00:01 saved</text>
-<rect x="45" y="375" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="65" y="405" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">EVENING</text>
-<rect x="65" y="420" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="80" y="445" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">EVENING CAPTURES</text>
-<text x="80" y="468" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">2026-10-28 18:00</text>
-<text x="80" y="491" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">128480.000</text>
-<text x="80" y="514" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">18:00:01 saved</text>
-<rect x="495" y="375" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="515" y="405" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">CONNECTIONS</text>
-<rect x="515" y="420" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="530" y="445" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">WI-FI / LORA</text>
-<text x="530" y="468" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">STA --</text>
-<text x="530" y="491" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">AP 192.168.4.1</text>
-<text x="530" y="514" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">LoRa OFF</text>
-<text x="530" y="537" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">Setup via dashboard</text>
-<rect x="945" y="375" width="410" height="205" rx="16" fill="#ffffff" stroke="#cbdada"/>
-<text x="965" y="405" fill="#087e82" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">DIAGNOSTICS</text>
-<rect x="965" y="420" width="370" height="140" rx="7" fill="#030b13" stroke="#cbdada"/>
-<text x="980" y="445" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">DIAGNOSTICS</text>
-<text x="980" y="468" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">CRC:0 T/O:2</text>
-<text x="980" y="491" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">Time:NTP FS:OK</text>
-<text x="980" y="514" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">ID:1 9600N</text>
-<text x="980" y="537" fill="#e2f4f0" font-family="Consolas, monospace" font-size="16" font-weight="400" text-anchor="start">ALARM ENABLED</text>
-<text x="45" y="634" fill="#587176" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">USER tap: next page  ·  Hold on capture page: next point  ·  Hold elsewhere: alarm mute</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="624" viewBox="0 0 1120 624" role="img" aria-labelledby="title desc"><title id="title">OLED screen and button reference</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="622.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">OLED 128 × 64 · five power pages and loading</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Representative firmware layouts. Display values and network states are simulated.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="120" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="64" y="154" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Startup loading</text>
+<rect x="64" y="168" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="76" y="176" width="256" height="128" viewBox="0 0 128 64">
+<text x="15" y="14" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">MIDEA ENGINEERING</text>
+<text x="18" y="38" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">ENERGY</text>
+<polyline points="105,19 95,33 106,33 96,46" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="10" y="53" width="108" height="6" rx="0" fill="none" stroke="#ffffff" stroke-width="1.25"/>
+<rect x="12" y="55" width="70" height="2" rx="0" fill="#ffffff" stroke="#ffffff" stroke-width="1.25"/>
+</svg>
+<rect x="396" y="120" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="420" y="154" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Main</text>
+<rect x="420" y="168" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="432" y="176" width="256" height="128" viewBox="0 0 128 64">
+<text x="0" y="7" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">MIDEA | ENERGY</text>
+<polyline points="0,11 127,11" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="30" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">128432.73</text>
+<text x="0" y="39" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">kWh | Fort</text>
+<text x="0" y="52" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">08:42:16 WIB</text>
+<text x="98" y="52" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">OK</text>
+<text x="0" y="63" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">192.168.4.1</text>
+</svg>
+<rect x="752" y="120" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="776" y="154" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Morning</text>
+<rect x="776" y="168" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="788" y="176" width="256" height="128" viewBox="0 0 128 64">
+<text x="0" y="7" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">MORNING CAPTURES</text>
+<polyline points="0,11 127,11" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="23" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">2026-10-28 07:00</text>
+<text x="0" y="43" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">128400.000</text>
+<text x="0" y="56" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">07:00:01 saved</text>
+<text x="0" y="63" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">Fort</text>
+</svg>
+<rect x="40" y="352" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="64" y="386" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Evening</text>
+<rect x="64" y="400" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="76" y="408" width="256" height="128" viewBox="0 0 128 64">
+<text x="0" y="7" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">EVENING CAPTURES</text>
+<polyline points="0,11 127,11" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="23" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">2026-10-28 18:00</text>
+<text x="0" y="43" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="16" font-weight="400" text-anchor="start">128480.000</text>
+<text x="0" y="56" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">18:00:01 saved</text>
+<text x="0" y="63" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">Fort</text>
+</svg>
+<rect x="396" y="352" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="420" y="386" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Connections</text>
+<rect x="420" y="400" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="432" y="408" width="256" height="128" viewBox="0 0 128 64">
+<text x="0" y="7" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">WI-FI / LORA</text>
+<polyline points="0,11 127,11" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="23" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">STA --</text>
+<text x="0" y="31" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">AP  192.168.4.1</text>
+<text x="0" y="39" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">LoRa OFF</text>
+<text x="0" y="63" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">Setup via dashboard</text>
+</svg>
+<rect x="752" y="352" width="328" height="216" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="776" y="386" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start">Diagnostics</text>
+<rect x="776" y="400" width="280" height="144" rx="8" fill="#06090e" stroke="#c6d1df" stroke-width="1.25"/>
+<svg x="788" y="408" width="256" height="128" viewBox="0 0 128 64">
+<text x="0" y="7" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">DIAGNOSTICS</text>
+<polyline points="0,11 127,11" fill="none" stroke="#ffffff" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="23" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">CRC:0 T/O:2</text>
+<text x="0" y="31" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">Time:NTP FS:OK</text>
+<text x="0" y="39" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">ID:1 9600N</text>
+<text x="0" y="47" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">ALARM ENABLED</text>
+<text x="0" y="55" fill="#ffffff" font-family="Cascadia Mono, Consolas, Liberation Mono, monospace" font-size="8" font-weight="400" text-anchor="start">Fort</text>
+</svg>
+<text x="40" y="603" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start">Tap USER to cycle pages. Hold on a capture page for the next point, or elsewhere to toggle alarm mute.</text>
 </svg>

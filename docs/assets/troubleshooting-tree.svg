@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="728" viewBox="0 0 1120 728" role="img" aria-labelledby="title desc"><title id="title">Symptom-first troubleshooting tree</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
+<rect x="0.75" y="0.75" width="1118.5" height="726.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Troubleshoot from the observed symptom</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Follow the matching branch and collect evidence before substituting hardware or changing settings.</text>
+<polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40" y="128" width="288" height="88" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,144 80,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">What do you observe?</text>
+<text x="56" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Choose the first failing stage.</text>
+<polyline points="184,216 184,544" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="328,160 376,160" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,156.0 376,160 366.0,164.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="128" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="150" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">No meter reply</text>
+<text x="392" y="173" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check slave ID, baud, parity, stop bits and A/B. Compare RX evidence.</text>
+<polyline points="184,224 376,224" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,220.0 376,224 366.0,228.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="192" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="214" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">CRC errors</text>
+<text x="392" y="237" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check framing settings, polarity and cable noise. Preserve the raw frame.</text>
+<polyline points="184,288 376,288" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,284.0 376,288 366.0,292.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="256" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="278" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">Wrong kWh scale</text>
+<text x="392" y="301" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check the selected profile, CT/PT and active-energy basis against the LCD.</text>
+<polyline points="184,352 376,352" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,348.0 376,352 366.0,356.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="320" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="342" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">Wi-Fi stays offline</text>
+<text x="392" y="365" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check attempt stage, driver reason, PEAP trust or DHCP and the recovery AP.</text>
+<polyline points="184,416 376,416" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,412.0 376,416 366.0,420.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="384" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="406" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">Website rejects readings</text>
+<text x="392" y="429" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check device binding, last HTTP error, endpoint and clock state.</text>
+<polyline points="184,480 376,480" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,476.0 376,480 366.0,484.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="448" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="470" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">LoRa does not pair</text>
+<text x="392" y="493" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Check matching stack, addressing, keys and PHY. Look for a valid ACK.</text>
+<polyline points="184,544 376,544" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="366.0,540.0 376,544 366.0,548.0" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="376" y="512" width="704" height="58" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<text x="392" y="534" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start">Error removing framework libs</text>
+<text x="392" y="557" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Close tools holding framework files. Retry with the pinned isolated Core.</text>
+<rect x="40" y="600" width="1040" height="104" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
+<polyline points="56,616 80,616" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="56" y="643" fill="#854a13" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">Interpret serial silence carefully</text>
+<text x="56" y="672" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">UART silence does not prove the transceiver is absent, unpowered or damaged.</text>
+</svg>

@@ -36,7 +36,7 @@ for folder in folders:
         relative = path.relative_to(root)
         if not path.is_file() or skip.intersection(relative.parts):
             continue
-        if path.suffix in {".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
+        if path.suffix in {".orig", ".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
             continue
         if relative.parts[:2] == ("docs", "assets") and path.match("ui-*.png"):
             continue

@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.11",
   "transport": "gzip",
-  "compressed_total": 171774,
+  "compressed_total": 171754,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 518930,
-      "gzip": 158930,
-      "sha256": "d20ea2b59a767034b00879c1a06a2dc5fda1287f58d5ecc7c8952dde7607e864"
+      "raw": 518931,
+      "gzip": 158910,
+      "sha256": "79321a63d7f53626003502b83898fa31dfccc16572b689876799ffca2360e8ce"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -66,7 +66,7 @@
     "web/components/NetworkResult.jsx": "37ecceee3e277773359742aaa98cf6032fbcc210690559af3e38af60c7dcdf94",
     "web/components/ProcessMonitor.jsx": "abd4df0ff92040ce82283cd0098f867d3fbd8df71bcb54e662563a457a96fe3d",
     "web/components/RawTrace.jsx": "52bc5b6267bc7f414fbbe33611d56ff80b8cd711d8d3116d369c553021eba050",
-    "web/components/UartFlow.jsx": "fff5a72be93787168996debb030ac750dcd7acd76d10a558ba12f4580b6fd42f",
+    "web/components/UartFlow.jsx": "62891a71fc3dbcd90dc700790b2e81c1c2d8a36e6be0b128c5e71e49a9c1b29a",
     "web/components/WifiPicker.jsx": "a426bcdfd28a58574f410ee79e1ffa4e51e28a45127ed21613caa99f8427a434",
     "web/device.js": "bd13490805b2b983f69ab31213de682b0018838a3d6707cf965ea6ea172db035",
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "e07b5972107ae2665939cbcea0ffd213ea88925196c30ffdca131a40083ee148"
+  "header_sha256": "0058e2da8eb8cac4b5ee37603b8d43365bda21d5ae1fa59ab1442bfe9720f074"
 }

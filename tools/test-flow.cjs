@@ -20,7 +20,7 @@ module.exports=async function testFlow(){
   assert.equal(nextFlowPhase("gap",false),"hold");assert.equal(nextFlowPhase("gap",true),"rx");
   console.log("PASS: easing is monotonic with settled endpoints, continuous arrival and gradual packet/wake fade");
   const a=new FrameAssembler();
-  const event=(seq,kind,extra={})=>({seq,kind,atUs:seq*100,slave:1,baud:9600,parity:"N",address:0x58,words:2,rxPin:18,txPin:17,dirPin:16,diagnostic:false,bytes:kind<3?"01 03 00 58 00 02 45 D8":"01 03 04 00 00 C3 17 EA CD",result:kind===4?"valid":"invalid",...extra});
+  const event=(seq,kind,extra={})=>({seq,kind,atUs:seq*100,slave:1,baud:9600,parity:"N",address:0x58,words:2,rxPin:40,txPin:42,dirPin:41,diagnostic:false,bytes:kind<3?"01 03 00 58 00 02 45 D8":"01 03 04 00 00 C3 17 EA CD",result:kind===4?"valid":"invalid",...extra});
   for(const row of [event(1,1),event(2,2),event(3,3)])assert.equal(a.accept(row),null);
   const complete=a.accept(event(4,4));assert(complete.tx&&complete.rx&&complete.firstRX);assert.equal(complete.request.seq,1);
   a.accept(event(5,1));a.accept(event(6,2));const timeout=a.accept(event(7,6,{bytes:"",result:"timeout"}));assert(timeout.tx&&!timeout.rx);

@@ -119,7 +119,7 @@ export default function UartFlow({ device }) {
   const tx = transaction.find((event) => event.kind === 2);
   const rx = [...transaction].reverse().find((event) => [4,5].includes(event.kind));
   const completed = [...transaction].reverse().find((event) => [4,5,6,8].includes(event.kind));
-  const dirPin = latest?.dirPin ?? (automatic ? -1 : (device.data?.directionPin ?? 4));
+  const dirPin = latest?.dirPin ?? (automatic ? -1 : (device.data?.directionPin ?? 41));
   const high = kind === 1;
   const elapsed = (from,to) => from && to ? `${(((to.atUs-from.atUs)>>>0)/1000).toFixed(2)} ms` : "—";
   const steps = [1,2,3,4].map((step) => transaction.find((event) => step === 4 ? [4,5,6,8].includes(event.kind) : event.kind === step));
@@ -138,7 +138,7 @@ export default function UartFlow({ device }) {
       </div>
       <div className="flow-equipment-grid" aria-label={t("flow_diagram")}>
         {[
-          {title:"ESP32-S3",detail:`TX${latest?.txPin ?? 47} / RX${latest?.rxPin ?? 48}`,box:"60 42 80 80",paths:["M75 57H125V107H75ZM86 70H114V94H86ZM83 47V57M100 47V57M117 47V57M83 107V117M100 107V117M117 107V117M65 65H75M65 83H75M65 100H75M125 65H135M125 83H135M125 100H135"]},
+          {title:"ESP32-S3",detail:`TX${latest?.txPin ?? 42} / RX${latest?.rxPin ?? 40}`,box:"60 42 80 80",paths:["M75 57H125V107H75ZM86 70H114V94H86ZM83 47V57M100 47V57M117 47V57M83 107V117M100 107V117M117 107V117M65 65H75M65 83H75M65 100H75M125 65H135M125 83H135M125 100H135"]},
           {title:"RS485",detail:dirPin<0?"AUTO":`GPIO${dirPin} · DE + /RE`,box:"505 43 90 90",paths:["M520 60L551 78L520 96ZM580 78L549 96L580 114ZM510 78H520M551 78H590M510 96H549M580 96H590M550 53V65M550 108V120"]},
           {title:profile.name,detail:profile.terminals,box:"955 45 90 90",paths:["M970 55H1030V115H970ZM979 64H1021V84H979ZM979 98H1021M989 94V102M1000 94V102M1011 94V102","M984 75H989L993 68L999 80L1004 73H1016"]},
         ].map(node=><div className="flow-device" key={node.title}><svg className="flow-symbol" viewBox={node.box} aria-hidden="true">{node.paths.map(path=><path key={path} d={path}/>)}</svg><strong>{node.title}</strong><code>{node.detail}</code></div>)}

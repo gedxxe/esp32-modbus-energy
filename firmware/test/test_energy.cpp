@@ -194,7 +194,7 @@ void testNetwork(){
   {NetworkSettings e{};e.mode=NETWORK_CLIENT;e.auth=NETWORK_PEAP;strcpy(e.ssid,"Corporate 2.4 GHz");
     strcpy(e.identity,"anonymous@example.org");strcpy(e.username,"plant-device");strcpy(e.eapPassword,"enterprise-secret");strcpy(e.serverName,"radius.example.org");e.caHash[0]=1;
     assert(validNetwork(e)&&hasEnterpriseLogin(e));NetworkSettings autoIdentity=e;autoIdentity.identity[0]=0;assert(hasEnterpriseLogin(autoIdentity));NetworkSettings changed=e;assert(canReuseEnterprise(e,changed));changed.caHash[0]=2;assert(!canReuseEnterprise(e,changed));changed=e;strcpy(changed.serverName,"other.example.org");assert(!canReuseEnterprise(e,changed));changed=e;strcpy(changed.ssid,"Other SSID");assert(!canReuseEnterprise(e,changed));encodeNetwork(e,bytes);assert(decodeNetwork(bytes,sizeof(bytes),restored)&&sameNetwork(e,restored));
-    assert(!validRadiusName("*.example.org")&&!validRadiusName("example.org;other.org")&&!validRadiusName("-radius.example.org")&&!validRadiusName("radius..example.org")&&!validRadiusName("Midea Wireless Network"));
+    assert(!validRadiusName("*.example.org")&&!validRadiusName("example.org;other.org")&&!validRadiusName("-radius.example.org")&&!validRadiusName("radius..example.org")&&!validRadiusName("Synthetic Wi-Fi Network"));
     bytes[410]^=1;assert(!decodeNetwork(bytes,sizeof(bytes),restored));
     changed=e;changed.serverName[0]=0;changed.identity[0]=0;assert(validNetwork(changed));
     e.caHash[0]=0;assert(validNetwork(e)&&!hasCustomNetworkCA(e));encodeNetwork(e,bytes);assert(decodeNetwork(bytes,sizeof(bytes),restored)&&sameNetwork(e,restored));

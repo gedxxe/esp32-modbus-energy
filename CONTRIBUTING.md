@@ -6,7 +6,7 @@ Read [AGENTS.md](AGENTS.md) for confirmed hardware and ownership rules. Keep cha
 
 ## Development tools
 
-- PlatformIO Core 6.1.16 (`python -m pip install -r requirements-dev.txt`).
+- pioarduino Core 6.1.19 (`python tools/setup-core.py` from the repository root).
 - g++ with C++11 support for native tests.
 - Python 3.10+ for SVG generation, source checks and packaging.
 - Node 24.22.1 and `npm ci` when editing/testing the browser app.

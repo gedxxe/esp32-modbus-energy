@@ -6,6 +6,10 @@
 
 ## 0. Cara menggunakan manual ini
 
+<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.11." width="182"></p>
+<p align="center"><sub><b>Gambar 0.1</b> Lencana ini menunjukkan versi firmware saat ini.</sub></p>
+
+
 Ikuti urutan commissioning untuk board baru. Pada stasiun yang sudah terpasang, cari pekerjaan Anda pada
 tabel dan periksa mode aktif sebelum mengubah pengaturan atau membandingkan pembacaan. Tautan bagian
 sama pada kedua edisi.
@@ -29,6 +33,13 @@ sama pada kedua edisi.
 
 ## 1. Gambaran umum sistem
 
+<p align="center"><img src="../assets/system-overview.svg" alt="Meter dan transceiver RS485 terhubung ke stasiun Heltec, dasbor lokal, situs web, gateway LoRa, dan DS3231." width="920"></p>
+<p align="center"><sub><b>Gambar 1.1</b> Satu master Modbus RTU membaca meter yang dipilih dan melayani akses lokal serta pengiriman yang telah dikonfigurasi.</sub></p>
+
+<p align="center"><img src="../assets/architecture.svg" alt="Dua panel tugas ESP32 yang terhubung melalui antrean perintah dan snapshot." width="920"></p>
+<p align="center"><sub><b>Gambar 1.2</b> Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS.</sub></p>
+
+
 Firmware **4.2.0-rc.11** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
 internal, OLED bawaan, dan SX1262 high-band. Stasiun menjadi satu-satunya master Modbus RTU pada bus
 RS485 dan mengoperasikan satu meter sesuai konfigurasi. Profil listrik mencakup Fort, Acrel ADL400,
@@ -48,8 +59,6 @@ Wi-Fi. Radio yang diaktifkan mengirim melalui gateway terpisah yang kompatibel. 
 koneksi yang terautentikasi, rekaman flash yang terverifikasi, dan pengiriman yang diterima menjawab
 pertanyaan commissioning yang berbeda.
 
-![Kepemilikan core dan alur data stasiun](../assets/architecture.svg)
-
 [Rujukan desain](REFERENCE.md#design-decisions-and-limitations) membahas batas akuisisi dan penjadwalan.
 Gunakan [catatan validasi](VALIDATION.md) untuk bukti lapangan dan [riwayat rilis](../../CHANGELOG.md)
 untuk menelusuri perubahan antarbuild.
@@ -58,11 +67,17 @@ untuk menelusuri perubahan antarbuild.
 
 ## 2. Perangkat keras dan wiring
 
+<p align="center"><img src="../assets/wiring-overview.svg" alt="Wiring logis Rev.5 dengan catu daya, ground, RTC, DE dan /RE, terminal Fort, serta buzzer." width="920"></p>
+<p align="center"><sub><b>Gambar 2.1</b> Pengkabelan dengan kendali arah manual menghubungkan terminal Fort 58/A dan 59/B, RTC eksternal, serta buzzer pasif ke stasiun.</sub></p>
+
+
 <a id="rev-5-wiring"></a>
 
 ### Wiring Rev.5, terminal, dan pemeriksaan RTC
 
-![Diagram logis Heltec Rev.5](../assets/wiring-overview.svg)
+<p align="center"><img src="../assets/rs485-auto.svg" alt="Modul RS485 otomatis dengan TX dan RX bersilang serta GPIO arah tidak terhubung." width="920"></p>
+<p align="center"><sub><b>Gambar 2.2</b> Modul arah otomatis yang didukung memakai sambungan silang TXD dan RXD serta membiarkan GPIO arah eksternal tidak tersambung.</sub></p>
+
 
 Gunakan USB atau catu DC 5 V terisolasi untuk perfboard. Jauhkan 220 VAC dari perfboard dan biarkan area
 HLK yang belum dirutekan tanpa tegangan. Gunakan Heltec sebagai satu-satunya master pada bus RS485.
@@ -154,6 +169,10 @@ pada model lain.
 
 ## 3. Build dan flashing
 
+<p align="center"><img src="../assets/build-pipeline.svg" alt="Versi Core dan platform, pemeriksaan cache SDK, dan keempat offset flash." width="920"></p>
+<p align="center"><sub><b>Gambar 3.1</b> Toolchain dengan versi terkunci memakai ulang cache SDK yang cocok dan menghasilkan image untuk offset flash yang tercantum.</sub></p>
+
+
 <a id="compatible-target"></a>
 
 ### Target dan migrasi yang didukung
@@ -185,6 +204,10 @@ UNILAND Gas Flow Monitor mandiri memakai `espressif32@6.9.0` dengan Arduino `2.0
 paketnya di `%USERPROFILE%\.platformio-gasflow`. Batasi override direktori pada proyek yang
 membutuhkannya. Direktori paket bersama dapat menyebabkan framework atau alat upload Energy Station
 terganti oleh versi dari proyek lain.
+
+`setup-core.py` menolak mengganti instalasi PlatformIO Core yang berbeda. Jika direktori saat ini
+sudah berisi Core lain seperti 6.2.0, tetapkan `PLATFORMIO_CORE_DIR` ke direktori terpisah untuk Energy Station,
+jalankan ulang skrip dari root repo, lalu arahkan VS Code ke Core tersebut.
 
 Untuk menjalankan alur yang sama di luar VS Code, gunakan perintah berikut dari
 **terminal komputer di root repo**.
@@ -237,7 +260,7 @@ encoding keluaran konsol Python secara eksplisit, seperti pada contoh flash komp
 | `partitions.bin` | 0x8000 | Tabel partisi Heltec 8 MB |
 | `boot_app0.bin` | 0xE000 | Pemilihan slot awal |
 
-[Tabel partisi Heltec](../../firmware/heltec_8mb.csv) menempatkan LittleFS pada `0x610000–0x7EFFFF`.
+[Tabel partisi Heltec](../../firmware/heltec_8mb.csv) menempatkan LittleFS pada `0x610000` sampai `0x7EFFFF`.
 Untuk pembaruan rutin dengan layout ini, ekspor CSV arsip dan gunakan perintah PlatformIO `-t upload` di
 atas. PlatformIO menulis bootloader, tabel partisi, pemilihan aplikasi awal, dan aplikasi pada area
 terpisah di bawah LittleFS. Biarkan opsi **Erase All Flash Before Sketch Upload** di Arduino IDE pada
@@ -328,6 +351,13 @@ Kode asli proyek memakai GPL-3.0-only. Lihat [LICENSE](../../LICENSE) dan
 <a id="first-commissioning"></a>
 
 ## 4. Commissioning awal
+
+<p align="center"><img src="../assets/boot-flow.svg" alt="Urutan startup yang mencakup OLED, penyimpanan, AP, dan dua loop tugas." width="920"></p>
+<p align="center"><sub><b>Gambar 4.1</b> Saat menyala, stasiun menahan gambar awal OLED, memeriksa penyimpanan, mengaktifkan AP, dan memulai akuisisi.</sub></p>
+
+<p align="center"><img src="../assets/oled-boot.svg" alt="Simulasi gambar pembuka monokrom dari firmware." width="920"></p>
+<p align="center"><sub><b>Gambar 4.2</b> Render representatif ini menampilkan ulang bitmap pembuka logis berukuran 128 × 64 sebelum layar pemuatan.</sub></p>
+
 
 <a id="first-startup"></a>
 
@@ -473,6 +503,10 @@ pemulihan AP saat router terputus. Catat hasil lapangan terpisah dari uji perang
 
 ## 5. Pengoperasian harian
 
+<p align="center"><img src="../assets/checkpoint-schedule.svg" alt="Linimasa WIB dengan lima waktu pagi dan lima waktu sore untuk pembacaan kumulatif kWh." width="920"></p>
+<p align="center"><sub><b>Gambar 5.1</b> Sepuluh checkpoint WIB menerima pembacaan yang lolos validasi dalam lima detik sejak waktu target.</sub></p>
+
+
 Gunakan Overview untuk pembacaan live dan panel checkpoint bertanggal atau panel per jam untuk rekaman.
 Nilai live bisa sah walaupun jendela pencatatan terjadwal sudah terlewat.
 
@@ -506,11 +540,16 @@ Untuk pengiriman ke website, ikuti prosedur build privat pada bab 7.
 
 ### OLED, LED status, dan tombol USER
 
+<p align="center"><img src="../assets/oled-pages.svg" alt="Simulasi layar pemuatan dan lima halaman OLED pada mode daya." width="920"></p>
+<p align="center"><sub><b>Gambar 5.2</b> Layar mode daya yang representatif menampilkan pemuatan, data langsung, checkpoint, koneksi, dan diagnostik.</sub></p>
+
+<p align="center"><img src="../assets/oled-screensaver.svg" alt="Simulasi frame animasi monokrom nomor 0, 250, dan 500." width="920"></p>
+<p align="center"><sub><b>Gambar 5.3</b> Tiga frame representatif menampilkan animasi saat idle yang didekode dari data animasi firmware.</sub></p>
+
+
 Tekan singkat **USER** untuk berpindah halaman. Pada mode listrik, halaman menampilkan energi,
 checkpoint pagi, checkpoint sore, Wi-Fi/LoRa, dan diagnostik. Pada mode gas, dua halaman awal
 menampilkan debit standar dan 24 batang konsumsi per jam.
-
-![Simulasi halaman OLED yang representatif](../assets/oled-pages.svg)
 
 Tahan USER sekitar satu detik pada halaman checkpoint listrik untuk berpindah slot. Pada halaman lain,
 tindakan ini mengubah status senyap alarm. Jika layar sedang idle, tekanan pertama hanya membangunkan
@@ -532,6 +571,10 @@ menonaktifkan animasi. Bitmap splash dirender dengan urutan LSB-first dari aset 
 <a id="clock"></a>
 
 ### Clock
+
+<p align="center"><img src="../assets/clock-source.svg" alt="Pilihan waktu dari DS3231, SNTP yang masih segar, atau status waktu tidak tersedia." width="920"></p>
+<p align="center"><sub><b>Gambar 5.4</b> DS3231 yang valid diprioritaskan sebelum waktu sementara dari SNTP yang masih segar, dengan perbaikan yang melindungi hari yang sudah tercatat.</sub></p>
+
 
 Periksa waktu WIB sebelum mengandalkan pencatatan terjadwal. Browser menampilkan waktu dari acuan UTC
 perangkat dan memperbarui acuan setiap lima menit, saat revisi jam, atau saat tersambung kembali.
@@ -590,8 +633,6 @@ Tanggal arsip serta jadwal memakai WIB, UTC+7. DS3231 menyimpan UTC.
 | 07.00 | 18.00 |
 | 07.30 | 18.30 |
 | 08.00 | 19.00 |
-
-![Jadwal checkpoint dan penyimpanan lokal](../assets/checkpoint-schedule.svg)
 
 Jadwal berada pada `CAPTURE_MINUTES` di [checkpoint_log.h](../../firmware/include/checkpoint_log.h),
 dengan schema terpisah dari sembilan interval lama. Rilis ini tidak mengubah batas interval hasil
@@ -671,13 +712,17 @@ selisih opsional dari checkpoint sebelumnya. Kolom kosong berarti data tidak ter
 file diawali `fort-checkpoints-` agar mudah dibedakan dari CSV interval lama.
 
 Schema 3 memakai baris 42 byte dan record harian 446 byte, dengan profil pada byte 38 serta ID meter
-bernama pada byte 40–41. Schema 1/2 tetap dibaca dengan baris 40 byte dan ukuran 426 byte semula.
+bernama pada byte 40 sampai 41. Schema 1/2 tetap dibaca dengan baris 40 byte dan ukuran 426 byte semula.
 Capture lama mendapat ID nol. Ekspor CSV menambahkan `saved_meter_id` dan selisih tidak melintasi
 pergantian inventory. Baca [Pencarian meter](#meter-discovery) untuk alokasi ID dan pemulihan registry.
 
 <a id="gas-flow-operation"></a>
 
 ## 6. Flow meter turbin gas
+
+<p align="center"><img src="../assets/gas-hourly-archive.svg" alt="Awal jam, jendela penerimaan lima detik, dan arsip gas 62 hari." width="920"></p>
+<p align="center"><sub><b>Gambar 6.1</b> Pembacaan yang diterima tepat waktu pada awal jam masuk ke arsip LittleFS khusus yang diperiksa dengan CRC dan disimpan selama 62 hari.</sub></p>
+
 
 <a id="select-and-read-the-meter"></a>
 
@@ -832,12 +877,16 @@ terverifikasi.
 
 ## 7. Jaringan dan koneksi ke website
 
+<p align="center"><img src="../assets/network-modes.svg" alt="Mode AP, mode klien dengan AP pemulihan, dan mode ganda." width="920"></p>
+<p align="center"><sub><b>Gambar 7.1</b> Dasbor yang sama dapat diakses melalui antarmuka AP dan klien yang aktif sesuai mode tersimpan.</sub></p>
+
+
 <a id="reach-the-application"></a>
 
 ### Membuka aplikasi dan memilih Wi-Fi
 
 Di **Perangkat & arsip → Koneksi Wi-Fi**, pilih mode dan jaringan 2,4 GHz atau isi nama SSID persis di
-kolom manual. Untuk jaringan Personal, gunakan 8–63 karakter ASCII tercetak atau kunci WPA heksadesimal
+kolom manual. Untuk jaringan Personal, gunakan 8 sampai 63 karakter ASCII tercetak atau kunci WPA heksadesimal
 64 digit. Kolom kosong memakai ulang kata sandi hanya untuk SSID yang sama. Pilih opsi jaringan terbuka
 jika diperlukan. Periksa **Hasil koneksi** setelah menyimpan.
 
@@ -872,11 +921,13 @@ untuk tetap terhubung (pada iPhone atau iPad, pilih **Without Internet** jika op
 masukkan alamat AP yang ditampilkan langsung di browser. Perangkat tidak mencegat pemeriksaan
 konektivitas sistem operasi.
 
-![Mode Wi-Fi dan pemulihan](../assets/network-modes.svg)
-
 <a id="network-selection-custom-ip-and-oled"></a>
 
 ### Memilih jaringan, IP khusus dan OLED
+
+<p align="center"><img src="../assets/oled-network.svg" alt="Simulasi layar koneksi OLED dalam mode AP, klien, dan ganda." width="920"></p>
+<p align="center"><sub><b>Gambar 7.2</b> Tampilan OLED representatif menunjukkan alamat AP dan stasiun bersama status LoRa wire v1.</sub></p>
+
 
 **Pindai lagi** memperbarui daftar jaringan. Pemindaian otomatis berjalan jika cache kosong atau lebih
 lama dari 30 detik, dengan paling banyak 16 jaringan terlihat. Masukkan SSID tersembunyi secara manual.
@@ -891,8 +942,12 @@ alamat pilihan dan alamat AP aktif. Jika alamat lama gagal dibuka, lihat alamat 
 
 ### Progres scan dan pemulihan
 
+<p align="center"><img src="../assets/network-attempt-states.svg" alt="Tahap koneksi Wi-Fi dan opsi pemulihan AP setelah kegagalan." width="920"></p>
+<p align="center"><sub><b>Gambar 7.3</b> Stasiun siap setelah menerima GOT_IP baru seusai persiapan, autentikasi, dan perolehan alamat.</sub></p>
+
+
 Koneksi client yang sudah aktif tetap dipertahankan. Scanner mengizinkan tiga percobaan dengan jeda 750
-ms, batas radio 12 detik, dan batas keseluruhan 20 detik. Radio memakai 100–200 ms per kanal dan kembali
+ms, batas radio 12 detik, dan batas keseluruhan 20 detik. Radio memakai 100 sampai 200 ms per kanal dan kembali
 ke kanal utama selama 50 ms. Akuisisi tetap di core 1. Scanner menunggu 300 ms setelah antarmuka station
 diaktifkan dan menahan asosiasi yang belum selesai sampai scan berakhir.
 
@@ -927,6 +982,10 @@ DHCP.
 <a id="enterprise-connection-and-storage"></a>
 
 ### Trust Enterprise dan penyimpanan kredensial
+
+<p align="center"><img src="../assets/enterprise-wifi.svg" alt="Pilihan verifikasi server dan pertukaran PEAP melalui AP dan server RADIUS." width="920"></p>
+<p align="center"><sub><b>Gambar 7.4</b> Stasiun memakai PEAP dan memeriksa kepercayaan server yang dikonfigurasi sebelum autentikasi tahap dalam.</sub></p>
+
 
 Heltec memakai PEAP dengan EAP-MSCHAPv2 dan memeriksa rantai sertifikat RADIUS, masa berlaku, penggunaan
 kunci, serta nama DNS server yang dikonfigurasi. SDK memakai bundle CA publik secara bawaan. Untuk PKI
@@ -970,6 +1029,10 @@ online. Perubahan leaf ditolak sebelum autentikasi bagian dalam.
 <a id="station-to-website"></a>
 
 ### Menghubungkan stasiun ke website
+
+<p align="center"><img src="../assets/iot-uplink.svg" alt="Alur heartbeat, data gas langsung, dan arsip melalui worker HTTPS hingga konfirmasi." width="920"></p>
+<p align="center"><sub><b>Gambar 7.5</b> Satu worker HTTPS menangani heartbeat, data gas langsung dengan izin sementara, dan pengiriman arsip dengan kursor persisten terpisah.</sub></p>
+
 
 Pastikan meter berfungsi secara lokal sebelum mendaftarkan sumber website. Bagian berikut membahas
 identitas, syarat deployment, build privat, dan verifikasi. Kontrak penerima dijelaskan dalam
@@ -1196,15 +1259,17 @@ pihak lain. Mengganti kunci langsung menghentikan unggahan dari image lama denga
 
 ## 8. LoRa bawaan
 
+<p align="center"><img src="../assets/wiring-lora.svg" alt="Pemetaan pin SX1262 bawaan ke GPIO Heltec ESP32-S3." width="920"></p>
+<p align="center"><sub><b>Gambar 8.1</b> Pengkabelan logis radio internal menunjukkan SPI, jalur kontrol, sakelar RF, dan TCXO.</sub></p>
+
+
 <a id="raw-lora-and-antenna"></a>
 
 ### Kepemilikan radio, antena, dan pengaturan
 
 Pasang antena yang cocok dengan frekuensi operasi ke U.FL LoRa sebelum mengaktifkan radio. LoRa berawal
-nonaktif. SX1262 Heltec varian high-band bekerja pada 863–928 MHz dengan nilai awal **915,000 MHz**.
+nonaktif. SX1262 Heltec varian high-band bekerja pada 863 sampai 928 MHz dengan nilai awal **915,000 MHz**.
 DIO2 mengendalikan sakelar RF dan DIO3 mencatu TCXO 1,8 V.
-[Jalur radio bawaan](../assets/wiring-lora.svg)
-
 Stack radio yang tersimpan memilih Energy Station wire v1 atau Adaptive-LoRa v7 saat boot. Gunakan bukti
 sesuai stack di bawah untuk memastikan koneksi.
 
@@ -1279,6 +1344,10 @@ Wi-Fi dan radio aktif.
 <a id="adaptive-lora"></a>
 
 ### Client Adaptive-LoRa v7
+
+<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap pada 915 MHz." width="920"></p>
+<p align="center"><sub><b>Gambar 8.2</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
+
 
 Adaptive-LoRa v7 memberi slot transmisi terjadwal dan mengonfirmasi rekaman terenkripsi dengan bitmap
 bertanda tangan. Gateway dikelola dalam repositori Adaptive-LoRa terpisah.
@@ -1448,9 +1517,17 @@ lokal dan menambah skippedInvalid.
 
 ## 9. Integritas dan pemulihan data
 
+<p align="center"><img src="../assets/storage-pipeline.svg" alt="Alur penyimpanan dari core 1 melalui NVS dan LittleFS serta slot pemulihan." width="920"></p>
+<p align="center"><sub><b>Gambar 9.1</b> Core 1 menulis checkpoint ber-CRC melalui NVS dan LittleFS yang diverifikasi serta mempertahankan data pemulihan saat perangkat dimulai ulang.</sub></p>
+
+
 <a id="storage-after-a-power-cut"></a>
 
 ### Penyimpanan setelah listrik padam
+
+<p align="center"><img src="../assets/power-recovery.svg" alt="Penyimpanan rekaman ber-CRC dan pemilihan kandidat pemulihan saat restart." width="920"></p>
+<p align="center"><sub><b>Gambar 9.2</b> Pemulihan setelah perangkat menyala ulang mempertahankan checkpoint valid dan memulai interval kontinuitas baru.</sub></p>
+
 
 Setelah listrik padam, periksa kondisi penyimpanan dan ekspor rekaman yang berhasil dipulihkan sebelum
 pemeliharaan. Saat boot, logger memeriksa CRC dan memulihkan salinan yang masih utuh. Pembacaan yang
@@ -1460,8 +1537,6 @@ pada satu chip flash. Pemulihan memerlukan sedikitnya satu salinan utuh.
 Data utama adalah sepuluh checkpoint kWh kumulatif harian dengan timestamp request/response, counter
 mentah, nilai engineering dan identitas meter/rasio. Capture tidak disimpulkan dari angka terakhir
 browser. Sembilan interval konsumsi lama tetap menjadi analisis terpisah.
-
-![Penyimpanan dan pemulihan restart](../assets/power-recovery.svg)
 
 <a id="configuration-and-archive-recovery"></a>
 
@@ -1703,9 +1778,17 @@ menghapus arsip LittleFS. Pengaturan NVS tersimpan terpisah.
 
 ## 10. Diagnostik dan pemecahan masalah
 
+<p align="center"><img src="../assets/troubleshooting-tree.svg" alt="Cabang pemecahan masalah meter, penskalaan, jaringan, situs web, LoRa, dan build." width="920"></p>
+<p align="center"><sub><b>Gambar 10.1</b> Kegagalan pertama yang terlihat menentukan pemeriksaan meter, skala, jaringan, situs web, LoRa, atau proses build.</sub></p>
+
+
 <a id="diagnostic-console"></a>
 
 ### Konsol diagnostik dan default serial
+
+<p align="center"><img src="../assets/diagnostic-flow.svg" alt="Alur perintah diagnostik dan bukti dari dasbor, melalui antrean, ke UART di core 1." width="920"></p>
+<p align="center"><sub><b>Gambar 10.2</b> Permintaan diagnostik baca-saja memakai pemilik UART yang sama, dan percobaan diagnostik aktif tidak masuk ke catatan produksi.</sub></p>
+
 
 Mulai dari model terpasang dan setelan serial tersimpan. Gunakan konsol untuk membandingkan register
 yang diketahui dengan tampilan meter, memeriksa timeout, atau menangkap byte dari request yang gagal.
@@ -1748,7 +1831,7 @@ maintenance.
 | Output | Makna dan tindak lanjut |
 | --- | --- |
 | `0x00 OK` dan `[VALID_RESPONSE]` | ID, FC03, count, panjang serta CRC sah, bandingkan nilai dengan halaman Fort yang sesuai. |
-| `0x01–0x04` dan `[COMM_VALID_EXCEPTION]` | Exception cocok dan CRC terverifikasi, tetapi data yang diminta tidak dibaca, periksa alamat/count serta dukungan register. |
+| `0x01` sampai `0x04` dan `[COMM_VALID_EXCEPTION]` | Exception cocok dan CRC terverifikasi, tetapi data yang diminta tidak dibaca, periksa alamat/count serta dukungan register. |
 | `0xE0 WRONG_SLAVE_ID` | Prefix memakai ID lain atau rusak, periksa HEX tanpa menganggapnya balasan Fort. |
 | `0xE1 WRONG_FUNCTION` | Fungsi yang diterima berbeda dari FC03/exception terkait. |
 | `0xE2 RESPONSE_TIMEOUT` | Respons lengkap tidak tiba dalam deadline, termasuk kemungkinan RX parsial. |
@@ -1805,7 +1888,7 @@ setting pembaca, sedangkan energi/rasio tetap diperiksa oleh akuisisi normal. Di
 mengautentikasi model meter atau memverifikasi skala fisik.
 
 Dengan timeout dua detik, 16 ID yang diam membutuhkan sekitar 35 detik termasuk jeda request. Matriks
-1–247 dan 18 format dapat mencapai sekitar tiga jam, sehingga mulai dari setting CONi yang diketahui
+1 sampai 247 dan 18 format dapat mencapai sekitar tiga jam, sehingga mulai dari setting CONi yang diketahui
 atau rentang kecil. Daftar konsol dapat dipersempit lewat `range 1 16`, `scanmode current`,
 `bauds 9600 19200`, `parities NE` dan `scan`. Perintah `x` diproses selama penantian. Scanner produksi
 dan tes aktif konsol tidak memiliki UART bersamaan.
@@ -1881,12 +1964,14 @@ ADL400 memakai counter total hasil scan pengguna dan menyediakan report sekali j
 
 ### Meter Lab dan perangkat tersimpan
 
+<p align="center"><img src="../assets/meter-discovery.svg" alt="Rencana probe, sweep serial, dan bukti balasan untuk memverifikasi konfigurasi meter." width="920"></p>
+<p align="center"><sub><b>Gambar 10.3</b> Survei baca-saja dengan batas yang jelas memberi bukti komunikasi untuk pemilihan profil secara eksplisit setelahnya.</sub></p>
+
+
 Gunakan pencarian untuk menemukan alamat RS485 yang membalas FC03 read-only atau menyimpan nama
 instalasi di flash. Pilih profil produksi setelah memastikan model yang terpasang dan membandingkan
 hasil pembacaan. Balasan sah memberi bukti alamat dan koneksi. Arti register dan satuan mengikuti
 profil. [Spesifikasi Modbus bagian 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf)
-
-![Arsitektur pencarian dan penyimpanan](../assets/meter-discovery.svg)
 
 <a id="run-a-survey-from-the-esp32-website"></a>
 
@@ -1899,7 +1984,7 @@ dipulihkan.
 
 1. Mulai dengan ID meter yang diketahui atau rentang kecil. **Format tersimpan** memakai baud, parity dan satu stop bit dari konfigurasi produksi. Kontrol arah mengikuti pilihan manual/otomatis yang tersimpan, dengan rangkaian manual GPIO42/40/41 (TX/RX/DIR) tetap sebagai default instalasi.
 2. Periksa **Plan probe FC03**. Formatnya `HEX:WORDS` yang dipisahkan koma, memakai offset PDU heksadesimal tanpa penambahan 40001. Plan awal memuat query kontak serta energi semua profil bawaan, dengan query rasio hanya jika dibutuhkan. Delapan query mencakup Fort, Acrel dan Habuer. Seluruh plan dapat diganti mengikuti manual lain, misalnya `0000:1,0100:2,0102:2`. Maksimal delapan query unik dengan satu sampai tiga register ditampung oleh buffer tetap.
-3. Pilih batas respons 150–3000 ms. Nilai awal 350 ms hanya untuk survey, sedangkan produksi mempertahankan timeout 2000 ms dan jarak request 200 ms. Naikkan timeout bila manual menyebut respons lebih lambat. Probe pertama yang diam tidak menghentikan probe berikutnya.
+3. Pilih batas respons 150 sampai 3000 ms. Nilai awal 350 ms hanya untuk survey, sedangkan produksi mempertahankan timeout 2000 ms dan jarak request 200 ms. Naikkan timeout bila manual menyebut respons lebih lambat. Probe pertama yang diam tidak menghentikan probe berikutnya.
 4. Pilih **Mulai pencarian**. Respons data atau exception yang sah dikonfirmasi dengan request kedua. Seluruh plan kandidat diselesaikan sebelum temuan ditampilkan, lalu pencarian berlanjut ke kandidat lain. Empat temuan lengkap dapat ditampung di RAM sebelum scan berhenti dan pembaca produksi kembali.
 5. Jika temuan yang dibutuhkan sudah muncul, pilih **Hentikan pencarian** tanpa menunggu seluruh rentang. Temuan lengkap tetap tersedia. Kandidat yang belum selesai hanya dipertahankan sebagai catatan investigasi pada laporan dan belum dapat disimpan sebagai meter terkonfirmasi.
 6. Periksa frame lalu isi **Nama instalasi**, **Model menurut operator** dan **Catatan pengembangan**. Gunakan **Belum diketahui / observasi saja** ketika identitas atau arti register belum jelas, lalu pilih **Simpan temuan ke flash**. Penyimpanan bukti tidak mengganti koneksi produksi.
@@ -2054,7 +2139,7 @@ ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster sto
 hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke
 folder `libraries` pada Sketchbook yang dipilih di Preferences.
 
-Pilih board ESP32-S3 dengan flash 8 MB, PSRAM disabled serta USB CDC aktif dan gunakan Arduino ESP32
+Pilih board ESP32-S3 dengan flash 8 MB, PSRAM dan USB CDC On Boot dinonaktifkan dan gunakan Arduino ESP32
 3.3.11. Alternatif PlatformIO dijalankan dari **terminal komputer pada root repository** dengan
 `pio run -d examples/FortSerialDebug`, atau tambahkan `-t upload`. Library lokal ditemukan otomatis.
 Build React tidak diperlukan untuk menjalankan sketch ini.
@@ -2070,12 +2155,14 @@ sampai Anda memilih profil lain. Salin OUTPUT yang dihasilkan ke chat bantuan bi
 
 ### Wiring dan timing pada sketch
 
+<p align="center"><img src="../assets/rtu-timing.svg" alt="Byte permintaan energi Fort dan urutan perubahan arah RS485." width="920"></p>
+<p align="center"><sub><b>Gambar 10.4</b> Permintaan FC03 delapan byte dikirim saat driver aktif, kemudian stasiun menunggu balasan hingga batas waktu.</sub></p>
+
+
 Untuk perintah dan baris selain komentar pada file resep, gunakan
 **INPUT Arduino IDE Serial Monitor di 115200 baud dengan Newline**, lalu tekan **Enter/Send** untuk
 setiap baris. Pada firmware utama, gunakan **Input perintah + Jalankan perintah** di web. Salin
 **OUTPUT** diagnostik ke chat bantuan bila meminta analisis.
-
-![Urutan direction manual](../assets/rtu-timing.svg)
 
 TX GPIO42 menuju DI, RX GPIO40 menerima dari RO, dan GPIO41 terhubung ke DE serta /RE yang disatukan.
 Catu/GND modul kompatibel berbagi rangkaian tegangan rendah dengan ESP32. A menuju Fort 58/A dan B
@@ -2158,8 +2245,8 @@ sebelum memperluas pencarian.
 ### Arti log dan langkah lanjut
 
 `0x00` memerlukan ID/fungsi/count/panjang/CRC sesuai. Exception diverifikasi CRC secara terpisah dan
-tidak menghasilkan kWh. `0xE0–0xE3` mengikuti arti ModbusMaster untuk ID salah, fungsi salah, timeout
-dan CRC. Integrasi menambah abort, I/O lokal, bentuk dan overflow pada 0xE4–0xE7. Rincian tindak lanjut
+tidak menghasilkan kWh. `0xE0` sampai `0xE3` mengikuti arti ModbusMaster untuk ID salah, fungsi salah, timeout
+dan CRC. Integrasi menambah abort, I/O lokal, bentuk dan overflow pada 0xE4 sampai 0xE7. Rincian tindak lanjut
 ada di [panduan utama](#read-the-transaction-result).
 
 UART diam tidak menentukan modul hilang, tanpa daya atau rusak. Saat A/B dilepas, RX lokal bukan respons
@@ -2323,6 +2410,10 @@ koneksi terputus di tengah transfer, dashboard melaporkan unduhan yang tidak sel
 
 ## A. Lampiran
 
+<p align="center"><img src="../assets/modbus-fc03-frame.svg" alt="Byte permintaan dan balasan FC03 untuk alamat 0x0082, beserta CRC dan dekode ABCD." width="920"></p>
+<p align="center"><sub><b>Gambar A.1</b> Contoh pertukaran Fort dengan data sintetis menunjukkan urutan byte, letak CRC, dan cara mendekode dua word menjadi pencacah tak bertanda.</sub></p>
+
+
 <a id="integration-map"></a>
 
 ### Peta dashboard dan API lokal
@@ -2401,15 +2492,32 @@ ADL400 tetap satu pilihan model dengan preset pembandingan diagnostik tanpa pemi
 
 ### Daftar gambar
 
-| Gambar | Bagian |
+| Gambar | Keterangan |
 | --- | --- |
-| Kepemilikan core dan alur data | [Gambaran umum sistem](#system-overview) |
-| Wiring Rev.5 terpasang | [Wiring dan tabel terminal](#rev-5-wiring) |
-| Wiring RS485 otomatis, ADL400, dan Habuer | [Gambar wiring dan netlist](#wiring-netlists) |
-| Contoh representatif halaman OLED | [OLED dan USER](#oled-and-user-button) |
-| Jadwal checkpoint dan penyimpanan lokal | [Jadwal harian](#daily-schedule) |
-| Mode Wi-Fi dan pemulihan | [Mengakses aplikasi](#reach-the-application) |
-| Wiring SX1262 | [Kepemilikan radio dan antena](#raw-lora-and-antenna) |
-| Penyimpanan terverifikasi dan pemulihan restart | [Penyimpanan setelah listrik padam](#storage-after-a-power-cut) |
-| Pencarian meter dan penyimpanan bukti | [Meter Lab dan perangkat tersimpan](#meter-discovery) |
-| Urutan kontrol arah transceiver manual | [Wiring dan timing pada sketch](#sketch-wiring-and-timing) |
+| [Gambar 0.1](#using-the-manual) | Lencana ini menunjukkan versi firmware saat ini. |
+| [Gambar 1.1](#system-overview) | Satu master Modbus RTU membaca meter yang dipilih dan melayani akses lokal serta pengiriman yang telah dikonfigurasi. |
+| [Gambar 1.2](#system-overview) | Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS. |
+| [Gambar 2.1](#hardware-and-wiring) | Pengkabelan dengan kendali arah manual menghubungkan terminal Fort 58/A dan 59/B, RTC eksternal, serta buzzer pasif ke stasiun. |
+| [Gambar 2.2](#rev-5-wiring) | Modul arah otomatis yang didukung memakai sambungan silang TXD dan RXD serta membiarkan GPIO arah eksternal tidak tersambung. |
+| [Gambar 3.1](#building-and-flashing) | Toolchain dengan versi terkunci memakai ulang cache SDK yang cocok dan menghasilkan image untuk offset flash yang tercantum. |
+| [Gambar 4.1](#first-commissioning) | Saat menyala, stasiun menahan gambar awal OLED, memeriksa penyimpanan, mengaktifkan AP, dan memulai akuisisi. |
+| [Gambar 4.2](#first-commissioning) | Render representatif ini menampilkan ulang bitmap pembuka logis berukuran 128 × 64 sebelum layar pemuatan. |
+| [Gambar 5.1](#daily-operation) | Sepuluh checkpoint WIB menerima pembacaan yang lolos validasi dalam lima detik sejak waktu target. |
+| [Gambar 5.2](#oled-and-user-button) | Layar mode daya yang representatif menampilkan pemuatan, data langsung, checkpoint, koneksi, dan diagnostik. |
+| [Gambar 5.3](#oled-and-user-button) | Tiga frame representatif menampilkan animasi saat idle yang didekode dari data animasi firmware. |
+| [Gambar 5.4](#clock) | DS3231 yang valid diprioritaskan sebelum waktu sementara dari SNTP yang masih segar, dengan perbaikan yang melindungi hari yang sudah tercatat. |
+| [Gambar 6.1](#gas-flow-operation) | Pembacaan yang diterima tepat waktu pada awal jam masuk ke arsip LittleFS khusus yang diperiksa dengan CRC dan disimpan selama 62 hari. |
+| [Gambar 7.1](#networking) | Dasbor yang sama dapat diakses melalui antarmuka AP dan klien yang aktif sesuai mode tersimpan. |
+| [Gambar 7.2](#network-selection-custom-ip-and-oled) | Tampilan OLED representatif menunjukkan alamat AP dan stasiun bersama status LoRa wire v1. |
+| [Gambar 7.3](#scan-progress-and-recovery) | Stasiun siap setelah menerima GOT_IP baru seusai persiapan, autentikasi, dan perolehan alamat. |
+| [Gambar 7.4](#enterprise-connection-and-storage) | Stasiun memakai PEAP dan memeriksa kepercayaan server yang dikonfigurasi sebelum autentikasi tahap dalam. |
+| [Gambar 7.5](#station-to-website) | Satu worker HTTPS menangani heartbeat, data gas langsung dengan izin sementara, dan pengiriman arsip dengan kursor persisten terpisah. |
+| [Gambar 8.1](#lora) | Pengkabelan logis radio internal menunjukkan SPI, jalur kontrol, sakelar RF, dan TCXO. |
+| [Gambar 8.2](#adaptive-lora) | Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten. |
+| [Gambar 9.1](#data-integrity) | Core 1 menulis checkpoint ber-CRC melalui NVS dan LittleFS yang diverifikasi serta mempertahankan data pemulihan saat perangkat dimulai ulang. |
+| [Gambar 9.2](#storage-after-a-power-cut) | Pemulihan setelah perangkat menyala ulang mempertahankan checkpoint valid dan memulai interval kontinuitas baru. |
+| [Gambar 10.1](#diagnostics-and-troubleshooting) | Kegagalan pertama yang terlihat menentukan pemeriksaan meter, skala, jaringan, situs web, LoRa, atau proses build. |
+| [Gambar 10.2](#diagnostic-console) | Permintaan diagnostik baca-saja memakai pemilik UART yang sama, dan percobaan diagnostik aktif tidak masuk ke catatan produksi. |
+| [Gambar 10.3](#meter-discovery) | Survei baca-saja dengan batas yang jelas memberi bukti komunikasi untuk pemilihan profil secara eksplisit setelahnya. |
+| [Gambar 10.4](#sketch-wiring-and-timing) | Permintaan FC03 delapan byte dikirim saat driver aktif, kemudian stasiun menunggu balasan hingga batas waktu. |
+| [Gambar A.1](#appendix) | Contoh pertukaran Fort dengan data sintetis menunjukkan urutan byte, letak CRC, dan cara mendekode dua word menjadi pencacah tak bertanda. |

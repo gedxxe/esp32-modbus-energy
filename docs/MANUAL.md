@@ -6,6 +6,10 @@
 
 ## 0. How to use this manual
 
+<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.11." width="182"></p>
+<p align="center"><sub><b>Figure 0.1</b> The badge identifies the current firmware version.</sub></p>
+
+
 Use the commissioning sequence for a new board. For an installed station, find your task below and check
 the active mode before changing settings or comparing readings. Section links use the same anchors in
 both editions.
@@ -29,6 +33,13 @@ both editions.
 
 ## 1. System overview
 
+<p align="center"><img src="assets/system-overview.svg" alt="Meter and RS485 transceiver connected to a dual-core Heltec station, local dashboard, website, LoRa gateway and DS3231." width="920"></p>
+<p align="center"><sub><b>Figure 1.1</b> A single Modbus RTU master reads the selected meter and serves local and provisioned delivery paths.</sub></p>
+
+<p align="center"><img src="assets/architecture.svg" alt="Two ESP32 task panels connected by command and snapshot queues." width="920"></p>
+<p align="center"><sub><b>Figure 1.2</b> The UI and acquisition tasks exchange commands and snapshots through RTOS queues.</sub></p>
+
+
 Firmware **4.2.0-rc.11** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
 RAM, onboard OLED and high-band SX1262. One station is the sole Modbus RTU master on its RS485 bus and
 operates one configured meter at a time. Power profiles cover Fort, Acrel ADL400, Habuer, Acrel
@@ -46,8 +57,6 @@ storage. Website delivery needs a private station-specific build and Wi-Fi. The 
 separate compatible gateway when enabled. A displayed sample, an authenticated connection, a verified
 flash record and an acknowledged delivery each answer a different commissioning question.
 
-![Core ownership and station data flow](assets/architecture.svg)
-
 The [engineering design reference](REFERENCE.md#design-decisions-and-limitations) describes the
 acquisition and scheduling constraints. Use the [validation record](VALIDATION.md) for field evidence
 and the [release history](../CHANGELOG.md) to identify changes between builds.
@@ -56,11 +65,17 @@ and the [release history](../CHANGELOG.md) to identify changes between builds.
 
 ## 2. Hardware and wiring
 
+<p align="center"><img src="assets/wiring-overview.svg" alt="Logical Rev.5 wiring with supply, ground, RTC I²C, tied DE and /RE, Fort bus terminals and buzzer." width="920"></p>
+<p align="center"><sub><b>Figure 2.1</b> The installed manual-direction wiring joins the Fort 58/A and 59/B terminals, external RTC and passive buzzer to the station.</sub></p>
+
+
 <a id="rev-5-wiring"></a>
 
 ### Rev.5 wiring, terminals and RTC checks
 
-![Heltec Rev.5 logical wiring](assets/wiring-overview.svg)
+<p align="center"><img src="assets/rs485-auto.svg" alt="Alternate 3.3 V serial module with crossed TX and RX and an unused direction pin." width="920"></p>
+<p align="center"><sub><b>Figure 2.2</b> A supported automatic-direction module crosses TXD and RXD and leaves the external direction GPIO disconnected.</sub></p>
+
 
 Power the perfboard over USB or from isolated 5 V DC. Keep 220 VAC off the perfboard and leave the
 unrouted HLK area unenergized. Use the Heltec as the sole master on the RS485 bus.
@@ -151,6 +166,10 @@ reference for Fort. For other models, open the applicable
 
 ## 3. Building and flashing
 
+<p align="center"><img src="assets/build-pipeline.svg" alt="Core and platform versions, SDK cache and asset checks, and four flash component offsets." width="920"></p>
+<p align="center"><sub><b>Figure 3.1</b> The pinned toolchain reuses a matching SDK cache and produces images for the listed flash offsets.</sub></p>
+
+
 <a id="compatible-target"></a>
 
 ### Compatible target and migration
@@ -158,7 +177,7 @@ reference for Fort. For other models, open the applicable
 Firmware **4.2.0-rc.11** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
 no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and
 record its configuration on the old board before disconnecting it. Commission the new Heltec using the
-[README](#first-startup). The new factory MAC determines its own AP and hostname.
+[first startup](#first-startup). The new factory MAC determines its own AP and hostname.
 
 <a id="build-and-upload-with-platformio"></a>
 
@@ -181,6 +200,10 @@ UNILAND Gas Flow Monitor uses `espressif32@6.9.0` with Arduino `2.0.17` and stor
 `%USERPROFILE%\.platformio-gasflow`. Keep directory overrides scoped to the intended project. A shared
 packages directory can replace the Energy Station’s framework or upload tool with the other project's
 version.
+
+`setup-core.py` refuses to replace a different PlatformIO Core. If the current directory already
+contains another Core such as 6.2.0, set `PLATFORMIO_CORE_DIR` to a separate directory for Energy Station,
+rerun the script from the repository root, then point VS Code to that Core.
 
 For the equivalent workflow outside VS Code, run these commands from the repository-root **computer terminal**.
 
@@ -233,7 +256,7 @@ console stream encoding as shown in the component flash example.
 | `partitions.bin` | 0x8000 | Heltec 8 MB partition table |
 | `boot_app0.bin` | 0xE000 | Initial app selection |
 
-The [Heltec partition table](../firmware/heltec_8mb.csv) places LittleFS at `0x610000–0x7EFFFF`. For a
+The [Heltec partition table](../firmware/heltec_8mb.csv) places LittleFS at `0x610000` to `0x7EFFFF`. For a
 routine update on this layout, export your archive CSVs and use the PlatformIO `-t upload` command
 above. It writes the bootloader, partition table, initial app selection and app in separate regions
 below LittleFS. Leave any **Erase All Flash Before Sketch Upload** option in Arduino IDE set to
@@ -322,6 +345,13 @@ Original project code is GPL-3.0-only. See [LICENSE](../LICENSE) and [third-part
 <a id="first-commissioning"></a>
 
 ## 4. First commissioning
+
+<p align="center"><img src="assets/boot-flow.svg" alt="Six startup steps covering OLED, storage, the AP and the two task loops." width="920"></p>
+<p align="center"><sub><b>Figure 4.1</b> Startup holds the OLED artwork, checks storage, starts the AP and launches acquisition.</sub></p>
+
+<p align="center"><img src="assets/oled-boot.svg" alt="Monochrome station splash as rendered from the firmware bitmap." width="920"></p>
+<p align="center"><sub><b>Figure 4.2</b> The representative rendering reproduces the 128-by-64 logical splash bitmap before loading.</sub></p>
+
 
 <a id="first-startup"></a>
 
@@ -469,6 +499,10 @@ recovery after the router drops. Record field results alongside the separate sof
 
 ## 5. Daily operation
 
+<p align="center"><img src="assets/checkpoint-schedule.svg" alt="24-hour WIB timeline with five morning and five evening cumulative-kWh targets." width="920"></p>
+<p align="center"><sub><b>Figure 5.1</b> Ten WIB checkpoints admit accepted reads within five seconds of their scheduled targets.</sub></p>
+
+
 Use Overview for live readings and the dated checkpoint or hourly panels for stored records. A live
 value can be valid even when the corresponding scheduled window was missed.
 
@@ -500,11 +534,16 @@ private build procedure in chapter 7.
 
 ### OLED, status LED and USER button
 
+<p align="center"><img src="assets/oled-pages.svg" alt="Six simulated monochrome OLED panels with startup and five power-mode pages." width="920"></p>
+<p align="center"><sub><b>Figure 5.2</b> Representative power-mode screens show loading, live data, checkpoints, connections and diagnostics.</sub></p>
+
+<p align="center"><img src="assets/oled-screensaver.svg" alt="Monochrome idle-animation frames 0, 250 and 500." width="920"></p>
+<p align="center"><sub><b>Figure 5.3</b> Three representative frames show the idle artwork decoded from the firmware animation data.</sub></p>
+
+
 Tap **USER** to cycle pages. In power mode, the pages show energy, morning captures, evening captures,
 Wi-Fi/LoRa and diagnostics. In gas mode, the first two pages show standard flow and 24 hourly
 consumption bars.
-
-![Simulated, representative OLED pages](assets/oled-pages.svg)
 
 Hold USER for about one second on a power capture page to browse its slots. On other pages this toggles
 alarm mute. If the screen is idle, the first press only wakes it and returns to the first page. Set the
@@ -525,6 +564,10 @@ playback. The splash bitmap is rendered LSB-first from the repository assets. Se
 <a id="clock"></a>
 
 ### Clock
+
+<p align="center"><img src="assets/clock-source.svg" alt="DS3231, fresh SNTP and unavailable choices, with one guarded repair per boot and continuity break conditions." width="920"></p>
+<p align="center"><sub><b>Figure 5.4</b> A valid DS3231 takes priority over fresh SNTP holdover, and guarded repair protects previously recorded days.</sub></p>
+
 
 Verify the displayed WIB time before relying on scheduled captures. The browser displays time from the
 station's UTC reference and refreshes that reference every five minutes or after a clock revision or
@@ -585,8 +628,6 @@ All schedule labels and archive dates use WIB, UTC+7. The DS3231 stores UTC.
 | 07:00 | 18:00 |
 | 07:30 | 18:30 |
 | 08:00 | 19:00 |
-
-![Checkpoint schedule and local storage](assets/checkpoint-schedule.svg)
 
 The schedule is defined in `CAPTURE_MINUTES` in
 [checkpoint_log.h](../firmware/include/checkpoint_log.h). It has a separate record schema from the
@@ -665,7 +706,7 @@ optional difference from the preceding checkpoint. A blank value represents unav
 zero. File names begin with `fort-checkpoints-` to distinguish this export from the older interval CSV.
 
 Schema 3 uses 42-byte rows and a 446-byte day record, retaining the profile at row byte 38 and
-named-meter ID at bytes 40–41. Schema 1/2 remain readable with their original 40-byte rows and 426-byte
+named-meter ID at bytes 40 to 41. Schema 1/2 remain readable with their original 40-byte rows and 426-byte
 size. Older captures receive saved ID zero. New CSV exports add `saved_meter_id`, and differences do not
 cross an inventory selection. See [Meter discovery](#meter-discovery) for ID allocation and registry
 recovery.
@@ -673,6 +714,10 @@ recovery.
 <a id="gas-flow-operation"></a>
 
 ## 6. Gas turbine flow meter
+
+<p align="center"><img src="assets/gas-hourly-archive.svg" alt="Active-clock hour transition, five-second window, verified staging and a 62-day gas ring." width="920"></p>
+<p align="center"><sub><b>Figure 6.1</b> A timely whole-hour reading enters its own CRC-checked LittleFS archive with 62-day retention.</sub></p>
+
 
 <a id="select-and-read-the-meter"></a>
 
@@ -820,12 +865,16 @@ and command completion confirms the verified save.
 
 ## 7. Networking and website connection
 
+<p align="center"><img src="assets/network-modes.svg" alt="AP-only, client with recovery AP and dual mode, with a queue from settings persistence to the Wi-Fi driver." width="920"></p>
+<p align="center"><sub><b>Figure 7.1</b> The same dashboard is reachable through active AP and client interfaces according to the saved mode.</sub></p>
+
+
 <a id="reach-the-application"></a>
 
 ### Reach the application
 
 In **Device & records → Wi-Fi connection**, choose a mode and select a 2.4 GHz network or enter its
-exact SSID in the manual field. For a Personal network, enter 8–63 printable ASCII characters or a
+exact SSID in the manual field. For a Personal network, enter 8 to 63 printable ASCII characters or a
 64-digit hexadecimal WPA key. A blank password reuses the saved key for the same SSID. Select the
 open-network option explicitly when needed. Check **Connection result** after saving.
 
@@ -859,11 +908,13 @@ The AP provides local access. If the phone warns that the network has no interne
 connected (on iPhone or iPad, choose **Without Internet** when offered), then enter the displayed AP
 address directly in your browser. The device does not intercept operating-system connectivity probes.
 
-![Wi-Fi modes and recovery](assets/network-modes.svg)
-
 <a id="network-selection-custom-ip-and-oled"></a>
 
 ### Network selection, custom IP and OLED
+
+<p align="center"><img src="assets/oled-network.svg" alt="Simulated OLED connection page in AP-only, client and dual states." width="920"></p>
+<p align="center"><sub><b>Figure 7.2</b> Representative OLED states show AP and station addresses alongside wire-v1 LoRa status.</sub></p>
+
 
 **Scan again** refreshes the network list. The automatic scan runs if the cache is empty or older than
 30 seconds and retains up to 16 visible networks. Use manual entry for a hidden SSID. The scan label
@@ -878,9 +929,13 @@ distinguishes the preferred and active AP addresses. Read the active IP on the
 
 ### Scan progress and recovery
 
+<p align="center"><img src="assets/network-attempt-states.svg" alt="Wi-Fi stages with timeouts, PEAP leaf-pinning branch and retry through recovery AP." width="920"></p>
+<p align="center"><sub><b>Figure 7.3</b> Station readiness follows a fresh GOT_IP after preparation, authentication and address acquisition.</sub></p>
+
+
 The driver scan preserves an established client link. The scanner allows three start/failure attempts
 with 750 ms between retries, a 12-second radio deadline and a 20-second overall deadline. It spends
-100–200 ms per channel and returns to the home channel for 50 ms. Acquisition stays on core 1. The scan
+100 to 200 ms per channel and returns to the home channel for 50 ms. Acquisition stays on core 1. The scan
 starts after a 300 ms wait for the station interface and holds a pending association until it finishes.
 
 | Result | Meaning |
@@ -914,6 +969,10 @@ Select Enterprise for a PEAP network and use the station AP to add or change cre
 <a id="enterprise-connection-and-storage"></a>
 
 ### Enterprise trust and credential storage
+
+<p align="center"><img src="assets/enterprise-wifi.svg" alt="Enterprise station trust choices, PEAP exchange and corporate AP or RADIUS link." width="920"></p>
+<p align="center"><sub><b>Figure 7.4</b> The station uses PEAP and checks the configured server trust before inner authentication.</sub></p>
+
 
 The Heltec uses PEAP with EAP-MSCHAPv2 and checks the RADIUS certificate chain, validity, key usage and,
 when one is set, the server DNS name. The pinned SDK uses the public CA bundle by default. For private
@@ -957,6 +1016,10 @@ leaf is rejected before inner authentication.
 <a id="station-to-website"></a>
 
 ### Connect the station to the website
+
+<p align="center"><img src="assets/iot-uplink.svg" alt="Heartbeat, ephemeral gas live and archive sources enter a shared worker, with durable receipts advancing stream cursors." width="920"></p>
+<p align="center"><sub><b>Figure 7.5</b> One HTTPS worker handles heartbeat, leased gas live data and archive delivery with separate durable cursors.</sub></p>
+
 
 Bring up the meter locally before registering the website source. Use the sections below for identities,
 deployment prerequisites, private builds and verification. The website repository’s `docs/iot.md`
@@ -1174,15 +1237,17 @@ immediately stops uploads from the old image with `heartbeat_device_unauthorized
 
 ## 8. Onboard LoRa
 
+<p align="center"><img src="assets/wiring-lora.svg" alt="Onboard SX1262 pins mapped to Heltec ESP32-S3 GPIOs." width="920"></p>
+<p align="center"><sub><b>Figure 8.1</b> The logical onboard radio wiring identifies SPI, control lines, the RF switch and the TCXO.</sub></p>
+
+
 <a id="raw-lora-and-antenna"></a>
 
 ### Radio ownership, antenna and settings
 
 Fit an antenna for the operating frequency to the LoRa U.FL port before enabling the radio. LoRa ships
-disabled. The high-band Heltec SX1262 supports 863–928 MHz, with **915.000 MHz** selected by default.
+disabled. The high-band Heltec SX1262 supports 863 to 928 MHz, with **915.000 MHz** selected by default.
 DIO2 controls the RF switch and DIO3 powers the 1.8 V TCXO.
-[Onboard radio wiring](assets/wiring-lora.svg)
-
 The saved radio stack selects Energy Station wire v1 or Adaptive-LoRa v7 at boot. Use the stack-specific
 evidence below to confirm the connection.
 
@@ -1256,6 +1321,10 @@ active Wi-Fi and radio traffic.
 <a id="adaptive-lora"></a>
 
 ### Adaptive-LoRa v7 client
+
+<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap at 915.0 MHz." width="920"></p>
+<p align="center"><sub><b>Figure 8.2</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
+
 
 Adaptive-LoRa v7 gives clients scheduled transmit slots and confirms encrypted records with a signed
 bitmap. The gateway is maintained in the separate Adaptive-LoRa repository.
@@ -1421,9 +1490,17 @@ skippedInvalid.
 
 ## 9. Data integrity and recovery
 
+<p align="center"><img src="assets/storage-pipeline.svg" alt="Core 1 capture, NVS readback, LittleFS staging and promotion, recovery slots and all-0xFF initialization." width="920"></p>
+<p align="center"><sub><b>Figure 9.1</b> Core 1 writes a CRC checkpoint through verified NVS and LittleFS paths and preserves recovery candidates across reboot.</sub></p>
+
+
 <a id="storage-after-a-power-cut"></a>
 
 ### Storage after a power cut
+
+<p align="center"><img src="assets/power-recovery.svg" alt="CRC capture, verified persistence and candidate selection after a restart." width="920"></p>
+<p align="center"><sub><b>Figure 9.2</b> Restart recovery preserves valid checkpoints and starts a new continuity interval.</sub></p>
+
 
 After a power cut, check the storage status and export any recovered records before maintenance. At boot
 the logger checks CRCs and recovers an intact saved copy. A reading still in RAM or a write interrupted
@@ -1434,8 +1511,6 @@ The essential data is the ten-point daily cumulative-kWh log. Each capture keeps
 request/response timestamps, raw counter, engineering value and meter/ratio identity. Captures are not
 inferred from a browser's last displayed number. The earlier nine consumption intervals remain a
 separate legacy analysis.
-
-![Verified storage and restart recovery](assets/power-recovery.svg)
 
 <a id="configuration-and-archive-recovery"></a>
 
@@ -1672,9 +1747,17 @@ cancel. Formatting erases LittleFS archives. NVS settings are stored separately.
 
 ## 10. Diagnostics and troubleshooting
 
+<p align="center"><img src="assets/troubleshooting-tree.svg" alt="Seven symptom branches with next checks and a note about interpreting UART silence." width="920"></p>
+<p align="center"><sub><b>Figure 10.1</b> The first observed failure directs checks for meter, scaling, network, website, LoRa or build problems.</sub></p>
+
+
 <a id="diagnostic-console"></a>
 
 ### Diagnostic console and serial defaults
+
+<p align="center"><img src="assets/diagnostic-flow.svg" alt="Diagnostic commands and evidence flow between the browser, RTOS queues and the core-1 UART owner." width="920"></p>
+<p align="center"><sub><b>Figure 10.2</b> Read-only diagnostic requests use the shared UART owner, and active diagnostic trials remain outside production records.</sub></p>
+
 
 Start with the installed meter model and saved serial settings. Use the console to compare a known
 register with the meter display, inspect timeouts, or capture the bytes from a failing request. For a
@@ -1716,7 +1799,7 @@ retained information without entering maintenance.
 | Output | Meaning and next action |
 | --- | --- |
 | `0x00 OK` and `[VALID_RESPONSE]` | ID, FC03, count, captured length and CRC passed, compare the returned value with the correct Fort display. |
-| `0x01–0x04` with `[COMM_VALID_EXCEPTION]` | A matching CRC-verified exception arrived, the requested data was not read, so inspect the address/count and meter support. |
+| `0x01` to `0x04` with `[COMM_VALID_EXCEPTION]` | A matching CRC-verified exception arrived, the requested data was not read, so inspect the address/count and meter support. |
 | `0xE0 WRONG_SLAVE_ID` | The received prefix belongs to another ID or is malformed, inspect HEX rather than treating it as a Fort reply. |
 | `0xE1 WRONG_FUNCTION` | The received function differs from FC03 or its exception form. |
 | `0xE2 RESPONSE_TIMEOUT` | No complete response arrived before the deadline, partial RX can also end in this status. |
@@ -1776,7 +1859,7 @@ saves the reader's connection and leaves energy/ratio checks to normal acquisiti
 authenticate a meter model or validate the physical energy scale.
 
 At the default two-second timeout, 16 silent IDs take roughly 35 seconds including request spacing. A
-full 18-format matrix over 1–247 takes about three hours when silent, so start with the actual CONi
+full 18-format matrix over 1 to 247 takes about three hours when silent, so start with the actual CONi
 settings or a narrow range. Console lists can be restricted with `range 1 16`, `scanmode current`,
 `bauds 9600 19200`, `parities NE` and `scan`. Issue `x` to cancel during a wait. A production scan and
 active console test never own UART concurrently.
@@ -1851,13 +1934,15 @@ ADL400 uses the owner-tested total counter and provides the one-shot `adl400` co
 
 ### Meter Lab and saved devices
 
+<p align="center"><img src="assets/meter-discovery.svg" alt="Probe plan, serial sweep and reply evidence feed operator verification and the saved-device registry." width="920"></p>
+<p align="center"><sub><b>Figure 10.3</b> A bounded read-only survey provides communication evidence for a later, explicit profile decision.</sub></p>
+
+
 Use discovery to find an RS485 address that answers read-only FC03 or to save a named installation in
 flash. Select a production profile only after confirming the installed model and comparing the readings.
 A valid reply provides address and transport evidence. The profile specifies register meaning and
 engineering units.
 [Modbus application specification, section 6.3](https://modbus.org/docs/Modbus_Application_Protocol_V1_1b3.pdf)
-
-![Discovery and persistence architecture](assets/meter-discovery.svg)
 
 <a id="run-a-survey-from-the-esp32-website"></a>
 
@@ -2030,7 +2115,7 @@ supply its runtime service hooks. From a source checkout, copying the entire
 [FortMeter folder](../firmware/lib/FortMeter) into your configured Sketchbook `libraries` folder is the
 equivalent installation.
 
-Select an ESP32-S3 board with 8 MB flash, PSRAM disabled and USB CDC enabled, then compile/upload with
+Select an ESP32-S3 board with 8 MB flash, PSRAM and USB CDC On Boot disabled, then compile/upload with
 Arduino ESP32 3.3.11. PlatformIO is an alternative: from the repository-root **computer terminal**, run
 `pio run -d examples/FortSerialDebug`, or add `-t upload`. It resolves the same local library
 automatically. Neither route requires the React build to run this standalone sketch.
@@ -2046,12 +2131,14 @@ select another profile. Copy the resulting OUTPUT to the support chat when reque
 
 ### Sketch wiring and timing
 
+<p align="center"><img src="assets/rtu-timing.svg" alt="Fort energy request bytes above a schematic manual-direction exchange." width="920"></p>
+<p align="center"><sub><b>Figure 10.4</b> The eight-byte FC03 request transmits while the driver is enabled, followed by a bounded reply wait.</sub></p>
+
+
 Enter commands and the non-comment lines in recipe files one at a time in
 **Arduino IDE Serial Monitor INPUT at 115200 baud with Newline**, then press **Enter/Send**. On main
 firmware use the **web Command input + Run command**. Copy diagnostic **OUTPUT** to the support chat
 when requesting analysis.
-
-![Manual transceiver direction sequence](assets/rtu-timing.svg)
 
 TX GPIO42 connects to DI, RX GPIO40 receives from RO, and GPIO41 connects to DE and /RE joined together.
 The compatible module shares the ESP32's low-voltage supply/ground, with A going to Fort terminal 58/A
@@ -2137,7 +2224,7 @@ full search.
 `0x00` requires matching ID/function/count/length/CRC, while an exception is separately CRC-verified and
 does not produce kWh. `0xE0`, `0xE1`, `0xE2` and `0xE3` retain ModbusMaster's wrong-ID, wrong-function,
 timeout and CRC meanings. The integration adds cancellation/local-I/O/shape/overflow results at
-0xE4–0xE7. [The main guide](#read-the-transaction-result) explains next actions for each result.
+0xE4 to 0xE7. [The main guide](#read-the-transaction-result) explains next actions for each result.
 
 Passive silence cannot identify a missing, unpowered or defective module. When A/B is physically
 disconnected, local RX activity is not a Fort reply, even when repeated request bytes produce repeated
@@ -2298,6 +2385,10 @@ drops partway through the transfer, the dashboard reports an incomplete download
 
 ## A. Appendix
 
+<p align="center"><img src="assets/modbus-fc03-frame.svg" alt="Hex bytes of FC03 request and reply for 0x0082, including CRC and ABCD decode to 123456." width="920"></p>
+<p align="center"><sub><b>Figure A.1</b> A synthetic Fort exchange shows byte order, CRC placement and the decoding of two words into an unsigned counter.</sub></p>
+
+
 <a id="integration-map"></a>
 
 ### Dashboard and local API map
@@ -2376,15 +2467,32 @@ ADL400 keeps one model choice and offers a diagnostic comparison preset without 
 
 ### List of figures
 
-| Figure | Where to read it |
+| Figure | Caption |
 | --- | --- |
-| Core ownership and station data flow | [System overview](#system-overview) |
-| Installed Rev.5 wiring | [Wiring and terminal table](#rev-5-wiring) |
-| Automatic RS485, ADL400 and Habuer wiring | [Wiring drawings and netlists](#wiring-netlists) |
-| Representative OLED pages | [OLED and USER](#oled-and-user-button) |
-| Checkpoint schedule and local storage | [Daily schedule](#daily-schedule) |
-| Wi-Fi modes and recovery | [Reach the application](#reach-the-application) |
-| SX1262 wiring | [Radio ownership and antenna](#raw-lora-and-antenna) |
-| Verified storage and restart recovery | [Storage after a power cut](#storage-after-a-power-cut) |
-| Meter discovery and persistence | [Meter Lab and saved devices](#meter-discovery) |
-| Manual transceiver direction sequence | [Sketch wiring and timing](#sketch-wiring-and-timing) |
+| [Figure 0.1](#using-the-manual) | The badge identifies the current firmware version. |
+| [Figure 1.1](#system-overview) | A single Modbus RTU master reads the selected meter and serves local and provisioned delivery paths. |
+| [Figure 1.2](#system-overview) | The UI and acquisition tasks exchange commands and snapshots through RTOS queues. |
+| [Figure 2.1](#hardware-and-wiring) | The installed manual-direction wiring joins the Fort 58/A and 59/B terminals, external RTC and passive buzzer to the station. |
+| [Figure 2.2](#rev-5-wiring) | A supported automatic-direction module crosses TXD and RXD and leaves the external direction GPIO disconnected. |
+| [Figure 3.1](#building-and-flashing) | The pinned toolchain reuses a matching SDK cache and produces images for the listed flash offsets. |
+| [Figure 4.1](#first-commissioning) | Startup holds the OLED artwork, checks storage, starts the AP and launches acquisition. |
+| [Figure 4.2](#first-commissioning) | The representative rendering reproduces the 128-by-64 logical splash bitmap before loading. |
+| [Figure 5.1](#daily-operation) | Ten WIB checkpoints admit accepted reads within five seconds of their scheduled targets. |
+| [Figure 5.2](#oled-and-user-button) | Representative power-mode screens show loading, live data, checkpoints, connections and diagnostics. |
+| [Figure 5.3](#oled-and-user-button) | Three representative frames show the idle artwork decoded from the firmware animation data. |
+| [Figure 5.4](#clock) | A valid DS3231 takes priority over fresh SNTP holdover, and guarded repair protects previously recorded days. |
+| [Figure 6.1](#gas-flow-operation) | A timely whole-hour reading enters its own CRC-checked LittleFS archive with 62-day retention. |
+| [Figure 7.1](#networking) | The same dashboard is reachable through active AP and client interfaces according to the saved mode. |
+| [Figure 7.2](#network-selection-custom-ip-and-oled) | Representative OLED states show AP and station addresses alongside wire-v1 LoRa status. |
+| [Figure 7.3](#scan-progress-and-recovery) | Station readiness follows a fresh GOT_IP after preparation, authentication and address acquisition. |
+| [Figure 7.4](#enterprise-connection-and-storage) | The station uses PEAP and checks the configured server trust before inner authentication. |
+| [Figure 7.5](#station-to-website) | One HTTPS worker handles heartbeat, leased gas live data and archive delivery with separate durable cursors. |
+| [Figure 8.1](#lora) | The logical onboard radio wiring identifies SPI, control lines, the RF switch and the TCXO. |
+| [Figure 8.2](#adaptive-lora) | A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor. |
+| [Figure 9.1](#data-integrity) | Core 1 writes a CRC checkpoint through verified NVS and LittleFS paths and preserves recovery candidates across reboot. |
+| [Figure 9.2](#storage-after-a-power-cut) | Restart recovery preserves valid checkpoints and starts a new continuity interval. |
+| [Figure 10.1](#diagnostics-and-troubleshooting) | The first observed failure directs checks for meter, scaling, network, website, LoRa or build problems. |
+| [Figure 10.2](#diagnostic-console) | Read-only diagnostic requests use the shared UART owner, and active diagnostic trials remain outside production records. |
+| [Figure 10.3](#meter-discovery) | A bounded read-only survey provides communication evidence for a later, explicit profile decision. |
+| [Figure 10.4](#sketch-wiring-and-timing) | The eight-byte FC03 request transmits while the driver is enabled, followed by a bounded reply wait. |
+| [Figure A.1](#appendix) | A synthetic Fort exchange shows byte order, CRC placement and the decoding of two words into an unsigned counter. |

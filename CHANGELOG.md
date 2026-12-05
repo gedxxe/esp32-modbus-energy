@@ -2,6 +2,11 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## Unreleased
+
+- Consolidate the operator and engineering guides into a bilingual manual and technical reference. Refresh the diagrams and landing pages, and update the link checks and the release package's flashing guide.
+- Remove the unused RGB driver and two obsolete tools. Share the board pin map and show the Rev.5 UART pins before the dashboard receives its first captured frame.
+
 ## 4.2.0-rc.11
 
 - Report gas live lease, sample age, decision counts and POST outcomes in `/api/status` and the serial console. Include current heap minimum and largest block in `/api/status`.
@@ -13,7 +18,7 @@
 
 ## 4.2.0-rc.9
 
-- Make the owner's Rev.5 wiring the Heltec V3.4 default: UART1 TX GPIO42 to RS485 DI, RX GPIO40 from RO, GPIO41 drives tied DE and /RE, the DS3231 stays on GPIO6 SDA and GPIO7 SCL, and GPIO5 still drives the active-low buzzer. On the station board GPIO47 to GPIO48 failed both level and 9600-baud UART loopback, while GPIO42 to GPIO41, GPIO41 to GPIO42 and GPIO7 to GPIO40 passed; the flow meter read correctly over RS485 on ordinary GPIOs. GPIO47 and GPIO48 stay unused, and a compile-time check rejects them. Fit a 10 kΩ pull-down on GPIO41. [Rev.5 wiring](docs/WIRING.md)
+- Make the owner's Rev.5 wiring the Heltec V3.4 default: UART1 TX GPIO42 to RS485 DI, RX GPIO40 from RO, GPIO41 drives tied DE and /RE, the DS3231 stays on GPIO6 SDA and GPIO7 SCL, and GPIO5 still drives the active-low buzzer. On the station board GPIO47 to GPIO48 failed both level and 9600-baud UART loopback, while GPIO42 to GPIO41, GPIO41 to GPIO42 and GPIO7 to GPIO40 passed; the flow meter read correctly over RS485 on ordinary GPIOs. GPIO47 and GPIO48 stay unused, and a compile-time check rejects them. Fit a 10 kΩ pull-down on GPIO41. [Rev.5 wiring](docs/MANUAL.md#rev-5-wiring)
 - Apply the dynamic Wi-Fi RX cap before Arduino starts the Wi-Fi driver. This keeps Arduino from restoring its 32-buffer default and preserves heap for HTTPS (PR #51).
 
 ## 4.2.0-rc.8
@@ -37,14 +42,14 @@
 
 ## 4.2.0-rc.5
 
-- Fix the restart loop when the DS3231 does not answer. A core dump from the field station showed `meter-acquisition` blocked forever in `TwoWire::end()`. The rc.3 bus restart ran every five seconds; once `Wire.begin()` failed for lack of heap, `endTransmission()` returned without releasing the Wire mutex and the next `Wire.end()` deadlocked until the task watchdog reset the board. The bus is now started once, checked with a quiet address probe before every read, and never restarted at runtime. A missing module backs off from 5 s to 5 min and logs one line per state change. The dashboard says `rtc_not_responding` and names the pins to check. [Wiring](docs/WIRING.md)
-- Keep the acquisition task watchdog from interrupting a dashboard LittleFS format, show when formatting is running, and add a read-only storage report. When neither LittleFS superblock block holds data, the boot reports `no_superblock` and offers the typed format without a retry first. [Storage recovery](docs/POWER_LOSS.md#dashboard-storage-recovery)
-- Make the core dump download report its errors on the page instead of saving them as a file, read the dump through the partition API, and refuse early when memory is low. Keep a heap sample from the previous run across a watchdog or panic reset, and print a `[Heap]` line every minute. [Crash diagnosis](docs/CRASH_DIAGNOSIS.md)
+- Fix the restart loop when the DS3231 does not answer. A core dump from the field station showed `meter-acquisition` blocked forever in `TwoWire::end()`. The rc.3 bus restart ran every five seconds; once `Wire.begin()` failed for lack of heap, `endTransmission()` returned without releasing the Wire mutex and the next `Wire.end()` deadlocked until the task watchdog reset the board. The bus is now started once, checked with a quiet address probe before every read, and never restarted at runtime. A missing module backs off from 5 s to 5 min and logs one line per state change. The dashboard says `rtc_not_responding` and names the pins to check. [Wiring](docs/MANUAL.md#rev-5-wiring)
+- Keep the acquisition task watchdog from interrupting a dashboard LittleFS format, show when formatting is running, and add a read-only storage report. When neither LittleFS superblock block holds data, the boot reports `no_superblock` and offers the typed format without a retry first. [Storage recovery](docs/MANUAL.md#dashboard-storage-recovery)
+- Make the core dump download report its errors on the page instead of saving them as a file, read the dump through the partition API, and refuse early when memory is low. Keep a heap sample from the previous run across a watchdog or panic reset, and print a `[Heap]` line every minute. [Crash diagnosis](docs/MANUAL.md#crash-diagnosis)
 - Free 23 KB of static RAM by allocating rarely used certificate, clock-recovery and command buffers only while they are needed. On the field station idle free heap rose from 28 KB to 51 KB and the largest block from 18 KB to 31 KB, which leaves room for the dashboard and Wi-Fi clients.
 
 ## 4.2.0-rc.4
 
-- Keep restart evidence without a serial cable. The boot reads the reset reason and the ESP-IDF core dump summary, keeps the last eight reset reasons in a CRC-protected NVS record, and shows the faulting task, program counter and backtrace on the Device page. The raw core dump can be downloaded or erased only from a client joined to the station access point with the session token, because it contains RAM. [Crash diagnosis](docs/CRASH_DIAGNOSIS.md)
+- Keep restart evidence without a serial cable. The boot reads the reset reason and the ESP-IDF core dump summary, keeps the last eight reset reasons in a CRC-protected NVS record, and shows the faulting task, program counter and backtrace on the Device page. The raw core dump can be downloaded or erased only from a client joined to the station access point with the session token, because it contains RAM. [Crash diagnosis](docs/MANUAL.md#crash-diagnosis)
 - Read Wi-Fi scan results directly from the driver instead of letting the Arduino scan callback allocate a copy of the whole access point list on the heap. The scan no longer re-enters the HTTP server while it copies results.
 - Require a failed mount probe from the current boot before the dashboard or the headless recovery page offers or accepts a LittleFS format. The blank-partition check is a native-tested helper, and the format call targets the verified `spiffs` partition directly.
 - Retry a gas hourly record that is still waiting in RAM after a switch to Power mode. Negative pressure and flow values decode as unavailable, as the flow meter guide already described.
@@ -54,31 +59,31 @@
 
 - Fix the restart when the dashboard opens. A field crash log showed `operator new` failing in `WebServer::sendHeader` while `/api/status` held its whole JSON document and a full `String` copy. Large JSON responses now stream in 512-byte pieces with a precomputed length, the status checkpoints are built in place, large polled routes answer `503 low_memory` when contiguous heap is short, and the server drops a request instead of parsing it when the heap cannot hold its arguments.
 - Stop the DS3231 I2C error flood. After three failed reads the RTC bus is reinitialised and probed every five seconds, because the I2C driver otherwise stays in `ESP_ERR_INVALID_STATE` and every acquisition cycle waited for timeouts.
-- Initialise a fully erased LittleFS partition at boot. A full chip erase before flashing leaves the partition all `0xFF`, which no longer appears as a damaged filesystem. A partition that holds any other bytes still needs the confirmed dashboard or physical recovery. [Storage recovery](docs/POWER_LOSS.md#dashboard-storage-recovery)
+- Initialise a fully erased LittleFS partition at boot. A full chip erase before flashing leaves the partition all `0xFF`, which no longer appears as a damaged filesystem. A partition that holds any other bytes still needs the confirmed dashboard or physical recovery. [Storage recovery](docs/MANUAL.md#dashboard-storage-recovery)
 
 ## 4.2.0-rc.2
 
-- Fix a constant tone from the low-level-triggered buzzer module. GPIO5 is driven HIGH at the start of `setup()` and the PWM output is inverted, so the module is silent between the startup melody and alarms. [Wiring](docs/WIRING.md)
-- Run the Adaptive-LoRa v7 client as a selectable LoRa stack. A core-0 task drives the unmodified upstream link only when the stack is selected, core 1 delivers power checkpoints or hourly gas records after a verified LoRa cursor, and the dashboard stores the client credential, refuses gateway files and applies the protocol after reset. The radio stays at the fixed upstream 915.0 MHz profile. [Adaptive-LoRa v7 client](docs/ADAPTIVE_LORA.md)
-- Restore the light dashboard, animated navigation and observed RS485 playback from the preferred November UI. Serve Inter and Overused Grotesk from flash. Add LittleFS mount retry, guarded format and device restart to the dashboard, and bound the time spent receiving a request on the local network. [Dashboard guide](docs/WEB.md)
-- Add tested station records for the Adaptive-LoRa client: a two-bank LoRa stack selection that falls back to wire v1, a strict gate for the upstream client credential CSV that refuses gateway credentials, and a LoRa delivery cursor bound to the credential. [Station records](docs/ADAPTIVE_LORA.md#station-records)
-- Compile the pinned Adaptive-LoRa wire-v7 sources for Heltec and check their byte-level provenance in CI. [Adaptive-LoRa build dependency](docs/ADAPTIVE_LORA.md)
-- Define the [LoRa application payload v1](docs/LORA_APP_PAYLOAD.md) within the 32-byte adaptive link budget. Host tests verify exact HTTPS JSON for power and hourly gas checkpoints and verify telemetry JSON with binary32 current.
-- Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. After boot or a station clock change, hold live and archived readings until a fresh heartbeat provides a usable clock reference and shows the station is at most 240 seconds ahead. [HTTPS uplink](docs/IOT_HTTPS.md#diagnose-delivery)
+- Fix a constant tone from the low-level-triggered buzzer module. GPIO5 is driven HIGH at the start of `setup()` and the PWM output is inverted, so the module is silent between the startup melody and alarms. [Wiring](docs/MANUAL.md#rev-5-wiring)
+- Run the Adaptive-LoRa v7 client as a selectable LoRa stack. A core-0 task drives the unmodified upstream link only when the stack is selected, core 1 delivers power checkpoints or hourly gas records after a verified LoRa cursor, and the dashboard stores the client credential, refuses gateway files and applies the protocol after reset. The radio stays at the fixed upstream 915.0 MHz profile. [Adaptive-LoRa v7 client](docs/MANUAL.md#adaptive-lora)
+- Restore the light dashboard, animated navigation and observed RS485 playback from the preferred November UI. Serve Inter and Overused Grotesk from flash. Add LittleFS mount retry, guarded format and device restart to the dashboard, and bound the time spent receiving a request on the local network. [Dashboard guide](docs/MANUAL.md#dashboard-pages)
+- Add tested station records for the Adaptive-LoRa client: a two-bank LoRa stack selection that falls back to wire v1, a strict gate for the upstream client credential CSV that refuses gateway credentials, and a LoRa delivery cursor bound to the credential. [Station records](docs/MANUAL.md#adaptive-station-records)
+- Compile the pinned Adaptive-LoRa wire-v7 sources for Heltec and check their byte-level provenance in CI. [Adaptive-LoRa build dependency](docs/MANUAL.md#adaptive-lora)
+- Define the [LoRa application payload v1](docs/REFERENCE.md#lora-application-payload) within the 32-byte adaptive link budget. Host tests verify exact HTTPS JSON for power and hourly gas checkpoints and verify telemetry JSON with binary32 current.
+- Keep authenticated HTTPS heartbeats active after a confirmed reading payload rejection. After boot or a station clock change, hold live and archived readings until a fresh heartbeat provides a usable clock reference and shows the station is at most 240 seconds ahead. [HTTPS uplink](docs/MANUAL.md#diagnose-https-delivery)
 
 ## 4.2.0-rc.1
 
-- Fall back to fresh SNTP time when the DS3231 cannot supply a protected recording time. Keep an available RTC as the first choice. Report the active source in the status API and on the OLED. Repair a present, invalid RTC from NTP once per boot when the recorded day is protected. [Clock design](docs/DESIGN.md#rtc-counter-conversion-and-continuity)
-- Add opt-in leaf certificate pinning for Enterprise PEAP. The device remembers the first authenticated RADIUS leaf for each enrolled SSID and blocks a replacement until its fingerprint is approved through the recovery AP. The public bundle remains the default. [Enterprise Wi-Fi](docs/ENTERPRISE_WIFI.md)
-- Play a short, configurable startup melody and an intermittent two-tone alarm. The existing mute controls still silence the alarm. [Buzzer wiring](docs/WIRING.md)
+- Fall back to fresh SNTP time when the DS3231 cannot supply a protected recording time. Keep an available RTC as the first choice. Report the active source in the status API and on the OLED. Repair a present, invalid RTC from NTP once per boot when the recorded day is protected. [Clock design](docs/REFERENCE.md#design-decisions-and-limitations)
+- Add opt-in leaf certificate pinning for Enterprise PEAP. The device remembers the first authenticated RADIUS leaf for each enrolled SSID and blocks a replacement until its fingerprint is approved through the recovery AP. The public bundle remains the default. [Enterprise Wi-Fi](docs/MANUAL.md#enterprise-wifi)
+- Play a short, configurable startup melody and an intermittent two-tone alarm. The existing mute controls still silence the alarm. [Buzzer wiring](docs/MANUAL.md#rev-5-wiring)
 
 Overview puts the current readings and their status first. Power mode shows energy, supported current and power or power factor. Gas mode keeps the dial, alarms and hourly chart together. Meter details and RS485 activity open on demand. The dashboard follows the system color scheme and fits the checkpoint table on narrow phones. The English and Indonesian guides now lead with wiring, setup, exports and troubleshooting.
 
 ## 4.1.0-rc.1
 
-Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/FLOW_METER.md)
+Adds a saved Power meter or Gas turbine flow meter selection. Flow mode uses the field-identified CDAB map through the shared FC03 transport, with editable serial settings, a live dial and configurable alarms. It records the cumulative volume at whole RTC hours, displays WIB consumption on the dashboard and OLED, and uploads hourly records and viewer-requested live readings through the HTTPS worker. [Flow meter guide](docs/MANUAL.md#gas-flow-operation)
 
-The power mode keeps the existing kWh capture and uplink format. To provision a flow node, register `gas-turbine` on the website, put the downloaded header in `firmware/include/` unchanged, and build the Heltec image for that node. Enable the site's gas feature and apply migration 013 before bringing the node online. Each accepted heartbeat reports the difference between the RTC and the website clock, and the dashboard warns when it exceeds 10 seconds. [Website provisioning](docs/FLOW_METER.md#provision-a-website-node)
+The power mode keeps the existing kWh capture and uplink format. To provision a flow node, register `gas-turbine` on the website, put the downloaded header in `firmware/include/` unchanged, and build the Heltec image for that node. Enable the site's gas feature and apply migration 013 before bringing the node online. Each accepted heartbeat reports the difference between the RTC and the website clock, and the dashboard warns when it exceeds 10 seconds. [Website provisioning](docs/MANUAL.md#provision-a-website-node)
 
 ## 4.0.0-rc.1
 
@@ -86,7 +91,7 @@ The first Heltec WiFi LoRa 32 V3.4 release candidate replaces the ESP32-S3 DevKi
 
 Wi-Fi serves the dashboard over AP, client with AP recovery, or dual mode. Enterprise PEAP retains certificate and system-time validation with the internal TLS allocator. The onboard 915 MHz SX1262 uses the existing authenticated Energy Station v1 gateway protocol. Release firmware starts with LoRa disabled and the development HTTPS uplink unprovisioned.
 
-The documented meter profiles, immutable checkpoint formats and WIB capture schedule carry forward. Export archives from the previous board before migration. The 8 MB Heltec flash layout requires a fresh deployment onto the replacement board. See the [flashing guide](docs/FLASHING.md) and [verification record](docs/VALIDATION.md).
+The documented meter profiles, immutable checkpoint formats and WIB capture schedule carry forward. Export archives from the previous board before migration. The 8 MB Heltec flash layout requires a fresh deployment onto the replacement board. See the [flashing guide](docs/MANUAL.md#compatible-target) and [verification record](docs/VALIDATION.md).
 
 ### Version names
 

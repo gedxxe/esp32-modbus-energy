@@ -18,7 +18,7 @@ Firmware 4.2.0-rc.11 hanya menargetkan `heltec_v3`, yaitu Heltec WiFi LoRa 32 V3
 
 Heltec membaca satu sumber RS485 yang dipilih. Core 1 menangani UART, akuisisi, dan penyimpanan. Core 0 melayani dashboard dan menangani OLED, buzzer, serta driver Wi-Fi dan LoRa. Kedua core bertukar snapshot dan perintah lewat antrean. Listrik dan gas memakai catatan penyimpanan dan pengiriman yang terpisah. [Profil meter](#meter-profiles) · [Flow meter](#gas-flow-meter-register-map)
 
-Scan memakai transport FC03 read-only yang sama. Panduan pencarian meter menjelaskan bukti scan, registry bernama di flash, dan ID sumber checkpoint yang tetap. [Pencarian meter](METER_DISCOVERY.md) · [Referensi lapangan Habuer](#habuer)
+Scan memakai transport FC03 read-only yang sama. Panduan pencarian meter menjelaskan bukti scan, registry bernama di flash, dan ID sumber checkpoint yang tetap. [Pencarian meter](MANUAL.md#meter-discovery) · [Referensi lapangan Habuer](#habuer)
 
 Versi 3.1.0 menghentikan parser jeda software v1 dan memusatkan polling, discovery, serta diagnostik mandiri pada FortMeter. FortTransport memakai ModbusMaster 2.0.1+fort.1 secara default dan menyediakan mode FC03 raw terbatas untuk ADL400 dan Schneider.
 
@@ -28,6 +28,17 @@ Versi 3.1.0 menghentikan parser jeda software v1 dan memusatkan polling, discove
 
 ### UART dan kontrol RS485
 
+
+<p align="center"><img src="../assets/modbus-fc03-frame.svg" alt="Byte permintaan dan balasan FC03 untuk alamat 0x0082, beserta CRC dan dekode ABCD." width="920"></p>
+<p align="center"><sub><b>Gambar 1.1</b> Contoh pertukaran Fort dengan data sintetis menunjukkan urutan byte, letak CRC, dan cara mendekode dua word menjadi pencacah tak bertanda.</sub></p>
+
+<p align="center"><img src="../assets/rs485-direction-timing.svg" alt="Jejak GPIO41, GPIO42, dan GPIO40 pada sumbu mikrodetik." width="920"></p>
+<p align="center"><sub><b>Gambar 1.2</b> Arah transceiver diberi waktu stabil 100 µs sebelum pengiriman dan 100 µs lagi setelah UART selesai mengirim dan transceiver beralih ke mode terima.</sub></p>
+
+<p align="center"><img src="../assets/rtu-timing.svg" alt="Byte permintaan energi Fort dan urutan perubahan arah RS485." width="920"></p>
+<p align="center"><sub><b>Gambar 1.3</b> Permintaan FC03 delapan byte dikirim saat driver aktif, kemudian stasiun menunggu balasan hingga batas waktu.</sub></p>
+
+
 Tabel berikut memperlihatkan susunan byte RTU. Alamat dan jumlah word memakai big-endian, sedangkan CRC16 dikirim dengan byte rendah lebih dahulu. Exception yang sah dapat membuktikan kontak saat discovery, tetapi tidak menghasilkan pengukuran produksi.
 
 | Frame | Isi sesuai urutan pengiriman | Byte |
@@ -35,8 +46,6 @@ Tabel berikut memperlihatkan susunan byte RTU. Alamat dan jumlah word memakai bi
 | Request | Slave ID, `0x03`, alamat awal u16, jumlah word u16, CRC16 | 8 |
 | Respons data | Slave ID, `0x03`, jumlah byte `2 × word`, data register, CRC16 | `5 + 2 × word` |
 | Respons exception | Slave ID, `0x83`, kode exception, CRC16 | 5 |
-
-![Urutan arah manual](../assets/rtu-timing.svg)
 
 Wiring Rev.5 memakai GPIO42→DI, GPIO40←RO dan GPIO41→DE+/RE. ModbusMaster membuang RX lama dari buffer, memanggil preTransmission untuk HIGH serta settling 100 µs, menulis request, menunggu flush UART, kemudian memanggil postTransmission untuk LOW dan settling 100 µs sebelum menerima. Respons lengkap selesai berdasarkan panjang yang diharapkan dalam timeout, tanpa menunggu gap t3.5 yang diamati task.
 
@@ -50,7 +59,13 @@ Jalur FC03 raw dapat menunggu frame lain yang cocok setelah noise, echo lokal de
 
 ### Penjadwalan dua core
 
-![Kepemilikan task](../assets/architecture.svg)
+
+<p align="center"><img src="../assets/core-ownership.svg" alt="Pembagian tanggung jawab antara core 0 dan core 1, termasuk antrean dan mutex bersama." width="920"></p>
+<p align="center"><sub><b>Gambar 1.4</b> Stasiun memisahkan tanggung jawab perangkat keras dan penyimpanan, serta menyalin data melalui antrean berkapasitas terbatas.</sub></p>
+
+<p align="center"><img src="../assets/architecture.svg" alt="Dua panel tugas ESP32 yang terhubung melalui antrean perintah dan snapshot." width="920"></p>
+<p align="center"><sub><b>Gambar 1.5</b> Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS.</sub></p>
+
 
 Core 1 memiliki UART1, ModbusMaster, GPIO arah, Preferences dan mutasi tracker. Core 0 menangani HTTP, tombol/OLED serta PWM buzzer. Perintah dan snapshot dikirim sebagai salinan melalui antrean RTOS. Buffer log mempertahankan 8 KiB terbaru berikut hitungan byte terbuang, sehingga layanan web tidak membaca UART atau NVS langsung. Salinan log untuk web hanya satu dan dijaga mutex: core 1 menunda publikasi ke putaran berikutnya alih-alih menunggu, dan handler HTTP memegang kunci hanya selama ArduinoJson menyalin teks.
 
@@ -73,6 +88,11 @@ Pasangan timestamp dari sumber waktu aktif membatasi request energi yang sebenar
 <a id="rtc-counter-conversion-and-continuity"></a>
 
 ### RTC, konversi counter, dan kontinuitas
+
+
+<p align="center"><img src="../assets/energy-decode-pipeline.svg" alt="Alur FC03, dekode ABCD, penskalaan, penerapan rasio, dan validasi snapshot." width="920"></p>
+<p align="center"><sub><b>Gambar 1.6</b> Profil menentukan cara dekode dan penskalaan, dan hanya set pembacaan wajib yang lengkap yang menggantikan snapshot yang telah diterima.</sub></p>
+
 
 DS3231 yang valid menjadi sumber waktu utama. Setelah station mendapat alamat IP, SNTP ESP-IDF menghubungi server yang ditetapkan di [clock_source.h](../../firmware/include/clock_source.h). Sampel SNTP harus lolos pemeriksaan kalender dan perlindungan hari rekaman. Sampel terakhir maju mengikuti waktu monotonik hingga enam jam, termasuk selama jaringan putus. Jika kedua sumber tidak tersedia, pencatatan dan unggahan HTTPS yang membutuhkan waktu menunggu.
 
@@ -112,7 +132,7 @@ HTTP 202 berarti perintah diterima antrean. Browser menunggu hasil ID yang tepat
 
 ### Diagnostik Arduino dari library bersama
 
-INO mandiri mengikutsertakan FortDiagnostics dari library yang sama dengan firmware utama. File `diagnostic_engine.h` dan `build-diagnostic.py` dipertahankan sebagai jalur kompatibilitas/provenance yang tidak menduplikasi parser. Arduino IDE memakai ZIP FortMeter yang disertakan agar hook serta lisensinya cocok. Nilai diagnostik hanya RAM dan tidak menjadi data interval produksi. Langkah operator tersedia pada [DIAGNOSTICS](DIAGNOSTICS.md).
+INO mandiri mengikutsertakan FortDiagnostics dari library yang sama dengan firmware utama. File `diagnostic_engine.h` dan `build-diagnostic.py` dipertahankan sebagai jalur kompatibilitas/provenance yang tidak menduplikasi parser. Arduino IDE memakai ZIP FortMeter yang disertakan agar hook serta lisensinya cocok. Nilai diagnostik hanya RAM dan tidak menjadi data interval produksi. Langkah operator tersedia pada [DIAGNOSTICS](MANUAL.md#diagnostic-console).
 
 <a id="references"></a>
 
@@ -130,7 +150,7 @@ Perintah jaringan harus lolos guard mode/revisi/umur dan tersimpan sebelum dikir
 
 NetworkPolicy pada network_settings.h menghitung waktu dengan aman terhadap rollover tanpa memanggil driver. Core 0 memeriksa link setiap 250 ms, menjaga AP selama percobaan serta retry, lalu memberi tenggang 15 detik sesudah DHCP berhasil sebelum menonaktifkan AP dalam mode client. Koneksi yang hilang mengembalikan AP dan percobaan memakai jeda dasar 30 detik untuk Personal atau 60 detik untuk PEAP. Mode AP + client memakai radio bersama, dengan pemeriksaan prefix subnet LAN/AP untuk memilih alamat yang tidak bertabrakan. Timing WLAN, DHCP dan isolasi router tetap memerlukan penerimaan perangkat fisik.
 
-Endpoint diagnostik kini membawa setting sesi aktual serta counter bukti, dan mengikuti koneksi/status produksi ketika maintenance tidak aktif. Kontrol browser terstruktur menyusun perintah yang sama dengan konsol INO. Perbandingan capture juga mewajibkan direction, pin arah dan timing settle/gap sama agar perubahan transport tidak dibaca sebagai perubahan A/B semata. Peta route ke pemilik dan langkah operator tersedia pada [WEB](WEB.md).
+Endpoint diagnostik kini membawa setting sesi aktual serta counter bukti, dan mengikuti koneksi/status produksi ketika maintenance tidak aktif. Kontrol browser terstruktur menyusun perintah yang sama dengan konsol INO. Perbandingan capture juga mewajibkan direction, pin arah dan timing settle/gap sama agar perubahan transport tidak dibaca sebagai perubahan A/B semata. Peta route ke pemilik dan langkah operator tersedia pada [WEB](MANUAL.md#dashboard-pages).
 
 <a id="network-ui-and-clock-changes-in-22"></a>
 
@@ -154,7 +174,7 @@ Artwork disimpan sebagai paket RLE per frame dengan offset tervalidasi. build-ol
 
 ### Discovery radio dan penjadwalan HTTP
 
-Discovery Wi-Fi dan association client berbagi radio pada core 0. Scanner menunggu 300 ms setelah persiapan, menunda association yang belum selesai, mencoba ulang penolakan/kegagalan driver setiap 750 ms sampai tiga percobaan serta membatasi scan radio 12 detik dalam operasi total 20 detik. Konfigurasi IDF diinisialisasi nol dan menetapkan dwell aktif 100–200 ms serta dwell kanal utama 50 ms. Completion diterima setelah task event Arduino mengumpulkan hasil, melalui mailbox RTOS satu elemen berisi status dan timestamp. Core 0 menyalin maksimal 16 jaringan terlihat terkuat lalu membebaskan daftar Arduino. Deadline memakai waktu completion, bukan waktu loop HTTP yang mungkin terlambat, dan daftar sebelumnya bertahan saat scan gagal.
+Discovery Wi-Fi dan association client berbagi radio pada core 0. Scanner menunggu 300 ms setelah persiapan, menunda association yang belum selesai, mencoba ulang penolakan/kegagalan driver setiap 750 ms sampai tiga percobaan serta membatasi scan radio 12 detik dalam operasi total 20 detik. Konfigurasi IDF diinisialisasi nol dan menetapkan dwell aktif 100 sampai 200 ms serta dwell kanal utama 50 ms. Completion diterima setelah task event Arduino mengumpulkan hasil, melalui mailbox RTOS satu elemen berisi status dan timestamp. Core 0 menyalin maksimal 16 jaringan terlihat terkuat lalu membebaskan daftar Arduino. Deadline memakai waktu completion, bukan waktu loop HTTP yang mungkin terlambat, dan daftar sebelumnya bertahan saat scan gagal.
 
 Adapter ini mengikuti internal scan Arduino ESP32 3.3.11 yang dipin, sehingga perlu ditinjau ulang saat framework dinaikkan. Inisialisasi field konfigurasi lengkap dan callback menggantikan ketergantungan pada timeout wrapper dwell × 20, dengan satu pemilik storage hasil Arduino. Keberhasilan radio, kelangsungan AP dan kegagalan resource driver tetap membutuhkan penerimaan fisik.
 
@@ -180,9 +200,14 @@ GPIO35 menandakan AP atau station aktif. Buzzer pasif menggunakan LEDC PWM 2,4 k
 
 ## Profil meter
 
+
+<p align="center"><img src="../assets/meter-profile-matrix.svg" alt="ID profil 0 hingga 7 dengan alamat PDU, encoding, skala, rasio, dan status pemilihan." width="920"></p>
+<p align="center"><sub><b>Gambar 2.1</b> Delapan ID profil tetap membedakan peta untuk pencatatan saat ini dari peta yang hanya digunakan untuk membaca arsip.</sub></p>
+
+
 Stasiun menggunakan FC03 Read Holding Registers untuk setiap permintaan meter. Firmware tidak menulis register, mereset meter, atau mengubah konfigurasinya secara otomatis. Alamat adalah offset PDU mulai dari nol kecuali tabel menyebut nomor workbook mulai dari satu. Satu register berukuran 16 bit dengan byte tinggi lebih dahulu. ABCD menempatkan word tinggi lebih dahulu dan CDAB menukar kedua word. Diagnostik mempertahankan word mentah untuk pembandingan eksplisit `order normal` dan `order swap`. Pastikan revisi perangkat, satuan, urutan word, dan skala cocok dengan halaman LCD yang sesuai. Angka yang terlihat wajar atau CRC yang sah saja belum membuktikan hal-hal tersebut.
 
-Gunakan `double` untuk menghitung kWh kumulatif. Untuk counter energi aktif sekunder, hitung `raw × skala × pembilang PT / penyebut PT × CT` satu kali, dengan rasio 1–9999. Contohnya, raw Acrel 123456, PT 2 dan CT 40 menghasilkan `123456 × 0,01 × 2 × 40 = 98764,8 kWh`. Total langsung dari meter tidak mendapat pengali trafo tambahan. Pengukuran yang hilang atau ditolak tetap tidak tersedia. Tegangan, arus, serta daya pembanding mengikuti skala register tanpa pengali CT/PT tambahan.
+Gunakan `double` untuk menghitung kWh kumulatif. Untuk counter energi aktif sekunder, hitung `raw × skala × pembilang PT / penyebut PT × CT` satu kali, dengan rasio 1 sampai 9999. Contohnya, raw Acrel 123456, PT 2 dan CT 40 menghasilkan `123456 × 0,01 × 2 × 40 = 98764,8 kWh`. Total langsung dari meter tidak mendapat pengali trafo tambahan. Pengukuran yang hilang atau ditolak tetap tidak tersedia. Tegangan, arus, serta daya pembanding mengikuti skala register tanpa pengali CT/PT tambahan.
 
 | ID | Kunci | Sumber pencatatan | Syarat produksi |
 | ---: | --- | --- | --- |
@@ -197,7 +222,7 @@ Gunakan `double` untuk menghitung kWh kumulatif. Untuk counter energi aktif seku
 
 [MeterProfiles.h](../../firmware/lib/FortMeter/src/MeterProfiles.h) menyimpan descriptor register, tipe angka, skala, susunan rasio, batas baud dan label terminal tanpa alokasi dinamis. Akuisisi serta diagnostik memakai descriptor yang sama melalui FortTransport. API status mengirim katalog yang sama ke browser untuk pilihan model dan label register, sehingga tidak ada parser CRC khusus merek yang terpisah.
 
-Struktur Settings di RAM tetap 12 byte, sedangkan konfigurasi eksplisit 16 byte menambahkan ID meter tersimpan serta CRC. Konfigurasi v1/v2 dengan CRC sah dimigrasikan ke Fort dan konfigurasi v2.5 mempertahankan profil Fort/Acrel. Capture memakai schema 3 sebanyak 446 byte dengan ID meter pada setiap baris tercatat. Decoder tetap membaca schema 1/2 berukuran 426 byte, mempertahankan profil asal dan memberi ID inventory nol. Pergantian model atau instalasi memutus kontinuitas serta membersihkan nilai live. Selisih membandingkan ID, profil, serial, rasio dan generasi. [Pencarian meter](METER_DISCOVERY.md) menjelaskan record bernama serta alur bukti raw yang terpisah.
+Struktur Settings di RAM tetap 12 byte, sedangkan konfigurasi eksplisit 16 byte menambahkan ID meter tersimpan serta CRC. Konfigurasi v1/v2 dengan CRC sah dimigrasikan ke Fort dan konfigurasi v2.5 mempertahankan profil Fort/Acrel. Capture memakai schema 3 sebanyak 446 byte dengan ID meter pada setiap baris tercatat. Decoder tetap membaca schema 1/2 berukuran 426 byte, mempertahankan profil asal dan memberi ID inventory nol. Pergantian model atau instalasi memutus kontinuitas serta membersihkan nilai live. Selisih membandingkan ID, profil, serial, rasio dan generasi. [Pencarian meter](MANUAL.md#meter-discovery) menjelaskan record bernama serta alur bukti raw yang terpisah.
 
 Meter tambahan memerlukan ID profil baru, sumber yang diperiksa, descriptor serta pengujian. Jangan mengganti arti ID lama dengan skala atau peta baru karena arsip bergantung pada arti tersebut. Encoding, susunan rasio atau urutan byte baru memerlukan dekoder bertipe serta fixture yang eksplisit, bukan fallback otomatis setelah probe gagal. Kepemilikan core, retry, Wi-Fi, RTC dan jendela checkpoint tetap digunakan bersama. Pengujian native dan browser bukan pengganti penerimaan pada Acrel fisik di pabrik.
 
@@ -209,7 +234,7 @@ Descriptor yang tidak didukung tampil sebagai null dalam katalog. Rencana diagno
 
 1. Pilih model yang terpasang, samakan ID, baud, parity dan arah, lalu simpan. Scanner baru mengikuti model tersebut setelah penyimpanan selesai. Upgrade instalasi lama mempertahankan profil Fort.
 2. Periksa panel register. Respons sah memenuhi CRC, ID, fungsi, byte count dan panjang frame. Exception sah membuktikan komunikasi, tetapi belum menerima peta register. RX noise, echo dan CRC error tidak membuktikan meter sudah tersambung dengan benar.
-3. Jika setting belum diketahui, mulai dengan rentang ID kecil dan **Format tersimpan**. Matrix penuh memakai enam baud rate untuk Fort atau lima untuk ADL400 V1.3, masing-masing dengan N/E/O. Manual Acrel halaman PDF 15 mencantumkan 1200, 2400, 4800, 9600 dan 19200 baud. Paragrafnya menyebut None tetapi menunya mencantumkan None/Odd/Even, sehingga ikuti setting menu aktual. Gunakan ID Modbus standar 1–247 meskipun batas atas pada tabel menu tidak konsisten.
+3. Jika setting belum diketahui, mulai dengan rentang ID kecil dan **Format tersimpan**. Matrix penuh memakai enam baud rate untuk Fort atau lima untuk ADL400 V1.3, masing-masing dengan N/E/O. Manual Acrel halaman PDF 15 mencantumkan 1200, 2400, 4800, 9600 dan 19200 baud. Paragrafnya menyebut None tetapi menunya mencantumkan None/Odd/Even, sehingga ikuti setting menu aktual. Gunakan ID Modbus standar 1 sampai 247 meskipun batas atas pada tabel menu tidak konsisten.
 4. Pada web **Command input**, ketik `status` lalu pilih **Run command**. Ketik `intermediate` secara terpisah dan pilih Run command, lalu gunakan `deeper` untuk plan read-only profil tersebut. Periksa word, rasio, kWh impor dan exception. Bila membutuhkan bantuan, salin hasil **OUTPUT** ke chat dukungan. Label log bukan perintah.
 5. Bandingkan kWh dengan halaman LCD yang sesuai dengan basis counter aktif pada waktu yang sama. Cocokkan CT/PT dengan menu serta periksa arus, tegangan dan frekuensi. CRC sah tidak mendeteksi revisi meter. Simpan output raw bila nilainya berbeda faktor sepuluh atau tidak mengikuti LCD.
 6. Pilih **Resume measurement**, pastikan model produksi kembali sesuai yang disimpan, lalu tunggu checkpoint terjadwal menjadi Tercatat. Model asal setiap baris tersedia pada tabel checkpoint dan CSV.
@@ -237,17 +262,17 @@ ID serta setting serial di atas adalah contoh yang harus disamakan dengan meter 
 
 ### Fort
 
-Gambar PDF halaman 26 memperlihatkan request `01 03 00 58 00 02 45 D8` untuk arus fasa A, dengan contoh `0000 C317` yang berarti 4,9943 A. CRC respons yang tercetak pada tabel tersebut tidak sama dengan perhitungan ulang, sehingga software selalu menghitung CRC dan tidak memakai nilai cetak sebagai pengecualian validasi. Halaman 27–30 diperiksa sebagai tabel rasio serta nilai listrik.
+Gambar PDF halaman 26 memperlihatkan request `01 03 00 58 00 02 45 D8` untuk arus fasa A, dengan contoh `0000 C317` yang berarti 4,9943 A. CRC respons yang tercetak pada tabel tersebut tidak sama dengan perhitungan ulang, sehingga software selalu menghitung CRC dan tidak memakai nilai cetak sebagai pengecualian validasi. Halaman 27 sampai 30 diperiksa sebagai tabel rasio serta nilai listrik.
 
 | Alamat PDU | Word | Konversi | Halaman PDF |
 | --- | ---: | --- | ---: |
-| 0x002C–0x002E | 3 | PT numerator, denominator, CT, uint16 1–9999 | 27 |
-| 0x0042–0x0043 | 2 | Tegangan fasa A, uint32 / 10000 V | 28 |
-| 0x0058–0x0059 | 2 | Arus fasa A, uint32 / 10000 A | 26, 29 |
-| 0x006A–0x006B | 2 | Daya aktif total, int32 / 10000 kW | 29 |
+| 0x002C sampai 0x002E | 3 | PT numerator, denominator, CT, uint16 1 sampai 9999 | 27 |
+| 0x0042 sampai 0x0043 | 2 | Tegangan fasa A, uint32 / 10000 V | 28 |
+| 0x0058 sampai 0x0059 | 2 | Arus fasa A, uint32 / 10000 A | 26, 29 |
+| 0x006A sampai 0x006B | 2 | Daya aktif total, int32 / 10000 kW | 29 |
 | 0x0080 | 1 | Frekuensi, uint16 / 100 Hz | 30 |
-| 0x0082–0x0083 | 2 | Counter impor sekunder, uint32 / 1000 kWh | 30 |
-| 0x008A–0x008B | 2 | Float impor primer, kandidat urutan word | 30 |
+| 0x0082 sampai 0x0083 | 2 | Counter impor sekunder, uint32 / 1000 kWh | 30 |
+| 0x008A sampai 0x008B | 2 | Float impor primer, kandidat urutan word | 30 |
 
 Kolom panjang energi sekunder tercetak 3 meski nilainya bertipe unsigned long dan memakai dua alamat. V2 membaca dua register sesuai alamat serta sketch yang berhasil, sedangkan diagnostik dapat menguji satu/dua/tiga word secara eksplisit. Integer digabung high word lebih dahulu. Float ditampilkan dalam kandidat ABCD dan CDAB tanpa memilih otomatis berdasarkan angka yang terlihat masuk akal. Hanya kalkulasi energi produksi yang menerapkan CT/PT, satu kali pada counter sekunder.
 
@@ -269,11 +294,16 @@ Manual V1.3 memiliki 27 halaman PDF, dengan nomor halaman PDF empat lebih tinggi
 
 Reader sebelumnya memakai forward `0x000A`, sementara raw 9798 yang dikonfirmasi scan berasal dari total `0x0000`. Jadi reader dapat menanyakan kuantitas berbeda dari pengujian yang berhasil. Skala energi 0,01 dan rumus PT/CT sebelumnya sudah benar. Tidak ada dasar untuk menyebut CRC rusak atau menambahkan faktor koreksi. Power `0x016A` pada reader lama memang tercantum dalam manual V1.3, tetapi pengujian lapangan memakai blok integer rendah `0x006A` dan float `0x53xx`. Reader baru mengikuti alamat hasil scan tersebut.
 
-Pengujian pada DevKit sebelumnya memakai **ID 220, 9600, 8N1**, TX17, RX18 dan GPIO16 ke DE-/RE. ID 220 tetap konfigurasi per meter, bukan default seluruh ADL400. Atur ID aktual pada Meter setup. Scan rentang 1–16 tidak akan menemukan 220, dan scan tidak diperlukan jika alamat sudah diketahui.
+Pengujian pada DevKit sebelumnya memakai **ID 220, 9600, 8N1**, TX17, RX18 dan GPIO16 ke DE-/RE. ID 220 tetap konfigurasi per meter, bukan default seluruh ADL400. Atur ID aktual pada Meter setup. Scan rentang 1 sampai 16 tidak akan menemukan 220, dan scan tidak diperlukan jika alamat sudah diketahui.
 
 <a id="final-production-descriptors"></a>
 
 #### Mapping produksi
+
+
+<p align="center"><img src="../assets/wiring-acrel-adl400.svg" alt="Wiring Rev.5 dengan DS3231, buzzer, RS485 manual, dan terminal ADL400 A1 dan B1." width="920"></p>
+<p align="center"><sub><b>Gambar 2.2</b> Kabel stasiun Rev.5 menghubungkan jalur RS485 A dan B ke terminal meter ADL400 21/A1 dan 22/B1.</sub></p>
+
 
 Semua request FC03 memakai alamat heksadesimal tanpa offset 40001. Float32 memakai dua register **ABCD**, berdasarkan hasil scan voltage/frequency serta tabel float manual. CT/PT tidak diterapkan pada nilai listrik.
 
@@ -281,14 +311,14 @@ Semua request FC03 memakai alamat heksadesimal tanpa offset 40001. Float32 memak
 | --- | --- | --- | --- | ---: |
 | Probe kontak | `0x0000` | 2 | UInt32 ABCD × 0,01 kWh | 16 |
 | Total energi aktif | `0x0000` | 2 | UInt32 ABCD × 0,01 kWh, lalu PT × CT sekali | 16 |
-| PT / CT | `0x008D` / `0x008E` | 1 per request independen | UInt16 PT dan CT, keduanya 1–9999 | 18 |
+| PT / CT | `0x008D` / `0x008E` | 1 per request independen | UInt16 PT dan CT, keduanya 1 sampai 9999 | 18 |
 | Voltage A | `0x5300` | 2 | Float32 ABCD, V | 22 |
 | Current A | `0x530C` | 2 | Float32 ABCD, A | 22 |
 | Total active power | `0x006A` | 1 | Int16 × 0,001 kW | 17 |
 | Total PF | `0x5330` | 2 | Float32 ABCD | 23 |
 | Frequency | `0x5332` | 2 | Float32 ABCD, Hz | 23 |
 
-Halaman PDF 16–19 dan 22–23 pada [manual lokal](../../Acrel%20ADL400%20Manual.pdf) sudah diperiksa secara visual. Panjang 4 pada tabel adalah byte, berarti dua register. Halaman 17 mencetak kWh di sebelah active power, yang tidak konsisten secara dimensi. Descriptor power rendah menggunakan 0,001 kW sesuai kuantitas dan blok power kW yang terpisah. Nilai power terkalibrasi belum disertakan dalam hasil scan, sehingga kecocokan power tetap perlu dibandingkan dengan LCD. Float power `0x5318`, reactive power `0x5320` dan apparent power `0x5328` dicetak sebagai pembanding raw tanpa mengarang skalanya.
+Halaman PDF 16 sampai 19 dan 22 sampai 23 pada [manual lokal](../../Acrel%20ADL400%20Manual.pdf) sudah diperiksa secara visual. Panjang 4 pada tabel adalah byte, berarti dua register. Halaman 17 mencetak kWh di sebelah active power, yang tidak konsisten secara dimensi. Descriptor power rendah menggunakan 0,001 kW sesuai kuantitas dan blok power kW yang terpisah. Nilai power terkalibrasi belum disertakan dalam hasil scan, sehingga kecocokan power tetap perlu dibandingkan dengan LCD. Float power `0x5318`, reactive power `0x5320` dan apparent power `0x5328` dicetak sebagai pembanding raw tanpa mengarang skalanya.
 
 Nilai PF opsional memiliki umur sendiri dan tidak menjadi syarat energi. Pembandingan ADL400 menampilkan kandidat Float32 dua word dalam ABCD dan CDAB pada `0x5300`, `0x530C`, `0x5318`, `0x5320`, `0x5328`, `0x5330`, dan `0x5332`. Tiga pengukuran daya total (aktif, reaktif, dan semu) pada peta float tetap berupa diagnostik mentah karena scan belum menetapkan skala tekniknya.
 
@@ -362,8 +392,6 @@ ID 1 mempertahankan descriptor historis tambahan dari V1.3 berikut. Riwayat beku
 | Daya aktif total lama | `0x016A` | 2 | Int32 ABCD × 0.0001 kW | 19 |
 | Frekuensi lama | `0x0077` | 1 | UInt16 × 0.01 Hz | 17 |
 
-![Diagram wiring Acrel lengkap](../assets/wiring-acrel-adl400.svg)
-
 Untuk Rev.5, sambungkan GPIO42 ke DI, GPIO40 menerima RO, dan GPIO41 ke DE serta /RE yang disatukan. Callback arah memberi waktu settling 100 µs sebelum TX dan sesudah beralih ke RX. Modul yang dibeli sudah dikonfirmasi kompatibel dengan TTL 3,3 V ESP32.
 
 Untuk Acrel ADL400 V1.3, sambungkan A transceiver ke **21/A1** dan B ke **22/B1**, sesuai gambar 7 pada halaman PDF 9. Terminal **17/Ep+ dan 18/Ep− adalah keluaran pulsa**, bukan RS485. Gambar komunikasi tidak menyediakan terminal ground RS485. Fort tetap memakai **58/A dan 59/B**, sedangkan 70/COM adalah common input switch. Penjelasan ini hanya membahas terminal sinyal, bukan rangkaian mains atau CT meter. [Netlist Acrel](../wiring-acrel-adl400.csv) mencatat sambungan periferal lainnya.
@@ -372,15 +400,15 @@ Untuk Acrel ADL400 V1.3, sambungkan A transceiver ke **21/A1** dan B ke **22/B1*
 
 ### Acrel ACR dan APM
 
-Pilih profil ACR10R-DxxTE atau APM800/801/810. Verifikasi dan ikat perangkat yang terpasang sebelum pencatatan, lalu cocokkan sumber kWh dengan tampilan meter. ID 3 (`acrel-acr`) dan 4 (`acrel-apm`) ditambahkan pada 3.2.0 tanpa mengganti ID lama 0–2. Kedua profil hanya membaca melalui FC03.
+Pilih profil ACR10R-DxxTE atau APM800/801/810. Verifikasi dan ikat perangkat yang terpasang sebelum pencatatan, lalu cocokkan sumber kWh dengan tampilan meter. ID 3 (`acrel-acr`) dan 4 (`acrel-apm`) ditambahkan pada 3.2.0 tanpa mengganti ID lama 0 sampai 2. Kedua profil hanya membaca melalui FC03.
 
 <a id="what-the-supplied-manuals-establish"></a>
 
 #### Perbedaan manual yang ditangani
 
-[Manual ACR](../../Acrel%20ACR%20Modbus.pdf) berlaku untuk ACR10R-DxxTE. Halaman PDF 14–15 (cetak 11–12) menyebut energi Float32 primer pada `0x0047`, tetapi tidak menjelaskan unit energi dan urutan word. Profil ini adalah kandidat ABCD dengan unit kWh/kvarh, sehingga perlu pembandingan dengan LCD sebelum diaktifkan. Jangan menganggap seluruh seri ACR mempunyai peta yang sama.
+[Manual ACR](../../Acrel%20ACR%20Modbus.pdf) berlaku untuk ACR10R-DxxTE. Halaman PDF 14 sampai 15 (cetak 11 sampai 12) menyebut energi Float32 primer pada `0x0047`, tetapi tidak menjelaskan unit energi dan urutan word. Profil ini adalah kandidat ABCD dengan unit kWh/kvarh, sehingga perlu pembandingan dengan LCD sebelum diaktifkan. Jangan menganggap seluruh seri ACR mempunyai peta yang sama.
 
-[Manual APM](../../Acrel%20APM%20Modbus.pdf) menggunakan alamat **desimal**, tanpa dikurangi satu. Tabel halaman PDF 63 (cetak 60) menyebut energi primer pada **3000–3001 dalam Wh**, sedangkan contoh halaman 74 (cetak 71) menyebut **3050–3051**. Firmware mengikuti tabel pada 3000 (`0x0BB8`) dan tidak berganti alamat otomatis berdasarkan angka yang terlihat masuk akal. ABCD mengikuti contoh Float32 high-word-first pada manual. Ilustrasi konversi 52140 ke kWh pada halaman 74 juga tidak konsisten. Konversi mengikuti unit 1Wh pada tabel dan contoh eksplisit 589000Wh = 589kWh pada halaman yang sama. Wh dibagi 1000 menjadi kWh, dan varh dibagi 1000 menjadi kvarh.
+[Manual APM](../../Acrel%20APM%20Modbus.pdf) menggunakan alamat **desimal**, tanpa dikurangi satu. Tabel halaman PDF 63 (cetak 60) menyebut energi primer pada **3000 sampai 3001 dalam Wh**, sedangkan contoh halaman 74 (cetak 71) menyebut **3050 sampai 3051**. Firmware mengikuti tabel pada 3000 (`0x0BB8`) dan tidak berganti alamat otomatis berdasarkan angka yang terlihat masuk akal. ABCD mengikuti contoh Float32 high-word-first pada manual. Ilustrasi konversi 52140 ke kWh pada halaman 74 juga tidak konsisten. Konversi mengikuti unit 1Wh pada tabel dan contoh eksplisit 589000Wh = 589kWh pada halaman yang sama. Wh dibagi 1000 menjadi kWh, dan varh dibagi 1000 menjadi kvarh.
 
 APM800, APM801 dan APM810 memakai register primer pada tabel berikut. Semua nilai 32 bit mengikuti urutan ABCD, sedangkan nilai 16 bit memakai satu word. Kedua profil memakai total primer tanpa pengali CT/PT tambahan, meskipun trafo fisik tidak berasio 1:1.
 
@@ -452,7 +480,7 @@ Untuk APM, ketik `profile acrel-apm` pada input yang sama, samakan link aktual, 
 | APM | Energi ekspor primer | 3002 (`0x0BBA`) | 2 / Float32 | Wh × 0.001 ke kWh | 63 |
 | APM | Energi kapasitif primer | 3006 (`0x0BBE`) | 2 / Float32 | varh × 0.001 ke kvarh | 63 |
 | APM | Daya reaktif primer | 1164 (`0x048C`) | 2 / Float32 | × 0.01 var / 1000 ke kvar | 56 |
-| APM | Tegangan/arus sekunder | 243 / 249 (`0x00F3` / `0x00F9`) | 1 / Int16 | × 0.1 V / × 0.001 A | 54–55 |
+| APM | Tegangan/arus sekunder | 243 / 249 (`0x00F3` / `0x00F9`) | 1 / Int16 | × 0.1 V / × 0.001 A | 54 sampai 55 |
 | APM | PF sekunder | 280 (`0x0118`) | 1 / Int16 | × 0.001 | 55 |
 | APM | Daya aktif sekunder | 259 (`0x0103`) | 2 / Int32 | × 0.01 W | 55 |
 | APM | Daya reaktif sekunder | 267 (`0x010B`) | 2 / Int32 | × 0.01 var | 55 |
@@ -494,7 +522,7 @@ Word pertama berisi 16 bit paling tinggi. Contohnya `0001 E240` berarti raw 1234
 
 Alamat awal `0x0034` dan `0x0035` yang terlihat bertumpang tindih dipertahankan sesuai transaksi referensi. Pembaca tidak menggabungkannya menjadi satu blok register dan tidak menebak alamat berikutnya dari lebar parameter sebelumnya. Belum ada alamat terverifikasi untuk arus, tegangan atau daya aktif sesaat, sehingga firmware tidak membaca register tersebut dan UI tidak menyajikannya sebagai hasil pengukuran.
 
-Snapshot baru memerlukan empat respons dengan ID, fungsi, jumlah word, panjang dan CRC yang sah. PF harus finite dalam −1,05 sampai 1,05, sedangkan frekuensi harus finite dalam 40–70 Hz, sama dengan sketch referensi. Jika satu parameter gagal, seluruh kandidat ditolak. Nilai yang hilang tidak diganti nol dan nilai baru tidak dicampur dengan PF/frekuensi lama. Snapshot terakhir yang diterima tetap dapat dikenali dari umurnya.
+Snapshot baru memerlukan empat respons dengan ID, fungsi, jumlah word, panjang dan CRC yang sah. PF harus finite dalam −1,05 sampai 1,05, sedangkan frekuensi harus finite dalam 40 sampai 70 Hz, sama dengan sketch referensi. Jika satu parameter gagal, seluruh kandidat ditolak. Nilai yang hilang tidak diganti nol dan nilai baru tidak dicampur dengan PF/frekuensi lama. Snapshot terakhir yang diterima tetap dapat dikenali dari umurnya.
 
 Descriptor profil menentukan parameter wajib melalui bit mask. Status `readingQuality` menyediakan `required`, `transportFailed`, `invalid` dan `complete`, dengan bit PF=1, frekuensi=2, energi aktif=4 serta reaktif=8. Transaksi UART terakhir yang berhasil belum berarti seluruh snapshot lengkap jika parameter sebelumnya gagal.
 
@@ -529,9 +557,12 @@ report
 
 #### Checkpoint dan wiring
 
-Sepuluh checkpoint kWh aktif tetap mengikuti jadwal WIB dengan DS3231 yang menyimpan UTC. Timestamp mengapit request dan respons energi yang sebenarnya, walaupun PF serta frekuensi dibaca lebih dahulu. Jendela penerimaan lima detik dan batas durasi siklus tetap berlaku. Snapshot yang ditolak tidak membentuk checkpoint atau menggeser baseline kontinuitas energi. ID dan konversi historis Fort/Acrel dipertahankan, sedangkan Habuer mendapat ID profil tetap 2. Energi reaktif masih berupa telemetri langsung dan belum menjadi seri checkpoint tersimpan tersendiri.
 
-![Wiring lengkap Habuer](../assets/wiring-habuer.svg)
+<p align="center"><img src="../assets/wiring-habuer.svg" alt="Wiring Rev.5 dengan RS485 manual dan label A serta B pada meter Habuer." width="920"></p>
+<p align="center"><sub><b>Gambar 2.3</b> Stasiun Rev.5 disambungkan ke Habuer sesuai label A dan B yang tercetak pada meter.</sub></p>
+
+
+Sepuluh checkpoint kWh aktif tetap mengikuti jadwal WIB dengan DS3231 yang menyimpan UTC. Timestamp mengapit request dan respons energi yang sebenarnya, walaupun PF serta frekuensi dibaca lebih dahulu. Jendela penerimaan lima detik dan batas durasi siklus tetap berlaku. Snapshot yang ditolak tidak membentuk checkpoint atau menggeser baseline kontinuitas energi. ID dan konversi historis Fort/Acrel dipertahankan, sedangkan Habuer mendapat ID profil tetap 2. Energi reaktif masih berupa telemetri langsung dan belum menjadi seri checkpoint tersimpan tersendiri.
 
 Sambungkan GPIO42 ke DI, GPIO40 dari RO dan GPIO41 ke DE serta /RE yang disatukan. Adapter arah bersama memberi settling 100 µs sebelum TX dan setelah kembali ke RX. Gunakan label A/B pada meter yang terpasang. Nomor terminal Habuer tidak diberikan, sehingga diagram tidak meminjam nomor terminal Fort atau Acrel. Posisi port pada gambar bersifat logis, bukan foto posisi pin fisik.
 
@@ -545,7 +576,7 @@ API langsung menyediakan `meterEnergy` serta `meterAge` sebagai field nilai regi
 
 ### Schneider PM5100
 
-Pilih **Schneider PM5110 (D+R kWh)** untuk pencatatan baru. Profil membaca energi aktif Delivered + Received dalam kWh langsung dari register 2704. Cocokkan setelan serial dengan menu meter. Profil Delivered-only lama tetap dibaca dari arsip. [Wiring Rev.5](WIRING.md)
+Pilih **Schneider PM5110 (D+R kWh)** untuk pencatatan baru. Profil membaca energi aktif Delivered + Received dalam kWh langsung dari register 2704. Cocokkan setelan serial dengan menu meter. Profil Delivered-only lama tetap dibaca dari arsip. [Wiring Rev.5](MANUAL.md#rev-5-wiring)
 
 <a id="physical-meter-evidence"></a>
 
@@ -588,7 +619,7 @@ Checkpoint tetap menyimpan payload Float32 32-bit dalam format arsip yang sama. 
 | Energi aktif D+R (wajib) | 2704 | 2703 / `0x0A8F` | Float32 ABCD, 2 word | kWh |
 | Energi aktif D (historis) | 2700 | 2699 / `0x0A8B` | Float32 ABCD, 2 word | kWh |
 | Arus A (opsional) | 3000 | 2999 / `0x0BB7` | Float32 ABCD, 2 word | A |
-| Tegangan A–N (opsional) | 3028 | 3027 / `0x0BD3` | Float32 ABCD, 2 word | V |
+| Tegangan A ke netral (opsional) | 3028 | 3027 / `0x0BD3` | Float32 ABCD, 2 word | V |
 | Daya aktif total (opsional) | 3060 | 3059 / `0x0BF3` | Float32 ABCD, 2 word | kW |
 | Faktor daya total (opsional) | 3084 | 3083 / `0x0C0B` | 4Q Float32, 2 word | cos φ |
 | Frekuensi (opsional) | 3110 | 3109 / `0x0C25` | Float32 ABCD, 2 word | Hz |
@@ -608,7 +639,7 @@ Scanner mandiri ESP32-S3 mengonfirmasi **ID 1, 19200 8E1**, arah manual GPIO16 d
 
 Firmware memakai pembaca FC03 raw yang terbatas dengan pemeriksaan ketat ID, fungsi, jumlah byte, panjang, dan CRC. Uji native mereplay frame D+R, memeriksa dekode, serta menolak CRC rusak, ID salah, dan echo TX. Uji native tidak membuktikan timing UART pada perangkat fisik.
 
-Versi platform `55.03.311` memerlukan pioarduino Core **6.1.19**. Jika terminal upload Windows menampilkan `6.2.0 is running`, jalankan `python tools/setup-core.py` pada terminal komputer dari root repositori, mulai ulang VS Code, lalu ulangi build/upload dari `firmware`. Script memasang ulang Core yang dipin pada `%USERPROFILE%\.platformio\penv` tanpa menaikkan versi Arduino/ESP-IDF. Masalah versi host tidak memerlukan penghapusan NVS atau perubahan CT/PT dan wiring.
+Platform `55.03.311` memerlukan pioarduino Core **6.1.19**. Jika terminal upload Windows menampilkan `6.2.0 is running`, pilih direktori terpisah dengan `PLATFORMIO_CORE_DIR`. Jalankan `python tools/setup-core.py` dari terminal komputer di root repositori dan arahkan VS Code ke Core tersebut sebelum mengulang upload. Skrip mempertahankan Core lain yang sudah terpasang. Pengaturan Core tidak memerlukan perubahan pada NVS, rasio CT/PT, atau wiring meter.
 
 <a id="commissioning-and-website-integration"></a>
 
@@ -639,6 +670,11 @@ Uji hardware membuktikan CRC dan decoding counter. Firmware terpasang, gateway, 
 
 ## Peta register flow meter gas
 
+
+<p align="center"><img src="../assets/gas-hourly-archive.svg" alt="Awal jam, jendela penerimaan lima detik, dan arsip gas 62 hari." width="920"></p>
+<p align="center"><sub><b>Gambar 3.1</b> Pembacaan yang diterima tepat waktu pada awal jam masuk ke arsip LittleFS khusus yang diperiksa dengan CRC dan disimpan selama 62 hari.</sub></p>
+
+
 Peta register diidentifikasi dari tangkapan respons di lapangan dan dibandingkan dengan tampilan meter. Transport FC03 bersama membaca 12 word dari alamat PDU 0. Panjang, fungsi, slave, dan CRC diperiksa sebelum mendekode nilai Float32 CDAB. [Kontrak data lapangan](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/docs/DATA_CONTRACT.md) · [Fixture tangkapan respons](https://github.com/gedxxe/Midea-UNILAND-FlowMeter/blob/main/tests/field_frames.hpp)
 
 | PDU berbasis nol | Field | Satuan |
@@ -667,7 +703,7 @@ Bank pengaturan tersendiri memulai mode Power sampai operator menyimpan mode lai
 | Skala penuh gauge | 50 Nm³/h | 1 sampai 10.000.000 Nm³/h |
 | Rollover totalizer | 100.000.000 Nm³ | 1 sampai 1.000.000.000 Nm³ |
 
-Mask alarm memakai bit 0–3 untuk `pressure_low`, `pressure_high`, `flow_high`, dan `link_lost`. Default mask bernilai nol. Aktivasi atau pemulihan ambang secara default memerlukan tiga sampel berturut-turut (rentang 1–30). Default kehilangan link adalah 10.000 ms dengan rentang 3.500–3.600.000 ms. Pemulihan memerlukan jumlah sampel segar sesuai setelan. Ambang default tekanan adalah 0 dan 50.000 kPa, sedangkan ambang default aliran adalah 50 Nm³/h. Batas tekanan adalah 50.000 kPa dan batas aliran adalah 10.000.000 Nm³/h. Histeresis default nol dan harus tidak negatif serta finite. Batas histeresis alarm tekanan rendah adalah 50.000 dikurangi nilai ambangnya. Untuk kedua alarm tinggi, batas histeresis sama dengan nilai ambangnya.
+Mask alarm memakai bit 0 sampai 3 untuk `pressure_low`, `pressure_high`, `flow_high`, dan `link_lost`. Default mask bernilai nol. Aktivasi atau pemulihan ambang secara default memerlukan tiga sampel berturut-turut (rentang 1 sampai 30). Default kehilangan link adalah 10.000 ms dengan rentang 3.500 sampai 3.600.000 ms. Pemulihan memerlukan jumlah sampel segar sesuai setelan. Ambang default tekanan adalah 0 dan 50.000 kPa, sedangkan ambang default aliran adalah 50 Nm³/h. Batas tekanan adalah 50.000 kPa dan batas aliran adalah 10.000.000 Nm³/h. Histeresis default nol dan harus tidak negatif serta finite. Batas histeresis alarm tekanan rendah adalah 50.000 dikurangi nilai ambangnya. Untuk kedua alarm tinggi, batas histeresis sama dengan nilai ambangnya.
 
 Payload v2 berukuran 49 byte dibungkus dalam envelope CRC bernomor generasi yang diverifikasi pada `source2_a` dan `source2_b`. Bank v1 berukuran enam byte (`source_a`, `source_b`) memuat versi, mode, dan skala gauge pada offset 0, 1, dan 2. Bank ini hanya dibaca jika belum ada bank v2. Kolom numerik memakai little-endian. POST `/api/meter-source` membutuhkan otorisasi dan mengantrekan penyimpanan. HTTP 202 mengonfirmasi penerimaan antrean dan hasil perintah mengonfirmasi simpan terverifikasi. `/api/status` melaporkan `meterSource.flow` bersama `meterSource` dan `gas.sample`. Mode Flow menambahkan `gas.alarms`, `gas.archiveReady`, serta `gas.hourly`, yang berisi waktu akhir UTC dan 48 nilai konsumsi berurutan dalam Nm³ dengan null untuk data yang kosong.
 
@@ -693,6 +729,11 @@ Payload v2 berukuran 49 byte dibungkus dalam envelope CRC bernomor generasi yang
 
 ## Format rekaman
 
+
+<p align="center"><img src="../assets/storage-pipeline.svg" alt="Alur penyimpanan dari core 1 melalui NVS dan LittleFS serta slot pemulihan." width="920"></p>
+<p align="center"><sub><b>Gambar 4.1</b> Core 1 menulis checkpoint ber-CRC melalui NVS dan LittleFS yang diverifikasi serta mempertahankan data pemulihan saat perangkat dimulai ulang.</sub></p>
+
+
 Hari listrik berukuran 446 byte (schema 3) atau 426 byte (schema 1 dan 2). Hari gas berukuran 778 byte dan berisi 24 baris per jam UTC. Semua kolom multibyte memakai little-endian. Offset baris dihitung dari awal baris. CRC memakai polinomial `0xA001` dan nilai awal `0xFFFF`. Arsip listrik dan gas terpisah. [Codec listrik](../../firmware/include/checkpoint_log.h) · [Codec gas per jam](../../firmware/include/flow_hourly.h)
 
 | Record | Offset dan tipe | Ukuran |
@@ -707,15 +748,20 @@ Sepuluh slot berada pada 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00,
 
 Kedua jenis record mewajibkan request dimulai pada atau setelah target. Capture paling lambat dua detik setelah request dan paling lambat target + 5 detik. Listrik juga membatasi durasi monotonik grup menjadi 2,5 detik. Dekoder gas menerima jam kosong hanya jika seluruh 32 byte bernilai nol. Jam terisi memerlukan total finite dan nonnegatif. Konsumsi per jam memakai dua total berurutan, dengan rollover hanya saat melewati batas atas 90% dan batas bawah 10%. Jam yang tertahan oleh staging flash tetap menunggu di RAM dan dicoba lagi meskipun mode beralih ke Power. Sumber waktu yang tidak tersedia dapat meninggalkan celah. LittleFS mempertahankan gas selama 62 hari dan listrik dalam rentang 31 hari termasuk hari aktif.
 
-Validasi sumber listrik mewajibkan slave 1–247, baud positif hingga 1.000.000, parity ASCII N/E/O, dan arah 0 atau 1. Rasio berada dalam 1–9999, dengan penyebut 1 kecuali rasio pecahan Fort dan rasio identitas untuk total langsung. Pembacaan listrik menjadi prioritas dua detik sebelum checkpoint. Selama jendela lima detik, retry yang memenuhi syarat menargetkan 250 ms dengan tetap mengikuti jeda transport. Request batas jam gas yang gagal dicoba lagi setelah 500 ms dalam jendela yang sama. Untuk melindungi penyimpanan cursor ACK gas, upload arsip dijeda sejak 15 detik sebelum hingga 20 detik sesudah pergantian jam. Penyimpanan flash mempertahankan salinan staging yang sah sebelum mengganti record utama. Hari listrik yang belum diarsipkan harus diamankan sebelum rollover. Jika kedua slot pemulihan terisi, rollover dijeda.
+Validasi sumber listrik mewajibkan slave 1 sampai 247, baud positif hingga 1.000.000, parity ASCII N/E/O, dan arah 0 atau 1. Rasio berada dalam 1 sampai 9999, dengan penyebut 1 kecuali rasio pecahan Fort dan rasio identitas untuk total langsung. Pembacaan listrik menjadi prioritas dua detik sebelum checkpoint. Selama jendela lima detik, retry yang memenuhi syarat menargetkan 250 ms dengan tetap mengikuti jeda transport. Request batas jam gas yang gagal dicoba lagi setelah 500 ms dalam jendela yang sama. Untuk melindungi penyimpanan cursor ACK gas, upload arsip dijeda sejak 15 detik sebelum hingga 20 detik sesudah pergantian jam. Penyimpanan flash mempertahankan salinan staging yang sah sebelum mengganti record utama. Hari listrik yang belum diarsipkan harus diamankan sebelum rollover. Jika kedua slot pemulihan terisi, rollover dijeda.
 
 <a id="lora-wire-protocol"></a>
 
 ## Protokol wire LoRa
 
-Gunakan kontrak biner ini di station Heltec S3 dan gateway ESP32-C3 yang terpisah. Energy Station v1 memakai raw LoRa dengan header eksplisit, IQ normal, CRC paket, dan kunci bersama 32 byte. Uraikan byte aplikasi mengikuti tabel di bawah. [Setelan radio](LORA.md) · [Catatan pengembangan gateway](#c3-gateway-handoff)
 
-Radio v1 yang dapat diatur dimulai dalam keadaan nonaktif. Default adalah Network 1, Gateway 1, Node 2, 14 dBm, periode telemetri 60 detik, batas ACK 10 detik, dua retry, dan kunci 32 byte yang belum disetel. Validator menerima 863–928 MHz, 125/250/500 kHz, SF7–12, CR4/5 hingga 4/8, preamble 8–64, 0–22 dBm, telemetri 30–3600 detik, batas ACK 1–60 detik, dan 0–4 retry. ID jaringan dapat bernilai 1–65535. Aktivasi memerlukan kunci bukan nol. Batas tersebut milik codec dan frekuensi, daya, serta airtime yang dipakai harus mengikuti persyaratan spektrum di lokasi.
+<p align="center"><img src="../assets/lora-link.svg" alt="Pertukaran HELLO, sampel, fragmen, ACK, dan poll antara stasiun dan gateway." width="920"></p>
+<p align="center"><sub><b>Gambar 5.1</b> Frame beralamat dan konfirmasi terautentikasi mengoordinasikan stasiun dan gateway terpisah.</sub></p>
+
+
+Gunakan kontrak biner ini di station Heltec S3 dan gateway ESP32-C3 yang terpisah. Energy Station v1 memakai raw LoRa dengan header eksplisit, IQ normal, CRC paket, dan kunci bersama 32 byte. Uraikan byte aplikasi mengikuti tabel di bawah. [Setelan radio](MANUAL.md#raw-lora-and-antenna) · [Catatan pengembangan gateway](#c3-gateway-handoff)
+
+Radio v1 yang dapat diatur dimulai dalam keadaan nonaktif. Default adalah Network 1, Gateway 1, Node 2, 14 dBm, periode telemetri 60 detik, batas ACK 10 detik, dua retry, dan kunci 32 byte yang belum disetel. Validator menerima 863 sampai 928 MHz, 125/250/500 kHz, SF7 sampai SF12, CR4/5 hingga 4/8, preamble 8 sampai 64, 0 sampai 22 dBm, telemetri 30 sampai 3600 detik, batas ACK 1 sampai 60 detik, dan 0 sampai 4 retry. ID jaringan dapat bernilai 1 sampai 65535. Aktivasi memerlukan kunci bukan nol. Batas tersebut milik codec dan frekuensi, daya, serta airtime yang dipakai harus mengikuti persyaratan spektrum di lokasi.
 
 <a id="representation-and-radio-defaults"></a>
 
@@ -723,7 +769,7 @@ Radio v1 yang dapat diatur dimulai dalam keadaan nonaktif. Default adalah Networ
 
 Kedua sisi menyamakan carrier, bandwidth, SF, coding denominator, preamble dan sync byte. Default adalah 915 MHz, 125 kHz, SF7, CR4/5, preamble 8 dan sync 0x12. Pada RadioLib SX126x, sync logis 0x12 dipetakan ke register 0x1424. Integer aplikasi multibyte memakai little endian, terpisah dari urutan register Modbus. Jangan mengirim struct dengan padding native.
 
-Paket berisi header 24 byte, payload 0–112 byte dan tag 16 byte, maksimum 152 byte. Tag adalah 16 byte pertama `HMAC-SHA256(key, header || payload)` dan diperiksa constant time sebelum frame ditafsirkan. CRC fisik LoRa berbeda dari CRC capture. Payload diautentikasi tetapi tidak dienkripsi.
+Paket berisi header 24 byte, payload 0 sampai 112 byte dan tag 16 byte, maksimum 152 byte. Tag adalah 16 byte pertama `HMAC-SHA256(key, header || payload)` dan diperiksa constant time sebelum frame ditafsirkan. CRC fisik LoRa berbeda dari CRC capture. Payload diautentikasi tetapi tidak dienkripsi.
 
 | Offset | Byte | Arti |
 | --- | --- | --- |
@@ -731,8 +777,8 @@ Paket berisi header 24 byte, payload 0–112 byte dan tag 16 byte, maksimum 152 
 | 2 | 1 | Versi protokol 1 |
 | 3 | 1 | HELLO 1, ACK 2, TELEMETRY 3, POLL 4 atau CHECKPOINT 5 |
 | 4 | 2 | Network ID bukan nol |
-| 6 | 2 | ID sumber 1–65534 |
-| 8 | 2 | ID tujuan 1–65534, berbeda dari sumber |
+| 6 | 2 | ID sumber 1 sampai 65534 |
+| 8 | 2 | ID tujuan 1 sampai 65534, berbeda dari sumber |
 | 10 | 1 | Panjang payload tepat, maksimum 112 |
 | 11 | 1 | Reserved, nol |
 | 12 | 4 | Sequence bukan nol |
@@ -753,7 +799,7 @@ Versi, reserved bit, panjang, alamat, jaringan, session dan autentikasi yang sal
 | HELLO | 2 | 22 | Versi firmware diakhiri NUL, padding nol |
 | ACK | 0 | 1 | Jenis frame yang dikonfirmasi |
 
-HELLO memiliki payload 24 byte. Byte 0 berisi schema checkpoint3, byte 1 capability bit 0–2 untuk live, retrieval checkpoint dan autentikasi, lalu byte 2–23 berisi versi firmware berakhiran nol dan padding nol. Gateway memeriksa HMAC serta ID sebelum menerima session.
+HELLO memiliki payload 24 byte. Byte 0 berisi schema checkpoint3, byte 1 capability bit 0 sampai 2 untuk live, retrieval checkpoint dan autentikasi, lalu byte 2 sampai 23 berisi versi firmware berakhiran nol dan padding nol. Gateway memeriksa HMAC serta ID sebelum menerima session.
 
 ACK memiliki satu byte tipe yang diakui. ID sumber/tujuan ditukar, network/session dipertahankan dan sequence disalin dari paket yang diakui. ACK HELLO berisi 1, telemetry3 dan checkpoint5. ACK tidak cocok tidak menyelesaikan paket aktif. Status paired hanya muncul setelah HELLO node mendapat ACK terautentikasi yang benar.
 
@@ -788,9 +834,9 @@ Flag bit 0 berarti energi valid tersedia dan tidak lebih tua dari 15 detik, bit 
 | 0 | 1 | Mode 0 untuk telemetri live atau 1 untuk hari checkpoint |
 | 1 | 4 | Hari WIB little-endian, nol untuk hari aktif |
 
-POLL memiliki lima byte. Byte 0 memilih 0 untuk live atau 1 untuk checkpoint, lalu byte 1–4 berisi nomor hari WIB. Hari 0 memilih hari capture saat ini. Poll diterima setelah pairing, sequence replay ditolak dan hanya satu query arsip dapat menunggu. Poll sibuk/ditolak tidak menyatakan pembacaan sukses. Gunakan sequence baru meningkat ketika respons kedaluwarsa. Versi 1 tidak menyediakan tulis register, set RTC, reboot atau konfigurasi radio lewat udara.
+POLL memiliki lima byte. Byte 0 memilih 0 untuk live atau 1 untuk checkpoint, lalu byte 1 sampai 4 berisi nomor hari WIB. Hari 0 memilih hari capture saat ini. Poll diterima setelah pairing, sequence replay ditolak dan hanya satu query arsip dapat menunggu. Poll sibuk/ditolak tidak menyatakan pembacaan sukses. Gunakan sequence baru meningkat ketika respons kedaluwarsa. Versi 1 tidak menyediakan tulis register, set RTC, reboot atau konfigurasi radio lewat udara.
 
-Poll live menghasilkan telemetry dengan sequence request pada byte 0–3. Poll arsip menghasilkan CHECKPOINT. Setiap fragmen memiliki sequence node baru dan membutuhkan ACK sendiri. Node dapat menyisipkan satu telemetry live yang jatuh tempo atau diminta di antara fragmen tanpa mengakhiri transfer arsip. Batas satu frame live sebelum fragmen berikutnya menjaga kedua aliran tetap maju ketika pacing lebih lama dari interval telemetry.
+Poll live menghasilkan telemetry dengan sequence request pada byte 0 sampai 3. Poll arsip menghasilkan CHECKPOINT. Setiap fragmen memiliki sequence node baru dan membutuhkan ACK sendiri. Node dapat menyisipkan satu telemetry live yang jatuh tempo atau diminta di antara fragmen tanpa mengakhiri transfer arsip. Batas satu frame live sebelum fragmen berikutnya menjaga kedua aliran tetap maju ketika pacing lebih lama dari interval telemetry.
 
 | Offset payload fragmen | Byte | Arti |
 | --- | --- | --- |
@@ -798,7 +844,7 @@ Poll live menghasilkan telemetry dengan sequence request pada byte 0–3. Poll a
 | 4 | 4 | Nomor hari WIB sebenarnya |
 | 8 | 2 | Offset byte pada record |
 | 10 | 2 | Ukuran total record 446 |
-| 12 | 1–100 | Byte record berurutan |
+| 12 | 1 sampai 100 | Byte record berurutan |
 
 Fragmen terakhir lebih pendek. Periksa batas, overlap, isi duplikat, session, sequence request dan hari. Satu transfer memakai snapshot beku. Record schema 3 mengikuti `checkpoint_log.h`, termasuk magic, ukuran, validasi semantik dan CRC16 polinomial Modbus little endian. Timestamp capture dan ID sumber tetap immutable. Schema1/2 lama dibaca node lalu diserialisasi ke schema 3 tanpa membuat ID inventori yang tidak ada.
 
@@ -826,15 +872,15 @@ Core 1 memverifikasi record pengaturan 80 byte setelah menulis bank NVS selang-s
 
 | Offset | Kolom |
 | --- | --- |
-| 0–4 | ASCII `LRC1` lalu u8 schema 1 |
-| 5–7 | Enable, SF, dan penyebut coding (tiga u8) |
+| 0 sampai 4 | ASCII `LRC1` lalu u8 schema 1 |
+| 5 sampai 7 | Enable, SF, dan penyebut coding (tiga u8) |
 | 8, 10, 12 | u16 bandwidth (kHz), u16 preamble, u32 carrier (Hz) |
 | 16, 18, 20 | u16 ID node, gateway, dan jaringan |
-| 22–25 | i8 dBm, u8 sync word, u8 retry, nol cadangan |
+| 22 sampai 25 | i8 dBm, u8 sync word, u8 retry, nol cadangan |
 | 26, 30 | u32 periode telemetri dan ACK (ms) |
-| 34–65 | Kunci node 32 byte |
-| 66–77 | u32 generasi bukan nol, lalu delapan byte nol |
-| 78–79 | u16 CRC16 atas byte 0–77 |
+| 34 sampai 65 | Kunci node 32 byte |
+| 66 sampai 77 | u32 generasi bukan nol, lalu delapan byte nol |
+| 78 sampai 79 | u16 CRC16 atas byte 0 sampai 77 |
 
 [Codec wire](../../firmware/include/lora_protocol.h) · [Service radio](../../firmware/src/lora_service.cpp) · [Netlist radio](../wiring-lora.csv)
 
@@ -842,9 +888,12 @@ Core 1 memverifikasi record pengaturan 80 byte setelah menulis bank NVS selang-s
 
 ## LoRa titik ke banyak titik
 
-Hubungkan beberapa station Heltec ke satu gateway ESP32-C3 dalam topologi bintang. Setiap board memakai SX1262 sendiri. Samakan parameter radio di kedua sisi, lalu atur ID station dan kunci yang cocok agar gateway dapat mengirim ACK terautentikasi. [Kontrak biner Energy Station v1](#lora-wire-protocol)
 
-![Topologi PTMP dan pekerjaan gateway](../assets/lora-ptmp.svg)
+<p align="center"><img src="../assets/lora-ptmp.svg" alt="Tiga stasiun panel terhubung ke satu gateway dan server jaringan." width="920"></p>
+<p align="center"><sub><b>Gambar 6.1</b> Tiga stasiun dengan alamat masing-masing berbagi satu gateway dan waktu radio half-duplex.</sub></p>
+
+
+Hubungkan beberapa station Heltec ke satu gateway ESP32-C3 dalam topologi bintang. Setiap board memakai SX1262 sendiri. Samakan parameter radio di kedua sisi, lalu atur ID station dan kunci yang cocok agar gateway dapat mengirim ACK terautentikasi. [Kontrak biner Energy Station v1](#lora-wire-protocol)
 
 Gateway umumnya mendengarkan kiriman periodik station, memeriksa frame dengan key milik station tersebut lalu membalas ACK beralamat. Gateway juga dapat meminta nilai live atau hari checkpoint dari satu station. Wi-Fi kantor dipakai gateway untuk meneruskan data ke backend melalui worker tersendiri. Station di ruang panel tetap membaca dan menyimpan meter tanpa jangkauan router atau kredensial Wi-Fi milik gateway.
 
@@ -868,7 +917,7 @@ Node `2` dan gateway `1` merupakan dua endpoint dalam ruang alamat yang sama. Ja
 
 ### Contoh pengaturan tiga station
 
-1. Build firmware [gateway ESP32-C3](https://github.com/gedxxe/esp32-modbus-energy-gateway) dari folder `firmware/` menggunakan PlatformIO. [Brief pengembangan gateway](#c3-gateway-handoff) menyertakan kontrak implementasi. Tentukan ID gateway `1`, ID jaringan `1` dan PHY yang sama dengan node. Default carrier dapat diubah dari `915 MHz`, dengan bandwidth `125 kHz`, `SF7`, `CR4/5`, preamble `8`, sync logis `0x12`, explicit header, IQ normal dan CRC LoRa aktif. Sesuaikan instalasi dengan ketentuan spektrum pada [panduan radio](LORA.md).
+1. Build firmware [gateway ESP32-C3](https://github.com/gedxxe/esp32-modbus-energy-gateway) dari folder `firmware/` menggunakan PlatformIO. [Brief pengembangan gateway](#c3-gateway-handoff) menyertakan kontrak implementasi. Tentukan ID gateway `1`, ID jaringan `1` dan PHY yang sama dengan node. Default carrier dapat diubah dari `915 MHz`, dengan bandwidth `125 kHz`, `SF7`, `CR4/5`, preamble `8`, sync logis `0x12`, explicit header, IQ normal dan CRC LoRa aktif. Sesuaikan instalasi dengan ketentuan spektrum pada [panduan radio](MANUAL.md#raw-lora-and-antenna).
 2. Di S3 pertama, buka IP AP atau IP client lalu pilih **Perangkat & arsip → Node LoRa / SX1262**. Isi ID node `2`, ID gateway `1` dan ID jaringan `1`. Generate key baru, lalu salin ke entri node `2` pada inventori gateway sebelum menyimpan. Key tersimpan tidak dapat diambil kembali melalui HTTP.
 3. Gunakan ID node `3` untuk panel kedua dan `4` untuk panel ketiga. Gateway, jaringan dan PHY tetap sama, sedangkan setiap station memakai key sendiri. Pengaturan Modbus mengikuti meter yang terpasang pada masing-masing panel.
 4. Uji satu station dahulu. Setelah inisialisasi SX1262 berhasil, HELLO harus mendapat ACK yang alamat, session dan autentikasinya cocok. Periksa counter RX/ACK serta RSSI/SNR terakhir. ID gateway tersimpan atau SPI berhasil belum membuktikan pertukaran RF.
@@ -916,7 +965,7 @@ Payload aplikasi v1 membawa rekaman meter dalam slot DATA Adaptive-LoRa v7 yang 
 
 ### Batas ukuran payload
 
-Adaptive-LoRa pada commit `e6181be081638f9ebb29b0a94bff488161cdcfbf` menetapkan batas frame 96 byte dan header 28 byte, sehingga tersisa 68 byte untuk payload. Prefiks multiclient berukuran empat byte, sehingga `PayloadPort` menyediakan 64 byte. Runtime secure adaptive membatasi setiap klien hingga 32 byte. Runtime meneruskan batas dari roster ke link, menolak pengiriman yang lebih besar, dan menolak payload yang melebihi batas yang diumumkan untuk klien. Lihat `include/project_config.h:22,33–34`, `src/common/protocol/multiclient_protocol.h:34–35`, `src/app/payload_port.h:29–34,50`, `include/research_roster.h:6–9`, `src/app/firmware_runtime.cpp:196–197,286–288`, dan `src/app/multiclient_link.cpp:72,742–744` pada commit tersebut.
+Adaptive-LoRa pada commit `e6181be081638f9ebb29b0a94bff488161cdcfbf` menetapkan batas frame 96 byte dan header 28 byte, sehingga tersisa 68 byte untuk payload. Prefiks multiclient berukuran empat byte, sehingga `PayloadPort` menyediakan 64 byte. Runtime secure adaptive membatasi setiap klien hingga 32 byte. Runtime meneruskan batas dari roster ke link, menolak pengiriman yang lebih besar, dan menolak payload yang melebihi batas yang diumumkan untuk klien. Lihat `include/project_config.h:22,33-34`, `src/common/protocol/multiclient_protocol.h:34-35`, `src/app/payload_port.h:29-34,50`, `include/research_roster.h:6-9`, `src/app/firmware_runtime.cpp:196-197,286-288`, dan `src/app/multiclient_link.cpp:72,742-744` pada commit tersebut.
 
 Konstanta firmware `PAYLOAD_CEILING` merupakan kontrak antar-repositori dan harus sesuai dengan `multiclient::kBenchPayloadBytes` pada build gateway. Perbarui konstanta dan spesifikasi ini bersamaan jika nilai pada gateway berubah. Frame DATA secure wire v7 yang dikirim melalui radio berukuran 48 byte ditambah panjang payload aplikasi, termasuk tag autentikasi 16 byte. Lihat `src/common/protocol/multiclient_protocol.h:112` dan `src/common/protocol/secure_wire.h:9`.
 
@@ -942,7 +991,7 @@ Semua kolom multibyte menggunakan little-endian. `f32` dan `f64` menyimpan nilai
 
 Profil listrik memakai [ID profil listrik](#meter-profiles) yang valid dan tetap, termasuk ID profil historis. Slot checkpoint listrik adalah `0..9`, dan harinya memakai `CaptureDay.number` dalam WIB. Profil gas tersirat sebagai `gas-turbine`. Indeksnya adalah jam UTC `0..23`, dan harinya diperoleh dari epoch jadwal jam UTC dibagi 86.400. Codec memeriksa kedua nomor hari terhadap rentang kalender yang sudah berlaku, dengan nomor hari terakhir 47.481. Encoder memeriksa nomor hari sebelum mengubahnya menjadi `u16`.
 
-Waktu checkpoint dipulihkan dengan menambahkan offset detik ke `captureTarget(day, slot)` untuk listrik atau `hourAt(day, hour)` untuk gas. Kedua offset harus berada dalam rentang 0–5 detik. Waktu tangkap harus sama dengan atau sesudah waktu awal, dengan selisih paling banyak dua detik. Telemetri membawa detik epoch UTC absolut. ID boot dan nomor urut harus bukan nol. Bit 0 bernilai satu jika arus tersedia, dan bit flag lainnya harus nol. Format ini tidak memiliki byte cadangan.
+Waktu checkpoint dipulihkan dengan menambahkan offset detik ke `captureTarget(day, slot)` untuk listrik atau `hourAt(day, hour)` untuk gas. Kedua offset harus berada dalam rentang 0 sampai 5 detik. Waktu tangkap harus sama dengan atau sesudah waktu awal, dengan selisih paling banyak dua detik. Telemetri membawa detik epoch UTC absolut. ID boot dan nomor urut harus bukan nol. Bit 0 bernilai satu jika arus tersedia, dan bit flag lainnya harus nol. Format ini tidak memiliki byte cadangan.
 
 Codec memeriksa panjang yang tepat sesuai jenis dan flag. Energi, arus jika ada, dan volume total gas harus berhingga. Arus juga harus dapat disimpan sebagai binary32. Formatter gas mengabaikan pengukuran opsional yang tidak berhingga. Pembentuk event website menerapkan aturan penerimaan dan pemformatan yang sudah berlaku.
 
@@ -961,7 +1010,7 @@ Gateway menyimpan pemetaan eksplisit untuk setiap ID klien LoRa yang terautentik
 
 Konfigurasikan pemetaan ini di gateway. Gateway tidak boleh menurunkan pengenal website dari payload, ID klien LoRa, MAC pabrik, atau slave ID Modbus.
 
-Website memvalidasi request, membentuk ulang event dengan urutan kunci tetap, lalu menghitung hash dari `JSON.stringify` atas objek hasil normalisasi. Spasi dan urutan kunci dalam request tidak memengaruhi hash. Nilai tetap harus sama, termasuk ID, timestamp, string desimal dengan enam angka pecahan, serta ada atau tidaknya pengukuran opsional. Untuk `device_id` dan `event_id` yang sama, website mengembalikan 200 dengan tanda duplikat jika hash cocok dan 409 `EVENT_CONFLICT` jika hash berbeda. Lihat commit website `77a0cca70b00db886c3b8d6baf71707ee204e7b0`, `iot-contract.js:165–247,249–338`, dan `server/iot.js:88–97,162–172`.
+Website memvalidasi request, membentuk ulang event dengan urutan kunci tetap, lalu menghitung hash dari `JSON.stringify` atas objek hasil normalisasi. Spasi dan urutan kunci dalam request tidak memengaruhi hash. Nilai tetap harus sama, termasuk ID, timestamp, string desimal dengan enam angka pecahan, serta ada atau tidaknya pengukuran opsional. Untuk `device_id` dan `event_id` yang sama, website mengembalikan 200 dengan tanda duplikat jika hash cocok dan 409 `EVENT_CONFLICT` jika hash berbeda. Lihat commit website `77a0cca70b00db886c3b8d6baf71707ee204e7b0`, `iot-contract.js:165-247,249-338`, dan `server/iot.js:88-97,162-172`.
 
 Untuk checkpoint listrik dan gas, kolom yang dikirim mempertahankan nilai yang diperlukan untuk menghasilkan JSON HTTPS perangkat yang identik hingga ke tingkat byte. Kedua jalur menghasilkan nilai normalisasi yang sama untuk pembacaan dan pemetaan yang sama. Untuk telemetri, pembandingan memakai pembentuk event yang sama setelah arus dibulatkan ke binary32, lalu dikonversi ke double sebelum diformat. String desimal hasilnya dapat berbeda dari nilai double asli pada perangkat. Perangkat tidak boleh memakai pasangan ID boot dan nomor urut yang sama pada kedua jalur karena hal itu akan memakai ulang `live_<boot>_<seq>` dan dapat memicu 409. Stasiun menetapkan bit tertinggi ID boot LoRa ke 1 dan ID boot HTTPS ke 0. Gateway meneruskan identitas yang diterima.
 
@@ -991,6 +1040,11 @@ Core 0 tidak pernah membuka NVS. Core 1 membaca credential sekali saat boot, mem
 <a id="what-the-station-sends"></a>
 
 ### Apa yang dikirim stasiun
+
+
+<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap pada 915 MHz." width="920"></p>
+<p align="center"><sub><b>Gambar 8.1</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
+
 
 Setiap slot DATA LoRa membawa satu [payload aplikasi v1](#lora-application-payload) berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 
@@ -1062,16 +1116,16 @@ Cursor diserialisasi dalam little-endian. Record yang sah harus memakai stream s
 
 | Offset | Kolom |
 | --- | --- |
-| 0–3 | ASCII `LACK` |
+| 0 sampai 3 | ASCII `LACK` |
 | 4 | Versi 1 |
 | 5 | Stream (1 listrik, 3 gas) |
-| 6 | Slot listrik 0–9 atau jam gas UTC 0–23 |
+| 6 | Slot listrik 0 sampai 9 atau jam gas UTC 0 sampai 23 |
 | 7 | Nol cadangan |
-| 8–11 | u32 hari (WIB untuk listrik, UTC untuk gas) |
-| 12–15 | u32 nomor urut |
-| 16–19 | u32 identitas credential |
-| 20–21 | Nol cadangan |
-| 22–23 | u16 CRC atas byte 0–21 |
+| 8 sampai 11 | u32 hari (WIB untuk listrik, UTC untuk gas) |
+| 12 sampai 15 | u32 nomor urut |
+| 16 sampai 19 | u32 identitas credential |
+| 20 sampai 21 | Nol cadangan |
+| 22 sampai 23 | u16 CRC atas byte 0 sampai 21 |
 
 Pemindaian pengiriman melewati file yang tidak ada, titik yang belum tercatat, serta record yang gagal dienkode atau gagal permanen terhadap kontrak payload. Record yang tidak dapat dikirim tetap tersimpan lokal dan menambah `skippedInvalid`. File sibuk menghasilkan `archive_read_retry`, sedangkan arsip listrik atau gas yang korup menghasilkan `archive_corrupt_needs_review` atau `gas_archive_corrupt_needs_review`. Listrik memakai jendela 30 hari mundur dari hari terbaru (31 tanggal termasuk hari terbaru) dan melaporkan `archive_window_exceeded` jika cursor keluar dari jendela. Gas melanjutkan dari hari tersimpan tertua jika cursor berada di luar ring 62 hari. Kondisi tersebut tidak membuat ACK semu atau menulis ulang histori.
 
@@ -1089,7 +1143,7 @@ Kontrak ini mengikuti station Heltec dengan wire version Energy Station v1, teta
 
 Buat firmware gateway PTMP ESP32-C3 + SX1262 raw-LoRa pada repository `gedxxe/esp32-modbus-energy-gateway` yang terpisah sampai siap compile. Project node Midea Energy Station ESP32-S3 menjadi referensi interoperabilitas read-only, bukan target build gateway.
 
-Gunakan source stasiun sebagai referensi interoperabilitas. Mulai dari [kontrak wire v1](#lora-wire-protocol) serta [topologi PTMP](#lora-point-to-multipoint), lalu baca [lora_protocol.h](../../firmware/include/lora_protocol.h), [checkpoint_log.h](../../firmware/include/checkpoint_log.h), [energy.h](../../firmware/include/energy.h), [clock_guard.h](../../firmware/include/clock_guard.h), [MeterProfiles.h](../../firmware/lib/FortMeter/src/MeterProfiles.h), dan [lora_service.cpp](../../firmware/src/lora_service.cpp). Gunakan [vektor software v1](../lora-v1-vector.json) dan [pemeriksa vektor](../../tools/check_lora.py) saat integrasi. [Pengaturan radio stasiun](LORA.md) · [Wi-Fi Enterprise](ENTERPRISE_WIFI.md)
+Gunakan source stasiun sebagai referensi interoperabilitas. Mulai dari [kontrak wire v1](#lora-wire-protocol) serta [topologi PTMP](#lora-point-to-multipoint), lalu baca [lora_protocol.h](../../firmware/include/lora_protocol.h), [checkpoint_log.h](../../firmware/include/checkpoint_log.h), [energy.h](../../firmware/include/energy.h), [clock_guard.h](../../firmware/include/clock_guard.h), [MeterProfiles.h](../../firmware/lib/FortMeter/src/MeterProfiles.h), dan [lora_service.cpp](../../firmware/src/lora_service.cpp). Gunakan [vektor software v1](../lora-v1-vector.json) dan [pemeriksa vektor](../../tools/check_lora.py) saat integrasi. [Pengaturan radio stasiun](MANUAL.md#raw-lora-and-antenna) · [Wi-Fi Enterprise](MANUAL.md#enterprise-wifi)
 
 Periksa board C3, modul radio, GPIO, SDK dan tooling sebenarnya sebelum menentukan wiring. Pin framework yang kompatibel serta RadioLib 7.8.1. Aplikasi C3 memakai satu core performa tinggi. Jangan menyalin affinity core 1, asumsi PSRAM, GPIO, polling Modbus, OLED atau RGB/RMT S3. Buat tabel pin serta SVG setelah memeriksa board/modul. TCXO dan RF switch mengikuti rangkaian modul gateway, bukan asumsi bahwa seluruh SX1262 memakai TCXO dan sakelar RF yang sama.
 

@@ -16,7 +16,11 @@ from pathlib import Path
 PUBLIC_AP_SHA256 = "1f4890dc282f23771dadf96e7f9d6838b9ed5712b88e41d0544afb833ff5d697"
 AP_SOURCE = "firmware/include/board.h"
 AP_DOCS = frozenset({
-    "README.md", "README.id.md", "docs/WEB.md", "docs/id/WEB.md",
+    "README.md", "README.id.md", "docs/MANUAL.md", "docs/id/MANUAL.md",
+})
+# Preserve the approval for the same published default in historical guide blobs.
+HISTORICAL_AP_DOCS = frozenset({
+    "docs/WEB.md", "docs/id/WEB.md",
     "docs/CHECKPOINTS.md", "docs/id/CHECKPOINTS.md",
     "docs/DIAGNOSTICS.md", "docs/id/DIAGNOSTICS.md",
 })
@@ -58,11 +62,12 @@ def approved_public_ap(path: str, value: bytes) -> bool:
     return path == AP_SOURCE and hashlib.sha256(value).hexdigest() == PUBLIC_AP_SHA256
 
 
-def approved_public_doc(path: str, value: bytes) -> bool:
-    return path in AP_DOCS and hashlib.sha256(value).hexdigest() == PUBLIC_AP_SHA256
+def approved_public_doc(path: str, value: bytes, *, historical: bool = False) -> bool:
+    allowed = path in AP_DOCS or (historical and path in HISTORICAL_AP_DOCS)
+    return allowed and hashlib.sha256(value).hexdigest() == PUBLIC_AP_SHA256
 
 
-def scan_bytes(path: str, data: bytes) -> list[tuple[str, int]]:
+def scan_bytes(path: str, data: bytes, *, historical: bool = False) -> list[tuple[str, int]]:
     findings: list[tuple[str, int]] = []
     for kind, pattern in DETECT:
         for match in pattern.finditer(data):
@@ -75,7 +80,7 @@ def scan_bytes(path: str, data: bytes) -> list[tuple[str, int]]:
             if not approved_public_ap(path, match.group(1)):
                 findings.append(("hardcoded_secret", data.count(b"\n", 0, match.start()) + 1))
         for match in MARKDOWN_PASSWORD.finditer(data):
-            if not approved_public_doc(path, match.group(1)):
+            if not approved_public_doc(path, match.group(1), historical=historical):
                 findings.append(("documented_password", data.count(b"\n", 0, match.start()) + 1))
     return findings
 
@@ -139,7 +144,7 @@ def run() -> int:
         scanned += 1
         if not historical and BLOCKED_PATH.search(path):
             violations.append((path, "sensitive_filename", 0))
-        for kind, line in scan_bytes(path, data):
+        for kind, line in scan_bytes(path, data, historical=historical):
             violations.append((path, kind, line))
         if path.lower().endswith(".pdf"):
             extracted = get_pdf_text(path, data)

@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](CONTRIBUTING.id.md)
 
-Read [AGENTS.md](AGENTS.md) for confirmed hardware and ownership rules. Keep changes focused on the dedicated Fort reader and retain its FC03-only application boundary. Register changes need the relevant manual image and a physical comparison, while diagnosis must follow observed evidence.
+Read [AGENTS.md](AGENTS.md) for confirmed hardware and ownership rules. Keep changes focused on the supported meters and retain the FC03-only acquisition boundary. Register changes need the relevant manual image and a physical comparison, while diagnosis must follow observed evidence.
 
 ## Development tools
 
@@ -37,18 +37,17 @@ Install Chromium using `npx playwright install chromium`, or use an installed Ed
 
 ## Documentation
 
-English is the primary language. Keep [README.id.md](README.id.md) and `docs/id/` usable alongside their English counterparts. Write connected paragraphs that explain the flow and the reasons behind it, using concrete steps or tables where the reader needs to act or compare. Avoid clipped fragments, repeated semicolons and em-dash phrasing. Explain limits where they affect an engineering decision. SVG text/layout belongs in `tools/generate_docs.py`. Generated files must be reproducible and readable at the intended size. Preserve pin labels, Fort 58/59 and the distinction from switch-input 70/COM.
+English is the primary language. Add operator procedures to the [manual](docs/MANUAL.md) and technical specifications to the [reference](docs/REFERENCE.md). Update the English and Indonesian editions together. Write connected paragraphs that explain the flow and the reasons behind it, using concrete steps or tables where the reader needs to act or compare. Use complete sentences and connect details that explain the same engineering decision. Explain limits where they affect an engineering decision. SVG text/layout belongs in `tools/generate_docs.py`. Generated files must be reproducible and readable at the intended size. Preserve pin labels, Fort 58/59 and the distinction from switch-input 70/COM.
 
 Changes to frame parsing, interval quality, recovery or debounce need meaningful native regression coverage. Changes to visible actions or language behavior need browser coverage. Update [VALIDATION](docs/VALIDATION.md) with results actually obtained, including the difference between software tests and physical commissioning.
 
 ## Version and package
 
-Keep `version.h`, `package.json`, lockfile, badges and changelog aligned. A package uses the verified N16R8 hardware build:
+Keep `version.h`, `package.json`, lockfile, badges and changelog aligned. Package the Heltec V3.4 build from `heltec_v3`.
 
 1. Compile after the last web/firmware edit.
-2. Copy the current hardware app, bootloader and partition BINs into `output/firmware/` and merge the factory image using the [documented offsets](docs/FLASHING.md).
-3. Run `python tools/package.py`.
-4. Check the manifest SHA-256 entries and ZIP integrity. Include web source, dependency notices, guides and diagrams. Exclude build caches and installed dependencies.
+2. Run `python tools/package.py` from the repository-root computer terminal. The script takes the current component images and the merged image from the build directory, verifies the [documented offsets](docs/MANUAL.md#release-images) and stages the release.
+3. Check the manifest SHA-256 entries and ZIP integrity. Include web source, dependency notices, guides and diagrams. Exclude build caches and installed dependencies.
 
 `output/`, `.pio/`, `node_modules/` and temporary files are ignored by Git. Local build caches and installed dependencies may be removed after verification. PlatformIO restores its libraries/build output, and `npm ci` restores web development dependencies. Keep the committed browser header/manifest and documentation assets. Source publication and release-asset publication are separate operations. Do not substitute a binary-only ZIP for source.
 

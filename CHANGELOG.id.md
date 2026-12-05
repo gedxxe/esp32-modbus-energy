@@ -2,6 +2,11 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## Unreleased
+
+- Satukan panduan operator dan teknisi ke dalam manual dan referensi dwibahasa. Perbarui diagram, halaman awal, pemeriksaan tautan, dan panduan flashing yang disertakan dalam paket rilis.
+- Hapus driver RGB dan dua alat yang tidak lagi dipakai. Selaraskan peta pin bersama dan gunakan pin Rev.5 pada diagram UART sebelum frame pertama diterima.
+
 ## 4.2.0-rc.11
 
 - Laporkan lease live gas, umur sampel, penghitung keputusan, dan hasil POST melalui `/api/status` dan konsol serial. Sertakan heap minimum dan ukuran blok terbesar di `/api/status`.
@@ -13,7 +18,7 @@
 
 ## 4.2.0-rc.9
 
-- Jadikan wiring Rev.5 milik pemilik sebagai bawaan Heltec V3.4: TX UART1 GPIO42 ke DI RS485, RX GPIO40 dari RO, GPIO41 mengendalikan DE dan /RE yang disatukan, DS3231 tetap di GPIO6 SDA dan GPIO7 SCL, dan GPIO5 tetap mengendalikan buzzer aktif-LOW. Pada board stasiun, GPIO47 ke GPIO48 gagal uji loopback level maupun UART 9600 baud, sedangkan GPIO42 ke GPIO41, GPIO41 ke GPIO42 dan GPIO7 ke GPIO40 lulus; flow meter terbaca benar lewat RS485 pada GPIO biasa. GPIO47 dan GPIO48 tidak dipakai, dan pemeriksaan saat kompilasi menolaknya. Pasang pull-down 10 kΩ pada GPIO41. [Wiring Rev.5](docs/WIRING.md)
+- Jadikan wiring Rev.5 milik pemilik sebagai bawaan Heltec V3.4: TX UART1 GPIO42 ke DI RS485, RX GPIO40 dari RO, GPIO41 mengendalikan DE dan /RE yang disatukan, DS3231 tetap di GPIO6 SDA dan GPIO7 SCL, dan GPIO5 tetap mengendalikan buzzer aktif-LOW. Pada board stasiun, GPIO47 ke GPIO48 gagal uji loopback level maupun UART 9600 baud, sedangkan GPIO42 ke GPIO41, GPIO41 ke GPIO42 dan GPIO7 ke GPIO40 lulus; flow meter terbaca benar lewat RS485 pada GPIO biasa. GPIO47 dan GPIO48 tidak dipakai, dan pemeriksaan saat kompilasi menolaknya. Pasang pull-down 10 kΩ pada GPIO41. [Wiring Rev.5](docs/MANUAL.md#rev-5-wiring)
 - Terapkan batas buffer RX Wi-Fi dinamis sebelum Arduino memulai driver Wi-Fi. Dengan begitu Arduino tidak mengembalikan nilai bawaan 32 buffer dan heap tersedia untuk HTTPS (PR #51).
 
 ## 4.2.0-rc.8
@@ -37,14 +42,14 @@
 
 ## 4.2.0-rc.5
 
-- Perbaiki restart berulang ketika DS3231 tidak menjawab. Core dump dari stasiun lapangan menunjukkan `meter-acquisition` tertahan selamanya di `TwoWire::end()`. Restart bus dari rc.3 berjalan setiap lima detik; setelah `Wire.begin()` gagal karena heap habis, `endTransmission()` kembali tanpa melepas mutex Wire dan `Wire.end()` berikutnya terkunci sampai watchdog task me-reset board. Bus kini dimulai sekali, diperiksa dengan probe alamat yang senyap sebelum setiap pembacaan, dan tidak pernah di-restart saat berjalan. Modul yang tidak ada diperiksa ulang dengan jeda 5 detik hingga 5 menit dan hanya mencatat satu baris setiap perubahan status. Dashboard menampilkan `rtc_not_responding` beserta pin yang perlu diperiksa. [Wiring](docs/id/WIRING.md)
-- Cegah watchdog task akuisisi menginterupsi format LittleFS dari dashboard, tampilkan saat format berjalan, dan sediakan laporan penyimpanan baca-saja. Jika kedua blok superblock LittleFS kosong, boot melaporkan `no_superblock` dan menawarkan format berkonfirmasi tanpa percobaan ulang lebih dulu. [Pemulihan penyimpanan](docs/id/POWER_LOSS.md)
-- Unduhan core dump kini menampilkan kesalahannya di halaman alih-alih menyimpannya sebagai berkas, membaca dump melalui API partisi, dan menolak lebih awal saat memori rendah. Sampel heap dari proses sebelumnya disimpan melewati reset watchdog atau panic, dan baris `[Heap]` dicetak setiap menit. [Diagnosis crash](docs/id/CRASH_DIAGNOSIS.md)
+- Perbaiki restart berulang ketika DS3231 tidak menjawab. Core dump dari stasiun lapangan menunjukkan `meter-acquisition` tertahan selamanya di `TwoWire::end()`. Restart bus dari rc.3 berjalan setiap lima detik; setelah `Wire.begin()` gagal karena heap habis, `endTransmission()` kembali tanpa melepas mutex Wire dan `Wire.end()` berikutnya terkunci sampai watchdog task me-reset board. Bus kini dimulai sekali, diperiksa dengan probe alamat yang senyap sebelum setiap pembacaan, dan tidak pernah di-restart saat berjalan. Modul yang tidak ada diperiksa ulang dengan jeda 5 detik hingga 5 menit dan hanya mencatat satu baris setiap perubahan status. Dashboard menampilkan `rtc_not_responding` beserta pin yang perlu diperiksa. [Wiring](docs/id/MANUAL.md#rev-5-wiring)
+- Cegah watchdog task akuisisi menginterupsi format LittleFS dari dashboard, tampilkan saat format berjalan, dan sediakan laporan penyimpanan baca-saja. Jika kedua blok superblock LittleFS kosong, boot melaporkan `no_superblock` dan menawarkan format berkonfirmasi tanpa percobaan ulang lebih dulu. [Pemulihan penyimpanan](docs/id/MANUAL.md#storage-after-a-power-cut)
+- Unduhan core dump kini menampilkan kesalahannya di halaman alih-alih menyimpannya sebagai berkas, membaca dump melalui API partisi, dan menolak lebih awal saat memori rendah. Sampel heap dari proses sebelumnya disimpan melewati reset watchdog atau panic, dan baris `[Heap]` dicetak setiap menit. [Diagnosis crash](docs/id/MANUAL.md#crash-diagnosis)
 - Bebaskan 23 KB RAM statis dengan mengalokasikan buffer sertifikat, pemulihan jam dan perintah yang jarang dipakai hanya saat diperlukan. Pada stasiun lapangan heap bebas saat idle naik dari 28 KB menjadi 51 KB dan blok terbesar dari 18 KB menjadi 31 KB, sehingga tersedia ruang untuk dashboard dan klien Wi-Fi.
 
 ## 4.2.0-rc.4
 
-- Simpan bukti restart tanpa kabel serial. Saat boot firmware membaca alasan reset dan ringkasan core dump ESP-IDF, menyimpan delapan alasan reset terakhir dalam catatan NVS ber-CRC, dan menampilkan task yang mengalami fault, program counter serta backtrace di halaman Device. Core dump mentah hanya dapat diunduh atau dihapus dari klien yang terhubung ke access point stasiun dengan token sesi, karena berisi RAM. [Diagnosis crash](docs/id/CRASH_DIAGNOSIS.md)
+- Simpan bukti restart tanpa kabel serial. Saat boot firmware membaca alasan reset dan ringkasan core dump ESP-IDF, menyimpan delapan alasan reset terakhir dalam catatan NVS ber-CRC, dan menampilkan task yang mengalami fault, program counter serta backtrace di halaman Device. Core dump mentah hanya dapat diunduh atau dihapus dari klien yang terhubung ke access point stasiun dengan token sesi, karena berisi RAM. [Diagnosis crash](docs/id/MANUAL.md#crash-diagnosis)
 - Baca hasil scan Wi-Fi langsung dari driver, tanpa membiarkan callback scan Arduino mengalokasikan salinan seluruh daftar access point di heap. Scan tidak lagi memanggil ulang server HTTP saat menyalin hasil.
 - Wajibkan percobaan mount yang gagal pada boot saat ini sebelum dashboard atau halaman pemulihan headless menawarkan atau menerima format LittleFS. Pemeriksaan partisi kosong kini berupa helper yang diuji secara native, dan format langsung menargetkan partisi `spiffs` yang sudah diverifikasi.
 - Coba ulang catatan gas per jam yang masih menunggu di RAM setelah beralih ke mode Power. Nilai tekanan dan aliran negatif didekode sebagai tidak tersedia, sesuai yang sudah dijelaskan panduan flow meter.
@@ -54,31 +59,31 @@
 
 - Perbaiki restart saat dashboard dibuka. Log crash di lapangan menunjukkan `operator new` gagal di `WebServer::sendHeader` ketika `/api/status` memegang seluruh dokumen JSON beserta salinan `String` penuh. Respons JSON besar kini dialirkan per 512 byte dengan panjang yang dihitung lebih dulu, checkpoint status dibangun langsung di tempat, route besar yang dipolling menjawab `503 low_memory` jika heap bersambung tidak cukup, dan server menolak request alih-alih mem-parse-nya saat heap tidak cukup untuk argumennya.
 - Hentikan banjir error I2C DS3231. Setelah tiga kali gagal membaca, bus RTC diinisialisasi ulang dan diperiksa setiap lima detik, karena driver I2C sebaliknya tetap berada di `ESP_ERR_INVALID_STATE` dan setiap siklus akuisisi menunggu timeout.
-- Inisialisasi partisi LittleFS yang terhapus total saat boot. Penghapusan seluruh chip sebelum flashing membuat partisi bernilai `0xFF` semua, sehingga tidak lagi tampil sebagai filesystem rusak. Partisi yang berisi byte lain tetap memerlukan pemulihan terkonfirmasi lewat dashboard atau tombol fisik. [Pemulihan storage](docs/id/POWER_LOSS.md#pemulihan-penyimpanan-dari-dashboard)
+- Inisialisasi partisi LittleFS yang terhapus total saat boot. Penghapusan seluruh chip sebelum flashing membuat partisi bernilai `0xFF` semua, sehingga tidak lagi tampil sebagai filesystem rusak. Partisi yang berisi byte lain tetap memerlukan pemulihan terkonfirmasi lewat dashboard atau tombol fisik. [Pemulihan storage](docs/id/MANUAL.md#dashboard-storage-recovery)
 
 ## 4.2.0-rc.2
 
-- Perbaiki bunyi terus-menerus dari modul buzzer yang dipicu level LOW. GPIO5 dibuat HIGH di awal `setup()` dan output PWM dibalik, sehingga modul diam di luar melodi awal dan alarm. [Wiring](docs/id/WIRING.md)
-- Jalankan client Adaptive-LoRa v7 sebagai stack LoRa yang dapat dipilih. Task core 0 menjalankan link upstream yang tidak diubah hanya saat stack ini dipilih, core 1 mengirim checkpoint power atau rekaman gas per jam setelah cursor LoRa yang terverifikasi, dan dashboard menyimpan credential client, menolak file gateway, serta menerapkan protokol setelah reset. Radio tetap memakai profil upstream 915,0 MHz. [Client Adaptive-LoRa v7](docs/id/ADAPTIVE_LORA.md)
-- Kembalikan dashboard terang, navigasi beranimasi, dan pemutaran ulang RS485 dari UI November. Sajikan Inter dan Overused Grotesk dari flash. Tambahkan muat ulang LittleFS, format dengan konfirmasi, dan restart dari dashboard, serta batasi waktu penerimaan request di jaringan lokal. [Panduan dashboard](docs/id/WEB.md)
-- Tambahkan catatan stasiun yang teruji untuk client Adaptive-LoRa: pilihan stack LoRa dua bank yang kembali ke wire v1, gerbang ketat untuk CSV credential client dari upstream yang menolak credential gateway, dan cursor pengiriman LoRa yang terikat ke credential. [Catatan di stasiun](docs/id/ADAPTIVE_LORA.md#catatan-di-stasiun)
-- Kompilasi sumber Adaptive-LoRa wire v7 dari revisi yang dipatok untuk Heltec dan periksa integritas setiap berkasnya di CI. [Dependensi build Adaptive-LoRa](docs/id/ADAPTIVE_LORA.md)
-- Tetapkan [payload aplikasi LoRa v1](docs/id/LORA_APP_PAYLOAD.md) dalam batas 32 byte pada link adaptive. Pengujian di komputer memverifikasi JSON HTTPS yang identik untuk checkpoint listrik dan gas per jam, serta JSON telemetri dengan nilai arus binary32.
-- Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Setelah perangkat menyala atau jam perangkat berubah, tahan pembacaan langsung dan arsip sampai heartbeat baru memberikan acuan waktu yang dapat digunakan dan menunjukkan bahwa jam perangkat mendahului jam situs paling banyak 240 detik. [Uplink HTTPS](docs/id/IOT_HTTPS.md#periksa-pengiriman)
+- Perbaiki bunyi terus-menerus dari modul buzzer yang dipicu level LOW. GPIO5 dibuat HIGH di awal `setup()` dan output PWM dibalik, sehingga modul diam di luar melodi awal dan alarm. [Wiring](docs/id/MANUAL.md#rev-5-wiring)
+- Jalankan client Adaptive-LoRa v7 sebagai stack LoRa yang dapat dipilih. Task core 0 menjalankan link upstream yang tidak diubah hanya saat stack ini dipilih, core 1 mengirim checkpoint power atau rekaman gas per jam setelah cursor LoRa yang terverifikasi, dan dashboard menyimpan credential client, menolak file gateway, serta menerapkan protokol setelah reset. Radio tetap memakai profil upstream 915,0 MHz. [Client Adaptive-LoRa v7](docs/id/MANUAL.md#adaptive-lora)
+- Kembalikan dashboard terang, navigasi beranimasi, dan pemutaran ulang RS485 dari UI November. Sajikan Inter dan Overused Grotesk dari flash. Tambahkan muat ulang LittleFS, format dengan konfirmasi, dan restart dari dashboard, serta batasi waktu penerimaan request di jaringan lokal. [Panduan dashboard](docs/id/MANUAL.md#dashboard-pages)
+- Tambahkan catatan stasiun yang teruji untuk client Adaptive-LoRa: pilihan stack LoRa dua bank yang kembali ke wire v1, gerbang ketat untuk CSV credential client dari upstream yang menolak credential gateway, dan cursor pengiriman LoRa yang terikat ke credential. [Catatan di stasiun](docs/id/MANUAL.md#adaptive-station-records)
+- Kompilasi sumber Adaptive-LoRa wire v7 dari revisi yang dipatok untuk Heltec dan periksa integritas setiap berkasnya di CI. [Dependensi build Adaptive-LoRa](docs/id/MANUAL.md#adaptive-lora)
+- Tetapkan [payload aplikasi LoRa v1](docs/id/REFERENCE.md#lora-application-payload) dalam batas 32 byte pada link adaptive. Pengujian di komputer memverifikasi JSON HTTPS yang identik untuk checkpoint listrik dan gas per jam, serta JSON telemetri dengan nilai arus binary32.
+- Pertahankan heartbeat HTTPS terautentikasi setelah penolakan payload pembacaan terkonfirmasi. Setelah perangkat menyala atau jam perangkat berubah, tahan pembacaan langsung dan arsip sampai heartbeat baru memberikan acuan waktu yang dapat digunakan dan menunjukkan bahwa jam perangkat mendahului jam situs paling banyak 240 detik. [Uplink HTTPS](docs/id/MANUAL.md#diagnose-https-delivery)
 
 ## 4.2.0-rc.1
 
-- Gunakan waktu SNTP yang masih berlaku saat DS3231 tidak dapat menyediakan waktu pencatatan yang lolos pemeriksaan hari rekaman. RTC yang valid tetap menjadi pilihan utama. API status dan OLED menampilkan sumber aktif. NTP dapat memperbaiki RTC yang terdeteksi tetapi tidak valid sekali per boot jika hari rekaman tetap terlindungi. [Desain jam](docs/id/DESIGN.md)
-- Tambahkan pilihan untuk menyimpan sidik jari sertifikat server pertama pada Enterprise PEAP. Perangkat menyimpan sertifikat RADIUS pertama yang dipakai saat autentikasi untuk tiap SSID yang didaftarkan. Sertifikat pengganti diblokir hingga sidik jarinya disetujui lewat AP pemulihan. Bundle publik tetap menjadi pilihan bawaan. [Wi-Fi Enterprise](docs/id/ENTERPRISE_WIFI.md)
-- Mainkan melodi singkat saat boot yang dapat dimatikan dan alarm dua nada yang berselang. Kontrol mute yang sudah ada tetap membisukan alarm. [Wiring buzzer](docs/id/WIRING.md)
+- Gunakan waktu SNTP yang masih berlaku saat DS3231 tidak dapat menyediakan waktu pencatatan yang lolos pemeriksaan hari rekaman. RTC yang valid tetap menjadi pilihan utama. API status dan OLED menampilkan sumber aktif. NTP dapat memperbaiki RTC yang terdeteksi tetapi tidak valid sekali per boot jika hari rekaman tetap terlindungi. [Desain jam](docs/id/REFERENCE.md#design-decisions-and-limitations)
+- Tambahkan pilihan untuk menyimpan sidik jari sertifikat server pertama pada Enterprise PEAP. Perangkat menyimpan sertifikat RADIUS pertama yang dipakai saat autentikasi untuk tiap SSID yang didaftarkan. Sertifikat pengganti diblokir hingga sidik jarinya disetujui lewat AP pemulihan. Bundle publik tetap menjadi pilihan bawaan. [Wi-Fi Enterprise](docs/id/MANUAL.md#enterprise-wifi)
+- Mainkan melodi singkat saat boot yang dapat dimatikan dan alarm dua nada yang berselang. Kontrol mute yang sudah ada tetap membisukan alarm. [Wiring buzzer](docs/id/MANUAL.md#rev-5-wiring)
 
 Ringkasan mengutamakan pembacaan dan status terbaru. Mode listrik menampilkan energi, arus jika didukung, serta daya atau faktor daya. Mode gas menempatkan dial, alarm, dan grafik per jam di halaman yang sama. Rincian meter dan aktivitas RS485 dibuka saat diperlukan. Dashboard mengikuti tema perangkat dan menyesuaikan tabel checkpoint untuk HP sempit. Panduan Inggris dan Indonesia kini mengutamakan wiring, pengaturan awal, ekspor, dan pemecahan masalah.
 
 ## 4.1.0-rc.1
 
-Menambah pemilihan Meter listrik atau Flow meter turbin gas yang tersimpan. Mode flow memakai peta CDAB yang diidentifikasi di lapangan melalui transport FC03 bersama, dengan pengaturan serial, gauge langsung, dan alarm yang dapat diatur. Mode ini mencatat volume kumulatif pada pergantian jam RTC, menampilkan konsumsi WIB di dashboard dan OLED, serta mengirim catatan per jam dan pembacaan langsung sesuai permintaan pengguna melalui worker HTTPS. [Panduan flow meter](docs/id/FLOW_METER.md)
+Menambah pemilihan Meter listrik atau Flow meter turbin gas yang tersimpan. Mode flow memakai peta CDAB yang diidentifikasi di lapangan melalui transport FC03 bersama, dengan pengaturan serial, gauge langsung, dan alarm yang dapat diatur. Mode ini mencatat volume kumulatif pada pergantian jam RTC, menampilkan konsumsi WIB di dashboard dan OLED, serta mengirim catatan per jam dan pembacaan langsung sesuai permintaan pengguna melalui worker HTTPS. [Panduan flow meter](docs/id/MANUAL.md#gas-flow-operation)
 
-Mode listrik mempertahankan format checkpoint dan pengiriman kWh yang sudah ada. Untuk node flow, daftarkan `gas-turbine` di situs, letakkan header unduhan di `firmware/include/` tanpa perubahan, lalu build image Heltec untuk node tersebut. Aktifkan fitur gas di situs dan terapkan migrasi 013 sebelum menyambungkan node. Setiap heartbeat yang diterima melaporkan selisih jam RTC terhadap situs, dan dashboard memberi peringatan jika selisihnya lebih dari 10 detik. [Pendaftaran ke situs](docs/id/FLOW_METER.md#daftarkan-node-ke-situs)
+Mode listrik mempertahankan format checkpoint dan pengiriman kWh yang sudah ada. Untuk node flow, daftarkan `gas-turbine` di situs, letakkan header unduhan di `firmware/include/` tanpa perubahan, lalu build image Heltec untuk node tersebut. Aktifkan fitur gas di situs dan terapkan migrasi 013 sebelum menyambungkan node. Setiap heartbeat yang diterima melaporkan selisih jam RTC terhadap situs, dan dashboard memberi peringatan jika selisihnya lebih dari 10 detik. [Pendaftaran ke situs](docs/id/MANUAL.md#provision-a-website-node)
 
 ## 4.0.0-rc.1
 
@@ -86,7 +91,7 @@ Release candidate pertama untuk Heltec WiFi LoRa 32 V3.4 menggantikan deployment
 
 Wi-Fi menyediakan dashboard dalam mode AP, client dengan pemulihan AP, atau dual. Enterprise PEAP tetap memvalidasi sertifikat dan waktu melalui TLS di RAM internal. SX1262 bawaan pada 915 MHz menggunakan protokol gateway Energy Station v1 yang terautentikasi. Pada rilis baru LoRa awalnya nonaktif dan uplink HTTPS pengembangan belum diprovisi.
 
-Profil meter, format checkpoint yang sudah tersimpan, dan jadwal WIB tetap kompatibel pada level format. Ekspor arsip dari board lama sebelum migrasi. Layout flash 8 MB memerlukan deployment baru ke board pengganti. Lihat [panduan flashing](docs/id/FLASHING.md) dan [hasil verifikasi](docs/id/VALIDATION.md).
+Profil meter, format checkpoint yang sudah tersimpan, dan jadwal WIB tetap kompatibel pada level format. Ekspor arsip dari board lama sebelum migrasi. Layout flash 8 MB memerlukan deployment baru ke board pengganti. Lihat [panduan flashing](docs/id/MANUAL.md#compatible-target) dan [hasil verifikasi](docs/id/VALIDATION.md).
 
 ### Penamaan versi
 

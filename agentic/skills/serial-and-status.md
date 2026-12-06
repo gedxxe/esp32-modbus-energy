@@ -2,6 +2,8 @@
 
 ## Passive serial capture (no reset)
 
+Run with the PlatformIO Python (`%USERPROFILE%/.platformio/penv/Scripts/python.exe`), which has pyserial; the system Python does not.
+
 ```python
 import serial
 s = serial.Serial()

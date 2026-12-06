@@ -4,10 +4,10 @@ Last updated: 2026-12-06 by the Claude coordinator before an account switch.
 
 | Item | State |
 | --- | --- |
-| `main` | `4.2.0-rc.11` (merge `a5e37a0`, followed by documentation consolidation `dc9bf23`) |
+| `main` | `4.2.0-rc.11` (release merge `a5e37a0`, documentation consolidation `dc9bf23`, this `agentic/` folder merged in #59 as `57e939f`; check `git log -1 origin/main` for newer) |
 | Installed station (panel box) | `4.2.0-rc.10`, Rev.5 wiring, reading the gas flow meter, heartbeats HTTP 200 |
 | rc.11 hardware check | PENDING: needs USB access to flash and a 5-minute live-path observation |
-| Open PRs | none |
+| Open PRs | check `gh pr list -R gedxxe/esp32-modbus-energy --state open` |
 
 ## What each recent release did
 
@@ -31,7 +31,7 @@ The station restarted once with `resetReason=panic` around uptime 125 s on rc.10
 
 - Station `flow-01` (Heltec V3.4, factory MAC ending `6f:00:e0`) joins the site Wi-Fi in dual mode (its own AP `192.168.4.1` stays up); it had station IP `192.168.110.167`. A laptop on another network cannot reach that IP; use serial or join the same network.
 - Gas flow meter: Modbus RTU slave 1, 9600 8N1, FC03 register 0, 12 words, poll 1000 ms. Rev.5 soldered wiring reads correctly.
-- Owner checkout `D:/2026 - Midea Internship/Project Modbus Smart Meter Data Acquisition` is on `main`; it holds the private `firmware/include/iot_credentials.local.h` and an untracked register-list workbook (`.xls`). Keep both.
+- Owner checkout `D:/2026 - Midea Internship/Project Modbus Smart Meter Data Acquisition` is on `main` (run `git pull --ff-only` before work; it was at `dc9bf23` before #59); it holds the private `firmware/include/iot_credentials.local.h` and an untracked register-list workbook (`.xls`). Keep both.
 - Firmware backups with keys: `D:/2026 - Midea Internship/firmware-backups/` (`rc6-field-20261203/`, `rc7-final-ready/`, outdated). Never share.
 
 ## Deferred work and owner decisions

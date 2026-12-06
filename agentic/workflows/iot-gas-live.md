@@ -9,7 +9,7 @@ With the website gas page open, the `flow-01` card shows "Live" with a fresh sam
 - Website (v0.11.70+): the page renews a 45 s viewer lease every 20 s; the heartbeat ACK returns `live_until_utc` as a JSON number in Unix seconds and `live_interval_seconds` (default 2). Operators can renew the lease for the admin fleet. Integration tests use a real PostgreSQL, so the numeric type is proven.
 - Website v0.11.71 holds the last accepted values greyed with age instead of clearing the gauge.
 - Firmware ACK parsing: `firmware/include/iot_gas_ack.h` (numeric `live_until_utc` only; a string invalidates the ACK).
-- Firmware sending rule: `firmware/src/iot_uplink.cpp`, priority heartbeat > trend > live > archive, one live POST per interval while the lease is active, sample must be younger than 3.5 s at selection and 5 s before HTTPS (`GAS_LIVE_MAX_AGE_MS` in `firmware/include/iot_gas_contract.h`). Each POST opens a new TLS connection.
+- Firmware sending rule: `firmware/src/iot_uplink.cpp`, priority heartbeat > trend > live > archive, one live POST per interval while the lease is active, sample must be younger than 3.5 s at selection (`FRESH_MS` in `firmware/include/flow_settings.h`) and 5 s before HTTPS (`GAS_LIVE_MAX_AGE_MS` in `firmware/include/iot_gas_contract.h`). Each POST opens a new TLS connection.
 
 ## rc.11 instrumentation (use it to decide the fix)
 

@@ -17,7 +17,15 @@ Operating manual for AI agents working on the Energy Station firmware. The team 
 
 | Folder | Contents |
 | --- | --- |
-| [agents/](agents/README.md) | Pointer to the shared role definitions. |
-| [skills/](skills/) | Build and flash, serial and status, release. |
+| [agents/](agents/README.md) | Pointer to the shared role definitions and firmware-specific worker expectations. |
+| [skills/](skills/build-and-flash.md) | [Build and flash](skills/build-and-flash.md), [serial and status](skills/serial-and-status.md), [release](skills/release.md). |
+| [prompts/](prompts/worker-spec-firmware.md) | [Firmware worker spec](prompts/worker-spec-firmware.md) and [hardware session](prompts/hardware-session.md) templates. |
 | [policies/](policies/guardrails.md) | Firmware guardrails. |
-| [workflows/](workflows/current-state.md) | Current state and open hardware work. |
+| [workflows/](workflows/current-state.md) | [Current state](workflows/current-state.md) and the [gas live upload investigation](workflows/iot-gas-live.md). |
+| [mcp/](mcp/README.md) | Tools agents use (PlatformIO, esptool, pyserial, addr2line, Node, gh, Orca). |
+| [hooks/](hooks/README.md) | Local checks and the CI jobs. |
+| [plugins/](plugins/README.md) | None; rule for adding one. |
+
+## Keep this folder current
+
+Update [workflows/current-state.md](workflows/current-state.md) after every release, flash or field observation: what `main` contains, what the installed station runs, and the next hardware step. Never record device keys, Wi-Fi passwords or operational readings here.

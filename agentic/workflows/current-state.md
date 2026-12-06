@@ -19,6 +19,8 @@ Last updated: 2026-12-06 by the Claude coordinator before an account switch.
 
 ## Open issue: intermittent gas live upload
 
+Details and the observation plan: [iot-gas-live.md](iot-gas-live.md).
+
 The website shows live samples only some of the time. Website side was verified correct (lease renewal, numeric `live_until_utc`, operator access). Firmware drops samples older than 3.5 s and opens a new TLS connection per POST. Next step: flash rc.11, open the website gas page, record the rc.11 live counters for 5 minutes, then choose the fix (connection reuse, sample-age budget or lease timing) from evidence. The website now holds the last value (greyed) meanwhile.
 
 ## Earlier panic

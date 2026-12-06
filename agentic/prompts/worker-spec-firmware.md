@@ -9,7 +9,7 @@ READ FIRST: agentic/README.md, agentic/policies/guardrails.md, AGENTS.md section
 
 BASE AND TARGET: branch `<fix/...>` from origin/main; PR into main. Version bump to 4.2.0-rc.<N> only if this is a release (file set in agentic/skills/release.md).
 
-HARDWARE: <none | needs board on COM8>. If needed: check the port ONCE with `python -m serial.tools.list_ports -v`; if absent, skip hardware steps and report them PENDING. Never erase flash. Passive serial only (dtr/rts False before open).
+HARDWARE: <none | needs board on COM8>. If needed: check the port ONCE with `"$USERPROFILE/.platformio/penv/Scripts/python.exe" -m serial.tools.list_ports -v`; if absent, skip hardware steps and report them PENDING. Never erase flash. Passive serial only (dtr/rts False before open).
 
 SECRETS: if a provisioned build is needed, copy firmware/include/iot_credentials.local.h from the owner's checkout only after `git check-ignore` confirms it is ignored; delete the copy at the end; never print it.
 

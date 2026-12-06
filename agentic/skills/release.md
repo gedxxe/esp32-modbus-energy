@@ -12,7 +12,7 @@ python tools/check_docs.py      # links, SVGs, pin map, version consistency
 python tools/check_web.py       # web bundle hashes and generated header
 python tools/security_audit.py --current
 python tools/test_iot_status_schema.py
-pio run -d firmware -e heltec_v3                                      # provisioned build, report RAM/Flash lines
+"$USERPROFILE/.platformio/penv/Scripts/pio.exe" run -d firmware -e heltec_v3                                      # provisioned build, report RAM/Flash lines
 ```
 
 ## CI and merge

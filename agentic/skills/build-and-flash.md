@@ -21,7 +21,7 @@ Authoritative guide: [docs/MANUAL.md section 3, Building and flashing](../../doc
 
 Check first that no other `pio.exe` is running. A build with the private header present produces the provisioned image (contains the device key).
 
-**Flash only a provisioned image.** Build in the owner's checkout (or a worktree with a temporary copy of the header) and run `python tools/check_iot_provision.py` first. An image built without `firmware/include/iot_credentials.local.h` boots without the website credentials, so the station stops uploading until it is reflashed.
+**Flash only a provisioned image.** Build in the owner's checkout (or a worktree with a temporary copy of the header) and check first with `test -f firmware/include/iot_credentials.local.h && git check-ignore -q firmware/include/iot_credentials.local.h || { echo "NOT PROVISIONED"; exit 1; }` (note: `tools/check_iot_provision.py` only runs a self-test and prints PASS even without the header, and the build also succeeds without it, so neither proves the image is provisioned). An image built without `firmware/include/iot_credentials.local.h` boots without the website credentials, so the station stops uploading until it is reflashed.
 
 ## Upload (board on USB, normally COM8)
 

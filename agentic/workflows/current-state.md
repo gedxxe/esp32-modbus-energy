@@ -27,6 +27,17 @@ The website shows live samples only some of the time. Website side was verified 
 
 The station restarted once with `resetReason=panic` around uptime 125 s on rc.10; the stored core dump belonged to an older build, so the cause is unknown. It did not recur in a later 13-minute capture. rc.11 labels stale dumps; capture serial if it happens again.
 
+## Field facts (2026-12-04)
+
+- Station `flow-01` (Heltec V3.4, factory MAC ending `6f:00:e0`) joins the site Wi-Fi in dual mode (its own AP `192.168.4.1` stays up); it had station IP `192.168.110.167`. A laptop on another network cannot reach that IP; use serial or join the same network.
+- Gas flow meter: Modbus RTU slave 1, 9600 8N1, FC03 register 0, 12 words, poll 1000 ms. Rev.5 soldered wiring reads correctly.
+- Owner checkout `D:/2026 - Midea Internship/Project Modbus Smart Meter Data Acquisition` is on `main`; it holds the private `firmware/include/iot_credentials.local.h` and an untracked register-list workbook (`.xls`). Keep both.
+- Firmware backups with keys: `D:/2026 - Midea Internship/firmware-backups/` (`rc6-field-20261203/`, `rc7-final-ready/`, outdated). Never share.
+
+## Deferred work and owner decisions
+
+The full cross-repository backlog lives in the website repository `agentic/workflows/backlog.md`. Firmware items there: reliability (new TLS handshake per request, 401/403 upload latch until reboot, no soak test, RS485/RTC battery commissioning), bloat items not applied (idle wire-v1 LoRa service about 9.7 KB RAM, OLED packet de-duplication about 52 KB flash) and the rc.11 hardware check.
+
 ## Housekeeping
 
 - `%USERPROFILE%\.platformio\packages-moved-20261203` can be deleted after owner approval.

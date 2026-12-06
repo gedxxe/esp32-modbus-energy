@@ -1,5 +1,7 @@
 # Agent instructions / Midea Energy Station
 
+AI team navigation: start with [agentic/README.md](agentic/README.md) for build, flash, serial and release recipes, firmware guardrails and [the current state](agentic/workflows/current-state.md). Shared roles and approval gates live in the website repository `agentic/` folder. This file remains the binding firmware decision record.
+
 ## Purpose and confirmed hardware
 
 Maintain firmware and documentation for a Heltec WiFi LoRa 32 V3.4 (ESP32-S3FN8) that reads a selected Fort, Acrel ADL400 Habuer, Acrel ACR10R-DxxTE or Acrel APM800/801/810 or Schneider PM5100 power meter over Modbus RTU and serves a local dashboard. The user's Fort RS485 port is unused: the ESP32 is the only master. The purchased RS485 module is confirmed compatible with ESP32 3.3 V TTL. Treat these as established facts. Do not repeatedly question them or invent a PLC/BMS connection.

@@ -2,6 +2,37 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## Gas trend store-and-forward for 4.2.0-rc.12
+
+`./tools/test.ps1` passed, including the new `test_gas_trend_store` executable. It covers ring wraparound over 4,032 slots with the oldest day's 288 unacknowledged records counted as dropped, a refused write after a clock rollback, CRC rejection of every single-byte change in a record, a power loss after 10 of 32 bytes of a capture and after 31 bytes of a retire record (the truncated record is ignored after reboot and the next append pads to a record boundary), retirement only after an acknowledgement, retirement on the duplicate receipt (HTTP 200 with the same `event_id`), the 14-day cut-off one second either side and removal of a day whose last possible capture is 14 days old, a quarantined damaged header and a file from another binding. `test_iot_contract` checks the capture window at 0, 120 and 121 seconds and **Read now** with device clock offsets of −30, −2, 0 and +2 seconds against the website clock. `python tools/test_iot_status_schema.py` verified the four new status fields.
+
+With `IOT_WEB_CONTRACT_PATH` set to the website 0.12.3-alpha checkout, `node tools/test-iot-gas-contract.cjs` passed. A trend body rebuilt from a stored ring record was accepted by the website validator at 0 and 120 seconds and 13 days later, a 121-second capture was refused on both sides, and the website's actual ingest handler with a stub database returned new (201) and duplicate (200) receipts that the firmware retires, `EVENT_CONFLICT` and `TREND_EXPIRED` (409) that it retires as rejected, and `IOT_GAS_TREND_NOT_READY` (503) and rate limiting (429) that keep the record.
+
+The LittleFS budget below is computed by the native test from the firmware's own constants. The `spiffs` partition is 0x1e0000 bytes, 480 blocks of 4,096 bytes. Files up to 512 bytes are stored inline in directory metadata; each directory entry is budgeted at 64 bytes and each metadata pair (two blocks) at 1,024 bytes of entries, the minimum after a split.
+
+| Contents | Bound | Blocks | Bytes |
+| --- | --- | ---: | ---: |
+| Power CSV `/d<day>.csv` | 31 days × 1,080 B | 31 | 126,976 |
+| Power captures `/c<day>.bin` | 31 days × 446 B, inline | 0 | 0 |
+| Gas hourly `/gh<n>.bin` | 62 days × 778 B | 62 | 253,952 |
+| ACK cursors (HTTPS power and gas, Adaptive-LoRa) | 8 × 20 B, inline | 0 | 0 |
+| Staging copies (`pending.csv`, `capture.pending`, `gas-hour.pending`) | 3 × 1 block | 3 | 12,288 |
+| Quarantined staging copies `.bad` to `.bad9` (only after corruption) | 18 × 1 block | 18 | 73,728 |
+| Directory metadata | 23,778 B in 24 pairs | 48 | 196,608 |
+| Superblock pair and copy-on-write reserve | 2 + 4 | 6 | 24,576 |
+| **Existing worst case** | | **168** | **688,128 (35.0%)** |
+| Gas trend ring `/gt<n>.bin` (new) | 14 days × 19,216 B (5 blocks each) | 70 | 286,720 |
+| Trend quarantine `/gt.bad` (new, only after corruption) | 1 × 19,216 B | 5 | 20,480 |
+| Additional directory metadata (new) | 25 pairs instead of 24 | 2 | 8,192 |
+| **Worst case with the ring** | | **245** | **1,003,520 (51.0%)** |
+| **Free** | | **235** | **962,560 (49.0%)** |
+
+The 25% free requirement holds with 14 days, so the ring keeps 4,032 slots. A trend record is 32 bytes and a day file at most 19,216 bytes. Settings, crash records, the core dump and web assets are not on LittleFS (NVS, the `coredump` partition and the application image). Power archives are retired one exact day per rollover, so a power station that stayed off for more than a day can keep older power files beyond 31 days; no power files are written in Gas mode.
+
+RAM: the ring keeps no backlog in memory. It reads 256-byte chunks on the uplink task stack and holds only the newest point (32 bytes of sample and times) in RAM. The new static objects in the linked ELF are `ring` (24 bytes), `filesystem` (4), `adapter` (1) and `ready` (1); none is over 1 KiB. The unprovisioned `pio run -d firmware -e heltec_v3` passed with 131,508 bytes of static RAM (40.1%) and 2,087,805 bytes of application flash (66.4%), against 131,468 and 2,087,573 bytes for `bc40d98`; in that build the uplink worker is compiled out. To measure the uplink itself, the same build was repeated with a synthetic header produced by the website's generator (dummy key, `synthetic.invalid` endpoint, never flashed): 133,612 bytes of static RAM and 2,167,681 bytes of flash, against 133,564 and 2,160,901 bytes for the `bc40d98` uplink sources, so 48 bytes of static RAM and 6,780 bytes of flash. The ELF contains `__wrap_mbedtls_ssl_setup`. Runtime heap and the uplink task's stack high-water mark were not measured; they need a provisioned station.
+
+TLS buffers, Wi-Fi settings, pins, LoRa, OLED and HTTP connection handling are unchanged. Reusing one TLS connection (HTTP keep-alive) needs a heap measurement on the station first and remains a follow-up. Hardware validation of the ring, including a Wi-Fi outage of at least 20 minutes followed by the backlog upload, is pending.
+
 ## 2026-12-05 repository consolidation
 
 The bilingual manual, technical reference and landing pages now link to the same topics in both languages. The cleanup retired 52 guides and removed four unused source or tool files. The generator reproduced the 48 SVGs checked by the documentation tool. Relative links and images were checked against exact filename case.

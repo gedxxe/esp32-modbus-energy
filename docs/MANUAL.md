@@ -6,7 +6,7 @@
 
 ## 0. How to use this manual
 
-<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.11." width="182"></p>
+<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.12." width="182"></p>
 <p align="center"><sub><b>Figure 0.1</b> The badge identifies the current firmware version.</sub></p>
 
 
@@ -40,7 +40,7 @@ both editions.
 <p align="center"><sub><b>Figure 1.2</b> The UI and acquisition tasks exchange commands and snapshots through RTOS queues.</sub></p>
 
 
-Firmware **4.2.0-rc.11** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
+Firmware **4.2.0-rc.12** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
 RAM, onboard OLED and high-band SX1262. One station is the sole Modbus RTU master on its RS485 bus and
 operates one configured meter at a time. Power profiles cover Fort, Acrel ADL400, Habuer, Acrel
 ACR10R-DxxTE, Acrel APM800/801/810 and Schneider PM5100. Gas mode reads a turbine meter and uses its
@@ -174,7 +174,7 @@ reference for Fort. For other models, open the applicable
 
 ### Compatible target and migration
 
-Firmware **4.2.0-rc.11** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
+Firmware **4.2.0-rc.12** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
 no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and
 record its configuration on the old board before disconnecting it. Commission the new Heltec using the
 [first startup](#first-startup). The new factory MAC determines its own AP and hostname.
@@ -827,19 +827,30 @@ exist on the station. The uploader reports `gas_archive_window_exceeded` and con
 retained hour, so delivery resumes instead of stalling. Adaptive-LoRa follows the same rule. Export or
 upload records before a station stays offline for more than 61 days.
 
-The trend stream sends one fresh reading from the first 30 seconds of each five-minute UTC slot, even
-without a viewer. A point requires cumulative standard volume and standard flow rate. The worker gives
-due heartbeats priority, followed by trend, live and hourly backfill. A transient trend failure allows
-one retry with the same body if it can start before the slot is two minutes old. An upload started
-within the deadline can still be acknowledged when its reply arrives later. The chart shows gaps for
-slots without an accepted upload. The website holds 14 days of trend history with migration 014. The
-worker offers each live sample once and checks the five-second age limit and watch lease before starting
-HTTPS.
+The trend stream records one reading for each five-minute UTC slot, even without a viewer. The point
+for a slot is the first fresh, valid sample captured in the first 120 seconds of the slot, and it needs
+cumulative standard volume and standard flow rate. The station stores every point in a 14-day flash ring
+as soon as it is captured, so a Wi-Fi, TLS or website outage no longer leaves a gap in the chart. Points
+that the website has not acknowledged are resent later with the same body and `gast_` event ID, and the
+website deduplicates them. The worker gives due heartbeats priority, followed by the newest trend point,
+live samples, the stored trend backlog from oldest to newest and finally hourly backfill.
 
-`/api/status` reports `iot.trendSent` for acknowledged slots and `iot.trendDropped` for discarded
-attempts since boot, counted once per slot. A slot without an eligible attempt appears only as a gap.
-`iot.lastTrendUTC` is the scheduled Unix UTC second of the most recent acknowledged trend slot, or zero
-before the first acknowledgement.
+A stored point is retired only after the website accepts it, returns its duplicate receipt or rejects
+that point permanently (`EVENT_CONFLICT`, `TREND_EXPIRED` or an invalid event). Rate limits,
+authentication failures, redirects and a missing trend table keep every point for a later attempt. When
+the ring is full, the first point of a new UTC day replaces the day stored 14 days earlier, and points
+older than 14 days are never resent. Captures and retire records are written outside the hourly boundary
+hold. The website holds 14 days of trend history with migration 014. The worker offers each live sample
+once and checks the five-second age limit and watch lease before starting HTTPS.
+
+`/api/status` reports `iot.trendSent` for slots acknowledged since boot, resent ones included, and
+`iot.trendDropped` for points discarded since boot: a point that was neither stored nor acknowledged
+before the next one, or one that the website rejected permanently. `iot.lastTrendUTC` is the scheduled
+Unix UTC second of the most recent acknowledged slot, or zero before the first acknowledgement.
+`iot.trendQueued` counts stored points that still wait for an acknowledgement and
+`iot.trendBacklogOldestUTC` is the slot of the oldest one the uploader will still send, or zero.
+`iot.trendBacklogDropped` counts unacknowledged points lost to the ring overwrite or the 14-day limit
+since boot, and `iot.trendResent` counts backlog points acknowledged after a resend since boot.
 
 <a id="provision-a-website-node"></a>
 
@@ -1094,7 +1105,7 @@ The website operator completes this once per deployment. Check each item before 
 station, because a station cannot tell a missing database migration from a broken network.
 
 1. `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` hold the exact public HTTPS origin, without a path or trailing slash. The ingest endpoint is that origin followed by `/api/iot-ingest`.
-2. `IOT_ENABLED=1`. Gas sources additionally need `IOT_GAS_ENABLED=1` and migration `013_iot_gas_live.sql`. The **Read now** button for power sources needs `IOT_MANUAL_REFRESH_ENABLED=1` and migration `010`.
+2. `IOT_ENABLED=1`. Gas sources additionally need `IOT_GAS_ENABLED=1` and migration `013_iot_gas_live.sql`. The **Read now** button for power sources needs `IOT_MANUAL_REFRESH_ENABLED=1` and migration `010`. The station compares the request time with its own clock corrected by the website offset measured at the last heartbeat, so a clock a few seconds behind still serves the request.
 3. The station must reach the endpoint without an interactive login. A Vercel preview protected by deployment authentication answers with its own 401 page, which the firmware reports as `heartbeat_401_upstream_protection`. Use a production or unprotected development domain for devices.
 4. The firmware validates the server certificate with the ESP-IDF public CA bundle and never follows redirects. Register the final hostname, not a domain that redirects to it.
 
@@ -1130,7 +1141,7 @@ Follow the power steps with these differences.
 3. After flashing, the card should read **Connected** within about 15 seconds, because gas heartbeats run more often than power heartbeats.
 4. Open the gas card in the browser. While it stays visible, the website grants a live window and the station posts a fresh sample about every two seconds. Closing or hiding the card ends the window.
 5. The first hourly record arrives shortly after the next whole UTC hour. Missing hours remain gaps and are never estimated.
-6. With migration 014 applied, the website records gas trend points in five-minute UTC slots independently of the live window. The station uses a sample from the first 30 seconds of each slot and stops retrying at the two-minute deadline. The chart shows gaps for missing points.
+6. With migration 014 applied, the website records gas trend points in five-minute UTC slots independently of the live window. The station uses the first fresh sample from the first 120 seconds of each slot, stores it in flash and resends it after an outage for up to 14 days. The chart shows gaps only for slots without a captured point.
 
 <a id="read-the-station-status"></a>
 
@@ -1142,9 +1153,11 @@ fixes the cause. `iot.error` names the current state and `iot.heartbeatError` ke
 failure visible.
 
 For gas sources, `iot.trendSent` counts slots acknowledged by the website and `iot.trendDropped` counts
-discarded trend attempts since boot, once per slot. `iot.lastTrendUTC` is the scheduled Unix UTC second
-of the last acknowledged trend, or zero until the first acknowledgement. An absent trend migration can
-increase the drop counter while heartbeats, live and hourly uploads continue.
+trend points discarded since boot. `iot.trendQueued` and `iot.trendBacklogOldestUTC` show the stored
+backlog, `iot.trendResent` counts resent points that were acknowledged and `iot.trendBacklogDropped`
+counts unacknowledged points lost to the ring overwrite or the 14-day limit. `iot.lastTrendUTC` is the
+scheduled Unix UTC second of the last acknowledged trend, or zero until the first acknowledgement. An
+absent trend migration keeps points queued while heartbeats, live and hourly uploads continue.
 
 | Status | Meaning | Action |
 | --- | --- | --- |
@@ -1765,7 +1778,7 @@ wider read-only survey or a named installation record, use [Meter discovery](#me
 examples below use Fort registers. [Meter profiles](REFERENCE.md#meter-profiles) ·
 [Habuer field map](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.11 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
+Firmware 4.2.0-rc.12 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
 the standalone sketch. The diagnostic console exercises the same reading path as production. Its default connection is manual direction on TX GPIO42, RX GPIO40 and direction
 GPIO41, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
 
@@ -1779,7 +1792,7 @@ available to the standalone sketch. Use the [API map](#integration-map) and [con
 
 Enter each example through the **web Command input + Run command**, one command per submission.
 
-1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.11 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
+1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.12 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
 2. Open **Diagnostic console**. Type `status` into the web **Command input**, then choose **Run command**. Read the printed ID, format, direction and timings before starting a test. These command lines are device input, not messages for a support chat.
 3. Enter `intermediate` as a new command and choose Run command. This sends the manual's phase-A current request at `0x0058`, two registers, and prints TX/RX plus the ModbusMaster result. At ID 1 the request bytes are `01 03 00 58 00 02 45 D8`.
 4. Enter `diagnose` separately when a wider record is needed. It first observes RX without TX for three seconds, then tries the selected probe and the configured raw register plan, including energy/ratio decoding when enabled. A silent first address does not prevent the later plan entries from running.
@@ -2108,7 +2121,7 @@ signatures. See [ACR/APM commissioning](REFERENCE.md#acrel-acr-and-apm).
 
 ### Install and run FortSerialDebug
 
-In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.11.zip** through
+In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.12.zip** through
 **Sketch → Include Library → Add .ZIP Library**, then open `FortSerialDebug.ino`. The ZIP includes the
 documented ModbusMaster 2.0.1+fort.1 source. Installing only the stock ModbusMaster library does not
 supply its runtime service hooks. From a source checkout, copying the entire

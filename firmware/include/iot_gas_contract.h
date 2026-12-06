@@ -7,25 +7,22 @@
 namespace fort { namespace iot {
 constexpr uint32_t GAS_HEARTBEAT_DEFAULT = 15, GAS_LIVE_DEFAULT = 2;
 constexpr uint32_t GAS_TREND_SECONDS = 300;
-constexpr uint32_t GAS_TREND_CAPTURE_WINDOW_SECONDS = 30;
-constexpr uint32_t GAS_TREND_ACK_SECONDS = 120;
+// The point for a slot is the first fresh, valid sample captured within
+// [slot, slot + 120 s]. Matches IOT_GAS_TREND_CAPTURE_WINDOW_SECONDS on the website.
+constexpr uint32_t GAS_TREND_CAPTURE_WINDOW_SECONDS = 120;
 constexpr uint32_t GAS_LIVE_MAX_AGE_MS = 5000;
 
 inline uint32_t trendSlot(uint32_t utc) { return utc - utc % GAS_TREND_SECONDS; }
-inline bool trendExpired(uint32_t slot, uint32_t utc) {
-    return utc < slot || utc - slot >= GAS_TREND_ACK_SECONDS;
-}
 inline bool trendCaptureInWindow(uint32_t slot, uint32_t captured) {
     return slot && slot == trendSlot(slot) && captured >= slot &&
            captured - slot <= GAS_TREND_CAPTURE_WINDOW_SECONDS;
 }
+// Capture is independent of the network: an unsent point is stored and
+// resent later (gas_trend_store.h), so there is no upload deadline here.
 inline bool trendDue(uint32_t utc, uint32_t lastSlot, uint32_t captured, uint32_t sampleAgeMs) {
-    const uint32_t slot = trendSlot(utc);
-    return slot > lastSlot && captured <= utc && trendCaptureInWindow(slot, captured) &&
-           sampleAgeMs < flow_meter::FRESH_MS && !trendExpired(slot, utc);
-}
-inline bool trendRetryable(int http, bool trendNotReady) {
-    return !http || (http >= 500 && http <= 599 && !trendNotReady);
+    const uint32_t slot = trendSlot(captured);
+    return captured && captured <= utc && slot > lastSlot && trendCaptureInWindow(slot, captured) &&
+           sampleAgeMs < flow_meter::FRESH_MS;
 }
 
 inline bool gasBinding(const Binding &binding) {

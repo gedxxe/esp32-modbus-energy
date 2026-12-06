@@ -16,6 +16,10 @@ struct Status {
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
+  // Store-and-forward ring: unacknowledged records in flash, the oldest one
+  // still to be sent, records lost to overwrite or the 14-day limit since
+  // boot, and backlog records acknowledged after a resend since boot.
+  uint32_t trendQueued=0,trendBacklogOldestUTC=0,trendBacklogDropped=0,trendResent=0;
   GasLiveStatus gasLive{};
   // Warning only, independent of network availability and durable ACK writes.
   // cursorKnown=false means the distance cannot yet be calculated.

@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.2.0-rc.11](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.12](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
 
 <p align="center"><img src="docs/assets/system-overview.svg" alt="An RS485 meter connects to the Heltec station, which serves a local dashboard and can send records to a website or LoRa gateway." width="920"></p>
 <p align="center"><sub><b>Figure 1</b> A single Modbus RTU master reads the selected meter and stores records locally for viewing and delivery.</sub></p>

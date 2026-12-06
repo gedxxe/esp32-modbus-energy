@@ -2,6 +2,37 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## Simpan-lalu-kirim tren gas untuk 4.2.0-rc.12
+
+`./tools/test.ps1` lulus, termasuk executable baru `test_gas_trend_store`. Pengujian ini mencakup putaran ring melewati 4.032 slot dengan 288 record hari terlama yang belum dikonfirmasi dihitung sebagai dibuang, penolakan penulisan setelah jam mundur, penolakan CRC untuk setiap perubahan satu byte dalam record, listrik padam setelah 10 dari 32 byte capture dan setelah 31 byte record pelepasan (record terpotong diabaikan setelah reboot dan penambahan berikutnya mengisi sampai batas record), pelepasan hanya setelah konfirmasi, pelepasan pada tanda terima duplikat (HTTP 200 dengan `event_id` yang sama), batas 14 hari satu detik sebelum dan sesudahnya serta penghapusan hari yang capture terakhirnya sudah berumur 14 hari, header rusak yang dikarantina, dan file milik binding lain. `test_iot_contract` memeriksa jendela capture pada 0, 120, dan 121 detik serta **Read now** dengan selisih jam perangkat −30, −2, 0, dan +2 detik terhadap jam website. `python tools/test_iot_status_schema.py` memverifikasi empat kolom status baru.
+
+Dengan `IOT_WEB_CONTRACT_PATH` mengarah ke checkout website 0.12.3-alpha, `node tools/test-iot-gas-contract.cjs` lulus. Isi tren yang dibangun ulang dari record ring tersimpan diterima validator website pada 0 dan 120 detik serta 13 hari kemudian, capture 121 detik ditolak di kedua sisi, dan handler ingest website yang sebenarnya dengan database tiruan mengembalikan tanda terima baru (201) dan duplikat (200) yang dilepas firmware, `EVENT_CONFLICT` dan `TREND_EXPIRED` (409) yang dilepas sebagai ditolak, serta `IOT_GAS_TREND_NOT_READY` (503) dan pembatasan laju (429) yang mempertahankan record.
+
+Anggaran LittleFS berikut dihitung oleh uji native dari konstanta firmware sendiri. Partisi `spiffs` berukuran 0x1e0000 byte, yaitu 480 blok berukuran 4.096 byte. File hingga 512 byte disimpan inline di metadata direktori; setiap entri direktori dianggarkan 64 byte dan setiap pasangan metadata (dua blok) 1.024 byte entri, nilai minimum setelah pemisahan.
+
+| Isi | Batas | Blok | Byte |
+| --- | --- | ---: | ---: |
+| CSV listrik `/d<hari>.csv` | 31 hari × 1.080 B | 31 | 126.976 |
+| Capture listrik `/c<hari>.bin` | 31 hari × 446 B, inline | 0 | 0 |
+| Gas per jam `/gh<n>.bin` | 62 hari × 778 B | 62 | 253.952 |
+| Kursor ACK (HTTPS listrik dan gas, Adaptive-LoRa) | 8 × 20 B, inline | 0 | 0 |
+| Salinan staging (`pending.csv`, `capture.pending`, `gas-hour.pending`) | 3 × 1 blok | 3 | 12.288 |
+| Salinan staging yang dikarantina `.bad` sampai `.bad9` (hanya setelah kerusakan) | 18 × 1 blok | 18 | 73.728 |
+| Metadata direktori | 23.778 B dalam 24 pasangan | 48 | 196.608 |
+| Pasangan superblock dan cadangan copy-on-write | 2 + 4 | 6 | 24.576 |
+| **Kasus terburuk yang sudah ada** | | **168** | **688.128 (35,0%)** |
+| Ring tren gas `/gt<n>.bin` (baru) | 14 hari × 19.216 B (masing-masing 5 blok) | 70 | 286.720 |
+| Karantina tren `/gt.bad` (baru, hanya setelah kerusakan) | 1 × 19.216 B | 5 | 20.480 |
+| Tambahan metadata direktori (baru) | 25 pasangan, bukan 24 | 2 | 8.192 |
+| **Kasus terburuk dengan ring** | | **245** | **1.003.520 (51,0%)** |
+| **Kosong** | | **235** | **962.560 (49,0%)** |
+
+Syarat ruang kosong 25% terpenuhi dengan 14 hari, sehingga ring tetap menampung 4.032 slot. Satu record tren berukuran 32 byte dan satu file hari paling besar 19.216 byte. Pengaturan, catatan crash, core dump, dan aset web tidak berada di LittleFS (NVS, partisi `coredump`, dan image aplikasi). Arsip listrik dihapus tepat satu hari pada setiap pergantian hari, sehingga stasiun listrik yang mati lebih dari sehari dapat menyimpan file listrik lama melewati 31 hari; mode Gas tidak menulis file listrik.
+
+RAM: ring tidak menyimpan antrean di memori. Ring membaca potongan 256 byte pada stack task pengunggah dan hanya menyimpan titik terbaru (32 byte sampel dan waktu) di RAM. Objek statis baru dalam ELF adalah `ring` (24 byte), `filesystem` (4), `adapter` (1), dan `ready` (1); tidak ada yang melebihi 1 KiB. `pio run -d firmware -e heltec_v3` tanpa provisi lulus dengan RAM statis 131.508 byte (40,1%) dan flash aplikasi 2.087.805 byte (66,4%), dibandingkan 131.468 dan 2.087.573 byte untuk `bc40d98`; pada build ini worker pengunggah tidak ikut dikompilasi. Untuk mengukur pengunggah itu sendiri, build yang sama diulang dengan header sintetis dari generator website (kunci tiruan, endpoint `synthetic.invalid`, tidak pernah di-flash): RAM statis 133.612 byte dan flash 2.167.681 byte, dibandingkan 133.564 dan 2.160.901 byte untuk source pengunggah `bc40d98`, jadi bertambah 48 byte RAM statis dan 6.780 byte flash. ELF berisi `__wrap_mbedtls_ssl_setup`. Heap saat berjalan dan batas tertinggi stack task pengunggah belum diukur; keduanya memerlukan stasiun yang sudah diprovisi.
+
+Buffer TLS, pengaturan Wi-Fi, pin, LoRa, OLED, dan penanganan koneksi HTTP tidak berubah. Pemakaian ulang satu koneksi TLS (HTTP keep-alive) memerlukan pengukuran heap di stasiun lebih dulu dan menjadi tindak lanjut. Validasi perangkat keras untuk ring, termasuk pemutusan Wi-Fi minimal 20 menit lalu pengunggahan antrean, masih tertunda.
+
 ## Konsolidasi repositori pada 5 Desember 2026
 
 Manual, referensi teknis, dan halaman awal kini tersedia dalam dua bahasa dengan tautan ke topik yang sama. Lima puluh dua panduan lama dan empat file sumber atau alat yang tidak terpakai dihapus. Generator menghasilkan kembali 48 SVG yang diperiksa alat dokumentasi. Tautan relatif dan gambar diperiksa hingga kapitalisasi nama file.

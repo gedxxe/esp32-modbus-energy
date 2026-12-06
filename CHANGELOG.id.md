@@ -7,6 +7,14 @@
 - Satukan panduan operator dan teknisi ke dalam manual dan referensi dwibahasa. Perbarui diagram, halaman awal, pemeriksaan tautan, dan panduan flashing yang disertakan dalam paket rilis.
 - Hapus driver RGB dan dua alat yang tidak lagi dipakai. Selaraskan peta pin bersama dan gunakan pin Rev.5 pada diagram UART sebelum frame pertama diterima.
 
+## 4.2.0-rc.12
+
+- Simpan setiap titik tren gas lima menitan ke ring LittleFS 14 hari (4.032 slot dalam record CRC 32 byte, satu file yang hanya ditambah di akhir per hari UTC) begitu titik diambil, lalu kirim ulang titik yang belum dikonfirmasi mulai dari yang terlama setelah gangguan Wi-Fi, TLS, atau website. Kiriman ulang memakai isi dan event ID `gast_` yang sama sehingga website menghapus duplikatnya. Titik baru dilepas setelah website menerimanya, mengembalikan tanda terima duplikat, atau menolaknya secara permanen. Saat ring penuh, hari terlama ditimpa, dan titik yang lebih tua dari 14 hari tidak pernah dikirim ulang. Urutan unggah adalah heartbeat, titik tren terbaru, live, antrean tren, lalu arsip per jam. [Penyimpanan tren](docs/id/REFERENCE.md#record-formats)
+- Perlebar jendela capture tren dari 30 menjadi 120 detik. Titik sebuah slot adalah sampel segar dan valid pertama yang diambil dalam dua menit pertamanya.
+- Bandingkan permintaan **Read now** dengan jam perangkat yang sudah dikoreksi memakai selisih waktu website dari heartbeat terakhir, sehingga jam stasiun yang tertinggal beberapa detik tetap melayani permintaan.
+- Laporkan `trendQueued`, `trendBacklogOldestUTC`, `trendBacklogDropped`, dan `trendResent` di bawah `iot` pada `/api/status`.
+- Pemakaian LittleFS terburuk termasuk ring baru adalah 245 dari 480 blok, sehingga 49% partisi tetap kosong. [Validasi](docs/id/VALIDATION.md#simpan-lalu-kirim-tren-gas-untuk-420-rc12)
+
 ## 4.2.0-rc.11
 
 - Laporkan lease live gas, umur sampel, penghitung keputusan, dan hasil POST melalui `/api/status` dan konsol serial. Sertakan heap minimum dan ukuran blok terbesar di `/api/status`.

@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.2.0-rc.11](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.12](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
 
 <p align="center"><img src="docs/assets/system-overview.svg" alt="Meter RS485 terhubung ke Heltec yang melayani dasbor lokal dan dapat mengirim rekaman ke situs web atau gateway LoRa." width="920"></p>
 <p align="center"><sub><b>Gambar 1</b> Satu master Modbus RTU membaca meter yang dipilih dan menyimpan rekamannya secara lokal untuk ditampilkan atau dikirim.</sub></p>

@@ -260,6 +260,28 @@ int main(){
   assert(!iot::manualRefreshDue(1793840400UL,0,1793840399UL,1793840403UL));
   assert(!iot::manualRefreshDue(1793840400UL,0,1793840521UL,1793840521UL));
   assert(!iot::manualRefreshDue(1793840400UL,0,1793840402UL,1793840399UL));
+  {
+    // Device clock offsets from the website clock: -30, -2, 0 and +2 seconds.
+    // The heartbeat that carried the request measured skew = website - device.
+    constexpr uint32_t request=1793840400UL;
+    for(int deviceOffset:{-30,-2,0,2}){
+      const int32_t skew=-deviceOffset;
+      const uint32_t atHeartbeat=uint32_t(int64_t(request)+deviceOffset+1);
+      const uint32_t sample=uint32_t(int64_t(request)+deviceOffset+2);
+      const uint32_t now=uint32_t(int64_t(request)+deviceOffset+3);
+      assert(iot::manualRequestFresh(request,0,atHeartbeat,skew));
+      assert(iot::manualRefreshDue(request,0,sample,now,skew));
+      // A sample taken before the request on the device clock never serves it.
+      assert(!iot::manualRefreshDue(request,0,uint32_t(int64_t(request)+deviceOffset-1),now,skew));
+      // Expiry is measured on the website clock: 120 s still due, 121 s not.
+      assert(iot::manualRefreshDue(request,0,sample,uint32_t(int64_t(request)+deviceOffset+120),skew));
+      assert(!iot::manualRefreshDue(request,0,sample,uint32_t(int64_t(request)+deviceOffset+121),skew));
+      assert(!iot::manualRefreshDue(request,request,sample,now,skew)); // already served
+      // Without the offset a clock behind the website rejected the request.
+      if(deviceOffset<0)assert(!iot::manualRequestFresh(request,0,atHeartbeat,0)||
+                              !iot::manualRefreshDue(request,0,sample,now,0));
+    }
+  }
   // Presence contract v0.11.48: an authenticated contact, NOT a reading.
   iot::Event pulse{};
   assert(iot::heartbeat(b,pulse));
@@ -349,8 +371,8 @@ int main(){
     assert(!strcmp(trend.id,"gast_20251201T0505Z"));
     assert(!trend.day&&!trend.index);
     assert(iot::gasTrend(slot,slot,sample,gas,trend));
-    assert(iot::gasTrend(slot,slot+30,sample,gas,trend));
-    assert(!iot::gasTrend(slot,slot+31,sample,gas,trend));
+    assert(iot::gasTrend(slot,slot+120,sample,gas,trend));
+    assert(!iot::gasTrend(slot,slot+121,sample,gas,trend));
     assert(!iot::gasTrend(slot,slot-1,sample,gas,trend));
     assert(!iot::gasTrend(slot+1,slot+1,sample,gas,trend));
     sample.actual=NAN;
@@ -378,17 +400,13 @@ int main(){
     assert(iot::trendDue(slot,0,slot,0));
     assert(iot::trendDue(slot+33,slot-300,slot+30,3499));
     assert(!iot::trendDue(slot+33,slot-300,slot+30,3500));
-    assert(!iot::trendDue(slot+31,0,slot+31,0));
+    assert(iot::trendDue(slot+120,0,slot+120,0));
+    assert(!iot::trendDue(slot+121,0,slot+121,0));
     assert(!iot::trendDue(slot,0,slot+1,0));
     assert(!iot::trendDue(slot,0,slot-1,0));
     assert(!iot::trendDue(slot,slot,slot,0));
     assert(!iot::trendDue(slot,slot+300,slot,0));
     assert(!iot::trendDue(slot+300,slot,slot+30,0));
-    assert(!iot::trendExpired(slot,slot+119)&&iot::trendExpired(slot,slot+120));
-    assert(iot::trendExpired(slot,slot-1));
-    for(int http:{0,500,502,503,599})assert(iot::trendRetryable(http,false));
-    for(int http:{200,201,301,400,401,409,429})assert(!iot::trendRetryable(http,false));
-    assert(!iot::trendRetryable(503,true));
   }
   {
     using namespace flow_meter;

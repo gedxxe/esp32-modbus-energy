@@ -1,4 +1,4 @@
-# FortSerialDebug 4.2.0-rc.11
+# FortSerialDebug 4.2.0-rc.12
 
 **English** · [Bahasa Indonesia](README.id.md)
 
@@ -6,7 +6,7 @@ This standalone sketch uses the same FortMeter and ModbusMaster sources as the H
 
 ## Install and upload
 
-In Arduino IDE, select **Sketch → Include Library → Add .ZIP Library** to install `FortMeter-library-v4.2.0-rc.11.zip`, then open `FortSerialDebug.ino`. From a source checkout, you can instead copy the entire [FortMeter folder](../../firmware/lib/FortMeter) into the Sketchbook `libraries` directory. The library includes ModbusMaster 2.0.1 with the fort.1 patch.
+In Arduino IDE, select **Sketch → Include Library → Add .ZIP Library** to install `FortMeter-library-v4.2.0-rc.12.zip`, then open `FortSerialDebug.ino`. From a source checkout, you can instead copy the entire [FortMeter folder](../../firmware/lib/FortMeter) into the Sketchbook `libraries` directory. The library includes ModbusMaster 2.0.1 with the fort.1 patch.
 
 Use Arduino ESP32 3.3.11 with an ESP32-S3 target, 8 MB flash and PSRAM disabled. Disable **USB CDC On Boot** to use the onboard CP2102 for Serial. With PlatformIO, run `pio run -d examples/FortSerialDebug -t upload` from the repository-root computer terminal. [Installation and build options](../../docs/MANUAL.md#install-fortserialdebug)
 

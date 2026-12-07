@@ -7,6 +7,14 @@
 - Consolidate the operator and engineering guides into a bilingual manual and technical reference. Refresh the diagrams and landing pages, and update the link checks and the release package's flashing guide.
 - Remove the unused RGB driver and two obsolete tools. Share the board pin map and show the Rev.5 UART pins before the dashboard receives its first captured frame.
 
+## 4.2.0-rc.12
+
+- Store every five-minute gas trend point in a 14-day LittleFS ring (4,032 slots in 32-byte CRC records, one append-only file per UTC day) as soon as it is captured, and resend unacknowledged points oldest first after a Wi-Fi, TLS or website outage. A resend has the same body and `gast_` event ID, so the website deduplicates it. A point is retired only after the website accepts it, returns its duplicate receipt or rejects it permanently. When the ring is full the oldest day is overwritten, and points older than 14 days are never resent. Upload order is heartbeat, newest trend point, live, trend backlog, then hourly archive. [Trend store](docs/REFERENCE.md#record-formats)
+- Widen the trend capture window from 30 to 120 seconds. The point for a slot is the first fresh, valid sample captured in its first two minutes.
+- Compare **Read now** requests with the device clock corrected by the website offset from the last heartbeat, so a station clock a few seconds behind still serves the request.
+- Report `trendQueued`, `trendBacklogOldestUTC`, `trendBacklogDropped` and `trendResent` under `iot` in `/api/status`.
+- Worst-case LittleFS use including the new ring is 245 of 480 blocks, leaving 49% of the partition free. [Validation](docs/VALIDATION.md#gas-trend-store-and-forward-for-420-rc12)
+
 ## 4.2.0-rc.11
 
 - Report gas live lease, sample age, decision counts and POST outcomes in `/api/status` and the serial console. Include current heap minimum and largest block in `/api/status`.

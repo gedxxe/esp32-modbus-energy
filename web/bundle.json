@@ -1,5 +1,5 @@
 {
-  "version": "4.2.0-rc.11",
+  "version": "4.2.0-rc.12",
   "transport": "gzip",
   "compressed_total": 171754,
   "libraries": {
@@ -41,8 +41,8 @@
     }
   },
   "inputs": {
-    "package-lock.json": "a60a59405ac5ede924832ab3b97ea09629565cd9c6fb9ce99d7b5a69d2e581db",
-    "package.json": "7008d18baf7cf52f4ab88c9d664413869119b6f52d5f656bd30894ab3eafcb19",
+    "package-lock.json": "bd617fc25a5a313da644af6f94ea679dbf602276a26e0368a13e502dbc1336ab",
+    "package.json": "d68824189d5ae78ab65ea909b8e2397d2f8112cb4c5935845aa4da6ada6bb7ad",
     "tools/build-web.cjs": "ec6e8373a80b6933660a947a4e9a0e67264e72ea8bf9d4fc6562e5b107a7eeb4",
     "web/Application.jsx": "f1e68bf1e378a47a95faff95e20d36a10dad46a79504b3643d067a4b9da6294d",
     "web/adaptive-lora-i18n.js": "858c930dd95bb39b0e3850133388facee777b392f9127f9c5a1f8ac590320d94",

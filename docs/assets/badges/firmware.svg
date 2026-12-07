@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="195" height="30" viewBox="0 0 195 30" role="img" aria-labelledby="title desc"><title id="title">Firmware 4.2.0-rc.11</title><desc id="desc">Pinned project metadata.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="195" height="30" viewBox="0 0 195 30" role="img" aria-labelledby="title desc"><title id="title">Firmware 4.2.0-rc.12</title><desc id="desc">Pinned project metadata.</desc>
 <rect x="0.75" y="0.75" width="193.5" height="28.5" rx="6" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
 <rect x="98" y="1" width="96" height="28" rx="5" fill="#165ca6" stroke="#165ca6" stroke-width="1.25"/>
 <rect x="10" y="8" width="14" height="14" rx="2" fill="none" stroke="#142338" stroke-width="1.25"/>
@@ -9,5 +9,5 @@
 <polyline points="22,5 22,8" fill="none" stroke="#142338" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <polyline points="22,22 22,25" fill="none" stroke="#142338" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="35" y="20" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" text-anchor="start">Firmware</text>
-<text x="146.5" y="20" fill="#f4f7fb" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">4.2.0-rc.11</text>
+<text x="146.5" y="20" fill="#f4f7fb" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">4.2.0-rc.12</text>
 </svg>

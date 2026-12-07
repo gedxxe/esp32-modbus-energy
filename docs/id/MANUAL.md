@@ -6,7 +6,7 @@
 
 ## 0. Cara menggunakan manual ini
 
-<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.11." width="182"></p>
+<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.12." width="182"></p>
 <p align="center"><sub><b>Gambar 0.1</b> Lencana ini menunjukkan versi firmware saat ini.</sub></p>
 
 
@@ -40,7 +40,7 @@ sama pada kedua edisi.
 <p align="center"><sub><b>Gambar 1.2</b> Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS.</sub></p>
 
 
-Firmware **4.2.0-rc.11** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
+Firmware **4.2.0-rc.12** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
 internal, OLED bawaan, dan SX1262 high-band. Stasiun menjadi satu-satunya master Modbus RTU pada bus
 RS485 dan mengoperasikan satu meter sesuai konfigurasi. Profil listrik mencakup Fort, Acrel ADL400,
 Habuer, Acrel ACR10R-DxxTE, Acrel APM800/801/810, dan Schneider PM5100. Mode gas membaca meter turbin
@@ -177,7 +177,7 @@ pada model lain.
 
 ### Target dan migrasi yang didukung
 
-Firmware **4.2.0-rc.11** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
+Firmware **4.2.0-rc.12** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
 PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari
 board lama sebelum mencabutnya. Lakukan [konfigurasi awal](#first-startup) pada Heltec. MAC pabrik
 menentukan SSID AP dan hostname baru.
@@ -837,20 +837,33 @@ Jika selisih lebih dari 10 detik, dashboard menampilkan peringatan. Gunakan
 yang terdeteksi tetapi tidak valid. Percobaan dilakukan sekali per boot dengan perlindungan hari
 rekaman.
 
-Tren mengirim satu pembacaan segar dari 30 detik pertama setiap slot UTC lima menitan, meskipun kartu
-gas tidak dibuka. Setiap titik memerlukan volume standar kumulatif dan laju aliran standar. Worker
-memprioritaskan heartbeat yang jatuh tempo, disusul tren, live, dan pengiriman arsip per jam. Jika
-terjadi kegagalan sementara, worker dapat mencoba lagi sekali dengan isi yang sama bila percobaan itu
-bisa dimulai sebelum slot berumur dua menit. Unggahan yang dimulai sebelum tenggat masih dapat
-dikonfirmasi saat respons tiba sesudahnya. Grafik menunjukkan celah untuk slot tanpa unggahan yang
-diterima. Website menyimpan riwayat tren selama 14 hari dengan migrasi 014. Worker menawarkan setiap
-sampel live sekali serta memeriksa batas umur lima detik dan masa berlaku sesi live sebelum memulai
-HTTPS.
+Tren mencatat satu pembacaan untuk setiap slot UTC lima menitan, meskipun kartu gas tidak dibuka.
+Titik sebuah slot adalah sampel segar dan valid pertama yang diambil dalam 120 detik pertama slot itu,
+dan titik tersebut memerlukan volume standar kumulatif serta laju aliran standar. Stasiun menyimpan
+setiap titik ke ring flash 14 hari begitu titik diambil, sehingga gangguan Wi-Fi, TLS, atau website tidak
+lagi meninggalkan celah pada grafik. Titik yang belum dikonfirmasi website dikirim ulang kemudian dengan
+isi dan event ID `gast_` yang sama, lalu website menghapus duplikatnya. Worker memprioritaskan heartbeat
+yang jatuh tempo, disusul titik tren terbaru, sampel live, antrean tren tersimpan dari yang terlama ke
+yang terbaru, lalu pengiriman arsip per jam.
 
-`/api/status` menampilkan `iot.trendSent` untuk slot yang dikonfirmasi dan `iot.trendDropped` untuk
-percobaan yang dibuang sejak boot, dihitung sekali per slot. Slot tanpa percobaan yang memenuhi syarat
-hanya muncul sebagai celah. `iot.lastTrendUTC` berisi detik Unix UTC terjadwal dari slot tren terakhir
-yang dikonfirmasi, atau nol sebelum konfirmasi pertama.
+Titik tersimpan baru dilepas setelah website menerimanya, mengembalikan tanda terima duplikat, atau
+menolak titik itu secara permanen (`EVENT_CONFLICT`, `TREND_EXPIRED`, atau event tidak valid). Batas
+laju, kegagalan autentikasi, redirect, dan tabel tren yang belum tersedia mempertahankan semua titik
+untuk percobaan berikutnya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
+disimpan 14 hari sebelumnya, dan titik yang lebih tua dari 14 hari tidak pernah dikirim ulang. Penulisan
+capture dan record pelepasan dilakukan di luar jeda batas jam. Website menyimpan riwayat tren selama 14
+hari dengan migrasi 014. Worker menawarkan setiap sampel live sekali serta memeriksa batas umur lima
+detik dan masa berlaku sesi live sebelum memulai HTTPS.
+
+`/api/status` menampilkan `iot.trendSent` untuk slot yang dikonfirmasi sejak boot, termasuk yang dikirim
+ulang, dan `iot.trendDropped` untuk titik yang dibuang sejak boot: titik yang tidak tersimpan dan tidak
+dikonfirmasi sebelum titik berikutnya, atau titik yang ditolak website secara permanen.
+`iot.lastTrendUTC` berisi detik Unix UTC terjadwal dari slot terakhir yang dikonfirmasi, atau nol sebelum
+konfirmasi pertama. `iot.trendQueued` menghitung titik tersimpan yang masih menunggu konfirmasi dan
+`iot.trendBacklogOldestUTC` adalah slot titik terlama yang masih akan dikirim, atau nol.
+`iot.trendBacklogDropped` menghitung titik yang belum dikonfirmasi tetapi hilang karena ring tertimpa
+atau melewati batas 14 hari sejak boot, dan `iot.trendResent` menghitung titik antrean yang dikonfirmasi
+setelah dikirim ulang sejak boot.
 
 <a id="provision-a-website-node"></a>
 
@@ -1109,7 +1122,7 @@ memprovisi stasiun pertama, karena stasiun tidak dapat membedakan migrasi databa
 dari jaringan yang bermasalah.
 
 1. `APP_ORIGIN` dan `IOT_PUBLIC_ORIGIN` berisi origin HTTPS publik yang persis, tanpa path dan tanpa garis miring di akhir. Endpoint ingest adalah origin tersebut ditambah `/api/iot-ingest`.
-2. `IOT_ENABLED=1`. Sumber gas juga memerlukan `IOT_GAS_ENABLED=1` dan migrasi `013_iot_gas_live.sql`. Tombol **Read now** untuk sumber power memerlukan `IOT_MANUAL_REFRESH_ENABLED=1` dan migrasi `010`.
+2. `IOT_ENABLED=1`. Sumber gas juga memerlukan `IOT_GAS_ENABLED=1` dan migrasi `013_iot_gas_live.sql`. Tombol **Read now** untuk sumber power memerlukan `IOT_MANUAL_REFRESH_ENABLED=1` dan migrasi `010`. Stasiun membandingkan waktu permintaan dengan jamnya sendiri yang sudah dikoreksi memakai selisih waktu website dari heartbeat terakhir, sehingga jam yang tertinggal beberapa detik tetap melayani permintaan.
 3. Stasiun harus dapat menjangkau endpoint tanpa login interaktif. Preview Vercel yang dilindungi deployment authentication menjawab dengan halaman 401 miliknya sendiri, dan firmware melaporkannya sebagai `heartbeat_401_upstream_protection`. Gunakan domain produksi atau domain development tanpa proteksi untuk perangkat.
 4. Firmware memvalidasi sertifikat server dengan bundle CA publik ESP-IDF dan tidak pernah mengikuti redirect. Daftarkan hostname akhir, bukan domain yang mengalihkan ke hostname tersebut.
 
@@ -1145,7 +1158,7 @@ Ikuti langkah power dengan perbedaan berikut.
 3. Setelah flashing, kartu seharusnya menampilkan **Connected** dalam sekitar 15 detik, karena heartbeat gas berjalan lebih sering daripada heartbeat power.
 4. Buka kartu gas di browser. Selama kartu terlihat, website memberikan jendela live dan stasiun mengirim sampel baru kira-kira setiap dua detik. Menutup atau menyembunyikan kartu mengakhiri jendela tersebut.
 5. Rekaman per jam pertama tiba sesaat setelah jam UTC bulat berikutnya. Jam yang terlewat tetap kosong dan tidak pernah diperkirakan.
-6. Setelah migrasi 014 diterapkan, website mencatat titik tren gas pada slot UTC lima menitan tanpa bergantung pada jendela live. Stasiun memakai sampel dari 30 detik pertama setiap slot dan menghentikan percobaan ulang pada tenggat dua menit. Grafik menampilkan celah saat titik tidak tersedia.
+6. Setelah migrasi 014 diterapkan, website mencatat titik tren gas pada slot UTC lima menitan tanpa bergantung pada jendela live. Stasiun memakai sampel segar pertama dari 120 detik pertama setiap slot, menyimpannya di flash, dan mengirim ulang setelah gangguan hingga 14 hari. Grafik hanya menampilkan celah untuk slot tanpa titik yang diambil.
 
 <a id="read-the-station-status"></a>
 
@@ -1157,10 +1170,12 @@ diperbaiki. `iot.error` menyebut keadaan saat ini dan `iot.heartbeatError` menyi
 terakhir agar tetap terlihat.
 
 Untuk sumber gas, `iot.trendSent` menghitung slot yang dikonfirmasi website dan `iot.trendDropped`
-menghitung percobaan tren yang dibuang sejak boot, sekali per slot. `iot.lastTrendUTC` adalah detik Unix
-UTC terjadwal dari tren terakhir yang dikonfirmasi, atau nol sampai konfirmasi pertama. Jika migrasi
-tren belum diterapkan, jumlah slot yang dibuang dapat bertambah sementara heartbeat, live, dan unggahan
-per jam terus berjalan.
+menghitung titik tren yang dibuang sejak boot. `iot.trendQueued` dan `iot.trendBacklogOldestUTC`
+menunjukkan antrean tersimpan, `iot.trendResent` menghitung titik kiriman ulang yang dikonfirmasi, dan
+`iot.trendBacklogDropped` menghitung titik yang belum dikonfirmasi tetapi hilang karena ring tertimpa atau
+melewati batas 14 hari. `iot.lastTrendUTC` adalah detik Unix UTC terjadwal dari tren terakhir yang
+dikonfirmasi, atau nol sampai konfirmasi pertama. Jika migrasi tren belum diterapkan, titik tetap
+mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 
 | Status | Arti | Tindakan |
 | --- | --- | --- |
@@ -1796,7 +1811,7 @@ Untuk scan read-only yang lebih luas atau menyimpan nama instalasi, buka
 [Pencarian meter](#meter-discovery). Contoh di bawah memakai register Fort.
 [Profil meter](REFERENCE.md#meter-profiles) · [Peta Habuer](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.11 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
+Firmware 4.2.0-rc.12 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
 scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan
 default manual pada TX GPIO42, RX GPIO40, dan arah GPIO41, timeout 2000 ms, settling driver/receiver 100
 µs dan jarak request 200 ms.
@@ -1811,7 +1826,7 @@ Lihat [peta API](#integration-map) dan [langkah koneksi](#reach-the-application)
 
 Masukkan setiap contoh melalui **Input perintah + Jalankan perintah** di web, satu perintah per pengiriman.
 
-1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.11. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
+1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.12. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
 2. Buka **Diagnostic console**, ketik `status` pada **Command input web**, lalu pilih **Run command**. Periksa ID, format, direction serta timing yang tercetak sebelum memulai tes. Baris ini merupakan input perangkat, bukan pesan ke chat dukungan.
 3. Ketik `intermediate` sebagai perintah baru dan pilih Run command untuk mengirim contoh arus fasa A pada `0x0058`, dua register. Pada ID 1, TX harus `01 03 00 58 00 02 45 D8`. Output memuat RX mentah dan status ModbusMaster.
 4. Masukkan `diagnose` secara terpisah jika memerlukan catatan lebih luas. Tes mengamati RX pasif tiga detik, mencoba probe dan melanjutkan plan register mentah, termasuk energi/rasio ketika decode aktif. Alamat pertama yang diam tidak menghentikan seluruh plan.
@@ -2133,7 +2148,7 @@ sesuai. Default universal delapan query mempertahankan signature tiga profil seb
 
 ### Memasang dan menjalankan FortSerialDebug
 
-Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.11.zip** melalui
+Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.12.zip** melalui
 **Sketch → Include Library → Add .ZIP Library**, kemudian buka `FortSerialDebug.ino`. ZIP menyertakan
 ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster stok saja belum menyediakan
 hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke

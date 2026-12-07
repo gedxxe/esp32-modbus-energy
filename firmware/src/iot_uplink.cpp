@@ -3,6 +3,7 @@
 // durable source; the small dual-bank cursor is advanced only on server ACK.
 #include "iot_uplink.h"
 #include "flow_archive.h"
+#include "gas_trend_archive.h"
 #include "iot_gas_ack.h"
 #include "iot_contract.h"
 #include "clock_skew.h"
@@ -454,8 +455,10 @@ bool transmitHeartbeat(uint32_t utc){
       JsonDocument reply;
       if(!deserializeJson(reply,response.body,response.used)){
         const uint32_t requested=reply["refresh_after_utc"] | 0UL;
-        if(requested>servedManualUTC&&requested>=946684800UL&&
-           utc>=requested&&utc-requested<=MANUAL_REQUEST_TTL_SECONDS){
+        // The request time is on the website clock: compare it with the
+        // device clock corrected by the offset this heartbeat just measured.
+        if(manualRequestFresh(requested,servedManualUTC,utc,
+                              status.clockSkewKnown?status.clockSkewSeconds:0)){
           pendingManualUTC=requested;
           status.lastManualRequestedUTC=requested;
         }
@@ -593,21 +596,32 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   backoff(code>=500?"http_server_error":"http_unexpected_status");
   return false;
 }
-enum class TrendResult : uint8_t { Accepted, Retry, Drop };
-TrendResult transmitTrend(const Event &event,uint64_t deadline){
+// One trend POST. The body is rebuilt from the stored binary point, so a
+// resend is byte-identical and keeps its gast_ event ID for deduplication.
+// Gas and power are provisioned exclusively: reuse the power live buffer.
+TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
+  retrySeconds=0;
+  if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
-  const uint64_t start=uptimeMs();
-  if(start>=deadline)return TrendResult::Drop;
-  lastSend=uint32_t(start);
-  const int completedHttp=post(event,response).http;
+  lastSend=millis();
+  const int completedHttp=post(outstandingLive,response).http;
   // Even a truncated error response or an authentication challenge can
   // complete its headers. Honor 4xx and Retry-After without claiming an ACK.
   const int code=response.httpStatus>=300?response.httpStatus:completedHttp;
-  if(code==429)serverRateLimitUntil=backoffUntil(1,response.retrySeconds);
-  if((completedHttp==200||completedHttp==201)&&receiptMatches(response,event))
-    return TrendResult::Accepted;
-  const bool notReady=code==503&&serverError(response,"IOT_GAS_TREND_NOT_READY");
-  return trendRetryable(code,notReady)?TrendResult::Retry:TrendResult::Drop;
+  if(code==429){
+    serverRateLimitUntil=backoffUntil(1,response.retrySeconds);
+    retrySeconds=response.retrySeconds;
+  }
+  const bool matches=(completedHttp==200||completedHttp==201)&&receiptMatches(response,outstandingLive);
+  char error[40]={};
+  if(!matches&&!response.overflow&&response.used){
+    JsonDocument doc;
+    if(!deserializeJson(doc,response.body,response.used)&&doc.is<JsonObject>())
+      snprintf(error,sizeof(error),"%s",doc["error"] | "");
+  }
+  // A missing trend table keeps every record; ask again after a minute.
+  if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
+  return classifyTrendReply(code,matches,error[0]?error:nullptr);
 }
 enum class ArchiveAttempt : uint8_t { None, Sent, Paused };
 ArchiveAttempt uploadNextCheckpoint(const Input &input){
@@ -709,9 +723,54 @@ void worker(void *){
   uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
   bool gasLiveSampleAttempted=false;
-  uint64_t trendDeadline=0,trendRetryAt=0;
+  // Five-minute trend: the newest point is held in RAM and stored in the
+  // flash ring; older unacknowledged points are streamed from flash.
+  TrendPoint trendCurrent{};
+  bool trendCurrentOpen=false,trendCurrentStored=false,trendCurrentUnstorable=false;
+  bool trendArchiveReady=false;
+  uint32_t trendRetireSlot=0,observedTrendSlot=0; // deferred retire record
+  bool trendRetireAccepted=false;
+  uint8_t trendFailures=0;
+  uint64_t trendRetryAt=0,trendStoreRetryAt=0,trendArchiveRetryAt=0,backlogCheckAt=0;
   const bool gas=gasBinding(binding);
   auto &live=status.gasLive;
+  const auto publishTrend=[&](){
+    const TrendCounters c=trendArchiveCounters();
+    if(c.queued==status.trendQueued&&c.oldest==status.trendBacklogOldestUTC&&
+       c.dropped==status.trendBacklogDropped)return;
+    status.trendQueued=c.queued;status.trendBacklogOldestUTC=c.oldest;status.trendBacklogDropped=c.dropped;
+    if(statusQ)xQueueOverwrite(statusQ,&status);
+  };
+  // Append the retire record, or keep it for later: never inside the hourly
+  // boundary hold, where core 1 reads the meter and saves the hour.
+  const auto retireTrend=[&](uint32_t slot,bool accepted,uint32_t utc){
+    if(!trendArchiveReady)return;
+    trendRetireSlot=slot;trendRetireAccepted=accepted;
+    if(flow_meter::hourWindowProtected(utc))return;
+    const TrendIo result=trendArchiveRetire(slot,accepted);
+    publishTrend();
+    if(result==TrendIo::Busy||result==TrendIo::Failed)
+      trendStoreRetryAt=uptimeMs()+(result==TrendIo::Busy?1000ULL:5000ULL);
+    else trendRetireSlot=0; // written, already retired or no longer stored
+  };
+  const auto finishTrend=[&](uint32_t slot,TrendReply reply,uint32_t retrySeconds,bool backlog,uint32_t utc){
+    if(reply==TrendReply::Retry){
+      if(trendFailures<7)++trendFailures;
+      trendRetryAt=backoffUntil(trendFailures,retrySeconds);
+    }else{
+      trendFailures=0;trendRetryAt=0;
+      if(reply==TrendReply::Accepted){
+        ++status.trendSent;
+        if(backlog)++status.trendResent;
+        if(slot>status.lastTrendUTC)status.lastTrendUTC=slot;
+      }else ++status.trendDropped;
+      if(backlog)trendArchiveAnswered(slot);
+      // Retire only a record this point stored; a stored copy from before a
+      // reboot keeps its own body and is answered through the backlog.
+      if(backlog||trendCurrentStored)retireTrend(slot,reply==TrendReply::Accepted,utc);
+    }
+    if(statusQ)xQueueOverwrite(statusQ,&status);
+  };
   LiveDecisionObservation liveDecision;
   uint64_t lastDecisionLog[static_cast<unsigned>(LiveDecision::Count)]={};
   uint64_t lastResultLog[2]={},lastLiveStatusLog=0;
@@ -758,13 +817,6 @@ void worker(void *){
           (unsigned long)live.lastLiveSampleAgeMs,(unsigned long)live.lastGasSampleQueuedUTC,
           (unsigned long)(live.lastGasSampleQueuedUTC?uint32_t(millis()-live.lastGasSampleReceivedMs):0));
       }
-    }
-    if(trendRetryAt&&(uptimeMs()>=trendDeadline||
-                     observedClockRevision!=input.flow.clockRevision||
-                     !input.flow.sourceReady||!input.flow.active||!input.clock)){
-      trendRetryAt=0;
-      ++status.trendDropped;
-      if(statusQ)xQueueOverwrite(statusQ,&status);
     }
     // Warn locally even while offline. A missing/corrupt cursor is UNKNOWN,
     // not a reason to invent an ACK or advance history to today's date.
@@ -837,6 +889,53 @@ void worker(void *){
       lastHeartbeatAttempt=0;
       if(gas)gasLiveUntil=0;
     }
+    if(gas){
+      // Capture and store trend points before any network check: a Wi-Fi or
+      // TLS outage must not leave a gap. Uploads follow further down.
+      const uint64_t tick=uptimeMs();
+      const uint32_t clockAge=millis()-input.flow.clockSampleMs;
+      const uint32_t deviceUTC=input.utc&&clockAge<5000?input.utc+clockAge/1000:0;
+      if(mounted&&!trendArchiveReady&&!retryDelayPending(tick,trendArchiveRetryAt)){
+        const TrendIo result=trendArchiveBegin(filesystem,fingerprint);
+        trendArchiveReady=result==TrendIo::Done;
+        if(!trendArchiveReady)trendArchiveRetryAt=tick+(result==TrendIo::Busy?2000ULL:30000ULL);
+        publishTrend();
+      }
+      const uint32_t sampleAge=millis()-input.flow.receivedAtMs;
+      // After the clock moved backward, slots may be captured again; the ring
+      // refuses one it already holds, so an earlier capture always wins.
+      if(deviceUTC&&lastTrendSlot>deviceUTC)lastTrendSlot=0;
+      if(deviceUTC&&input.flow.active&&input.flow.sourceReady&&
+         trendDue(deviceUTC,lastTrendSlot,input.flow.capturedUTC,sampleAge)){
+        lastTrendSlot=trendSlot(input.flow.capturedUTC);
+        // A previous point that was neither stored nor acknowledged is lost.
+        if(trendCurrentOpen&&!trendCurrentStored)++status.trendDropped;
+        trendCurrent=TrendPoint{};
+        trendCurrent.slot=lastTrendSlot;
+        trendCurrent.captured=input.flow.capturedUTC;
+        trendCurrent.sample=input.flow.sample;
+        trendCurrentOpen=trendPointValid(trendCurrent); // standard flow is required
+        if(!trendCurrentOpen)++status.trendDropped;
+        trendCurrentStored=trendCurrentUnstorable=false;
+        trendStoreRetryAt=0;
+        if(statusQ)xQueueOverwrite(statusQ,&status);
+      }
+      // Flash writes stay outside the hourly boundary hold (15 s before to
+      // 20 s after each hour), like the hourly ACK cursor.
+      if(trendArchiveReady&&deviceUTC&&!flow_meter::hourWindowProtected(deviceUTC)&&
+         !retryDelayPending(tick,trendStoreRetryAt)){
+        if(trendCurrentOpen&&!trendCurrentStored&&!trendCurrentUnstorable){
+          const TrendIo result=trendArchiveCapture(trendCurrent);
+          if(result==TrendIo::Done)trendCurrentStored=true;
+          else if(result==TrendIo::Exists){
+            // Stored before a reboot: that copy wins and the backlog sends it.
+            trendCurrentOpen=false;
+          }else if(result==TrendIo::Empty)trendCurrentUnstorable=true; // clock rollback or full day
+          else trendStoreRetryAt=tick+(result==TrendIo::Busy?1000ULL:5000ULL);
+          publishTrend();
+        }else if(trendRetireSlot)retireTrend(trendRetireSlot,trendRetireAccepted,deviceUTC);
+      }
+    }
     const bool clockSafe=readingClockSafe(heartbeatAcceptedThisBoot,rawSkewKnown,rawSkew);
     if(status.readingClockSafe!=clockSafe){
       status.readingClockSafe=clockSafe;
@@ -876,35 +975,14 @@ void worker(void *){
         continue;
       }
       const uint32_t sampleAge=now-input.flow.receivedAtMs;
-      const bool retryTrend=trendRetryAt&&!retryDelayPending(monotonic,trendRetryAt)&&
-        !trendExpired(lastTrendSlot,utc)&&monotonic<trendDeadline;
-      const bool newTrend=!trendRetryAt&&std::isfinite(input.flow.sample.standard)&&
-        input.flow.sample.standard>=0&&trendDue(utc,lastTrendSlot,input.flow.capturedUTC,sampleAge);
-      if(readingsAllowed&&!readingPaused&&(retryTrend||newTrend)){
-        // Gas and power are provisioned exclusively. Reuse the power live
-        // buffer for this one immutable retry without adding a queued event.
-        if(!retryTrend){
-          lastTrendSlot=trendSlot(utc);
-          const int64_t remainingMs=(int64_t(lastTrendSlot)+GAS_TREND_ACK_SECONDS-input.utc)*1000-clockAge;
-          if(remainingMs<=0||
-             !gasTrend(lastTrendSlot,input.flow.capturedUTC,input.flow.sample,binding,outstandingLive)){
-            ++status.trendDropped;
-            if(statusQ)xQueueOverwrite(statusQ,&status);
-            continue;
-          }
-          trendDeadline=uint64_t(int64_t(monotonic)+remainingMs);
-        }
-        trendRetryAt=0;
-        const auto attempt=transmitTrend(outstandingLive,trendDeadline);
-        if(attempt==TrendResult::Accepted){
-          ++status.trendSent;
-          status.lastTrendUTC=lastTrendSlot;
-        }else if(attempt==TrendResult::Retry&&!retryTrend){
-          const uint64_t nextRetry=backoffUntil(1);
-          if(nextRetry<trendDeadline)trendRetryAt=nextRetry;
-          else ++status.trendDropped;
-        }else ++status.trendDropped;
-        if(statusQ)xQueueOverwrite(statusQ,&status);
+      // Newest point first. Once its slot has passed, a stored point is left
+      // to the backlog; an unstored one stays here until acknowledged.
+      if(trendCurrentOpen&&trendCurrentStored&&trendSlot(utc)!=trendCurrent.slot)trendCurrentOpen=false;
+      if(trendCurrentOpen&&readingsAllowed&&!readingPaused&&!retryDelayPending(monotonic,trendRetryAt)){
+        uint32_t retrySeconds=0;
+        const TrendReply reply=transmitTrend(trendCurrent,retrySeconds);
+        if(reply!=TrendReply::Retry)trendCurrentOpen=false;
+        finishTrend(trendCurrent.slot,reply,retrySeconds,false,utc);
         continue;
       }
       const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
@@ -972,6 +1050,23 @@ void worker(void *){
       else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
       else if(intervalDue&&sameSample)reason=LiveDecision::SameSample;
       observeLive(reason,input.flow.samplePresent?input.flow.receivedAtMs:0,monotonic);
+      // Trend backlog, oldest first, one record streamed from flash per POST.
+      // Each answer appends a retire record, so keep off the hourly hold.
+      if(trendSlot(utc)!=observedTrendSlot){observedTrendSlot=trendSlot(utc);backlogCheckAt=0;}
+      if(trendArchiveReady&&status.trendQueued&&readingsAllowed&&!readingPaused&&
+         !retryDelayPending(monotonic,trendRetryAt)&&!retryDelayPending(monotonic,backlogCheckAt)&&
+         !flow_meter::hourWindowProtected(utc)){
+        TrendPoint point;
+        const TrendIo found=trendArchiveNext(utc,trendSlot(utc),point);
+        publishTrend();
+        if(found==TrendIo::Done){
+          uint32_t retrySeconds=0;
+          const TrendReply reply=transmitTrend(point,retrySeconds);
+          finishTrend(point.slot,reply,retrySeconds,true,utc);
+          continue;
+        }
+        backlogCheckAt=monotonic+(found==TrendIo::Empty?60000ULL:found==TrendIo::Busy?2000ULL:30000ULL);
+      }
       const uint32_t day=utc/86400;
       if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
         observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
@@ -995,7 +1090,8 @@ void worker(void *){
     // Due real-time traffic must not wait behind hundreds of historic
     // checkpoint uploads after a long Wi-Fi outage.
     const bool requested=manualRefreshDue(pendingManualUTC,servedManualUTC,
-                                         input.liveCapturedUTC,input.utc);
+                                         input.liveCapturedUTC,input.utc,
+                                         status.clockSkewKnown?status.clockSkewSeconds:0);
     const bool periodic=!lastLive||uint32_t(now-lastLive)>=TELEMETRY_PERIOD_MS;
     const bool liveDue=!readingPaused&&mounted&&input.live&&profiles::valid(input.profile)&&
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "workerPulseAgeMs", "workerPulseSeen", "phase", "archiveReady", "cursorVerified", "accepted", "duplicates", "expiredLiveRetries", "trendSent", "trendDropped", "lastTrendUTC", "backfillCursorKnown", "backfillDaysBehind", "backfillRemainingDays", "backfillNearLimit", "backfillWindowExceeded", "failures", "lastHttp", "heartbeatAttempts", "heartbeatAccepted", "heartbeatFailures", "lastHeartbeatUTC", "heartbeatHttp", "heartbeatTransportError", "heartbeatTlsError", "heartbeatTlsFlags", "heartbeatError", "readingsBlocked", "heartbeatBlocked", "readingClockSafe", "rawClockSkewSeconds", "lastManualRequestedUTC", "lastManualServedUTC", "archiveError", "transportError", "socketErrno", "tlsError", "tlsFlags", "freeHeapBeforePost", "internalFreeBeforePost", "internalLargestBeforePost", "psramFreeBeforePost", "psramLargestBeforePost", "tlsAllocatorPsram", "probeAttempted", "probeHttp", "probeTransportError", "probeTlsError", "probeTlsFlags", "freeHeapBeforeProbe", "lastAcceptedUTC", "lastAckDay", "lastAckSlot", "error",)
+EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "workerPulseAgeMs", "workerPulseSeen", "phase", "archiveReady", "cursorVerified", "accepted", "duplicates", "expiredLiveRetries", "trendSent", "trendDropped", "lastTrendUTC", "trendQueued", "trendBacklogOldestUTC", "trendBacklogDropped", "trendResent", "backfillCursorKnown", "backfillDaysBehind", "backfillRemainingDays", "backfillNearLimit", "backfillWindowExceeded", "failures", "lastHttp", "heartbeatAttempts", "heartbeatAccepted", "heartbeatFailures", "lastHeartbeatUTC", "heartbeatHttp", "heartbeatTransportError", "heartbeatTlsError", "heartbeatTlsFlags", "heartbeatError", "readingsBlocked", "heartbeatBlocked", "readingClockSafe", "rawClockSkewSeconds", "lastManualRequestedUTC", "lastManualServedUTC", "archiveError", "transportError", "socketErrno", "tlsError", "tlsFlags", "freeHeapBeforePost", "internalFreeBeforePost", "internalLargestBeforePost", "psramFreeBeforePost", "psramLargestBeforePost", "tlsAllocatorPsram", "probeAttempted", "probeHttp", "probeTransportError", "probeTlsError", "probeTlsFlags", "freeHeapBeforeProbe", "lastAcceptedUTC", "lastAckDay", "lastAckSlot", "error",)
 source = (ROOT / "firmware/src/iot_status_web.cpp").read_text()
 main = (ROOT / "firmware/src/main.cpp").read_text()
 actual = tuple(re.findall(r'\biotState\["([^"]+)"\]\s*=', source))
@@ -18,7 +18,7 @@ LIVE_FIELDS = (
     "lastLiveSentUTC", "lastLiveCapturedUTC", "lastLiveSampleAgeMs",
     "lastGasSampleQueuedUTC", "lastGasSampleAgeMs",
 )
-live_start = EXPECTED.index("lastTrendUTC") + 1
+live_start = EXPECTED.index("trendResent") + 1
 EXPECTED = EXPECTED[:live_start] + LIVE_FIELDS + EXPECTED[live_start:]
 assert actual == EXPECTED + ("clockSkewSeconds", "clockSkewSeconds", "bindingProfile", "activeProfile"), (
     f"IoT status schema changed: expected {EXPECTED!r}, got {actual!r}"

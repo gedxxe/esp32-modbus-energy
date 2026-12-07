@@ -239,11 +239,20 @@ constexpr uint32_t TELEMETRY_PERIOD_MS=600000UL; // 10-minute accepted-reading c
 constexpr uint32_t MANUAL_REQUEST_TTL_SECONDS=120UL;
 // Command is only acted on after a later valid Modbus sample, not a cached
 // local snapshot. Prevent stale/replayed cloud requests from causing uploads.
-inline bool manualRefreshDue(uint32_t requestUTC,uint32_t servedUTC,
-                             uint32_t sampleUTC,uint32_t nowUTC){
+// requestUTC is website time; sampleUTC and nowUTC are device time.
+// serverOffset = website - device seconds from the last accepted heartbeat
+// (0 when unknown), so a device clock a few seconds behind still serves it.
+inline bool manualRequestFresh(uint32_t requestUTC,uint32_t servedUTC,
+                               uint32_t nowUTC,int32_t serverOffset=0){
+  const int64_t serverNow=int64_t(nowUTC)+serverOffset;
   return requestUTC>=946684800UL&&requestUTC>servedUTC&&
-    nowUTC>=requestUTC&&nowUTC-requestUTC<=MANUAL_REQUEST_TTL_SECONDS&&
-    sampleUTC>requestUTC&&sampleUTC<=nowUTC+5UL;
+    serverNow>=int64_t(requestUTC)&&serverNow-int64_t(requestUTC)<=MANUAL_REQUEST_TTL_SECONDS;
+}
+inline bool manualRefreshDue(uint32_t requestUTC,uint32_t servedUTC,
+                             uint32_t sampleUTC,uint32_t nowUTC,int32_t serverOffset=0){
+  const int64_t requestDevice=int64_t(requestUTC)-serverOffset;
+  return manualRequestFresh(requestUTC,servedUTC,nowUTC,serverOffset)&&
+    int64_t(sampleUTC)>requestDevice&&sampleUTC<=nowUTC+5UL;
 }
 constexpr uint32_t HEARTBEAT_PERIOD_MS=60000UL;
 inline bool heartbeatDue(uint32_t now,uint32_t lastAttempt){

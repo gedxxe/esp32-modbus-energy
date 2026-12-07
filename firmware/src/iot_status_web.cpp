@@ -17,6 +17,10 @@ void addIoTStatusJSON(JsonObject iotState,const iot::Status &uplink,uint32_t now
     iotState["trendSent"]=uplink.trendSent;
     iotState["trendDropped"]=uplink.trendDropped;
     iotState["lastTrendUTC"]=uplink.lastTrendUTC;
+    iotState["trendQueued"]=uplink.trendQueued;
+    iotState["trendBacklogOldestUTC"]=uplink.trendBacklogOldestUTC;
+    iotState["trendBacklogDropped"]=uplink.trendBacklogDropped;
+    iotState["trendResent"]=uplink.trendResent;
     const auto &live=uplink.gasLive;
     iotState["liveUntilUTC"]=live.liveUntilUTC;
     iotState["liveLeaseSeenUTC"]=live.liveLeaseSeenUTC;

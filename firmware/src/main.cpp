@@ -1,4 +1,3 @@
-#include "adaptive_lora_profile.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -63,6 +62,7 @@
 #include "adaptive_lora_link.h"
 #include "adaptive_lora_sender.h"
 #include "adaptive_lora_web.h"
+#include "adaptive_lora_profile.h"
 #include "web_fonts.h"
 #include "iot_archive_path.h"
 #include "process_monitor.h"

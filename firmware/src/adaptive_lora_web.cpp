@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "adaptive_lora_profile.h"
 #include "adaptive_lora_web.h"
+#include "adaptive_lora_profile.h"
 #include "json_text.h"
 #include "adaptive_lora_sender.h"
 #include <string.h>

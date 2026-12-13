@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <cstdint>
-#include "app/payload_port.h"
+#include "common/protocol/payload_types.h"
 #include "common/config/device_config.h"
 
 namespace adaptive_lora {
@@ -13,34 +14,6 @@ struct LastReception {
     uint64_t atUs = 0;
     float rssi = 0;
     float snr = 0;
-
-    LinkFreshness freshness(uint64_t now, uint32_t intervalMs) const {
-        // Allow two expected intervals and one ACK window. Gateway freshness
-        // uses its configured expectation, so set the same interval on both.
-        const uint64_t window = uint64_t(intervalMs) * 2000 + kAckTimeoutUs;
-        return !seen ? LinkFreshness::WAIT :
-               now >= atUs && now - atUs < window ? LinkFreshness::ONLINE : LinkFreshness::STALE;
-    }
-};
-
-// Diagnostic totals wrap modulo 2^32 and reset at boot.
-struct GatewayTelemetry {
-    LastReception hello;
-    uint32_t uniqueHellos = 0;
-    uint32_t duplicates = 0;
-    uint32_t ackStarts = 0;
-    uint32_t ackCompletions = 0;
-    uint32_t radioErrors = 0;
-    bool sessionUnavailable = false;
-};
-
-struct ClientTelemetry {
-    LastReception ack;
-    uint32_t attempts = 0;
-    uint32_t successes = 0;
-    uint32_t timeouts = 0;
-    uint32_t txFailures = 0;
-    bool sessionUnavailable = false;
 };
 
 struct BitmapTelemetry {
@@ -51,15 +24,15 @@ struct BitmapTelemetry {
     uint8_t retries = 0;
 };
 
-enum class ClientScheduleIssue : uint8_t { NONE, REQUEST_TX, NO_GRANT, NO_DATA_TX, GROUP_WAIT };
+// SESSION_HOLD: Requests to an unconfirmed Gateway session back off (ERR-103).
+enum class ClientScheduleIssue : uint8_t { NONE, REQUEST_TX, NO_GRANT, NO_DATA_TX, GROUP_WAIT, AIRTIME_WAIT,
+                                           SESSION_HOLD };
 
 struct MulticlientTelemetry {
-#if defined(ADAPTIVE_LORA_SECURE)
     uint32_t authDrops = 0;
     uint32_t cryptoLate = 0;
     uint32_t worstCryptoTxUs = 0;
     uint32_t worstCryptoRxUs = 0;
-#endif
     LastReception peer;
     uint32_t peerPeriodUs = 0;
     uint32_t frame = 0;
@@ -76,7 +49,26 @@ struct MulticlientTelemetry {
     uint8_t confirmedDataSf = 0;
     uint32_t retunes = 0;
     uint32_t worstPhyReadyUs = 0;
+    uint32_t airtimeDeferrals = 0;  // Frames the airtime budget held back.
+    bool airtimeWaiting = false;    // The last local airtime check refused transmission.
+    // Client: verified Beacons refused as stale or off the session lattice (ERR-103).
+    uint32_t staleBeacons = 0;
+    // Gateway: its session number. Client: the session it follows (ADR-071).
+    uint32_t session = 0;
     BitmapTelemetry bitmap;
+    // Delivery stages (docs/en/SCHEDULED_LINK.md#delivery-semantics). Each
+    // counter wraps at 2^32 and is a diagnostic, never a protocol input.
+    uint32_t rxPackets = 0;       // RX_DONE events of the expected shape (RADIO).
+    uint32_t authenticated = 0;   // Packets that passed the v7 envelope (AUTHENTICATED).
+    uint32_t persisted = 0;       // Gateway: application reported durable storage (DURABLE).
+    uint32_t recordDuplicates = 0;  // Gateway: application saw an earlier copy of the record.
+    uint32_t worstSinkUs = 0;     // Gateway: longest receive callback.
+    // Health. A Gateway counts registered Clients without a valid Request in
+    // kUnreachableOpportunities of their own roster turns. A Client counts
+    // periods since its last verified Beacon.
+    uint16_t unreachableClients = 0;
+    uint16_t firstUnreachable = 0;
+    uint32_t beaconMissedPeriods = 0;
 
     LinkFreshness freshness(uint64_t now) const {
         if (!peer.seen) return LinkFreshness::WAIT;
@@ -90,11 +82,9 @@ struct DisplaySnapshot {
     const char* configError = nullptr;
     const char* radioState = "OFF";
     bool radioReady = false;
-    GatewayTelemetry gateway;
-    ClientTelemetry client;
-    MulticlientTelemetry multiclient;
+    bool restartHold = false;
+    MulticlientTelemetry link;
     bool searchingForBeacon = false;
-    uint8_t protocol = kProtocolVersion;
     uint32_t logDropped = 0;
 };
 }  // namespace adaptive_lora

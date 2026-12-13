@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 VENDOR = Path(__file__).resolve().parents[1] / "firmware/lib/AdaptiveLoRa"
 REPOSITORY = "https://github.com/gedxxe/Adaptive-LoRa.git"
-COMMIT = "e6181be081638f9ebb29b0a94bff488161cdcfbf"
+COMMIT = "c95ee94bd9d8a8faf2d600e053f406cc01cbeabe"
 LOCAL_FILES = {".gitattributes", "PROVENANCE.md", "provenance.json", "library.json"}
 SOURCE_DIRS = {"include", "src"}
 

@@ -1,6 +1,6 @@
 {
   "name": "AdaptiveLoRa",
-  "version": "0.2.0-alpha.4",
+  "version": "0.3.0-alpha.1",
   "license": "GPL-3.0-only",
   "build": {
     "srcDir": "src",

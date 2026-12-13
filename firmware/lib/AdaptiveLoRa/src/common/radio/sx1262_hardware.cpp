@@ -1,8 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include "sx1262_hardware.h"
 #include "radio_transport.h"
 #include <SPI.h>
 #include <esp_timer.h>
-#include "board_pins.h"
+#include "board_profile.h"
 #include "project_config.h"
 #include "radio_config.h"
 
@@ -22,6 +23,9 @@ static_assert(radio_irq::txDone == RADIOLIB_SX126X_IRQ_TX_DONE &&
               radio_irq::timeout == RADIOLIB_SX126X_IRQ_TIMEOUT,
               "RadioHardware IRQ bits must match SX1262 raw flags");
 
+#if !defined(ADAPTIVE_LORA_NATIVE_TEST)
+static_assert(RADIOLIB_STATIC_ONLY, "RadioLib must use static SPI buffers (ERR-009)");
+#endif
 static_assert(pins::nss == SS && pins::sck == SCK &&
               pins::miso == MISO && pins::mosi == MOSI,
               "Radio SPI pins must match the Heltec V3 variant");
@@ -43,17 +47,20 @@ void IRAM_ATTR Sx1262Hardware::onDio1() {
 }
 Sx1262Hardware::Sx1262Hardware()
     : module_(pins::nss, pins::dio1, pins::reset, pins::busy, SPI,
-              SPISettings(phy::spiClockHz, MSBFIRST, SPI_MODE0)), radio_(&module_) {}
-int16_t Sx1262Hardware::begin() {
+              SPISettings(board::spiClockHz, MSBFIRST, SPI_MODE0)), radio_(&module_) {}
+int16_t Sx1262Hardware::begin(const phy::RfSettings& rf) {
+    // Configuration validation bounds these for the board. Refuse anything else.
+    if (!board::validFrequency(rf.frequencyKhz)) return RADIOLIB_ERR_INVALID_FREQUENCY;
+    if (!board::validTxPower(rf.txPowerDbm)) return RADIOLIB_ERR_INVALID_OUTPUT_POWER;
     SPI.begin(pins::sck, pins::miso, pins::mosi, pins::nss);
     // begin() enables DIO2 RF switching and CRC in pinned RadioLib 7.8.1.
     // Explicit oscillator/regulator arguments are board requirements.
-    const int16_t code = radio_.begin(phy::frequencyMhz, phy::bandwidthKhz, phy::dataSf,
-        phy::codingRateDenominator, phy::privateSyncWord, phy::txPowerDbm,
-        phy::preambleSymbols, phy::tcxoVoltage, phy::useRegulatorLdo);
+    const int16_t code = radio_.begin(rf.frequencyKhz / 1000.0f, phy::bandwidthKhz, phy::dataSf,
+        phy::codingRateDenominator, phy::privateSyncWord, rf.txPowerDbm,
+        phy::preambleSymbols, board::tcxoVoltage, board::useRegulatorLdo);
     // RadioLib preserves its 60 mA default across PA selection. Apply the
     // datasheet high-power OCP after begin(), before enabling driver IRQs.
-    return code ? code : radio_.setCurrentLimit(phy::txCurrentLimitMa);
+    return code ? code : radio_.setCurrentLimit(board::txCurrentLimitMa);
 }
 void Sx1262Hardware::enableDio1() { radio_.setDio1Action(onDio1); }
 void Sx1262Hardware::clearIrqSignal() {
@@ -75,12 +82,13 @@ bool Sx1262Hardware::takeIrqTimestampUs(uint64_t& timestamp) {
     return pending;
 }
 int16_t Sx1262Hardware::startReceive() {
-    // Preserve the full default RX mask, including CRC/header/timeout signals.
+    // Keep HEADER_VALID readable without raising DIO1 early. DIO1 must
+    // rise at RX_DONE or a terminal error to timestamp packet completion.
+    constexpr auto completionMask = RADIOLIB_IRQ_RX_DEFAULT_FLAGS & ~(1UL << RADIOLIB_IRQ_HEADER_VALID);
     return radio_.startReceive(RADIOLIB_SX126X_RX_TIMEOUT_INF,
-        RADIOLIB_IRQ_RX_DEFAULT_FLAGS, RADIOLIB_IRQ_RX_DEFAULT_FLAGS, 0);
+        RADIOLIB_IRQ_RX_DEFAULT_FLAGS, completionMask, 0);
 }
 int16_t Sx1262Hardware::startTransmit(const uint8_t* bytes, size_t length, uint64_t launchBeforeUs) {
-#if defined(ADAPTIVE_LORA_SECURE)
     const auto expired = [launchBeforeUs] {
         return launchBeforeUs && static_cast<uint64_t>(esp_timer_get_time()) >= launchBeforeUs;
     };
@@ -95,15 +103,13 @@ int16_t Sx1262Hardware::startTransmit(const uint8_t* bytes, size_t length, uint6
     constexpr uint32_t ticks = kTxTimeoutUs * uint64_t(64) / 1000;
     static_assert(ticks > 0 && ticks < 0xFFFFFF);
     const uint8_t timeout[]{uint8_t(ticks >> 16), uint8_t(ticks >> 8), uint8_t(ticks)};
-    // Stage has completed its BUSY waits. If the chip is still busy, do
-    // not begin another pre-command wait inside a scheduled slot.
     if (expired()) return radio_status::txLaunchExpired;
-    if (digitalRead(pins::busy)) return RADIOLIB_ERR_SPI_CMD_TIMEOUT;
     module_.setRfSwitchState(Module::MODE_TX);
-    return module_.SPIwriteStream(RADIOLIB_SX126X_CMD_SET_TX, timeout, sizeof(timeout));
-#else
-    (void)launchBeforeUs;
-    return radio_.startTransmit(bytes, length);
-#endif
+    if (digitalRead(pins::busy)) return RADIOLIB_ERR_SPI_CMD_TIMEOUT;
+    // RadioLib's default GPIO wait also runs before it asserts NSS. A
+    // scheduled write cannot wait there and then send after the deadline.
+    if (expired()) return radio_status::txLaunchExpired;
+    return module_.SPIwriteStream(RADIOLIB_SX126X_CMD_SET_TX, timeout, sizeof(timeout),
+                                  launchBeforeUs == 0);
 }
 }  // namespace adaptive_lora

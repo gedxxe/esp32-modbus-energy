@@ -1,7 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include "radio_driver.h"
 #include "radio_config.h"
+#include <esp_timer.h>
+#include <algorithm>
 
 namespace adaptive_lora {
+namespace {
+uint64_t clockAtLeast(uint64_t floor) {
+    const auto now = static_cast<uint64_t>(esp_timer_get_time());
+    return now > floor ? now : floor;
+}
+}
+
 const char* RadioDriver::stateName() const {
     switch (state_) {
         case State::OFF: return "OFF";
@@ -12,12 +22,14 @@ const char* RadioDriver::stateName() const {
     }
     return "UNKNOWN";
 }
-int16_t RadioDriver::begin() {
-    int16_t code = hardware_.begin();
+int16_t RadioDriver::begin(const phy::RfSettings& rf) {
+    initialized_ = false;
+    int16_t code = hardware_.begin(rf);
     if (code == radio_status::none) code = hardware_.explicitHeader();
     if (code == radio_status::none) code = hardware_.setCRC(2);
     if (code != radio_status::none) { state_ = State::FAULT; return code; }
     hardware_.enableDio1();
+    sf_ = phy::dataSf;
     initialized_ = true;
     state_ = State::IDLE;
     return code;
@@ -30,17 +42,28 @@ int16_t RadioDriver::receive() {
     state_ = code == radio_status::none ? State::RX : State::FAULT;
     return code;
 }
-int16_t RadioDriver::transmit(const uint8_t* bytes, size_t length, uint32_t now, uint64_t launchBeforeUs) {
+int16_t RadioDriver::transmit(const uint8_t* bytes, size_t length, uint64_t now, uint64_t launchBeforeUs) {
     if (!initialized_ || transmitting() || !bytes || length < kHeaderSize || length > kRadioPacketLimit)
         return radio_status::packetTooLong;
-    int16_t code = hardware_.standby();
-    if (code == radio_status::none) {
+    // The accountant sees every transmission before the radio is touched.
+    const auto air = static_cast<uint32_t>(lora::timeOnAirUs(phy::params(sf_), length));
+    // Reserve the maximum software charge before any radio command. The
+    // extra interval is the same TX watchdog used for fault accounting.
+    if (!airtime_.admit(now, air + kTxTimeoutUs)) return radio_status::txAirtimeRefused;
+    const int16_t standby = hardware_.standby();
+    int16_t code = standby;
+    if (standby == radio_status::none) {
         hardware_.clearIrqSignal();
         code = hardware_.startTransmit(bytes, length, launchBeforeUs);
     }
     if (code == radio_status::none) state_ = State::TX;
     else state_ = code == radio_status::txLaunchExpired ? State::IDLE : State::FAULT;
+    // A failed standby or a launch that expired before SET_TX sent nothing. A start error can
+    // also come from the post-command BUSY wait after SET_TX went through.
+    if (standby != radio_status::none || code == radio_status::txLaunchExpired) airtime_.refund();
+    else airtime_.deferCompletion(clockAtLeast(now) + kTxTimeoutUs);
     txStartedAt_ = now;
+    txAirUs_ = air;
     return code;
 }
 int16_t RadioDriver::stop() {
@@ -57,12 +80,13 @@ int16_t RadioDriver::setSpreadingFactor(uint8_t sf) {
         code = hardware_.setSpreadingFactor(sf);
     }
     if (code) state_ = State::FAULT;
+    else sf_ = sf;
     return code;
 }
 RadioEvent RadioDriver::poll(uint64_t nowUs) {
     RadioEvent event;
     if (state_ != State::TX && state_ != State::RX) return event;
-    const auto txElapsed = static_cast<uint32_t>(nowUs) - txStartedAt_;
+    const uint64_t txElapsed = nowUs >= txStartedAt_ ? nowUs - txStartedAt_ : 0;
     const bool expired = state_ == State::TX && txElapsed >= kTxTimeoutUs;
     // A high DIO1 also catches an edge arriving while the flag is consumed.
     const bool signalled = hardware_.irqSignalled();
@@ -70,12 +94,13 @@ RadioEvent RadioDriver::poll(uint64_t nowUs) {
     const bool captured = hardware_.takeIrqTimestampUs(timestamp);
     if (!expired && !signalled && !captured) return event;
     // After expiry, only an edge captured during this TX can establish when it finished.
-    const bool capturedInTxWindow = expired && captured && timestamp <= nowUs && nowUs - timestamp <= txElapsed &&
-        static_cast<uint32_t>(timestamp) - txStartedAt_ < kTxTimeoutUs;
+    const bool capturedInTxWindow = expired && captured && timestamp >= txStartedAt_ &&
+        timestamp <= nowUs && timestamp - txStartedAt_ < kTxTimeoutUs;
     // This RadioLib getter has no error return; zero/irrelevant flags are ignored.
     const uint32_t flags = !expired || capturedInTxWindow ? hardware_.getIrqFlags() : 0;
     if (expired && (!(flags & radio_irq::txDone) || (flags & radio_irq::timeout))) {
         const int16_t stopped = stop();
+        if (stopped == 0) airtime_.deferCompletion(clockAtLeast(nowUs));
         event.type = RadioEventType::ERROR;
         event.code = stopped ? stopped : radio_status::txTimeout;
         return event;
@@ -87,6 +112,14 @@ RadioEvent RadioDriver::poll(uint64_t nowUs) {
         if (!(flags & (radio_irq::txDone | radio_irq::timeout))) return event;
         event.code = hardware_.finishTransmit();
         state_ = event.code == 0 ? State::IDLE : State::FAULT;
+        const auto settledAt = clockAtLeast(nowUs);
+        if (event.code == 0 && !(flags & radio_irq::timeout)) {
+            // Use the full call-to-standby duration for accounting. DIO1
+            // timestamps serve slot timing and may precede PA ramp-down.
+            const uint64_t elapsed = settledAt >= txStartedAt_ ? settledAt - txStartedAt_ : 0;
+            const uint32_t bound = txAirUs_ + kTxTimeoutUs;
+            airtime_.settle(settledAt, uint32_t(std::clamp<uint64_t>(elapsed, txAirUs_, bound)));
+        }
         if (event.code == 0 && (flags & radio_irq::timeout)) event.code = radio_status::txTimeout;
         event.type = event.code == 0 ? RadioEventType::TX_DONE : RadioEventType::ERROR;
         return event;

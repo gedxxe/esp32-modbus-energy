@@ -73,6 +73,9 @@ module.exports = async ({ page, origin, state, calls }) => {
   assert.equal(await page.locator("#adaptive-lora-reboot").count(), 0);
   assert.equal(await page.locator("#lora-enabled").count(), 0, "Wire v1 cannot be enabled while Adaptive-LoRa owns the radio");
   assert((await page.locator("#lora-panel").innerText()).includes("Adaptive-LoRa v7 owns the radio"));
+  Object.assign(state.adaptiveLora, {storedStack: "v1", rebootRequired: true});
+  await page.waitForSelector("#adaptive-lora-reboot");
+  assert(await page.locator("#adaptive-lora-erase").isDisabled(), "A saved switch cannot erase the running Client");
   state.adaptiveLora.delivery.error = "payload_not_admitted";
   await page.waitForSelector("#adaptive-lora-error");
 

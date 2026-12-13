@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.12",
   "transport": "gzip",
-  "compressed_total": 171775,
+  "compressed_total": 171780,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 518840,
-      "gzip": 158931,
-      "sha256": "c6bb5cb1d47cca37e63ac3b9b8e15de0d21a33e81f5b18bf008535d8540124e8"
+      "raw": 518863,
+      "gzip": 158936,
+      "sha256": "581d10b65f89dd9056d90095cf38687c2d9976d865616ee773852af69b45305b"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -47,7 +47,7 @@
     "web/Application.jsx": "f1e68bf1e378a47a95faff95e20d36a10dad46a79504b3643d067a4b9da6294d",
     "web/adaptive-lora-i18n.js": "5c6159c2251b5f828297003071c22c3ab89826f80f4d1fe9e5dadaaf893ca20c",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
-    "web/components/AdaptiveLoRaControls.jsx": "397575048d51ecd4dfa10b3ab722491a5fd45029c2c57605d384e85a91162618",
+    "web/components/AdaptiveLoRaControls.jsx": "ec0f3dee2eebe755e0906e75b00b4209825f7591a4f3064c9d4d6571a1c9f2ba",
     "web/components/CheckpointRecords.jsx": "d25664891b3e2a303a291ff73ec80b1c6275033fb2820d71fbd83bb8b7387df2",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
     "web/components/DiagnosticConsole.jsx": "89e1f6321527ffc9672c80ed4b5007ff01f90344a4f40953db3c8a26ebad4b05",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "fc8a09fa4755442930e9235010e0db7961c0ebd31e3d865a3dc92a3fecdc307e"
+  "header_sha256": "4c55efeeaaa4cb771541ec2ca4c71dae980bc0310d79380962f6c5ca14b2260e"
 }

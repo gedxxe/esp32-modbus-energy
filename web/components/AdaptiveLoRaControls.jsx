@@ -96,7 +96,7 @@ export default function AdaptiveLoRaControls({ device }) {
         <p className="small muted">{t("alora_credential_note")}</p>
         <div className="lora-key-actions">
           <button id="adaptive-lora-upload" className="button" disabled={blocked}>{t("alora_upload")}</button>
-          <button id="adaptive-lora-erase" type="button" className="button" disabled={blocked || !c?.stored || v?.storedStack !== "v1"} onClick={erase}>{t("alora_erase")}</button>
+          <button id="adaptive-lora-erase" type="button" className="button" disabled={blocked || !c?.stored || v?.storedStack !== "v1" || v?.activeStack !== "v1"} onClick={erase}>{t("alora_erase")}</button>
         </div>
       </form>
     </fieldset>

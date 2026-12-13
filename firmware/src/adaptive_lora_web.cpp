@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "adaptive_lora_profile.h"
 #include "adaptive_lora_web.h"
 #include "json_text.h"
 #include "adaptive_lora_sender.h"
@@ -48,16 +49,18 @@ const char *resultName(uint8_t result){
 
 void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   d["upstreamCommit"]=adaptive::upstreamCommit();
+  d["clientPreset"]=adaptive::schedulerPreset();
+  d["scheduleVersion"]=4;
   d["payloadCeiling"]=lora_app::PAYLOAD_CEILING;
   d["storedStack"]=stackName(a.storedStack);d["activeStack"]=stackName(a.bootStack);
-  d["rebootRequired"]=a.storedStack!=a.bootStack||(a.active&&a.credentialChanged);d["stackCorrupt"]=a.stackCorrupt;d["stackGeneration"]=a.stackGeneration;
+  d["rebootRequired"]=a.storedStack!=a.bootStack||(a.bootStack==adaptive::STACK_ADAPTIVE&&a.credentialChanged);d["stackCorrupt"]=a.stackCorrupt;d["stackGeneration"]=a.stackGeneration;
   d["telemetryPolicy"]=policyName(a.policy);d["telemetryMinutes"]=a.minutes;
-  d["active"]=a.active;
+  d["active"]=a.active;d["sessionFloorPending"]=a.floorPending;
   JsonObject c=d["credential"].to<JsonObject>();
   c["stored"]=a.credentialStored;c["error"]=jsonText(a.credentialError);
   if(a.credentialStored){
     c["networkId"]=a.network;c["gatewayId"]=a.gateway;c["nodeId"]=a.node;c["registered"]=a.clients;
-    char tag[9];snprintf(tag,sizeof(tag),"%08lx",(unsigned long)a.tag);c["tag"]=tag;
+    char tag[9];snprintf(tag,sizeof(tag),"%08lx",(unsigned long)a.tag);c["tag"]=jsonText(tag);
   }
   JsonObject delivery=d["delivery"].to<JsonObject>();
   delivery["stream"]=a.stream==adaptive::STREAM_GAS?"gas_hourly":a.stream==adaptive::STREAM_POWER?"power_checkpoints":"none";
@@ -74,6 +77,7 @@ void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   link["started"]=v.started;link["phase"]=phaseName(v.phase);link["error"]=jsonText(v.error);link["radioCode"]=v.radioCode;
   link["registered"]=v.population;link["frame"]=v.frame;link["gatewaySeen"]=v.peerSeen;
   if(v.peerSeen){link["gatewayAgeMs"]=v.peerAgeMs;if(v.metrics){link["rssi"]=v.rssi;link["snr"]=v.snr;}}
+  link["airtimeWaiting"]=v.airtimeWaiting;
   link["dataSf"]=v.dataSf;link["scheduleIssue"]=v.scheduleIssue;link["payloadPending"]=v.payloadPending;
   link["submitted"]=v.submitted;link["accepted"]=v.accepted;link["missing"]=v.missing;link["unknown"]=v.unknown;link["notAdmitted"]=v.notAdmitted;
   link["authDrops"]=v.authDrops;link["cryptoLate"]=v.cryptoLate;link["radioErrors"]=v.radioErrors;link["logDropped"]=v.logDropped;
@@ -102,6 +106,8 @@ void setupAdaptiveLoRaWeb(WebServer &server,const AdaptiveLoRaHooks &input){
     const String csv=server.arg("csv");
     adaptive::Credential parsed;
     const char *error=adaptive::parseCredentialCsv(csv.c_str(),csv.length(),parsed);
+    if(!error&&parsed.device[4]!=3)error="rf_profile_required";
+    if(!error)error=adaptive::validateProfile(parsed);
     if(error){reply(server,strcmp(error,"gateway_credential_refused")?400:422,error);return;}
     hooks.credential(parsed);
     memset(parsed.record,0,sizeof(parsed.record));

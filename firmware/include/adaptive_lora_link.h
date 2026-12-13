@@ -14,9 +14,13 @@ namespace fort { namespace adaptive {
 // Sent once by core 1 after it has read the stack record and credential.
 struct BootConfig {
     bool start = false;
-    uint8_t device[CONFIG_BLOB_SIZE] = {};
-    uint8_t record[CLIENT_RECORD_SIZE] = {};
+    uint32_t floor = 0;
+    uint8_t device[PROFILE_SIZE] = {};
+    uint8_t record[BOUND_SIZE] = {};
 };
+
+uint32_t requestedFloor();
+const char *schedulerPreset();
 
 enum OfferKind : uint8_t { OFFER_DURABLE = 0, OFFER_TELEMETRY = 1 };
 struct Offer {
@@ -52,7 +56,7 @@ struct LinkView {
     uint32_t submitted = 0, accepted = 0, missing = 0, unknown = 0, notAdmitted = 0;
     uint32_t authDrops = 0, cryptoLate = 0, radioErrors = 0, logDropped = 0;
     uint32_t stackHighWater = 0;
-    bool payloadPending = false, httpsHealthy = false;
+    bool payloadPending = false, httpsHealthy = false, airtimeWaiting = false;
 };
 
 // Core-1 owned station state, copied to core 0 inside the regular Snapshot.
@@ -67,7 +71,7 @@ struct AdaptiveStatus {
     uint32_t tag = 0;
     char credentialError[40] = {};
     uint8_t stream = 0, cursorIndex = 0, stop = 0, lastResult = 0, pendingKind = 0, pendingIndex = 0;
-    bool cursorKnown = false, pending = false, waiting = false;
+    bool floorPending = false, cursorKnown = false, pending = false, waiting = false;
     uint32_t cursorDay = 0, pendingDay = 0;
     uint32_t offered = 0, accepted = 0, retried = 0, droppedTelemetry = 0, telemetrySent = 0;
     uint32_t skippedInvalid = 0, cursorWrites = 0, cursorWriteFailures = 0;

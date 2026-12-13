@@ -111,7 +111,13 @@ class StackStore {
 constexpr size_t CONFIG_BLOB_SIZE = 24, GENERATION_BYTES = 16, PUBLIC_KEY_BYTES = 65,
                  PAIR_KEY_BYTES = 16, RECORD_PREFIX = 12 + GENERATION_BYTES,
                  CLIENT_RECORD_SIZE = RECORD_PREFIX + PUBLIC_KEY_BYTES + PAIR_KEY_BYTES,
+                 PROFILE_SIZE = 36, BOUND_SIZE = CLIENT_RECORD_SIZE + 32,
                  MAX_CREDENTIAL_CSV = 1024;
+constexpr char EXPERIMENT_KEY[] = "client4";
+struct ProfilePair {
+    uint8_t device[PROFILE_SIZE] = {};
+    uint8_t record[BOUND_SIZE] = {};
+};
 constexpr uint16_t REGISTRY_LIMIT = 128;          // multiclient::kPopulationLimit
 constexpr uint32_t MIN_INTERVAL_MS = 1000, MAX_INTERVAL_MS = 3600000;  // kMin/kMaxHelloIntervalMs
 constexpr char CONFIG_NAMESPACE[] = "alora_v7cfg", CONFIG_KEY[] = "device";
@@ -123,8 +129,8 @@ struct Credential {
     uint32_t intervalMs = 0;
     uint32_t tag = 0;       // FNV-1a over the generation: an identifier, not a secret or MAC
     uint32_t identity = 0;  // FNV-1a over network, gateway, node and generation
-    uint8_t device[CONFIG_BLOB_SIZE] = {};
-    uint8_t record[CLIENT_RECORD_SIZE] = {};
+    uint8_t device[PROFILE_SIZE] = {};
+    uint8_t record[BOUND_SIZE] = {};
 };
 
 inline uint32_t fnv1a(const uint8_t *p, size_t n, uint32_t hash = 2166136261u) {
@@ -150,10 +156,12 @@ inline bool allZero(const uint8_t *p, size_t n) {
 inline const char *validateCredential(const uint8_t *device, size_t deviceSize,
                                       const uint8_t *record, size_t recordSize,
                                       Credential &out) {
-    if (!device || deviceSize != CONFIG_BLOB_SIZE) return "credential_device_length";
-    if (lora::get32(device) != 0x4344464Du || device[7] || lora::get16(device + 14) ||
-        fnv1a(device, 20) != lora::get32(device + 20)) return "credential_device_corrupt";
-    if (lora::get16(device + 4) != 1) return "unsupported_schema";
+    const bool profiled = deviceSize == PROFILE_SIZE;
+    if (!device || (!profiled && deviceSize != CONFIG_BLOB_SIZE)) return "credential_device_length";
+    if (lora::get32(device) != 0x4344464Du || device[7] ||
+        (!profiled && lora::get16(device + 14)) ||
+        fnv1a(device, deviceSize - 4) != lora::get32(device + deviceSize - 4)) return "credential_device_corrupt";
+    if (lora::get16(device + 4) != (profiled ? 3 : 1)) return "unsupported_schema";
     const uint8_t role = device[6];
     const uint16_t network = lora::get16(device + 8), node = lora::get16(device + 10),
                    gateway = lora::get16(device + 12);
@@ -166,12 +174,12 @@ inline const char *validateCredential(const uint8_t *device, size_t deviceSize,
     if (node == gateway) return "client_id_conflict";
     if (interval < MIN_INTERVAL_MS || interval > MAX_INTERVAL_MS) return "invalid_hello_interval";
     if (!record || recordSize < 12) return "security_invalid_length";
-    if (memcmp(record, "AL07", 4)) return "security_invalid_record";
+    if (memcmp(record, profiled ? "AL08" : "AL07", 4)) return "security_invalid_record";
     if (record[4] == 1) return "gateway_credential_refused";
     if (record[4] != 2 || lora::get16(record + 5) != network ||
         lora::get16(record + 7) != gateway || lora::get16(record + 9) != node)
         return "security_invalid_record";
-    if (recordSize != CLIENT_RECORD_SIZE) return "security_invalid_length";
+    if (recordSize != (profiled ? BOUND_SIZE : CLIENT_RECORD_SIZE)) return "security_invalid_length";
     const uint8_t clients = record[11];
     if (!clients || clients > REGISTRY_LIMIT || !registeredClient(node, gateway, clients))
         return "security_invalid_registry";
@@ -185,8 +193,8 @@ inline const char *validateCredential(const uint8_t *device, size_t deviceSize,
     uint8_t ids[6];
     lora::put16(ids, network); lora::put16(ids + 2, gateway); lora::put16(ids + 4, node);
     c.identity = fnv1a(record + 12, GENERATION_BYTES, fnv1a(ids, sizeof(ids)));
-    memcpy(c.device, device, CONFIG_BLOB_SIZE);
-    memcpy(c.record, record, CLIENT_RECORD_SIZE);
+    memcpy(c.device, device, deviceSize);
+    memcpy(c.record, record, recordSize);
     out = c;
     return nullptr;
 }
@@ -241,21 +249,22 @@ inline const char *parseCredentialCsv(const char *text, size_t size, Credential 
         !detail::exact(line, length, "key,type,encoding,value")) return "credential_format";
     if (!detail::nextLine(text, size, at, line, length) ||
         !detail::exact(line, length, "alora_v7cfg,namespace,,")) return "credential_format";
-    uint8_t device[CONFIG_BLOB_SIZE];
-    if (!detail::nextLine(text, size, at, line, length) ||
-        detail::hexField(line, length, "device,data,hex2bin,", device, sizeof(device)) != sizeof(device))
+    uint8_t device[PROFILE_SIZE];
+    if (!detail::nextLine(text, size, at, line, length)) return "credential_format";
+    const size_t deviceSize = detail::hexField(line, length, "device,data,hex2bin,", device, sizeof(device));
+    if (deviceSize != CONFIG_BLOB_SIZE && deviceSize != PROFILE_SIZE)
         return "credential_format";
     if (device[6] == 1) return "gateway_credential_refused";
     if (size > MAX_CREDENTIAL_CSV) return "credential_too_large";
     if (!detail::nextLine(text, size, at, line, length) ||
         !detail::exact(line, length, "alora_sec,namespace,,")) return "credential_format";
-    uint8_t record[CLIENT_RECORD_SIZE];
+    uint8_t record[BOUND_SIZE];
     if (!detail::nextLine(text, size, at, line, length)) return "credential_format";
     const size_t recordSize = detail::hexField(line, length, "v7,data,hex2bin,", record, sizeof(record));
-    if (!recordSize) return "credential_format";
+    if (!recordSize || (deviceSize == CONFIG_BLOB_SIZE && recordSize > CLIENT_RECORD_SIZE)) return "credential_format";
     // nextLine() already consumed the single optional final line ending.
     if (at < size) return "credential_format";
-    return validateCredential(device, sizeof(device), record, recordSize, out);
+    return validateCredential(device, deviceSize, record, recordSize, out);
 }
 
 // ---------------------------------------------------------------------------

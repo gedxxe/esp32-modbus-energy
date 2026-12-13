@@ -8,7 +8,7 @@
 namespace fort { namespace lora_app {
 
 constexpr uint8_t MAGIC=0x4D,VERSION=1,GAS_PROFILE=flow_meter::TRACE_PROFILE;
-// Keep this in step with the Adaptive-LoRa gateway build's kBenchPayloadBytes.
+// Keep this in step with the Adaptive-LoRa Gateway's provisioned application ceiling.
 constexpr size_t PAYLOAD_CEILING=32;
 constexpr size_t MAX_BYTES=PAYLOAD_CEILING;
 enum Kind:uint8_t{POWER_CHECKPOINT=1,POWER_TELEMETRY=2,GAS_HOURLY=3};

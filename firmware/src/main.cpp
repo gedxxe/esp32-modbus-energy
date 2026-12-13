@@ -1,3 +1,4 @@
+#include "adaptive_lora_profile.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -366,7 +367,7 @@ void tickWiFiScan(){
 }
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
-struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive::CONFIG_BLOB_SIZE]={};uint8_t adaptiveRecord[adaptive::CLIENT_RECORD_SIZE]={};uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
+struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive::PROFILE_SIZE]={};uint8_t adaptiveRecord[adaptive::BOUND_SIZE]={};uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
@@ -1251,50 +1252,70 @@ void applyAdaptiveCredential(const adaptive::Credential &c){
   state.adaptive.network=c.network;state.adaptive.gateway=c.gateway;state.adaptive.node=c.node;
   state.adaptive.clients=c.clients;state.adaptive.tag=c.tag;setAdaptiveCredentialError("");
 }
-// Reads both upstream NVS records. Returns nullptr when a valid client credential is stored.
+// Only core 1 opens Preferences. The floor belongs to the installed generation.
+constexpr char FLOOR_KEY[]="floor4";
+uint8_t adaptiveGeneration[adaptive::GENERATION_BYTES]={};
+uint32_t savedFloor=0;
+
 const char *loadAdaptiveCredential(adaptive::Credential &out){
-  uint8_t device[adaptive::CONFIG_BLOB_SIZE]={},record[adaptive::CLIENT_RECORD_SIZE]={};
-  size_t deviceSize=0,recordSize=0;
   Preferences store;
-  if(store.begin(adaptive::CONFIG_NAMESPACE,true)){
-    deviceSize=store.getBytesLength(adaptive::CONFIG_KEY);
-    if(deviceSize!=sizeof(device)||store.getBytes(adaptive::CONFIG_KEY,device,sizeof(device))!=sizeof(device))deviceSize=deviceSize?1:0;
+  if(!store.begin(adaptive::CREDENTIAL_NAMESPACE,true))return "credential_absent";
+  if(!store.isKey(adaptive::EXPERIMENT_KEY)){
+    const bool legacy=store.isKey(adaptive::CREDENTIAL_KEY);
     store.end();
+    return legacy?"rf_profile_required":"credential_absent";
   }
-  if(store.begin(adaptive::CREDENTIAL_NAMESPACE,true)){
-    recordSize=store.getBytesLength(adaptive::CREDENTIAL_KEY);
-    if(recordSize!=sizeof(record)||store.getBytes(adaptive::CREDENTIAL_KEY,record,sizeof(record))!=sizeof(record))recordSize=recordSize?1:0;
-    store.end();
+  adaptive::ProfilePair pair;
+  const bool read=store.getBytes(adaptive::EXPERIMENT_KEY,&pair,sizeof(pair))==sizeof(pair);
+  const char *error=read?adaptive::validateCredential(pair.device,sizeof(pair.device),
+    pair.record,sizeof(pair.record),out):"adaptive_storage_failed";
+  if(!error)error=adaptive::validateProfile(out);
+  if(!error){
+    memcpy(adaptiveGeneration,out.record+12,sizeof(adaptiveGeneration));
+    uint8_t bytes[sizeof(adaptiveGeneration)+4];
+    if(store.isKey(FLOOR_KEY)){
+      if(store.getBytes(FLOOR_KEY,bytes,sizeof(bytes))!=sizeof(bytes))error="session_floor_unreadable";
+      else if(!memcmp(bytes,adaptiveGeneration,sizeof(adaptiveGeneration)))
+        savedFloor=lora::get32(bytes+sizeof(adaptiveGeneration));
+    }
   }
-  if(!deviceSize&&!recordSize)return "credential_absent";
-  const char *error=adaptive::validateCredential(device,deviceSize,record,recordSize,out);
-  memset(record,0,sizeof(record));
+  store.end();
+  memset(pair.record,0,sizeof(pair.record));
   return error;
 }
-// Writes a validated credential with verified readback. On a failed second
-// write the first key is restored, so a half-written credential never remains.
+
+void serviceAdaptiveFloor(uint32_t now){
+  static uint32_t attempt=0;
+  const uint32_t floor=adaptive::requestedFloor();
+  if(floor<=savedFloor||(attempt&&uint32_t(now-attempt)<5000))return;
+  attempt=now;
+  uint8_t bytes[sizeof(adaptiveGeneration)+4],verify[sizeof(bytes)];
+  memcpy(bytes,adaptiveGeneration,sizeof(adaptiveGeneration));
+  lora::put32(bytes+sizeof(adaptiveGeneration),floor);
+  Preferences store;
+  if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){
+    if(verifiedPut(store,FLOOR_KEY,bytes,verify,sizeof(bytes)))savedFloor=floor;
+    store.end();
+  }
+}
+
 const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record){
   adaptive::Credential parsed;
-  if(const char *error=adaptive::validateCredential(device,adaptive::CONFIG_BLOB_SIZE,record,adaptive::CLIENT_RECORD_SIZE,parsed))return error;
-  if(!nvsOK)return "adaptive_storage_failed";
-  Preferences configStore,credentialStore;
-  if(!configStore.begin(adaptive::CONFIG_NAMESPACE,false))return "adaptive_storage_failed";
-  if(!credentialStore.begin(adaptive::CREDENTIAL_NAMESPACE,false)){configStore.end();return "adaptive_storage_failed";}
-  uint8_t previous[adaptive::CONFIG_BLOB_SIZE]={},verify[adaptive::CLIENT_RECORD_SIZE]={};
-  const bool hadPrevious=configStore.getBytesLength(adaptive::CONFIG_KEY)==sizeof(previous)&&
-    configStore.getBytes(adaptive::CONFIG_KEY,previous,sizeof(previous))==sizeof(previous);
-  const char *error=nullptr;
-  if(!verifiedPut(configStore,adaptive::CONFIG_KEY,device,verify,adaptive::CONFIG_BLOB_SIZE))error="adaptive_storage_failed";
-  else if(!verifiedPut(credentialStore,adaptive::CREDENTIAL_KEY,record,verify,adaptive::CLIENT_RECORD_SIZE)){
-    error="adaptive_storage_failed";
-    if(hadPrevious)verifiedPut(configStore,adaptive::CONFIG_KEY,previous,verify,sizeof(previous));
-    else configStore.remove(adaptive::CONFIG_KEY);
-  }
-  memset(verify,0,sizeof(verify));
-  credentialStore.end();configStore.end();
-  if(error)return error;
-  applyAdaptiveCredential(parsed);
+  if(const char *error=adaptive::validateCredential(device,adaptive::PROFILE_SIZE,
+      record,adaptive::BOUND_SIZE,parsed))return error;
+  if(const char *error=adaptive::validateProfile(parsed))return error;
+  Preferences store;
+  if(!nvsOK||!store.begin(adaptive::CREDENTIAL_NAMESPACE,false))return "adaptive_storage_failed";
+  adaptive::ProfilePair pair;
+  memcpy(pair.device,device,sizeof(pair.device));
+  memcpy(pair.record,record,sizeof(pair.record));
+  uint8_t verify[sizeof(pair)];
+  const bool ok=verifiedPut(store,adaptive::EXPERIMENT_KEY,reinterpret_cast<const uint8_t *>(&pair),verify,sizeof(pair));
+  store.end();
+  memset(verify,0,sizeof(verify));memset(pair.record,0,sizeof(pair.record));
+  if(ok)applyAdaptiveCredential(parsed);
   memset(parsed.record,0,sizeof(parsed.record));
+  if(!ok)return "adaptive_storage_failed";
   state.adaptive.credentialChanged=true;
   return nullptr;
 }
@@ -1302,8 +1323,17 @@ const char *eraseAdaptiveCredential(){
   if(loraStackStore.settings.stack!=adaptive::STACK_V1)return "select_wire_v1_first";
   if(!nvsOK)return "adaptive_storage_failed";
   Preferences store;bool ok=true;
-  if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){if(store.isKey(adaptive::CREDENTIAL_KEY))ok=store.remove(adaptive::CREDENTIAL_KEY)&&ok;ok=!store.isKey(adaptive::CREDENTIAL_KEY)&&ok;store.end();}
-  if(store.begin(adaptive::CONFIG_NAMESPACE,false)){if(store.isKey(adaptive::CONFIG_KEY))ok=store.remove(adaptive::CONFIG_KEY)&&ok;ok=!store.isKey(adaptive::CONFIG_KEY)&&ok;store.end();}
+  auto removeKey=[&](const char *key){
+    if(store.isKey(key)&&(!store.remove(key)||store.isKey(key)))ok=false;
+  };
+  if(!store.begin(adaptive::CREDENTIAL_NAMESPACE,false))return "adaptive_storage_failed";
+  removeKey(adaptive::EXPERIMENT_KEY);
+  if(ok)removeKey(FLOOR_KEY);
+  removeKey(adaptive::CREDENTIAL_KEY);
+  store.end();
+  if(!store.begin(adaptive::CONFIG_NAMESPACE,false))return "adaptive_storage_failed";
+  removeKey(adaptive::CONFIG_KEY);
+  store.end();
   if(!ok)return "adaptive_storage_failed";
   adaptiveCredential=adaptive::Credential{};state.adaptive.credentialStored=false;
   state.adaptive.network=state.adaptive.gateway=state.adaptive.node=0;state.adaptive.clients=0;state.adaptive.tag=0;
@@ -1450,6 +1480,7 @@ void publishAdaptiveStatus(){
   auto &a=state.adaptive;
   a.storedStack=loraStackStore.settings.stack;a.policy=loraStackStore.settings.policy;a.minutes=loraStackStore.settings.minutes;
   a.stackGeneration=loraStackStore.generation;a.stackCorrupt=loraStackStore.corrupt;
+  a.floorPending=a.active&&adaptive::requestedFloor()>savedFloor;
   a.stream=adaptiveStream;a.cursorKnown=adaptiveCursorKnown;a.cursorDay=adaptiveCursor.day;a.cursorIndex=adaptiveCursor.index;
   const auto &p=adaptiveSender.pending;
   a.pending=p.active;a.waiting=p.waiting;a.pendingKind=p.kind;a.pendingDay=p.day;a.pendingIndex=p.index;
@@ -1462,6 +1493,7 @@ void publishAdaptiveStatus(){
 void serviceAdaptiveLoRa(){
   if(!state.adaptive.active)return;
   const uint32_t now=millis();
+  if(state.adaptive.credentialStored)serviceAdaptiveFloor(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
     const auto event=adaptiveSender.onResult(result.id,result.outcome,now);
@@ -1511,12 +1543,12 @@ void loadAdaptiveBoot(){
   adaptive::BootConfig boot;
   a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error;
   if(a.active){
-    boot.start=true;memcpy(boot.device,credential.device,sizeof(boot.device));
+    boot.floor=savedFloor;boot.start=true;memcpy(boot.device,credential.device,sizeof(boot.device));
     memcpy(boot.record,credential.record,sizeof(boot.record));
     adaptiveBootId=adaptive::loraBootId(esp_random());
     adaptiveBootIdentity=credential.identity;
   }
-  adaptive::configureAdaptiveLoRa(boot);
+  if(!adaptive::configureAdaptiveLoRa(boot))a.active=false;
   memset(boot.record,0,sizeof(boot.record));memset(credential.record,0,sizeof(credential.record));
   publishAdaptiveStatus();
 }

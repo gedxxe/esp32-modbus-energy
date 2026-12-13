@@ -51,7 +51,7 @@ def self_test(root):
         copy = Path(temporary) / root.name
         shutil.copytree(root, copy)
         verify(copy)
-        name = "include/board_pins.h"
+        name = "include/board_profile.h"
         modified = copy / name
         contents = bytearray(modified.read_bytes())
         contents[0] ^= 1

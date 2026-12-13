@@ -96,6 +96,23 @@ int main(){
     assert(parse(csv(CLIENT_DEVICE,CLIENT_V7,"\n",false),crlf)==nullptr);
     std::string upper=CLIENT_V7;std::transform(upper.begin(),upper.end(),upper.begin(),::toupper);
     assert(parse(csv(CLIENT_DEVICE,upper),crlf)==nullptr);
+    // Only the framing layer is tested here. The upstream validator checks
+    // the site and AL08 digest before a save and again at startup.
+    {
+      auto profile=bytes(CLIENT_DEVICE),bound=bytes(CLIENT_V7);
+      profile.resize(PROFILE_SIZE);profile[4]=3;profile[14]=32;
+      lora::put32(profile.data()+32,fnv1a(profile.data(),32));
+      bound.resize(BOUND_SIZE);bound[3]='8';
+      Credential next;
+      assert(!parse(csv(hex(profile),hex(bound)),next)&&next.identity==identity);
+      assert(!memcmp(next.record,bound.data(),BOUND_SIZE));
+      assert(parse(csv(hex(profile),CLIENT_V7),next));
+      assert(parse(csv(CLIENT_DEVICE,hex(bound)),next));
+      bound.pop_back();
+      assert(parse(csv(hex(profile),hex(bound)),next));
+      profile[6]=1;
+      assert(std::string(parse(csv(hex(profile),hex(bound)),next))=="gateway_credential_refused");
+    }
     // Gateway files are refused by role, even when larger than the CSV limit.
     std::string big=csv(GATEWAY_DEVICE,std::string(4216,'4'));
     assert(big.size()>MAX_CREDENTIAL_CSV&&std::string(parse(big,c))=="gateway_credential_refused");

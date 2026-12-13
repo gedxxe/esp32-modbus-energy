@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-14 · LoRa Client follow-up audit
+
+The local heltec_v3 FRESHNESS build passed with 131,476 bytes static RAM, 2,106,921 bytes flash and the TLS wrapper present. Adaptive boot avoids allocating the 8,192-byte wire-v1 stack. Station native tests, six integration cases across both presets and the bilingual Adaptive browser check passed. Coverage includes pre-Request replacement, post-Request refusal, late ACK isolation and the credential erase interlock. Runtime heap, physical RF, watchdog margins and concurrent HTTPS remain unmeasured. The earlier upstream rotation assertion remains open.
+
 ## 2026-12-14 · Experimental Adaptive-LoRa Client
 
 The [experiment record](engineering/LORA_EXPERIMENTAL_V0_1_0.md) covers the isolated schedule 4 Client. The baseline, ROTATION and FRESHNESS Heltec builds passed. The native station suite, generated dashboard, gas website contract and six station integration cases passed. Upstream default passed 460 tests. Forcing FRESHNESS across the entire upstream suite failed one exact rotation sweep assertion (129 deliveries versus 128 expected). Static RAM rose by 168 bytes and the optional Runtime object grew by 9,824 bytes. Physical RF, heap, TLS coexistence and watchdog margins remain unmeasured. No station was flashed.

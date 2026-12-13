@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-14 · Audit lanjutan client LoRa
+
+Build lokal heltec_v3 FRESHNESS lulus dengan RAM statis 131.476 byte, flash 2.106.921 byte dan wrapper TLS terverifikasi. Saat Adaptive dipilih, stack wire v1 sebesar 8.192 byte tidak dialokasikan. Pengujian native stasiun, enam kasus integrasi untuk kedua preset dan pengujian dasbor Adaptive dua bahasa lulus. Pengujian mencakup pergantian sampel sebelum Request, penolakan pergantian setelah Request, ACK lama dan penghapusan credential setelah restart. Heap aktual, RF, watchdog dan HTTPS bersamaan dengan radio belum diukur. Kegagalan historis pengujian rotasi upstream masih terbuka.
+
 ## 2026-12-14 · Eksperimen client Adaptive-LoRa
 
 [Catatan eksperimen](../engineering/LORA_EXPERIMENTAL_V0_1_0.md) membahas client jadwal 4 pada cabang terpisah. Build Heltec awal, ROTATION dan FRESHNESS lulus. Pengujian native stasiun, dasbor hasil build, kontrak gas situs dan enam pengujian integrasi stasiun lulus. Sebanyak 460 pengujian bawaan upstream lulus. Saat FRESHNESS dipaksakan untuk seluruh pengujian upstream, satu pemeriksaan rotasi gagal karena ada 129 pengiriman sementara harapannya 128. RAM statis bertambah 168 byte dan objek Runtime opsional bertambah 9.824 byte. RF fisik, heap, operasi bersamaan dengan TLS dan margin watchdog belum diukur. Tidak ada stasiun yang di-flash.

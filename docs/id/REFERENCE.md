@@ -1030,7 +1030,7 @@ Stasiun dapat mengirim rekamannya lewat protokol terjadwal Adaptive-LoRa sebagai
 
 ### Posisinya di firmware
 
-Hanya satu protokol yang dapat memegang SX1262. Stasiun memilih pemiliknya sekali saat boot dari catatan protokol yang tersimpan. Jika Adaptive-LoRa dipilih, service wire v1 menerima pengaturannya dengan radio dimatikan sehingga tidak pernah menyentuh SPI, dan task core 0 bernama `adaptive-lora` menjalankan objek client upstream yang tidak diubah. Jika wire v1 dipilih, task Adaptive tidak dibuat sama sekali.
+Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca pilihan protokol sebelum membuat task radio. Jika Adaptive dipilih, wire v1 hanya memiliki status nonaktif. Konfigurasi Adaptive yang tidak valid tidak mengaktifkan radio lain. Untuk menghapus credential, simpan Energy Station v1 lalu restart terlebih dahulu. Pengaturan yang baru disimpan belum mengganti task yang aktif.
 
 | Bagian | Core | Tanggung jawab |
 | --- | --- | --- |

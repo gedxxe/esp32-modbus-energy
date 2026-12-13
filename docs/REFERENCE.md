@@ -1041,7 +1041,7 @@ A station can send its records over the Adaptive-LoRa scheduled protocol instead
 
 ### How it fits in the firmware
 
-Only one protocol can own the SX1262. The station chooses the owner once at boot from the saved protocol record. With Adaptive-LoRa selected, the wire-v1 service receives its settings with the radio switched off, so it never touches SPI, and a dedicated core-0 task named `adaptive-lora` runs the unmodified upstream client objects. With wire v1 selected, the Adaptive task is not created at all.
+Only one protocol can own the SX1262. Core 1 reads the saved selection before creating the radio worker. With Adaptive selected, wire v1 exposes only a disabled status view. Invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1 and restart first. Saving the selection alone does not stop a running Client.
 
 | Part | Core | Responsibility |
 | --- | --- | --- |

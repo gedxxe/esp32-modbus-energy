@@ -35,7 +35,7 @@ constexpr uint32_t TASK_STACK=12288;
 
 std::atomic<uint32_t> pendingFloor{0};
 QueueHandle_t offerQ=nullptr,resultQ=nullptr,viewQ=nullptr;
-TaskHandle_t worker=nullptr;
+std::atomic<TaskHandle_t> worker{nullptr};
 std::atomic<bool> httpsHealthy{false};
 LinkView view{};
 
@@ -205,12 +205,18 @@ void run(void *){
       continue;
     }
     const RadioEvent event=radio.poll(nowUs());
-    if(!inFlight&&!payload.pending()){
+    // A later offer supersedes a snapshot or an abandoned stream. Never
+    // change bytes between Request and the end of its authenticated turn.
+    if(!payload.committed()){
       Offer o;
       if(xQueueReceive(offerQ,&o,0)==pdTRUE){
         const SubmitResult submitted=o.length>kDefaultPayloadCeiling?SubmitResult::TOO_LARGE:
-                                     payload.submit(o.bytes,o.length);
-        if(submitted==SubmitResult::QUEUED){inFlight=o.id;++view.submitted;}
+          payload.pending()?(payload.replace(o.bytes,o.length)?SubmitResult::QUEUED:SubmitResult::BUSY):
+          payload.submit(o.bytes,o.length);
+        if(submitted==SubmitResult::QUEUED){
+          if(inFlight)post(inFlight,OUTCOME_INACTIVE);
+          inFlight=o.id;++view.submitted;
+        }
         else post(o.id,submitted==SubmitResult::TOO_LARGE||submitted==SubmitResult::INVALID_BYTES?
                       OUTCOME_TOO_LARGE:OUTCOME_INACTIVE);
       }
@@ -258,8 +264,8 @@ const char *schedulerPreset(){
 uint32_t requestedFloor(){return pendingFloor.load();}
 
 bool initAdaptiveLoRa(){
-  offerQ=xQueueCreate(1,sizeof(Offer));resultQ=xQueueCreate(4,sizeof(Result));viewQ=xQueueCreate(1,sizeof(LinkView));
-  if(!offerQ||!resultQ||!viewQ)return false;
+  viewQ=xQueueCreate(1,sizeof(LinkView));
+  if(!viewQ)return false;
   publish();
   return true;
 }
@@ -267,6 +273,18 @@ bool configureAdaptiveLoRa(const BootConfig &config){
   static bool configured=false;
   if(configured||!viewQ||!config.start)return false;
   configured=true;
+  offerQ=xQueueCreate(1,sizeof(Offer));
+  resultQ=xQueueCreate(4,sizeof(Result));
+  auto releaseQueues=[](){
+    if(offerQ)vQueueDelete(offerQ);
+    if(resultQ)vQueueDelete(resultQ);
+    offerQ=nullptr;resultQ=nullptr;
+  };
+  if(!offerQ||!resultQ){
+    releaseQueues();
+    fail(LINK_CONFIG_ERROR,"queue_allocation_failed");
+    return false;
+  }
   boot=config;
   constexpr uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
   Serial.printf("[Adaptive] runtime=%u queues=%u stack=%u free=%u largest=%u minimum=%u\n",
@@ -275,23 +293,26 @@ bool configureAdaptiveLoRa(const BootConfig &config){
     unsigned(heap_caps_get_largest_free_block(caps)),unsigned(heap_caps_get_minimum_free_size(caps)));
   rt=new (std::nothrow) Runtime;
   if(!rt){
+    releaseQueues();
     memset(boot.record,0,sizeof(boot.record));
     fail(LINK_CONFIG_ERROR,"runtime_allocation_failed");
     return false;
   }
-  if(xTaskCreatePinnedToCore(run,"adaptive-lora",TASK_STACK,nullptr,TASK_PRIORITY,&worker,0)!=pdPASS){
-    worker=nullptr;memset(boot.record,0,sizeof(boot.record));
+  TaskHandle_t created=nullptr;
+  if(xTaskCreatePinnedToCore(run,"adaptive-lora",TASK_STACK,nullptr,TASK_PRIORITY,&created,0)!=pdPASS){
+    releaseQueues();memset(boot.record,0,sizeof(boot.record));
     delete rt;rt=nullptr;
     fail(LINK_CONFIG_ERROR,"task_allocation_failed");
     return false;
   }
+  worker.store(created);
   return true;
 }
 bool offerAdaptive(const Offer &offer){return offerQ&&xQueueSend(offerQ,&offer,0)==pdTRUE;}
 bool takeAdaptiveResult(Result &result){return resultQ&&xQueueReceive(resultQ,&result,0)==pdTRUE;}
 void setAdaptiveHttpsHealthy(bool healthy){httpsHealthy.store(healthy,std::memory_order_relaxed);}
 LinkView readAdaptiveView(){LinkView copy;if(viewQ)xQueuePeek(viewQ,&copy,0);return copy;}
-TaskHandle_t adaptiveTaskHandle(){return worker;}
+TaskHandle_t adaptiveTaskHandle(){return worker.load();}
 const char *upstreamCommit(){return "c95ee94bd9d8a8faf2d600e053f406cc01cbeabe";}
 
 }} // namespace fort::adaptive

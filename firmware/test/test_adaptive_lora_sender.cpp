@@ -65,6 +65,31 @@ int main(){
     s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,0)==EVENT_TELEMETRY_SENT&&s.idle());
     assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));s.abandon();assert(s.idle());
   }
+  // A snapshot waiting for a Beacon cannot hold up a real capture.
+  {
+    Sender s;
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,12));
+    const auto old=s.pending.id;
+    s.offeredNow();
+    assert(s.canSelect()&&s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    assert(s.droppedTelemetry==1&&s.pending.id!=old&&!s.canSelect());
+    s.offeredNow();
+    assert(s.onResult(old,RESULT_ACCEPTED,1)==EVENT_NONE&&s.pending.waiting&&!s.pending.saving);
+    assert(!s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,12));
+    assert(s.onResult(s.pending.id,RESULT_ACCEPTED,2)==EVENT_SAVE_CURSOR);
+    s.abandon();
+    assert(s.cursorSaveDue(3)&&!s.canSelect());
+  }
+  {
+    Sender s;
+    assert(s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    for(uint8_t result:{RESULT_NOT_ADMITTED,RESULT_UNKNOWN,RESULT_NOT_ADMITTED,RESULT_NOT_ADMITTED}){
+      s.offeredNow();s.onResult(s.pending.id,result,0);
+    }
+    assert(!s.stop&&s.notAdmittedStreak==2);
+    s.abandon();
+    assert(!s.notAdmittedStreak);
+  }
   // ---- input bounds ------------------------------------------------------------
   {
     Sender s;uint8_t big[fort::lora_app::MAX_BYTES+1]={};

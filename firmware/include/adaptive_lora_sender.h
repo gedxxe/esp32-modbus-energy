@@ -45,10 +45,13 @@ class Sender {
 
     bool idle() const { return !pending.active; }
 
-    // Start a new record. Refused while another one is in flight or after a stop.
+    // An outstanding snapshot must never block an archive during a long
+    // beacon outage. The radio task finishes any already committed turn.
+    bool canSelect() const { return !stop && (idle() || pending.kind == KIND_TELEMETRY); }
     bool begin(uint8_t kind, uint8_t stream, uint32_t day, uint8_t index,
                const uint8_t *bytes, size_t length) {
-        if (pending.active || stop || !bytes || !length || length > lora_app::MAX_BYTES) return false;
+        if (!canSelect() || !bytes || !length || length > lora_app::MAX_BYTES) return false;
+        if (pending.active) ++droppedTelemetry;
         Pending p;
         p.active = true; p.kind = kind; p.stream = stream; p.day = day; p.index = index;
         p.length = uint8_t(length);
@@ -69,6 +72,7 @@ class Sender {
         if (!pending.active || !pending.waiting || id != pending.id) return EVENT_NONE; // stale
         pending.waiting = false;
         lastResult = outcome;
+        if (outcome != RESULT_NOT_ADMITTED) notAdmittedStreak = 0;
         if (outcome == RESULT_ACCEPTED) {
             notAdmittedStreak = 0; ++accepted;
             if (pending.kind == KIND_DURABLE) { pending.saving = true; return EVENT_SAVE_CURSOR; }
@@ -96,7 +100,12 @@ class Sender {
     }
     // A meter mode or credential change abandons an unaccepted record. Its cursor
     // was not advanced, so the record is offered again later from storage.
-    void abandon() { if (!pending.saving) pending = Pending{}; }
+    void abandon() {
+        if (!pending.saving) {
+            pending = Pending{};
+            notAdmittedStreak = 0;
+        }
+    }
 
  private:
     uint32_t takeId() { uint32_t id = nextId++; if (!nextId) nextId = 1; return id ? id : takeId(); }

@@ -78,7 +78,7 @@ struct AdaptiveStatus {
     char deliveryError[40] = {};
 };
 
-// Core 0, from setup(): create the queues only.
+// Core 0 creates the status mailbox. Work queues are allocated only when selected.
 bool initAdaptiveLoRa();
 // Core 1, once at boot. Creates the core-0 radio task when start is true.
 // A second call, or start=false, does nothing.

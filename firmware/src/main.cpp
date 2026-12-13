@@ -1228,11 +1228,12 @@ void saveCheckpoint(bool archive) {
 // Adaptive-LoRa wire-v7 client, core-1 side: stack record, credential storage,
 // durable delivery cursor and record selection. Core 0 owns the radio task.
 adaptive::StackStore loraStackStore;
-adaptive::Credential adaptiveCredential;
 adaptive::Sender adaptiveSender;
 adaptive::Cursor adaptiveCursor;
 bool adaptiveCursorKnown=false;
 uint8_t adaptiveCursorBank=0,adaptiveStream=0;
+bool adaptiveCursorLoaded=false;
+uint32_t adaptiveScanDay=0;
 uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0;
 uint32_t adaptiveLastTelemetry=0;bool adaptiveTelemetryEver=false;
 // Identity of the credential the radio task runs with. A credential stored or
@@ -1247,7 +1248,6 @@ lora::Settings effectiveV1(const lora::Settings &settings){
 }
 void setAdaptiveCredentialError(const char *error){strlcpy(state.adaptive.credentialError,error?error:"",sizeof(state.adaptive.credentialError));}
 void applyAdaptiveCredential(const adaptive::Credential &c){
-  adaptiveCredential=c;memset(adaptiveCredential.record,0,sizeof(adaptiveCredential.record)); // no key material kept in RAM
   state.adaptive.credentialStored=true;
   state.adaptive.network=c.network;state.adaptive.gateway=c.gateway;state.adaptive.node=c.node;
   state.adaptive.clients=c.clients;state.adaptive.tag=c.tag;setAdaptiveCredentialError("");
@@ -1321,6 +1321,7 @@ const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record)
 }
 const char *eraseAdaptiveCredential(){
   if(loraStackStore.settings.stack!=adaptive::STACK_V1)return "select_wire_v1_first";
+  if(state.adaptive.bootStack!=adaptive::STACK_V1)return "restart_wire_v1_first";
   if(!nvsOK)return "adaptive_storage_failed";
   Preferences store;bool ok=true;
   auto removeKey=[&](const char *key){
@@ -1335,7 +1336,7 @@ const char *eraseAdaptiveCredential(){
   removeKey(adaptive::CONFIG_KEY);
   store.end();
   if(!ok)return "adaptive_storage_failed";
-  adaptiveCredential=adaptive::Credential{};state.adaptive.credentialStored=false;
+  state.adaptive.credentialStored=false;
   state.adaptive.network=state.adaptive.gateway=state.adaptive.node=0;state.adaptive.clients=0;state.adaptive.tag=0;
   setAdaptiveCredentialError("credential_absent");
   state.adaptive.credentialChanged=true;
@@ -1358,7 +1359,7 @@ bool readAdaptiveCursorFile(const char *path,uint8_t stream,adaptive::Cursor &ou
 // one copy per event ID.
 bool loadAdaptiveCursor(uint8_t stream){
   adaptiveCursorKnown=false;adaptiveCursor=adaptive::Cursor{};adaptiveCursorBank=0;
-  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
+  if(!fsOK||xSemaphoreTake(fsMutex,0)!=pdTRUE)return false;
   adaptive::Cursor a,b;
   const bool hasA=readAdaptiveCursorFile(adaptiveCursorPath(stream,0),stream,a);
   const bool hasB=readAdaptiveCursorFile(adaptiveCursorPath(stream,1),stream,b);
@@ -1413,10 +1414,16 @@ void selectAdaptiveDurable(){
     if(!latest)return;
     if(adaptiveCursorKnown&&latest>adaptiveCursor.day&&latest-adaptiveCursor.day>ADAPTIVE_POWER_WINDOW_DAYS){adaptiveDeliveryError="archive_window_exceeded";return;}
     const uint32_t earliest=adaptiveCursorKnown?adaptiveCursor.day:(latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1);
-    for(uint32_t day=earliest;day<=latest;++day){
+    const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
+    adaptiveScanDay=0;
+    {
       CaptureDay record;
       const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
-      if(read==AdaptiveArchive::Absent)continue;
+      if(read==AdaptiveArchive::Absent){
+        adaptiveDeliveryError="";
+        if(day<latest)adaptiveScanDay=day+1;
+        return;
+      }
       if(read==AdaptiveArchive::Busy){adaptiveDeliveryError="archive_read_retry";return;}
       if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
@@ -1433,14 +1440,21 @@ void selectAdaptiveDurable(){
         adaptiveDeliveryError="";return;
       }
     }
+    if(day<latest)adaptiveScanDay=day+1;
   }else if(adaptiveStream==adaptive::STREAM_GAS){
     if(!state.utc)return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
     const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
-    for(uint32_t day=earliest;day<=latest;++day){
+    const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
+    adaptiveScanDay=0;
+    {
       flow_meter::HourlyDay record;
       const auto read=flow_meter::readHourlyDay(fsMutex,day,record);
-      if(read==flow_meter::HourlyRead::Absent)continue;
+      if(read==flow_meter::HourlyRead::Absent){
+        adaptiveDeliveryError="";
+        if(day<latest)adaptiveScanDay=day+1;
+        return;
+      }
       if(read==flow_meter::HourlyRead::Busy){adaptiveDeliveryError="archive_read_retry";return;}
       if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";return;}
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
@@ -1455,6 +1469,7 @@ void selectAdaptiveDurable(){
         adaptiveDeliveryError="";return;
       }
     }
+    if(day<latest)adaptiveScanDay=day+1;
   }
   adaptiveDeliveryError="";
 }
@@ -1493,13 +1508,15 @@ void publishAdaptiveStatus(){
 void serviceAdaptiveLoRa(){
   if(!state.adaptive.active)return;
   const uint32_t now=millis();
-  if(state.adaptive.credentialStored)serviceAdaptiveFloor(now);
+  const bool window=flowReader(state)?(state.utc&&flow_meter::hourWindowProtected(state.utc)):
+                    (state.rtc&&captureLog.urgent(state.utc));
+  if(!window&&state.adaptive.credentialStored)serviceAdaptiveFloor(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
     const auto event=adaptiveSender.onResult(result.id,result.outcome,now);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
   }
-  if(adaptiveSender.cursorSaveDue(now)){
+  if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
     if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
     else{adaptiveSender.cursorSaveFailed(now);++state.adaptive.cursorWriteFailures;}
@@ -1509,21 +1526,29 @@ void serviceAdaptiveLoRa(){
   const uint8_t stream=state.sourceReady?(flowReader(state)?adaptive::STREAM_GAS:adaptive::STREAM_POWER):0;
   if(stream!=adaptiveStream){
     adaptiveSender.abandon();
-    if(adaptiveSender.idle()){adaptiveStream=stream;if(stream)loadAdaptiveCursor(stream);adaptiveLastScan=0;}
+    if(!adaptiveSender.idle())return;
+    adaptiveStream=stream;
+    adaptiveCursorLoaded=false;adaptiveCursorKnown=false;
+    adaptiveLastScan=adaptiveScanDay=0;
+    adaptiveDeliveryError="";
   }
   if(!adaptiveStream||diagnosticActive||meterLabActive)return;
   // Keep archive reads away from the capture windows, as the HTTPS uploader does.
-  const bool window=adaptiveStream==adaptive::STREAM_POWER?(state.rtc&&captureLog.urgent(state.utc)):
-                    (state.utc&&flow_meter::hourWindowProtected(state.utc));
+  if(!window&&fsOK&&!adaptiveCursorLoaded){
+    if(!loadAdaptiveCursor(adaptiveStream)){adaptiveDeliveryError="cursor_read_retry";return;}
+    adaptiveCursorLoaded=true;
+    adaptiveDeliveryError="";
+  }
   const uint32_t revision=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.revision:state.gasHistoryRevision;
   const uint32_t day=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.number:state.utc/86400;
   if(revision!=adaptiveObservedRevision||day!=adaptiveObservedDay){adaptiveObservedRevision=revision;adaptiveObservedDay=day;adaptiveLastScan=0;}
-  if(adaptiveSender.idle()&&!window&&fsOK&&!adaptiveSender.stop&&
-     (!adaptiveLastScan||uint32_t(now-adaptiveLastScan)>=ADAPTIVE_IDLE_SCAN_MS)){
+  // At most one archive day per acquisition cycle, even after an outage.
+  if(adaptiveSender.canSelect()&&!window&&fsOK&&adaptiveCursorLoaded&&
+     (adaptiveScanDay||!adaptiveLastScan||uint32_t(now-adaptiveLastScan)>=ADAPTIVE_IDLE_SCAN_MS)){
     adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
     selectAdaptiveDurable();
   }
-  if(adaptiveSender.idle()&&!adaptiveSender.stop)selectAdaptiveTelemetry(); // durable records first
+  if(adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry();
   if(adaptiveSender.readyToOffer(now)){
     const auto &p=adaptiveSender.pending;
     adaptive::Offer offer;offer.id=p.id;offer.kind=p.kind==adaptive::KIND_TELEMETRY?adaptive::OFFER_TELEMETRY:adaptive::OFFER_DURABLE;
@@ -1991,7 +2016,9 @@ void acquisition(void *) {
   meterRegistry.load(prefs,nvsOK);
   bool radioValid=nvsOK&&radioSettingsStore.load(prefs);bool radioStored=radioValid&&radioSettingsStore.bank>=0;
   loadAdaptiveBoot(); // decides the single SX1262 owner before the v1 service sees its settings
-  updateLoRaSettings(effectiveV1(radioSettingsStore.settings),radioStored,radioSettingsStore.generation);
+  if(!startLoRaService(state.adaptive.bootStack==adaptive::STACK_V1,
+                       effectiveV1(radioSettingsStore.settings),radioStored,radioSettingsStore.generation))
+    Serial.println("[LoRa] optional v1 service unavailable");
   if(selectedMeterId){const auto *saved=meterRegistry.registry.find(selectedMeterId);Settings expected;if(!saved||!canActivateSaved(*saved,expected)||!sameMeterSettings(config,expected)){selectedMeterId=0;configOK=false;}}
 
   NetworkUpdate networkBoot;networkBoot.stored=nvsOK;

@@ -71,8 +71,15 @@ void exchange(SchedulerRule rule){
   TEST_ASSERT_EQUAL_UINT(25,expected.size);
   test::LinkPair network(1,Expected::receive,&expected,1,nullptr,rule);
   auto &port=*network.client().port;
-  TEST_ASSERT_TRUE(port.submit(expected.bytes,expected.size)==SubmitResult::QUEUED);
-  network.runFrames(5);
+  // Simulate a snapshot waiting for contact, then supersede it before Request.
+  const uint8_t old[]={0x4d,1,2};
+  TEST_ASSERT_TRUE(port.submit(old,sizeof(old))==SubmitResult::QUEUED);
+  TEST_ASSERT_TRUE(port.replace(expected.bytes,expected.size));
+  const auto deadline=network.now+5ULL*kAdaptivePeriodUs;
+  while(network.now<deadline&&!port.committed())network.tick();
+  TEST_ASSERT_TRUE(port.committed());
+  TEST_ASSERT_FALSE(port.replace(old,sizeof(old)));
+  network.runUntil(deadline);
   TEST_ASSERT_EQUAL_UINT(1,expected.deliveries);
   TEST_ASSERT_TRUE(port.result()==PayloadResult::ACCEPTED);
 }

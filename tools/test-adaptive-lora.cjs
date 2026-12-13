@@ -6,14 +6,14 @@ const assert = require("node:assert/strict");
 const CLIENT_CSV = [
   "key,type,encoding,value",
   "alora_v7cfg,namespace,,",
-  "device,data,hex2bin,4d464443010002000100030001000000b80b0000fe327f9f",
+  "device,data,hex2bin,4d464443030002000100030001002000b80b00009c0f0e000a01010000000000cbc49f0a",
   "alora_sec,namespace,,",
-  "v7,data,hex2bin,414c3037020100010003000411111111111111111111111111111111" +
-    "04" + "22".repeat(64) + "33".repeat(16),
+  "v7,data,hex2bin,414c3038020100010003000411111111111111111111111111111111" +
+    "04" + "22".repeat(64) + "33".repeat(16) + "41c283ab22706255d447846c2f803e8ced5f4670619b9202b9579afcd7a7c72e",
   "",
 ].join("\r\n");
-const GATEWAY_CSV = CLIENT_CSV.replace("4d464443010002000100030001000000b80b0000fe327f9f",
-  "4d464443010001000100010001000000b80b00001f39f44b");
+const GATEWAY_CSV = CLIENT_CSV.replace("4d464443030002000100030001002000b80b00009c0f0e000a01010000000000cbc49f0a",
+  "4d464443030001000100010001002000b80b00009c0f0e000a01010000000000564b7a77");
 
 module.exports = async ({ page, origin, state, calls }) => {
   const errors = [];
@@ -22,7 +22,7 @@ module.exports = async ({ page, origin, state, calls }) => {
   await page.goto(origin + "/#device");
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-save") && !document.querySelector("#adaptive-lora-save").disabled);
   const panel = page.locator("#adaptive-lora-panel");
-  assert((await panel.innerText()).includes("915.0 MHz"), "Fixed PHY must be stated");
+  assert((await panel.innerText()).includes("schedule 4"), "Schedule compatibility must be stated");
   assert((await page.locator("#adaptive-lora-identity").innerText()).includes("No client credential"));
   const optionState = await page.locator('#adaptive-lora-stack option[value="adaptive"]').evaluate(o => ({ disabled: o.disabled, html: o.outerHTML, panel: !!document.querySelector("#adaptive-lora-identity") }));
   assert(optionState.disabled, "Adaptive needs a stored credential: " + JSON.stringify(optionState));

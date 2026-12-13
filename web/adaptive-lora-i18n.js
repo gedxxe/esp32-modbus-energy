@@ -4,7 +4,7 @@
 export const adaptiveLoRaText = {
   "en": {
     "alora_title": "Adaptive-LoRa v7",
-    "alora_intro": "Scheduled, signed and encrypted LoRa to the Adaptive-LoRa gateway at the fixed 915.0 MHz build profile. One protocol owns the SX1262; changes apply after a reset.",
+    "alora_intro": "Use a schedule 4 gateway and its AL08 client CSV (application, 32 bytes). Match RF profiles. Restart to switch protocols.",
     "alora_stack_v1": "Energy Station wire v1",
     "alora_stack_adaptive": "Adaptive-LoRa v7",
     "alora_stored_stack": "Protocol after reset",
@@ -43,7 +43,7 @@ export const adaptiveLoRaText = {
   },
   "id": {
     "alora_title": "Adaptive-LoRa v7",
-    "alora_intro": "LoRa terjadwal, bertanda tangan dan terenkripsi ke gateway Adaptive-LoRa pada profil build tetap 915,0 MHz. Satu protokol memegang SX1262; perubahan berlaku setelah reset.",
+    "alora_intro": "Gunakan gateway jadwal 4 dan CSV client AL08 (application, 32 byte). Samakan profil RF. Restart untuk mengganti protokol.",
     "alora_stack_v1": "Energy Station wire v1",
     "alora_stack_adaptive": "Adaptive-LoRa v7",
     "alora_stored_stack": "Protokol setelah reset",

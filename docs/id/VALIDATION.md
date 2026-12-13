@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-14 · Eksperimen client Adaptive-LoRa
+
+[Catatan eksperimen](../engineering/LORA_EXPERIMENTAL_V0_1_0.md) membahas client jadwal 4 pada cabang terpisah. Build Heltec awal, ROTATION dan FRESHNESS lulus. Pengujian native stasiun, dasbor hasil build, kontrak gas situs dan enam pengujian integrasi stasiun lulus. Sebanyak 460 pengujian bawaan upstream lulus. Saat FRESHNESS dipaksakan untuk seluruh pengujian upstream, satu pemeriksaan rotasi gagal karena ada 129 pengiriman sementara harapannya 128. RAM statis bertambah 168 byte dan objek Runtime opsional bertambah 9.824 byte. RF fisik, heap, operasi bersamaan dengan TLS dan margin watchdog belum diukur. Tidak ada stasiun yang di-flash.
+
 ## Simpan-lalu-kirim tren gas untuk 4.2.0-rc.12
 
 `./tools/test.ps1` lulus, termasuk executable baru `test_gas_trend_store`. Pengujian ini mencakup putaran ring melewati 4.032 slot dengan 288 record hari terlama yang belum dikonfirmasi dihitung sebagai dibuang, penolakan penulisan setelah jam mundur, penolakan CRC untuk setiap perubahan satu byte dalam record, listrik padam setelah 10 dari 32 byte capture dan setelah 31 byte record pelepasan (record terpotong diabaikan setelah reboot dan penambahan berikutnya mengisi sampai batas record), pelepasan hanya setelah konfirmasi, pelepasan pada tanda terima duplikat (HTTP 200 dengan `event_id` yang sama), batas 14 hari satu detik sebelum dan sesudahnya serta penghapusan hari yang capture terakhirnya sudah berumur 14 hari, header rusak yang dikarantina, dan file milik binding lain. `test_iot_contract` memeriksa jendela capture pada 0, 120, dan 121 detik serta **Read now** dengan selisih jam perangkat −30, −2, 0, dan +2 detik terhadap jam website. `python tools/test_iot_status_schema.py` memverifikasi empat kolom status baru.

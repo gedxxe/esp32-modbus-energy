@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-14 · Experimental Adaptive-LoRa Client
+
+The [experiment record](engineering/LORA_EXPERIMENTAL_V0_1_0.md) covers the isolated schedule 4 Client. The baseline, ROTATION and FRESHNESS Heltec builds passed. The native station suite, generated dashboard, gas website contract and six station integration cases passed. Upstream default passed 460 tests. Forcing FRESHNESS across the entire upstream suite failed one exact rotation sweep assertion (129 deliveries versus 128 expected). Static RAM rose by 168 bytes and the optional Runtime object grew by 9,824 bytes. Physical RF, heap, TLS coexistence and watchdog margins remain unmeasured. No station was flashed.
+
 ## Gas trend store-and-forward for 4.2.0-rc.12
 
 `./tools/test.ps1` passed, including the new `test_gas_trend_store` executable. It covers ring wraparound over 4,032 slots with the oldest day's 288 unacknowledged records counted as dropped, a refused write after a clock rollback, CRC rejection of every single-byte change in a record, a power loss after 10 of 32 bytes of a capture and after 31 bytes of a retire record (the truncated record is ignored after reboot and the next append pads to a record boundary), retirement only after an acknowledgement, retirement on the duplicate receipt (HTTP 200 with the same `event_id`), the 14-day cut-off one second either side and removal of a day whose last possible capture is 14 days old, a quarantined damaged header and a file from another binding. `test_iot_contract` checks the capture window at 0, 120 and 121 seconds and **Read now** with device clock offsets of −30, −2, 0 and +2 seconds against the website clock. `python tools/test_iot_status_schema.py` verified the four new status fields.

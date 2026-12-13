@@ -339,7 +339,7 @@ Versi build yang dipatok adalah pioarduino 55.03.311, PlatformIO Core 6.1.19, Ar
 ESP-IDF 5.5.5, dengan komponen ESP-IDF espressif/esp-dl dipatok ke 3.3.15 karena 3.3.16 membuat build
 SDK dari awal gagal. Pustaka yang digunakan adalah ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13,
 GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1, dan
-[Adaptive-LoRa (salinan upstream, GPL-3.0-only, e6181be)](#adaptive-lora).
+[Adaptive-LoRa (salinan upstream, GPL-3.0-only, c95ee94)](#adaptive-lora).
 
 [Arsitektur](REFERENCE.md#design-decisions-and-limitations) · [OLED dan USER](#oled-and-user-button) ·
 [Protokol gateway](REFERENCE.md#lora-wire-protocol) · [Diagnostik mandiri](#install-fortserialdebug) ·
@@ -1360,7 +1360,7 @@ Wi-Fi dan radio aktif.
 
 ### Client Adaptive-LoRa v7
 
-<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap pada 915 MHz." width="920"></p>
+<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap dengan profil yang sama." width="920"></p>
 <p align="center"><sub><b>Gambar 8.2</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
 
 
@@ -1395,7 +1395,7 @@ driver upstream, sehingga periode polling ini tidak menggeser timing slot.
 
 #### Menyiapkan stasiun
 
-1. Di komputer tepercaya, jalankan `tools/secure_provision.py` dari repositori Adaptive-LoRa tanpa `--bin`, di direktori privat baru di luar checkout mana pun, misalnya `python tools/secure_provision.py --out PRIVATE_DIR --clients 4`. Alat itu menulis `gateway-1.csv` dan satu `client-<id>.csv` per stasiun. Dengan gateway 1, client ID dimulai dari 2.
+1. Di terminal komputer tepercaya, gunakan `tools/secure_provision.py` pada commit upstream `c95ee94` dengan `--workload application`, batas 32 byte dan profil RF lokasi yang telah disetujui. Simpan CSV di direktori privat di luar repositori. Jangan gunakan mode sintetis bawaan.
 2. Provisi gateway dengan `gateway-1.csv` mengikuti prosedur Adaptive-LoRa. Jangan pernah menyalin file itu ke stasiun. Isinya kunci penanda tangan jaringan dan semua kunci client, dan stasiun menolaknya dengan `gateway_credential_refused`.
 3. Buka dashboard stasiun, masuk ke **Adaptive-LoRa v7**, pilih `client-<id>.csv` milik stasiun tersebut lalu tekan **Simpan credential**. Dashboard kemudian menampilkan network, gateway dan node ID serta tag pendek. Bandingkan tag dengan stasiun lain dari generasi yang sama bila perlu memastikan keduanya berasal dari satu kali pembuatan.
 4. Pilih **Adaptive-LoRa v7** sebagai protokol, pilih opsi kWh live dan tekan **Simpan protokol**. Pilih **Restart perangkat** di **Penyimpanan dan restart** atau tekan RST. Panel Adaptive-LoRa menampilkan protokol yang aktif setelah restart. Untuk menggunakan kembali kontrol radio Energy Station v1, simpan **Energy Station v1** lalu restart.
@@ -1450,25 +1450,15 @@ HTTPS bernilai 0.
 
 <a id="fixed-radio-settings"></a>
 
-#### Pengaturan radio yang tetap
+#### Profil radio
 
-[Konfigurasi PHY upstream](../../firmware/lib/AdaptiveLoRa/include/radio_config.h) menetapkan 915,0 MHz,
-bandwidth 125 kHz, kontrol SF9, data SF7 sampai SF10, coding rate 4/5, preamble delapan simbol, sync
-word `0x12` dan daya pancar yang diminta 22 dBm. Pada 2 Desember 2026 pemilik proyek memutuskan untuk
-tetap memakai 915,0 MHz pada integrasi ini. Frekuensi lain adalah perubahan upstream yang harus dibangun
-ke gateway dan semua stasiun bersamaan. Dashboard stasiun menampilkan nilai ini tetapi tidak dapat
-mengubahnya.
+Kedua sisi harus memakai profil RF yang sama, BW 125 kHz, kontrol SF9, DATA SF7 sampai SF10, CR 4/5, preamble 8, sync 0x12 dan CRC dua byte. Profil yang tidak lengkap menonaktifkan radio.
 
 <a id="adaptive-build-dependency"></a>
 
 #### Dependensi build
 
-Firmware mengompilasi 36 file dari Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`) tanpa perubahan, dari
-[snapshot vendor](../../firmware/lib/AdaptiveLoRa/PROVENANCE.md). Environment `heltec_v3` mendefinisikan
-`ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`,
-`ADAPTIVE_LORA_REGISTERED_CLIENTS=128` dan `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` memastikan
-wire version 7, schedule version 2, dan batas payload upstream 32 byte sama dengan `PAYLOAD_CEILING`
-milik stasiun. `tools/check_adaptive_lora.py` memverifikasi setiap byte vendor di CI.
+Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNESS / ROTATION](../engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="adaptive-evidence-and-limits"></a>
 
@@ -1499,23 +1489,7 @@ secara tidak sengaja.
 | Kebijakan telemetry | mati, hanya saat HTTPS offline, selalu | hanya saat HTTPS offline |
 | Interval telemetry | 10 sampai 1440 menit | 10 menit |
 
-**Credential client.** Pemilik jaringan menjalankan `tools/secure_provision.py` dari upstream tanpa
-`--bin`, di direktori privat di luar checkout mana pun. Alat itu menulis satu `gateway-<id>.csv` dan
-satu `client-<id>.csv` untuk setiap stasiun. Stasiun hanya menerima file client miliknya sendiri. Parser
-mewajibkan lima baris persis seperti yang ditulis generator, dengan akhir baris LF atau CRLF, lalu
-mendekode dua blob yang nantinya disimpan stasiun dengan nama NVS upstream, `alora_v7cfg/device` dan
-`alora_sec/v7`. Parser memeriksa checksum blob device, skema, peran client, ID dan interval, lalu header
-catatan v7, kecocokan ID, keanggotaan registry, generasi yang tidak nol, penanda public key tanpa
-kompresi dan pair key yang tidak nol. Dengan demikian network, gateway dan node ID selalu berasal dari
-credential dan tidak mungkin bertentangan dengannya.
-
-File gateway ditolak dengan `gateway_credential_refused`, walaupun ukurannya melebihi batas file client
-1 KiB, karena isinya adalah kunci penanda tangan jaringan dan kunci semua client. Simpan file gateway
-hanya di gateway dan di penyimpanan offline yang terlindungi. Stasiun menampilkan `tag` pendek yang
-diturunkan dari generasi credential agar dua orang dapat memastikan bahwa mereka memegang generasi yang
-sama. Tag ini hanya penanda, bukan rahasia dan bukan checksum kunci. Semua pemeriksaan ini berjalan
-sebelum ada data yang ditulis. Saat runtime, `NvsConfigStore` dan `SecureLink` upstream yang tidak
-diubah tetap menjadi penentu apakah credential dapat dipakai.
+**Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
 
 **Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link
 Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream,

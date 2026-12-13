@@ -334,7 +334,7 @@ The pinned build uses pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP3
 5.5.5, with the ESP-IDF component espressif/esp-dl pinned to 3.3.15 because 3.3.16 breaks clean SDK
 builds. Dependencies are ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO
 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1 and
-[Adaptive-LoRa (vendored, GPL-3.0-only, e6181be)](#adaptive-lora).
+[Adaptive-LoRa (vendored, GPL-3.0-only, c95ee94)](#adaptive-lora).
 
 [Architecture](REFERENCE.md#design-decisions-and-limitations) · [OLED and USER](#oled-and-user-button) ·
 [Gateway protocol](REFERENCE.md#lora-wire-protocol) · [Standalone diagnostic](#install-fortserialdebug)
@@ -1335,7 +1335,7 @@ active Wi-Fi and radio traffic.
 
 ### Adaptive-LoRa v7 client
 
-<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap at 915.0 MHz." width="920"></p>
+<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap using a matched profile." width="920"></p>
 <p align="center"><sub><b>Figure 8.2</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
 
 
@@ -1370,7 +1370,7 @@ polling period does not move slot timing.
 
 #### Set up a station
 
-1. In a computer terminal on a trusted computer, run the upstream `tools/secure_provision.py` from the Adaptive-LoRa repository without `--bin`, in a new private directory outside any checkout, for example `python tools/secure_provision.py --out PRIVATE_DIR --clients 4`. It writes `gateway-1.csv` and one `client-<id>.csv` per station. With gateway 1, client IDs start at 2.
+1. In a trusted computer terminal use upstream `tools/secure_provision.py` at `c95ee94` with `--workload application`, a 32-byte ceiling and the approved site RF profile. Generate CSV files in a private directory outside the repository. The default synthetic workload is rejected.
 2. Provision the gateway with `gateway-1.csv` using the Adaptive-LoRa procedure. Never copy that file to a station. It holds the network signing key and every client key, and the station refuses it with `gateway_credential_refused`.
 3. Open the station dashboard, go to **Adaptive-LoRa v7**, choose that station's `client-<id>.csv` and select **Store credential**. The dashboard then shows the network, gateway and node IDs and a short tag. Compare the tag with another station of the same generation if you need to confirm that both came from one run.
 4. Select **Adaptive-LoRa v7** as the protocol, choose the live kWh option and select **Save protocol**. Use **Restart device** in **Storage and restart**, or press RST. After restart the Adaptive-LoRa panel shows the active protocol. To use the Energy Station v1 radio controls again, save **Energy Station v1** and restart.
@@ -1424,24 +1424,15 @@ and HTTPS boot IDs have it clear.
 
 <a id="fixed-radio-settings"></a>
 
-#### Fixed radio settings
+#### Radio profile
 
-The [upstream PHY configuration](../firmware/lib/AdaptiveLoRa/include/radio_config.h) fixes 915.0 MHz,
-125 kHz bandwidth, SF9 control, SF7 to SF10 data, coding rate 4/5, an eight-symbol preamble, sync word
-`0x12` and a requested transmit power of 22 dBm. On 2 December 2026 the project owner decided to keep
-915.0 MHz for this integration. A different frequency is an upstream change that must be built into the
-gateway and every station together. The station dashboard shows these values but cannot change them.
+Match both RF profiles, BW 125 kHz, SF9 control, SF7 through SF10 DATA, CR 4/5, preamble 8, sync 0x12 and two-byte CRC. Missing site settings keep the radio off.
 
 <a id="adaptive-build-dependency"></a>
 
 #### Build dependency
 
-The firmware compiles 36 files from Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`), unmodified, from the
-[vendor snapshot](../firmware/lib/AdaptiveLoRa/PROVENANCE.md). The `heltec_v3` environment defines
-`ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`,
-`ADAPTIVE_LORA_REGISTERED_CLIENTS=128` and `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` asserts
-wire version 7, schedule version 2 and that the upstream 32-byte payload ceiling equals the station's
-`PAYLOAD_CEILING`. `tools/check_adaptive_lora.py` verifies every vendored byte in CI.
+This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="adaptive-evidence-and-limits"></a>
 
@@ -1471,22 +1462,7 @@ corrupted record can never switch the radio to Adaptive-LoRa by accident.
 | Telemetry policy | off, only while HTTPS is offline, always | only while HTTPS is offline |
 | Telemetry interval | 10 to 1440 minutes | 10 minutes |
 
-**Client credential.** The network owner runs the upstream `tools/secure_provision.py` without `--bin`,
-in a private directory outside any checkout. It writes one `gateway-<id>.csv` and one `client-<id>.csv`
-per station. A station accepts only its own client file. The parser requires the exact five lines the
-generator writes, with LF or CRLF line endings, and decodes two blobs that the station later stores
-under the upstream NVS names, `alora_v7cfg/device` and `alora_sec/v7`. It checks the device blob
-checksum, schema, client role, IDs and interval, then the v7 record header, matching IDs, registry
-membership, a non-zero generation, the uncompressed public key marker and a non-zero pair key. The
-network, gateway and node IDs therefore always come from the credential and cannot disagree with it.
-
-A gateway file is refused with `gateway_credential_refused`, even when it is larger than the 1 KiB
-client limit, because it contains the network signing key and the keys of every client. Keep gateway
-files on the gateway and on protected offline storage only. The station shows a short `tag` derived from
-the credential generation so two people can confirm they hold the same generation. The tag is an
-identifier, not a secret or a checksum of the key. These checks run before anything is written. At
-runtime the unmodified upstream `NvsConfigStore` and `SecureLink` still decide whether the credential is
-usable.
+**Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
 
 **Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link
 accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or

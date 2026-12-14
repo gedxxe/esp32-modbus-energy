@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-14 · Checkpoint tunggu airtime dan waiver operator
+
+`airtime_ledger.h` bersama (identik byte dengan Gateway) menyimpan sisa tunggu duty setiap menit dan menyediakan waiver operator sebelum frame pertama setelah boot. Uji native ledger (termasuk 10.000 urutan pemadaman acak dengan checkpoint tunggu, terburuk 16,97 s dari 36 s), `./tools/test.ps1`, uji browser Adaptive-LoRa, self-test vendor dan build FRESHNESS lulus. Lanjutan tunggu dan waiver di board NOT MEASURED.
+
 ## 2026-12-14 · Band board 863-928 MHz
 
 Profil board vendor menerima 863-928 MHz untuk `EU_868_SRD` (keputusan pemilik, patch lokal tercatat dan identik dengan Gateway). `python tools/check_adaptive_lora.py --self-test`, `./tools/test.ps1` dan build FRESHNESS dijalankan untuk perubahan ini. Performa RF di 868 MHz NOT MEASURED.

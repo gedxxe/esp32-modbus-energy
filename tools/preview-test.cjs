@@ -478,6 +478,13 @@ const server = http.createServer((req, res) => {
         return;
       }
       // Adaptive-LoRa routes answer refusals before the queued-command path, like the device does.
+      if (req.url === "/api/lora/adaptive/airtime/waive") {
+        const ok = data.get("attestation") === "SILENT_ONE_WINDOW";
+        if (ok) Object.assign(state.adaptiveLora.link, { airtimeWaived: true, airtimeWaitS: 0 });  // the worker clears the wait
+        res.statusCode = ok ? 202 : 400;
+        res.end(JSON.stringify({ code: ok ? "alora_waiver_queued" : "attestation_required", message: "" }));
+        return;
+      }
       if (req.url === "/api/lora/adaptive/credential" || req.url === "/api/lora/stack" || req.url === "/api/lora/adaptive/credential/erase") {
         const refuse = (status, code) => { res.statusCode = status; res.end(JSON.stringify({ code, message: code })); };
         const a = state.adaptiveLora;

@@ -78,6 +78,8 @@ void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   link["registered"]=v.population;link["frame"]=v.frame;link["gatewaySeen"]=v.peerSeen;
   if(v.peerSeen){link["gatewayAgeMs"]=v.peerAgeMs;if(v.metrics){link["rssi"]=v.rssi;link["snr"]=v.snr;}}
   link["airtimeWaiting"]=v.airtimeWaiting;
+  link["airtimeLimited"]=v.airtimeLimited;link["airtimeWaitS"]=v.airtimeWaitS;
+  link["airtimeCheckpoints"]=v.airtimeCheckpoints;link["airtimeWaived"]=v.airtimeWaived;link["transmissions"]=v.transmissions;
   link["dataSf"]=v.dataSf;link["scheduleIssue"]=v.scheduleIssue;link["payloadPending"]=v.payloadPending;
   link["submitted"]=v.submitted;link["accepted"]=v.accepted;link["missing"]=v.missing;link["unknown"]=v.unknown;link["notAdmitted"]=v.notAdmitted;
   link["authDrops"]=v.authDrops;link["cryptoLate"]=v.cryptoLate;link["radioErrors"]=v.radioErrors;link["logDropped"]=v.logDropped;
@@ -111,6 +113,13 @@ void setupAdaptiveLoRaWeb(WebServer &server,const AdaptiveLoRaHooks &input){
     if(error){reply(server,strcmp(error,"gateway_credential_refused")?400:422,error);return;}
     hooks.credential(parsed);
     memset(parsed.record,0,sizeof(parsed.record));
+  });
+  // Operator attestation; an atomic flag for the radio worker, no NVS access here.
+  server.on("/api/lora/adaptive/airtime/waive",HTTP_POST,[&server](){
+    if(!hooks.authorized||!hooks.authorized())return;
+    if(server.arg("attestation")!="SILENT_ONE_WINDOW"){reply(server,400,"attestation_required");return;}
+    adaptive::requestAirtimeWaiver();
+    reply(server,202,"alora_waiver_queued");
   });
   server.on("/api/lora/adaptive/credential/erase",HTTP_POST,[&server](){
     if(!hooks.authorized||!hooks.authorized())return;

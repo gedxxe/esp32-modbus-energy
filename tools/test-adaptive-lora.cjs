@@ -69,6 +69,19 @@ module.exports = async ({ page, origin, state, calls }) => {
   Object.assign(state.adaptiveLora.link, { started: true, phase: "online", gatewaySeen: true, gatewayAgeMs: 4200, rssi: -97.5, snr: 6.25, dataSf: 8 });
   Object.assign(state.adaptiveLora.delivery, { cursorKnown: true, cursorDay: 20789, cursorIndex: 4, offered: 6, accepted: 5, retried: 1, lastResult: "accepted" });
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-panel")?.innerText.includes("Synchronised"));
+  // First-boot duty wait: countdown and an operator waiver gated by the attestation box.
+  Object.assign(state.adaptiveLora.link, { airtimeLimited: true, airtimeWaitS: 3599, transmissions: 0, airtimeWaived: false, airtimeCheckpoints: 1 });
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "59:59");
+  assert(await page.locator("#adaptive-lora-waive").isDisabled(), "The waiver needs the attestation first");
+  await page.locator("#adaptive-lora-waive-confirm").check();
+  await page.locator("#adaptive-lora-waive").click();
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "—");
+  assert.equal(calls.filter(x => x.url === "/api/lora/adaptive/airtime/waive").at(-1).data.get("attestation"), "SILENT_ONE_WINDOW");
+  assert.equal(await page.locator("#adaptive-lora-waiver").count(), 0, "No waiver once applied");
+  Object.assign(state.adaptiveLora.link, { airtimeWaived: false, airtimeWaitS: 120, transmissions: 4 });
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "2:00");
+  assert.equal(await page.locator("#adaptive-lora-waiver").count(), 0, "No waiver after a transmission in this boot");
+  state.adaptiveLora.link.airtimeWaitS = 0;
   assert((await panel.innerText()).includes("SF8"));
   assert.equal(await page.locator("#adaptive-lora-reboot").count(), 0);
   assert.equal(await page.locator("#lora-enabled").count(), 0, "Wire v1 cannot be enabled while Adaptive-LoRa owns the radio");

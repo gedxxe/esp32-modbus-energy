@@ -26,6 +26,10 @@ uint32_t requestedFloor();
 // Core 1 only. The claimed record stays immutable until finishAirtimeWrite.
 const airtime_ledger::Record *claimAirtimeWrite();
 void finishAirtimeWrite(bool verified);
+// Operator attestation from the dashboard: this Client radio has not
+// transmitted during the last regional duty window. The radio worker clears
+// the boot charge only if no frame was sent in this boot.
+void requestAirtimeWaiver();
 const char *schedulerPreset();
 
 enum OfferKind : uint8_t { OFFER_DURABLE = 0, OFFER_TELEMETRY = 1 };
@@ -63,6 +67,10 @@ struct LinkView {
     uint32_t authDrops = 0, cryptoLate = 0, radioErrors = 0, logDropped = 0;
     uint32_t stackHighWater = 0;
     bool payloadPending = false, httpsHealthy = false, airtimeWaiting = false;
+    // Duty budget: seconds until the next frame fits, saved wait checkpoints,
+    // transmissions in this boot and whether an operator waiver was applied.
+    uint32_t airtimeWaitS = 0, airtimeCheckpoints = 0, transmissions = 0;
+    bool airtimeLimited = false, airtimeWaived = false;
 };
 
 // Core-1 owned station state, copied to core 0 inside the regular Snapshot.

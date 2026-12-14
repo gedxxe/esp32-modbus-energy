@@ -36,6 +36,7 @@ constexpr uint32_t TASK_STACK=12288;
 std::atomic<uint32_t> pendingFloor{0};
 enum LeaseState : uint8_t { LEASE_IDLE, LEASE_REQUESTED, LEASE_WRITING, LEASE_VERIFIED, LEASE_FAILED };
 std::atomic<LeaseState> leaseState{LEASE_IDLE};
+std::atomic<bool> waiverRequested{false};
 uint64_t leaseClaimDeadline=0;
 QueueHandle_t offerQ=nullptr,resultQ=nullptr,viewQ=nullptr;
 std::atomic<TaskHandle_t> worker{nullptr};
@@ -186,9 +187,9 @@ void run(void *){
   using airtime_ledger::Restore;
   ledger.configure(rules,binding,bootUs,boot.airtimeRead==Restore::RESTORED?&boot.airtime:nullptr,boot.airtimeRead);
   ledger.expectFrame(multiclient::clientFrameTxUs(config.payloadCeiling));
-  const uint64_t chargeClearsUs=ledger.fallbackUntilUs();
+  const uint64_t chargeClearsUs=ledger.readyAtUs(bootUs);
   const uint64_t remaining=chargeClearsUs>bootUs?(chargeClearsUs-bootUs+999999)/1000000ULL:0;
-  Serial.printf("[Adaptive] %s airtime ledger %s (%s), fallback wait %lu s\n",
+  Serial.printf("[Adaptive] %s airtime ledger %s (%s), wait %lu s\n",
                 regionalProfileName(config.site.profile),
                 ledger.result()==Restore::RESTORED?"restored from flash":ledger.limited()?"fallback":"unlimited",
                 airtime_ledger::restoreName(ledger.result()),(unsigned long)remaining);
@@ -207,7 +208,8 @@ void run(void *){
   link.emplace(config,transport,logger,payload,security.population(),config.payloadCeiling,security,true);
   fail(LINK_SEARCHING,"");
   uint32_t inFlight=0,lastView=0,lastHeapLog=0;
-  uint64_t nextLeaseAttempt=0;
+  uint64_t nextLeaseAttempt=0,nextCheckpoint=0;
+  bool checkpointOpen=false;
   int16_t restart=0;
   for(;;){
     esp_task_wdt_reset();
@@ -220,9 +222,16 @@ void run(void *){
       continue;
     }
     if(lease==LEASE_VERIFIED||lease==LEASE_FAILED){
-      ledger.confirm(lease==LEASE_VERIFIED);
+      ledger.confirm(lease==LEASE_VERIFIED); // no-op for a wait checkpoint
       leaseState.store(LEASE_IDLE,std::memory_order_release);
-      if(lease==LEASE_FAILED)nextLeaseAttempt=nowUs()+1000000;
+      if(checkpointOpen)nextCheckpoint=nowUs()+(lease==LEASE_VERIFIED?60000000ULL:5000000ULL);
+      else if(lease==LEASE_FAILED)nextLeaseAttempt=nowUs()+1000000;
+      checkpointOpen=false;
+    }
+    if(waiverRequested.exchange(false)){
+      const bool ok=ledger.waive(nowUs());
+      Serial.printf("[Adaptive] operator airtime waiver %s\n",ok?"applied":"refused (this boot already transmitted or no wait remains)");
+      nextCheckpoint=0;
     }
     if(restart||!radio.healthy()){
       fail(LINK_RADIO_ERROR,restart?"radio_restart_failed":"radio_fault",restart);
@@ -265,6 +274,14 @@ void run(void *){
       // acquisition task is busy, cancel an unclaimed handoff after 25 ms.
       leaseClaimDeadline=quietNow+25000;
       leaseState.store(LEASE_REQUESTED,std::memory_order_release);
+    }else if(quietNow>=nextCheckpoint&&!radio.irqPending()&&
+             link->safeToRefreshDisplay(quietNow,airtime_ledger::kFlashGapUs)&&
+             ledger.checkpoint(quietNow,boot.airtime)){
+      // While no frame fits, save the remaining wait once a minute so a
+      // reset resumes it. Same core-1 handoff as a lease; RAM is unchanged.
+      checkpointOpen=true;
+      leaseClaimDeadline=quietNow+25000;
+      leaseState.store(LEASE_REQUESTED,std::memory_order_release);
     }
     if(inFlight&&!payload.pending()){
       const uint8_t outcome=outcomeOf(payload.result());
@@ -290,6 +307,13 @@ void run(void *){
       view.dataSf=t.lastDataSf;view.lastResult=uint8_t(t.result);view.scheduleIssue=uint8_t(t.clientIssue);
       view.authDrops=t.authDrops;view.cryptoLate=t.cryptoLate;view.radioErrors=t.radioErrors;
       view.airtimeWaiting=t.airtimeWaiting;
+      {
+        const uint64_t ready=ledger.readyAtUs(us);
+        view.airtimeLimited=ledger.limited();
+        view.airtimeWaitS=ready==UINT64_MAX?UINT32_MAX:ready>us?uint32_t((ready-us+999999)/1000000ULL):0;
+        view.airtimeCheckpoints=ledger.checkpoints();view.airtimeWaived=ledger.waived();
+        view.transmissions=ledger.totals().transmissions;
+      }
       view.logDropped=logger.dropped();
       view.payloadPending=payload.pending();
       view.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
@@ -301,7 +325,7 @@ void run(void *){
       if(uint32_t(now-lastHeapLog)>=30000){
         lastHeapLog=now;
         constexpr uint32_t heapCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
-        const uint64_t waitS=chargeClearsUs>us?(chargeClearsUs-us)/1000000ULL:0;
+        const uint64_t waitS=view.airtimeWaitS;
         Serial.printf("[Adaptive] heap free=%u largest=%u min=%u stack_hw=%u phase=%u frame=%lu "
                       "airtime_wait=%d boot_charge_s=%lu submitted=%lu accepted=%lu missing=%lu\n",
                       unsigned(heap_caps_get_free_size(heapCaps)),unsigned(heap_caps_get_largest_free_block(heapCaps)),
@@ -327,6 +351,7 @@ const airtime_ledger::Record *claimAirtimeWrite(){
   finishAirtimeWrite(false);
   return nullptr;
 }
+void requestAirtimeWaiver(){waiverRequested.store(true);}
 void finishAirtimeWrite(bool verified){
   leaseState.store(verified?LEASE_VERIFIED:LEASE_FAILED,std::memory_order_release);
 }

@@ -13,6 +13,7 @@ export default function AdaptiveLoRaControls({ device }) {
   const [draft, setDraft] = useState({ stack: "v1", telemetryPolicy: "https_offline", telemetryMinutes: 10 });
   const [note, setNote] = useState("");
   const [file, setFile] = useState(null);
+  const [sure, setSure] = useState(false);
   const input = useRef(null), seen = useRef("");
   useEffect(() => {
     if (!v) return;
@@ -53,6 +54,12 @@ export default function AdaptiveLoRaControls({ device }) {
     const r = await device.act("/api/lora/adaptive/credential/erase", { confirm: "erase" });
     r?.ok ? say("alora_erased") : fail(r);
   }
+  // Operator attestation; offered only before the first frame of this boot.
+  async function waive() {
+    const r = await device.act("/api/lora/adaptive/airtime/waive", { attestation: "SILENT_ONE_WINDOW" });
+    r?.ok ? setSure(false) : fail(r);
+  }
+  const w = v?.active && l.airtimeLimited ? l.airtimeWaitS : 0;
   const stackName = s => t(s === "adaptive" ? "alora_stack_adaptive" : "alora_stack_v1");
   const gateway = l?.gatewaySeen ? [`${number(l.gatewayAgeMs / 1000, 1)} s`, Number.isFinite(l.rssi) ? `${number(l.rssi, 1)} dBm` : "—",
     Number.isFinite(l.snr) ? `${number(l.snr, 1)} dB` : "—", l.dataSf ? `SF${l.dataSf}` : "—"].join(" / ") : "—";
@@ -73,7 +80,11 @@ export default function AdaptiveLoRaControls({ device }) {
     <dl className="metrics">
       <div><dt>{t("alora_gateway")}</dt><dd>{gateway}</dd></div>
       <div><dt>{t("alora_delivery")}</dt><dd>{delivery}</dd></div>
+      <div><dt>{t("alora_wait")}</dt><dd id="adaptive-lora-wait">{w ? `${w / 60 | 0}:${String(w % 60).padStart(2, "0")}` : "—"}</dd></div>
     </dl>
+    {w > 0 && !l.airtimeWaived && !l.transmissions && <p id="adaptive-lora-waiver" className="small">
+      <label><input id="adaptive-lora-waive-confirm" type="checkbox" checked={sure} onChange={e => setSure(e.target.checked)} /> {t("alora_waive_confirm")}</label>{" "}
+      <button id="adaptive-lora-waive" type="button" className="button" disabled={blocked || !sure} onClick={waive}>{t("alora_waive")}</button></p>}
     <form id="adaptive-lora-stack-form" onSubmit={save} noValidate><div className="lora-grid">
       <label className="lora-field" htmlFor="adaptive-lora-stack"><span>{t("alora_stored_stack")}</span>
         <select id="adaptive-lora-stack" value={draft.stack} disabled={blocked} onChange={e => set("stack", e.target.value)}>

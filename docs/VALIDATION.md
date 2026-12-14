@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-14 · Airtime wait checkpoint and operator waiver
+
+The shared `airtime_ledger.h` (byte-identical with the Gateway) saves the remaining duty wait once a minute and offers an operator waiver before the first frame of a boot. The shared ledger native tests (including 10,000 randomized power-cut sequences with wait checkpoints, worst 16.97 s of 36 s), `./tools/test.ps1`, the Adaptive-LoRa browser test, the vendor self-test and the FRESHNESS build passed. Wait resume and waiver on the board are NOT MEASURED.
+
 ## 2026-12-14 · Board band 863-928 MHz
 
 The vendored board profile accepts 863-928 MHz for `EU_868_SRD` (owner decision, recorded local patch identical to the Gateway). `python tools/check_adaptive_lora.py --self-test`, `./tools/test.ps1` and the FRESHNESS build were run for this change. RF performance at 868 MHz is NOT MEASURED.

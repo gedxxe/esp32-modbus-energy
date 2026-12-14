@@ -15,6 +15,7 @@
 #include <esp_core_dump.h>
 #include <esp_app_desc.h>
 #include <esp_attr.h>
+#include <nvs.h>
 #ifndef CONFIG_ESP_BROWNOUT_DET
 #error "Brownout detection must remain enabled for the physical logger"
 #endif
@@ -1299,6 +1300,39 @@ void serviceAdaptiveFloor(uint32_t now){
   }
 }
 
+void readAdaptiveAirtime(adaptive::BootConfig &boot){
+  using namespace airtime_ledger;
+  nvs_handle_t handle;
+  esp_err_t result=nvs_open(kNamespace,NVS_READONLY,&handle);
+  if(result==ESP_OK){
+    size_t size=boot.airtime.bytes.size();
+    result=nvs_get_blob(handle,kKey,boot.airtime.bytes.data(),&size);
+    nvs_close(handle);
+    if(result==ESP_OK&&size==boot.airtime.bytes.size()){
+      boot.airtimeRead=Restore::RESTORED;
+      return;
+    }
+  }
+  boot.airtimeRead=result==ESP_ERR_NVS_NOT_FOUND?Restore::MISSING:Restore::UNREADABLE;
+}
+
+void serviceAdaptiveAirtime(){
+  using namespace airtime_ledger;
+  const Record *record=adaptive::claimAirtimeWrite();
+  if(!record)return;
+  nvs_handle_t handle;
+  bool ok=false;
+  if(nvs_open(kNamespace,NVS_READWRITE,&handle)==ESP_OK){
+    Record readback;
+    size_t size=readback.bytes.size();
+    ok=nvs_set_blob(handle,kKey,record->bytes.data(),record->bytes.size())==ESP_OK&&nvs_commit(handle)==ESP_OK&&
+       nvs_get_blob(handle,kKey,readback.bytes.data(),&size)==ESP_OK&&
+       size==readback.bytes.size()&&readback.bytes==record->bytes;
+    nvs_close(handle);
+  }
+  adaptive::finishAirtimeWrite(ok);
+}
+
 const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record){
   adaptive::Credential parsed;
   if(const char *error=adaptive::validateCredential(device,adaptive::PROFILE_SIZE,
@@ -1508,8 +1542,15 @@ void publishAdaptiveStatus(){
 void serviceAdaptiveLoRa(){
   if(!state.adaptive.active)return;
   const uint32_t now=millis();
-  const bool window=flowReader(state)?(state.utc&&flow_meter::hourWindowProtected(state.utc)):
-                    (state.rtc&&captureLog.urgent(state.utc));
+  const bool flow=flowReader(state);
+  const bool window=flow?(state.utc&&flow_meter::hourWindowProtected(state.utc)):
+                        (state.rtc&&captureLog.urgent(state.utc));
+  // Floor and archive writes have the wider upload hold. A radio lease
+  // only needs to avoid the short on-time meter capture window.
+  const uint32_t intoHour=state.utc%flow_meter::HOUR_SECONDS;
+  const bool leaseHold=flow&&state.utc?
+      (intoHour<=flow_meter::CAPTURE_WINDOW_SECONDS||intoHour>=flow_meter::HOUR_SECONDS-2):window;
+  if(!leaseHold)serviceAdaptiveAirtime();
   if(!window&&state.adaptive.credentialStored)serviceAdaptiveFloor(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
@@ -1569,6 +1610,7 @@ void loadAdaptiveBoot(){
   a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error;
   if(a.active){
     boot.floor=savedFloor;boot.start=true;memcpy(boot.device,credential.device,sizeof(boot.device));
+    readAdaptiveAirtime(boot);
     memcpy(boot.record,credential.record,sizeof(boot.record));
     adaptiveBootId=adaptive::loraBootId(esp_random());
     adaptiveBootIdentity=credential.identity;

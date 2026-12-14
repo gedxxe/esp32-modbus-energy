@@ -5,6 +5,7 @@
 // through the copies below. The radio is never started unless core 1 sends a
 // boot configuration with start=true.
 #include "adaptive_lora_store.h"
+#include "airtime_ledger.h"
 #include "lora_app_payload.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -17,9 +18,14 @@ struct BootConfig {
     uint32_t floor = 0;
     uint8_t device[PROFILE_SIZE] = {};
     uint8_t record[BOUND_SIZE] = {};
+    airtime_ledger::Record airtime;
+    airtime_ledger::Restore airtimeRead = airtime_ledger::Restore::MISSING;
 };
 
 uint32_t requestedFloor();
+// Core 1 only. The claimed record stays immutable until finishAirtimeWrite.
+const airtime_ledger::Record *claimAirtimeWrite();
+void finishAirtimeWrite(bool verified);
 const char *schedulerPreset();
 
 enum OfferKind : uint8_t { OFFER_DURABLE = 0, OFFER_TELEMETRY = 1 };

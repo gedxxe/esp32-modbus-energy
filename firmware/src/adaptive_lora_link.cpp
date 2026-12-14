@@ -34,6 +34,9 @@ constexpr UBaseType_t TASK_PRIORITY=5; // above loopTask and the HTTPS worker, b
 constexpr uint32_t TASK_STACK=12288;
 
 std::atomic<uint32_t> pendingFloor{0};
+enum LeaseState : uint8_t { LEASE_IDLE, LEASE_REQUESTED, LEASE_WRITING, LEASE_VERIFIED, LEASE_FAILED };
+std::atomic<LeaseState> leaseState{LEASE_IDLE};
+uint64_t leaseClaimDeadline=0;
 QueueHandle_t offerQ=nullptr,resultQ=nullptr,viewQ=nullptr;
 std::atomic<TaskHandle_t> worker{nullptr};
 std::atomic<bool> httpsHealthy{false};
@@ -98,6 +101,7 @@ struct Runtime {
   MemoryConfigStorage storage{boot};
   Sx1262Hardware hardware;
   RadioDriver radio{hardware};
+  airtime_ledger::Transport<> transport{radio, nowUs};
   SerialLogger logger;
   SecureLink security;
   PayloadPort payload{}; // a client never receives application payloads
@@ -164,30 +168,30 @@ void run(void *){
   view.started=true;
   auto &storage=rt->storage;auto &radio=rt->radio;auto &logger=rt->logger;
   auto &security=rt->security;auto &payload=rt->payload;auto &link=rt->link;
+  auto &transport=rt->transport;auto &ledger=transport.ledger;
   DeviceConfig config{};
   const char *error=NvsConfigStore(storage).load(config);
   if(!error&&config.role!=DeviceRole::CLIENT)error="station_requires_client_role";
   if(!error)error=security.load(storage,config,entropy);
+  airtime_ledger::Binding binding;
+  memcpy(binding.credential.data(),boot.record,binding.credential.size());
   memset(boot.record,0,sizeof(boot.record)); // the upstream SecureLink keeps its own copy
   if(error){fail(LINK_CONFIG_ERROR,error);idleForever();}
   view.population=security.population();
   const auto &profile=*regulatory::find(config.site.profile);
   const auto rules=regulatory::accessRules(profile,false);
   const uint64_t bootUs=nowUs();
-  radio.configureAirtime(rules,bootUs);
-  // A duty-limited profile (for example ID_920_923, 1 % per hour) charges the
-  // whole window at boot: no Request is sent until that charge ages out. Make
-  // the intentional silence visible on Serial; every reset restarts it.
-  uint64_t chargeClearsUs=0;
-  if(rules.duty.active()||rules.dwell.active()){
-    const uint64_t window=std::max<uint64_t>(rules.duty.active()?rules.duty.windowUs:0,
-                                             rules.dwell.active()?rules.dwell.windowUs:0);
-    chargeClearsUs=bootUs+regulatory::airtimeRetentionUs(window);
-    Serial.printf("[Adaptive] %s duty-limited: first Request possible in about %lu s. "
-                  "Do not reboot repeatedly; every reset restarts this wait.\n",
-                  regionalProfileName(config.site.profile),
-                  (unsigned long)(regulatory::airtimeRetentionUs(window)/1000000ULL));
-  }
+  binding.profile=uint8_t(config.site.profile);
+  binding.revision=config.site.revision;
+  using airtime_ledger::Restore;
+  ledger.configure(rules,binding,bootUs,boot.airtimeRead==Restore::RESTORED?&boot.airtime:nullptr,boot.airtimeRead);
+  ledger.expectFrame(multiclient::clientFrameTxUs(config.payloadCeiling));
+  const uint64_t chargeClearsUs=ledger.fallbackUntilUs();
+  const uint64_t remaining=chargeClearsUs>bootUs?(chargeClearsUs-bootUs+999999)/1000000ULL:0;
+  Serial.printf("[Adaptive] %s airtime ledger %s (%s), fallback wait %lu s\n",
+                regionalProfileName(config.site.profile),
+                ledger.result()==Restore::RESTORED?"restored from flash":ledger.limited()?"fallback":"unlimited",
+                airtime_ledger::restoreName(ledger.result()),(unsigned long)remaining);
   logger.begin(config);
   int16_t code=probeRadio(radio,config.rf);
   while(code){
@@ -200,12 +204,26 @@ void run(void *){
     }
     code=probeRadio(radio,config.rf);
   }
-  link.emplace(config,radio,logger,payload,security.population(),config.payloadCeiling,security,true);
+  link.emplace(config,transport,logger,payload,security.population(),config.payloadCeiling,security,true);
   fail(LINK_SEARCHING,"");
   uint32_t inFlight=0,lastView=0,lastHeapLog=0;
+  uint64_t nextLeaseAttempt=0;
   int16_t restart=0;
   for(;;){
     esp_task_wdt_reset();
+    LeaseState lease=leaseState.load(std::memory_order_acquire);
+    if(lease==LEASE_REQUESTED&&nowUs()>=leaseClaimDeadline){
+      if(leaseState.compare_exchange_strong(lease,LEASE_FAILED))lease=LEASE_FAILED;
+    }
+    if(lease==LEASE_REQUESTED||lease==LEASE_WRITING){
+      vTaskDelay(1);
+      continue;
+    }
+    if(lease==LEASE_VERIFIED||lease==LEASE_FAILED){
+      ledger.confirm(lease==LEASE_VERIFIED);
+      leaseState.store(LEASE_IDLE,std::memory_order_release);
+      if(lease==LEASE_FAILED)nextLeaseAttempt=nowUs()+1000000;
+    }
     if(restart||!radio.healthy()){
       fail(LINK_RADIO_ERROR,restart?"radio_restart_failed":"radio_fault",restart);
       const uint32_t since=millis();
@@ -218,7 +236,7 @@ void run(void *){
       if(!restart)link->radioRestarted();
       continue;
     }
-    const RadioEvent event=radio.poll(nowUs());
+    const RadioEvent event=transport.poll(nowUs());
     // A later offer supersedes a snapshot or an abandoned stream. Never
     // change bytes between Request and the end of its authenticated turn.
     if(!payload.committed()){
@@ -236,6 +254,18 @@ void run(void *){
       }
     }
     link->update(nowUs(),event,true);
+    const uint64_t quietNow=nowUs();
+    // A Request withheld for lack of a lease opens no local Grant or DATA
+    // window. Refill then if the usual inter-frame quiet interval is short.
+    const bool quiet=link->safeToRefreshDisplay(quietNow,airtime_ledger::kFlashGapUs)||
+        (link->idleForDelivery()&&ledger.deferredForLease(quietNow));
+    if(quietNow>=nextLeaseAttempt&&!radio.irqPending()&&
+       quiet&&ledger.prepare(quietNow,boot.airtime)){
+      // Hold the link in the quiet phase until core 1 finishes. If the
+      // acquisition task is busy, cancel an unclaimed handoff after 25 ms.
+      leaseClaimDeadline=quietNow+25000;
+      leaseState.store(LEASE_REQUESTED,std::memory_order_release);
+    }
     if(inFlight&&!payload.pending()){
       const uint8_t outcome=outcomeOf(payload.result());
       if(outcome==OUTCOME_ACCEPTED)++view.accepted;
@@ -289,6 +319,17 @@ const char *schedulerPreset(){
   return multiclient::schedulerRuleName(multiclient::kFirmwareSchedulerRule);
 }
 uint32_t requestedFloor(){return pendingFloor.load();}
+
+const airtime_ledger::Record *claimAirtimeWrite(){
+  LeaseState expected=LEASE_REQUESTED;
+  if(!leaseState.compare_exchange_strong(expected,LEASE_WRITING))return nullptr;
+  if(nowUs()<leaseClaimDeadline)return &boot.airtime;
+  finishAirtimeWrite(false);
+  return nullptr;
+}
+void finishAirtimeWrite(bool verified){
+  leaseState.store(verified?LEASE_VERIFIED:LEASE_FAILED,std::memory_order_release);
+}
 
 bool initAdaptiveLoRa(){
   viewQ=xQueueCreate(1,sizeof(LinkView));

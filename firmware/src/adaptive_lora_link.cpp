@@ -173,7 +173,21 @@ void run(void *){
   view.population=security.population();
   const auto &profile=*regulatory::find(config.site.profile);
   const auto rules=regulatory::accessRules(profile,false);
-  radio.configureAirtime(rules,nowUs());
+  const uint64_t bootUs=nowUs();
+  radio.configureAirtime(rules,bootUs);
+  // A duty-limited profile (for example ID_920_923, 1 % per hour) charges the
+  // whole window at boot: no Request is sent until that charge ages out. Make
+  // the intentional silence visible on Serial; every reset restarts it.
+  uint64_t chargeClearsUs=0;
+  if(rules.duty.active()||rules.dwell.active()){
+    const uint64_t window=std::max<uint64_t>(rules.duty.active()?rules.duty.windowUs:0,
+                                             rules.dwell.active()?rules.dwell.windowUs:0);
+    chargeClearsUs=bootUs+regulatory::airtimeRetentionUs(window);
+    Serial.printf("[Adaptive] %s duty-limited: first Request possible in about %lu s. "
+                  "Do not reboot repeatedly; every reset restarts this wait.\n",
+                  regionalProfileName(config.site.profile),
+                  (unsigned long)(regulatory::airtimeRetentionUs(window)/1000000ULL));
+  }
   logger.begin(config);
   int16_t code=probeRadio(radio,config.rf);
   while(code){
@@ -188,7 +202,7 @@ void run(void *){
   }
   link.emplace(config,radio,logger,payload,security.population(),config.payloadCeiling,security,true);
   fail(LINK_SEARCHING,"");
-  uint32_t inFlight=0,lastView=0;
+  uint32_t inFlight=0,lastView=0,lastHeapLog=0;
   int16_t restart=0;
   for(;;){
     esp_task_wdt_reset();
@@ -252,6 +266,19 @@ void run(void *){
       view.stackHighWater=uxTaskGetStackHighWaterMark(nullptr);
       view.error[0]=0;
       publish();
+      // Bench evidence for heap headroom with Wi-Fi, HTTPS, dashboard and radio
+      // active together. One bounded line every 30 s from this worker.
+      if(uint32_t(now-lastHeapLog)>=30000){
+        lastHeapLog=now;
+        constexpr uint32_t heapCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+        const uint64_t waitS=chargeClearsUs>us?(chargeClearsUs-us)/1000000ULL:0;
+        Serial.printf("[Adaptive] heap free=%u largest=%u min=%u stack_hw=%u phase=%u frame=%lu "
+                      "airtime_wait=%d boot_charge_s=%lu submitted=%lu accepted=%lu missing=%lu\n",
+                      unsigned(heap_caps_get_free_size(heapCaps)),unsigned(heap_caps_get_largest_free_block(heapCaps)),
+                      unsigned(heap_caps_get_minimum_free_size(heapCaps)),unsigned(view.stackHighWater),
+                      unsigned(view.phase),(unsigned long)view.frame,int(view.airtimeWaiting),(unsigned long)waitS,
+                      (unsigned long)view.submitted,(unsigned long)view.accepted,(unsigned long)view.missing);
+      }
     }
     vTaskDelay(1); // 1 ms at CONFIG_FREERTOS_HZ=1000; DIO1 completion times are latched in the ISR
   }

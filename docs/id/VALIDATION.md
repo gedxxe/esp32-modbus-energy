@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-14 · Pairing gateway dan diagnostik trial
+
+Worker Adaptive kini mencetak pemberitahuan tunggu duty saat boot dan baris `[Adaptive] heap free/largest/min/stack_hw` setiap 30 detik; tidak ada byte protokol, codec, file vendor atau web yang berubah. `./tools/test.ps1` dan `python tools/check_docs.py` lulus. Build `heltec_v3` FRESHNESS lulus dengan RAM statis 131.476 byte dan flash 2.107.897 byte. Suite lintas repositori milik repositori Gateway lulus dengan encoder, sender, parser kredensial dan gerbang profil branch ini, termasuk kredensial hasil `secure_provision.py` upstream untuk profil bench dan `ID_920_923` (transmisi pertama sekitar 3.660 detik setelah boot karena beban duty). Sweep seed 228 dinyatakan sebagai asersi khusus ROTATION ([rincian](../engineering/LORA_EXPERIMENTAL_V0_1_0.md#gateway-pairing-and-seed-228-resolution-14-december-2026)). Heap bebas dan RF fisik tetap NOT MEASURED.
+
 ## 2026-12-14 · Audit lanjutan client LoRa
 
 Build lokal heltec_v3 FRESHNESS lulus dengan RAM statis 131.476 byte, flash 2.106.921 byte dan wrapper TLS terverifikasi. Saat Adaptive dipilih, stack wire v1 sebesar 8.192 byte tidak dialokasikan. Pengujian native stasiun, enam kasus integrasi untuk kedua preset dan pengujian dasbor Adaptive dua bahasa lulus. Pengujian mencakup pergantian sampel sebelum Request, penolakan pergantian setelah Request, ACK lama dan penghapusan credential setelah restart. Heap aktual, RF, watchdog dan HTTPS bersamaan dengan radio belum diukur. Kegagalan historis pengujian rotasi upstream masih terbuka.

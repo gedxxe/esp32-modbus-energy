@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-14 · Band board 863-928 MHz
+
+Profil board vendor menerima 863-928 MHz untuk `EU_868_SRD` (keputusan pemilik, patch lokal tercatat dan identik dengan Gateway). `python tools/check_adaptive_lora.py --self-test`, `./tools/test.ps1` dan build FRESHNESS dijalankan untuk perubahan ini. Performa RF di 868 MHz NOT MEASURED.
+
 ## 2026-12-14 · Riwayat airtime Adaptive-LoRa di flash
 
 [Catatan eksperimen](../engineering/LORA_EXPERIMENTAL_V0_1_0.md#persistent-airtime-history) menjelaskan penyimpanan jatah airtime, pemulihan setelah listrik padam, dan diagnostik saat boot. Boot pertama pada profil `ID_920_923` tanpa riwayat yang dapat dipakai tetap menunggu sekitar 61 menit. Pengujian native stasiun, pemeriksaan dokumentasi, dan pengujian mandiri file vendor Adaptive-LoRa lulus. Riwayat airtime bersama lulus 10.000 rangkaian uji acak dengan simulasi padam listrik. Waktu pemulihan, perilaku NVS saat tegangan turun, airtime, dan heap pada board belum diukur.

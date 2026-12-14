@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-14 · Board band 863-928 MHz
+
+The vendored board profile accepts 863-928 MHz for `EU_868_SRD` (owner decision, recorded local patch identical to the Gateway). `python tools/check_adaptive_lora.py --self-test`, `./tools/test.ps1` and the FRESHNESS build were run for this change. RF performance at 868 MHz is NOT MEASURED.
+
 ## 2026-12-14 · Persistent Adaptive-LoRa airtime
 
 The [experiment record](engineering/LORA_EXPERIMENTAL_V0_1_0.md#persistent-airtime-history) describes the flash lease, power-cut recovery and boot diagnostics. The first `ID_920_923` boot with no usable record still waits about 61 minutes. The station native suite, documentation check and Adaptive-LoRa vendor self-test passed. The shared ledger native tests passed 10,000 randomized power-cut sequences. Recovery timing, NVS brownout behavior, airtime and heap on the board remain unmeasured.

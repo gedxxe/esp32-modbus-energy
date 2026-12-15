@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-15 · Task watchdog while streaming /api/status
+
+The bench Client's boot history recorded `task_wdt`, `int_wdt` and `panic` resets. The stored core dump (task watchdog, loopTask on CPU 0), read from the `coredump` partition and symbolised against a local build of the same commit, showed loopTask inside `/api/status` blocked in `NetworkClient::write` -> `select()`: Arduino's `WebServer::sendContent` writes the chunk terminator with a blocking write. `BoundedWebServer::sendChunk` now sends every byte of a chunked response through the 5 s bounded writer. `./tools/test.ps1` and the firmware build passed; a 10-minute bench capture had no reset. The `int_wdt` and `panic` dumps were overwritten before analysis: NOT DIAGNOSED.
+
 ## 2026-12-15 · Station status heartbeat
 
 Hardware bench, two Heltec V3.4 a few metres apart, US_FCC_15_249 at 915.000 MHz: before the change the Client authenticated every Beacon but sent nothing; after it the Gateway received the status record (`V3_DATA_RX`, -27 dBm, 12 dB SNR, `app_ack=1`). `./tools/test.ps1` and the firmware build passed. A real Modbus meter, the ID_920_923 duty profile and multi-Client operation were NOT MEASURED in this session.

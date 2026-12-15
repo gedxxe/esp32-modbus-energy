@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-15 · Task watchdog saat streaming /api/status
+
+Riwayat boot Client bench mencatat reset `task_wdt`, `int_wdt` dan `panic`. Core dump yang tersimpan (task watchdog, loopTask di CPU 0), dibaca dari partisi `coredump` dan disimbolkan dengan build lokal dari commit yang sama, menunjukkan loopTask di `/api/status` tertahan di `NetworkClient::write` -> `select()`: `WebServer::sendContent` milik Arduino menulis penutup chunk secara blocking. `BoundedWebServer::sendChunk` kini mengirim setiap byte respons chunked lewat penulis berbatas 5 s. `./tools/test.ps1` dan build firmware lulus; capture bench 10 menit tanpa reset. Dump `int_wdt` dan `panic` sudah tertimpa sebelum dianalisis: NOT DIAGNOSED.
+
 ## 2026-12-15 · Heartbeat status stasiun
 
 Bench hardware, dua Heltec V3.4 berjarak beberapa meter, US_FCC_15_249 di 915.000 MHz: sebelum perubahan Client menerima semua Beacon terautentikasi tetapi tidak mengirim apa pun; setelahnya Gateway menerima record status (`V3_DATA_RX`, -27 dBm, SNR 12 dB, `app_ack=1`). `./tools/test.ps1` dan build firmware lulus. Meter Modbus asli, profil duty ID_920_923 dan operasi multi-Client NOT MEASURED pada sesi ini.

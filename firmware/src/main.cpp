@@ -91,6 +91,9 @@ static_assert(ARDUINO_RUNNING_CORE==0,"UI must run on core 0");
 HardwareSerial bus(1);
 Adafruit_SSD1306 oled(128,64,&Wire1,PIN_OLED_RESET);
 void serviceHTTP();
+#if defined(STATION_STRESS)
+void startStressHarness(); // bench-only, src/stress_harness.cpp
+#endif
 BoundedWebServer server(80,serviceHTTP);
 extern crash::Summary crashSummary;
 void addCrashJSON(JsonObject d,bool history);
@@ -1868,8 +1871,22 @@ const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
   if(!meterRegistry.commit(prefs,next))return "Meter registry save failed. Previous verified bank retained";
   return "";
 }
+constexpr uint32_t ACQUISITION_STACK=12288;
+// One Serial line a minute with the smallest stack margin each task has seen,
+// so a shrinking margin shows up before a stack canary panic.
+void logStackMargins(uint32_t now){
+  static uint32_t last=0;
+  if(uint32_t(now-last)<60000)return;
+  last=now;
+  const auto free=[](TaskHandle_t t){return t?unsigned(uxTaskGetStackHighWaterMark(t)):0u;};
+  Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu adaptive=%u heap_min=%u\n",
+                free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
+                free(adaptive::adaptiveTaskHandle()),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+}
 void processCommands(){
-  Command cmd;
+  // Only the acquisition task consumes the queue. Command is several KB, so it
+  // lives here instead of on that task's 12 KB stack.
+  static Command cmd;
   for(uint8_t handled=0;handled<6&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
     esp_task_wdt_reset();
     if(needsPowerReader(cmd.type)&&!powerReader(state)){completeCommand(cmd,"power_reader_required");continue;}
@@ -3642,11 +3659,15 @@ void setup() {
   applyNetwork(NetworkSettings{});
   char token[33];snprintf(token,sizeof(token),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());apiToken=token;
   state.led=defaultLed();state.power=NAN;xQueueOverwrite(snapshotQueue,&state);
-  initProcessMonitor();webSetup();esp_task_wdt_config_t wdt{};wdt.timeout_ms=8000;wdt.idle_core_mask=3;wdt.trigger_panic=true;if(esp_task_wdt_status(nullptr)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wdt);else esp_task_wdt_reconfigure(&wdt);esp_task_wdt_add(nullptr);
+  initProcessMonitor();webSetup();
+#if defined(STATION_STRESS)
+  startStressHarness();
+#endif
+  esp_task_wdt_config_t wdt{};wdt.timeout_ms=8000;wdt.idle_core_mask=3;wdt.trigger_panic=true;if(esp_task_wdt_status(nullptr)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wdt);else esp_task_wdt_reconfigure(&wdt);esp_task_wdt_add(nullptr);
   if(!initLoRaService())Serial.println("[LoRa] optional service allocation failed");
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
-  if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",12288,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
+  if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",ACQUISITION_STACK,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
 }
 void loop() {
@@ -3654,6 +3675,7 @@ void loop() {
   Snapshot &s=webRequestSnapshot;
   sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
+  logStackMargins(now);
   if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){
     Serial.println("[Boot] Restart requested from the dashboard");ESP.restart();
   }

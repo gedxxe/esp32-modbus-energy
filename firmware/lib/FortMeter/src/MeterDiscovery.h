@@ -4,6 +4,7 @@
 #include "MeterProfiles.h"
 #include <string.h>
 #include <initializer_list>
+#include <new>
 namespace fort {
 constexpr uint8_t DISCOVERY_PROBES=8,DISCOVERY_RESULTS=4,UNKNOWN_PROFILE=255;
 struct DiscoveryQuery {uint16_t address;uint8_t words;DiscoveryQuery(uint16_t a=0,uint8_t w=1):address(a),words(w){}};
@@ -71,7 +72,11 @@ class MeterDiscovery {
     const uint32_t defaults[]={9600,19200,38400,4800,2400,1200,57600,115200};
     if(c.matrix){bool standard=false;for(auto rate:defaults)if(rate==c.preferred.baud)standard=true;nr=0;if(standard)rates[nr++]=c.preferred.baud;for(auto rate:defaults)if(rate!=c.preferred.baud)rates[nr++]=rate;for(char parity:{'N','E','O'})if(parity!=c.preferred.parity)parities[np++]=parity;stops[ns++]=c.preferred.stops==1?2:1;}
     SerialSweep next;if(!next.begin(c.first,c.last,c.preferred,rates,nr,parities,np,stops,ns))return false;
-    *this=MeterDiscovery{};sweep=next;config=c;run=runId;started=now;bootId=boot;total=sweep.total*c.count;phase=DISCOVERY_RUNNING;prepare();return true;
+    // Reset in place. MeterDiscovery is about 3 KB; `*this=MeterDiscovery{}`
+    // built a second copy on the 12 KB acquisition stack, and a Meter Lab
+    // start then tripped the stack canary (bench panic, 2026-12-15).
+    this->~MeterDiscovery();new(this) MeterDiscovery();
+    sweep=next;config=c;run=runId;started=now;bootId=boot;total=sweep.total*c.count;phase=DISCOVERY_RUNNING;prepare();return true;
   }
   void cancel(){if(running())phase=DISCOVERY_CANCELLED;}
   void refresh(uint32_t now){if(running())elapsedMs=now-started;}

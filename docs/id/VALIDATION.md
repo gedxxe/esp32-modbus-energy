@@ -2,6 +2,12 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-15 · Build bench self-stress
+
+`self_http_stress.h` (identik di kedua repo) menjalankan skenario STALL, BURST, FLOOD, SLOW, ABORT dan SQUEEZE ke web server board sendiri lewat loopback lwIP, dan mencetak `[Stress] ...` tiap 30 s. Aktifkan dengan `PLATFORMIO_BUILD_FLAGS="-D STATION_STRESS=1" pio run -t upload`; jangan dipasang di instalasi.
+
+Temuan: start discovery Meter Lab memicu panic `Stack canary watchpoint triggered (meter-acquisiti)`. Diukur dengan `-fstack-usage`, rantai acquisition 5120 + processCommands 3440 + processMeterLab 2864 + MeterDiscovery::begin 3184 byte melebihi stack 12.288 byte. MeterDiscovery kini di-reset di tempat dan buffer command dibuat static: rantai menjadi 10.304 byte. Baris `[Stack]` melaporkan margin stack minimum tiap menit.
+
 ## 2026-12-15 · Task watchdog saat streaming /api/status
 
 Riwayat boot Client bench mencatat reset `task_wdt`, `int_wdt` dan `panic`. Core dump yang tersimpan (task watchdog, loopTask di CPU 0), dibaca dari partisi `coredump` dan disimbolkan dengan build lokal dari commit yang sama, menunjukkan loopTask di `/api/status` tertahan di `NetworkClient::write` -> `select()`: `WebServer::sendContent` milik Arduino menulis penutup chunk secara blocking. `BoundedWebServer::sendChunk` kini mengirim setiap byte respons chunked lewat penulis berbatas 5 s. `./tools/test.ps1` dan build firmware lulus; capture bench 10 menit tanpa reset. Dump `int_wdt` dan `panic` sudah tertimpa sebelum dianalisis: NOT DIAGNOSED.

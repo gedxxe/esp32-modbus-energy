@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-15 · Self-stress bench build
+
+`self_http_stress.h` (identical in both repositories, SHA-256 pinned in the Gateway's `tools/check_vendor.py`) runs bench-only scenarios against the board's own web server through lwIP loopback, so the laptop keeps its network: STALL (read 256 bytes of a large document, then stop reading for 12 s), BURST (complete requests back to back), FLOOD (more simultaneous sockets than the server accepts), SLOW (header one byte per 400 ms), ABORT (TCP reset mid-response) and SQUEEZE (hold a heap block during a request). Every 30 s it prints `[Stress] ...` with heap free/minimum/largest, request/response/503 counts, runs/failures/worst time per scenario, and the worst complete-request time per path. Each repository passes only its path list; every parameter is a `STRESS_*` build define.
+
+Station: `PLATFORMIO_BUILD_FLAGS="-D STATION_STRESS=1" pio run -t upload` (paths `/api/status`, `/`, `/assets/app.js`, `/api/history`); the flag stays on the default env so the SDK cache is reused. Never install this image.
+
+Finding: a Meter Lab discovery start panicked with `Stack canary watchpoint triggered (meter-acquisiti)`. Measured with `-fstack-usage`, the chain acquisition 5120 + processCommands 3440 + processMeterLab 2864 + MeterDiscovery::begin 3184 bytes exceeded the 12,288-byte task stack; `*this=MeterDiscovery{}` built a 2,964-byte temporary. MeterDiscovery now resets in place (begin 224 bytes) and the command buffer is static (processCommands 2096 bytes): the chain is 10,304 bytes. A `[Stack]` line reports the minimum stack margin of loopTask, acquisition and the Adaptive task once a minute. Under stress the station answered every request; it refuses with 503 when the largest block is short (minimum free heap about 13.5 KB).
+
 ## 2026-12-15 · Task watchdog while streaming /api/status
 
 The bench Client's boot history recorded `task_wdt`, `int_wdt` and `panic` resets. The stored core dump (task watchdog, loopTask on CPU 0), read from the `coredump` partition and symbolised against a local build of the same commit, showed loopTask inside `/api/status` blocked in `NetworkClient::write` -> `select()`: Arduino's `WebServer::sendContent` writes the chunk terminator with a blocking write. `BoundedWebServer::sendChunk` now sends every byte of a chunked response through the 5 s bounded writer. `./tools/test.ps1` and the firmware build passed; a 10-minute bench capture had no reset. The `int_wdt` and `panic` dumps were overwritten before analysis: NOT DIAGNOSED.

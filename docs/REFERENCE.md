@@ -984,7 +984,7 @@ The station retains its 32-byte ceiling within a 96-byte inner frame with a 28-b
 
 The firmware constant `PAYLOAD_CEILING` is a cross-repository contract and must match `multiclient::kBenchPayloadBytes` in the gateway build. Update the constant and this specification together when that gateway value changes. Secure wire v7 DATA occupies 48 bytes plus the application length on air, including the 16-byte authentication tag. See `src/common/protocol/multiclient_protocol.h:112` and `src/common/protocol/secure_wire.h:9`.
 
-An Adaptive-LoRa ACK confirms that the gateway receive callback accepted the bytes. Website persistence requires a separate delivery result. Gas live and heartbeats have no encoding in this version. The gas sample expires after 3.5 seconds. Adaptive archive scanning when idle targets a 15-second interval. A later gateway design can define presence handling.
+An Adaptive-LoRa ACK confirms that the gateway receive callback accepted the bytes. Website persistence requires a separate delivery result. Gas live samples have no encoding in this version; a link heartbeat uses the station status kind below. The gas sample expires after 3.5 seconds. Adaptive archive scanning when idle targets a 15-second interval. A later gateway design can define presence handling.
 
 <a id="binary-layout"></a>
 
@@ -996,17 +996,20 @@ All multibyte fields are little-endian. `f32` and `f64` carry IEEE 754 binary32 
 | ---: | --- | --- | --- |
 | 0 | u8 | Magic | `0x4D` |
 | 1 | u8 | Version | `1` |
-| 2 | u8 | Kind | `1` power checkpoint, `2` power telemetry, `3` gas hourly |
+| 2 | u8 | Kind | `1` power checkpoint, `2` power telemetry, `3` gas hourly, `4` station status |
 
 | Kind | Fields after kind (byte offset) | Total bytes |
 | --- | --- | ---: |
 | Power checkpoint | `u8 profile` (3), `u8 slot` (4), `u16 WIB day` (5), `u8 start offset` (7), `u8 capture offset` (8), `f64 energy_kwh` (9) | 17 |
 | Power telemetry | `u8 profile` (3), `u8 flags` (4), `u32 boot ID` (5), `u32 sequence` (9), `u32 captured_utc` (13), `f64 energy_kwh` (17), optional `f32 current_a` (25) | 25 or 29 |
 | Gas hourly | `u8 UTC hour` (3), `u16 UTC day` (4), `u8 start offset` (6), `u8 capture offset` (7), `f64 total_nm3` (8), `f32 temperature_c` (16), `f32 pressure_kpa` (20), `f32 actual_m3h` (24), `f32 standard_nm3h` (28) | 32 |
+| Station status | `u8 profile` (3: `0` no meter source, the gas profile, or a valid power profile ID), `u8 flags` (4), `u32 boot ID` (5), `u32 sequence` (9) | 13 |
 
 The power profile is a valid immutable [power profile ID](#meter-profiles), including historical profile IDs. The power checkpoint slot is `0..9`, and its day is `CaptureDay.number` in WIB. The gas profile is implied as `gas-turbine`. Its index is the UTC hour `0..23`, and its day is the scheduled UTC hour epoch divided by 86,400. The codec validates both day values against the existing calendar range, whose last day number is 47,481. Encode checks the full input day before narrowing to `u16`.
 
 Checkpoint times are reconstructed by adding the encoded second offsets to `captureTarget(day, slot)` for power or `hourAt(day, hour)` for gas. Both offsets must be within 0 to 5 seconds. Capture must follow or coincide with start and may be at most two seconds later. Telemetry carries an absolute UTC epoch in seconds. Its boot ID and sequence are nonzero. Bit 0 is set when current is present, and all other flag bits must be zero. There are no reserved bytes.
+
+Station status is a link heartbeat with no measurement. Flags: bit 0 meter answering, bit 1 reading fresh, bit 2 clock valid, bit 3 HTTPS online; bits 4 to 7 must be zero. Boot ID and sequence are nonzero and share the telemetry counter. The station sends it while its Adaptive-LoRa link is synchronised and nothing else is queued: once at synchronisation, then every 2 minutes, and every 30 seconds until an uplink is accepted. The Gateway acknowledges it without storing it; it never becomes a website event and never replaces a reading. Exact vector: `4d 01 04 00 0c 01 00 00 80 07 00 00 00` (no source, clock valid, HTTPS online, boot `0x80000001`, sequence 7).
 
 The codec requires the exact size for the kind and flags. Energy, present current and gas total must be finite. Current must also fit in binary32. The gas formatter omits non-finite optional measurements. The website event builders apply the existing admission and formatting rules.
 

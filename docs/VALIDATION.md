@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-15 · Station status heartbeat
+
+Hardware bench, two Heltec V3.4 a few metres apart, US_FCC_15_249 at 915.000 MHz: before the change the Client authenticated every Beacon but sent nothing; after it the Gateway received the status record (`V3_DATA_RX`, -27 dBm, 12 dB SNR, `app_ack=1`). `./tools/test.ps1` and the firmware build passed. A real Modbus meter, the ID_920_923 duty profile and multi-Client operation were NOT MEASURED in this session.
+
 ## 2026-12-14 · Airtime wait checkpoint and operator waiver
 
 The shared `airtime_ledger.h` (byte-identical with the Gateway) saves the remaining duty wait once a minute and offers an operator waiver before the first frame of a boot. The shared ledger native tests (including 10,000 randomized power-cut sequences with wait checkpoints, worst 16.97 s of 36 s), `./tools/test.ps1`, the Adaptive-LoRa browser test, the vendor self-test and the FRESHNESS build passed. Wait resume and waiver on the board are NOT MEASURED.

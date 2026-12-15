@@ -166,3 +166,9 @@ The shared C++17 ledger and transport are exercised by the matching Gateway's na
 ## Board band opened to 863-928 MHz, 14 December 2026
 
 At the owner's request the vendored `board_profile.h` now accepts 863-928 MHz (Heltec V3.4 HF variant) instead of 902-928 MHz, so a Gateway can provision `EU_868_SRD` (868.0-868.6 MHz, 16.1 dBm EIRP, 1 % per hour). The change is recorded as a local patch in `firmware/lib/AdaptiveLoRa/provenance.json` and matches the Gateway byte for byte. Both peers must run firmware with this patch before an EU network is used. Frequency hopping (`US_FCC_15_247_FHSS`) remains unavailable: the link uses one channel.
+
+## Station status heartbeat (2026-12-15)
+
+Bench capture with a diagnostic build (Client COM8, Gateway COM10, US_FCC_15_249, 915.000 MHz): the Client authenticated every Beacon (`rx=5 auth=5 auth_drop=0`, RSSI -28 dBm, SNR 11 dB) but never transmitted, because it offered POWER_TELEMETRY only with a fresh Modbus reading and a valid clock. A Client without a meter, or with a DS3231 that does not answer, was therefore invisible to the Gateway, and the panel said "searching" while it was synchronised.
+
+The Client now sends the 13-byte station status record ([layout](../REFERENCE.md#binary-layout)) while synchronised and idle. After the change the Gateway logged `V3_DATA_RX` from Client 2 (-27 dBm, 12 dB SNR) and `app_ack=1`; the Client reported `accepted=1`. The link phase is "online" while authenticated Beacons arrive. The 30-second Serial line adds `radio rx/auth/auth_drop/stale/radio_err submitted accepted` and the public header of the last received frame.

@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-15 · Heartbeat status stasiun
+
+Bench hardware, dua Heltec V3.4 berjarak beberapa meter, US_FCC_15_249 di 915.000 MHz: sebelum perubahan Client menerima semua Beacon terautentikasi tetapi tidak mengirim apa pun; setelahnya Gateway menerima record status (`V3_DATA_RX`, -27 dBm, SNR 12 dB, `app_ack=1`). `./tools/test.ps1` dan build firmware lulus. Meter Modbus asli, profil duty ID_920_923 dan operasi multi-Client NOT MEASURED pada sesi ini.
+
 ## 2026-12-14 · Checkpoint tunggu airtime dan waiver operator
 
 `airtime_ledger.h` bersama (identik byte dengan Gateway) menyimpan sisa tunggu duty setiap menit dan menyediakan waiver operator sebelum frame pertama setelah boot. Uji native ledger (termasuk 10.000 urutan pemadaman acak dengan checkpoint tunggu, terburuk 16,97 s dari 36 s), `./tools/test.ps1`, uji browser Adaptive-LoRa, self-test vendor dan build FRESHNESS lulus. Lanjutan tunggu dan waiver di board NOT MEASURED.

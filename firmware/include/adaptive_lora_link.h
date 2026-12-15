@@ -62,6 +62,8 @@ struct LinkView {
     // Duty budget: seconds until the next frame fits, saved wait checkpoints,
     // transmissions in this boot and whether an operator waiver was applied.
     uint32_t airtimeWaitS = 0, airtimeCheckpoints = 0, transmissions = 0;
+    // Age of the last authenticated Gateway Beacon; UINT32_MAX before the first.
+    uint32_t beaconAgeMs = UINT32_MAX;
     bool airtimeLimited = false, airtimeWaived = false;
 };
 

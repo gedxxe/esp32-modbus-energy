@@ -1548,6 +1548,35 @@ const char *adaptiveSenderError(){
   if(adaptiveSender.stop==adaptive::STOP_TOO_LARGE)return "payload_too_large";
   return "";
 }
+// Link heartbeat. Sent while the station is synchronised and has nothing else
+// queued, so the Gateway lists it without a meter reading or a valid clock.
+constexpr uint32_t ADAPTIVE_STATUS_MS=2UL*60000UL;
+uint32_t adaptiveLastStatus=0,adaptiveStatusAcceptedMark=0;bool adaptiveStatusEver=false;
+void selectAdaptiveStatus(uint32_t now){
+  if(!adaptiveSender.idle()||adaptiveSender.stop)return;
+  const adaptive::LinkView link=adaptive::readAdaptiveView();
+  if(link.phase!=adaptive::LINK_ONLINE)return;
+  // Until an uplink is accepted after the last heartbeat, retry every 30 s.
+  const bool confirmed=adaptiveSender.accepted!=adaptiveStatusAcceptedMark;
+  if(adaptiveStatusEver&&uint32_t(now-adaptiveLastStatus)<(confirmed?ADAPTIVE_STATUS_MS:30000UL))return;
+  // Recent telemetry already shows the station is alive.
+  if(adaptiveStatusEver&&adaptiveTelemetryEver&&uint32_t(now-adaptiveLastTelemetry)<ADAPTIVE_STATUS_MS)return;
+  adaptiveStatusEver=true;adaptiveLastStatus=now;adaptiveStatusAcceptedMark=adaptiveSender.accepted;
+  const bool flow=state.sourceReady&&flowReader(state);
+  lora_app::Record r;r.kind=lora_app::STATION_STATUS;
+  r.profile=!state.sourceReady?0:flow?lora_app::GAS_PROFILE:state.config.profile;
+  if(r.profile&&r.profile!=lora_app::GAS_PROFILE&&!profiles::valid(r.profile))r.profile=0;
+  r.index=(state.online?lora_app::STATUS_METER_ONLINE:0)|
+          (flow?(state.gas.fresh(now)?lora_app::STATUS_READING_FRESH:0):
+                (state.haveEnergy&&uint32_t(now-state.lastGoodMs)<=15000?lora_app::STATUS_READING_FRESH:0))|
+          (state.utc?lora_app::STATUS_CLOCK_VALID:0)|(link.httpsHealthy?lora_app::STATUS_HTTPS_ONLINE:0);
+  if(!++adaptiveSequence)adaptiveSequence=1;
+  r.key=adaptiveBootId;r.sequence=adaptiveSequence;
+  uint8_t bytes[lora_app::MAX_BYTES];
+  const size_t length=lora_app::encode(r,bytes);
+  if(length&&adaptiveSender.begin(adaptive::KIND_TELEMETRY,adaptiveStream,0,0,bytes,length))
+    Serial.printf("[Adaptive] status heartbeat seq=%lu flags=0x%02x\n",(unsigned long)r.sequence,unsigned(r.index));
+}
 void publishAdaptiveStatus(){
   auto &a=state.adaptive;
   a.storedStack=loraStackStore.settings.stack;a.policy=loraStackStore.settings.policy;a.minutes=loraStackStore.settings.minutes;
@@ -1599,7 +1628,16 @@ void serviceAdaptiveLoRa(){
     adaptiveLastScan=adaptiveScanDay=0;
     adaptiveDeliveryError="";
   }
-  if(!adaptiveStream||diagnosticActive||meterLabActive)return;
+  if(!adaptiveStream||diagnosticActive||meterLabActive){
+    if(!diagnosticActive&&!meterLabActive)selectAdaptiveStatus(now);
+    if(adaptiveSender.readyToOffer(now)){
+      const auto &p=adaptiveSender.pending;
+      adaptive::Offer offer;offer.id=p.id;
+      offer.length=p.length;memcpy(offer.bytes,p.bytes,p.length);
+      if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
+    }
+    return;
+  }
   // Keep archive reads away from the capture windows, as the HTTPS uploader does.
   if(!window&&fsOK&&!adaptiveCursorLoaded){
     if(!loadAdaptiveCursor(adaptiveStream)){adaptiveDeliveryError="cursor_read_retry";return;}
@@ -1616,6 +1654,7 @@ void serviceAdaptiveLoRa(){
     selectAdaptiveDurable();
   }
   if(adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry();
+  if(!adaptiveScanDay&&!window)selectAdaptiveStatus(now);
   if(adaptiveSender.readyToOffer(now)){
     const auto &p=adaptiveSender.pending;
     adaptive::Offer offer;offer.id=p.id;

@@ -29,6 +29,7 @@ using namespace adaptive_lora;
 constexpr uint32_t VIEW_PERIOD_MS=500, RADIO_RETRY_MS=30000;
 constexpr UBaseType_t TASK_PRIORITY=5; // above loopTask and the HTTPS worker, below Wi-Fi
 constexpr uint32_t TASK_STACK=12288;
+constexpr uint32_t BEACON_SYNC_MS=35000; // two 15 s Beacon periods and a guard
 
 std::atomic<uint32_t> pendingFloor{0};
 AirtimeHandoff handoff;
@@ -89,6 +90,10 @@ int entropy(void *,unsigned char *bytes,size_t size){
   return -1; // a stuck output is rejected, as upstream does
 }
 uint64_t nowUs(){return uint64_t(esp_timer_get_time());}
+struct LastRx {
+  bool seen=false;uint8_t length=0,type=0;uint16_t network=0,source=0,config=0,schedule=0;
+  uint32_t boot=0,frame=0;float rssi=0,snr=0;
+} lastRx;
 
 BootConfig boot{};
 // Shared upstream state (including Gateway history and the bounded
@@ -207,7 +212,8 @@ void run(void *){
   link.emplace(config,transport,logger,payload,security.population(),config.payloadCeiling,security,true);
   fail(LINK_SEARCHING,"");
   uint32_t inFlight=0,lastView=0,lastHeapLog=millis();
-  uint64_t nextLeaseAttempt=0,nextCheckpoint=0;
+  uint64_t nextLeaseAttempt=0,nextCheckpoint=0,lastBeaconUs=0;
+  uint32_t authenticatedSeen=0;
   bool checkpointOpen=false;
   const char *airtimeError="";
   int16_t restart=0;
@@ -245,6 +251,18 @@ void run(void *){
       continue;
     }
     const RadioEvent event=transport.poll(nowUs());
+    if(event.type==RadioEventType::RX_DONE){
+      // Public header of the last received frame for the bench log; never payload or keys.
+      lastRx.seen=true;lastRx.length=uint8_t(event.length);
+      if(event.length>=26){
+        const uint8_t *b=event.bytes;lastRx.type=b[3];
+        lastRx.network=uint16_t(b[6]|b[7]<<8);lastRx.source=uint16_t(b[8]|b[9]<<8);
+        lastRx.boot=uint32_t(b[12]|b[13]<<8|b[14]<<16|uint32_t(b[15])<<24);
+        lastRx.frame=uint32_t(b[16]|b[17]<<8|b[18]<<16|uint32_t(b[19])<<24);
+        lastRx.config=uint16_t(b[22]|b[23]<<8);lastRx.schedule=uint16_t(b[24]|b[25]<<8);
+      }
+      lastRx.rssi=event.rssi;lastRx.snr=event.snr;
+    }
     // A later offer supersedes a snapshot or an abandoned stream. Never
     // change bytes between Request and the end of its authenticated turn.
     // Reserve a result slot for the current turn and one for a new offer.
@@ -293,7 +311,13 @@ void run(void *){
       const uint64_t us=nowUs();
       const MulticlientTelemetry t=link->telemetry();
       const LinkFreshness fresh=t.freshness(us);
-      view.phase=fresh==LinkFreshness::ONLINE?LINK_ONLINE:fresh==LinkFreshness::STALE?LINK_STALE:LINK_SEARCHING;
+      // A Client hears authenticated Beacons long before its first Grant; the
+      // upstream peer age only follows Grants and bitmaps.
+      if(t.authenticated!=authenticatedSeen){authenticatedSeen=t.authenticated;lastBeaconUs=us;}
+      view.beaconAgeMs=lastBeaconUs?uint32_t(std::min<uint64_t>((us-lastBeaconUs)/1000,UINT32_MAX)):UINT32_MAX;
+      const bool synced=view.beaconAgeMs<=BEACON_SYNC_MS;
+      view.phase=fresh==LinkFreshness::ONLINE||synced?LINK_ONLINE:
+                 fresh==LinkFreshness::STALE||lastBeaconUs?LINK_STALE:LINK_SEARCHING;
       view.frame=t.frame;
       view.peerSeen=t.peer.seen;view.metrics=t.peer.metrics;
       view.peerAgeMs=t.peer.seen&&us>=t.peer.atUs?uint32_t(std::min<uint64_t>((us-t.peer.atUs)/1000,UINT32_MAX)):0;
@@ -328,6 +352,14 @@ void run(void *){
                       unsigned(heap_caps_get_free_size(heapCaps)),unsigned(heap_caps_get_largest_free_block(heapCaps)),
                       unsigned(heap_caps_get_minimum_free_size(heapCaps)),unsigned(view.stackHighWater),
                       unsigned(view.phase),(unsigned long)view.frame,(unsigned long)security.sessionFloor(),(unsigned long)waitS);
+        Serial.printf("[Adaptive] radio rx=%lu auth=%lu auth_drop=%lu stale=%lu radio_err=%lu submitted=%lu accepted=%lu\n",
+                      (unsigned long)t.rxPackets,(unsigned long)t.authenticated,(unsigned long)t.authDrops,
+                      (unsigned long)t.staleBeacons,(unsigned long)t.radioErrors,
+                      (unsigned long)view.submitted,(unsigned long)view.accepted);
+        if(lastRx.seen)
+          Serial.printf("[Adaptive] last rx len=%u type=%u net=%u src=%u boot=%lu frame=%lu cfg=%u sched=%u rssi=%.1f snr=%.1f\n",
+                        lastRx.length,lastRx.type,lastRx.network,lastRx.source,(unsigned long)lastRx.boot,
+                        (unsigned long)lastRx.frame,lastRx.config,lastRx.schedule,lastRx.rssi,lastRx.snr);
       }
     }
     vTaskDelay(1); // 1 ms at CONFIG_FREERTOS_HZ=1000; DIO1 completion times are latched in the ISR

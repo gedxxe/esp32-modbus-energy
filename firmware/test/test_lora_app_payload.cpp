@@ -193,6 +193,25 @@ int main(){
   checkVector(gasRecord,gas,direct,PAYLOAD_CEILING,nullptr,nullptr);
   assert(!strstr(direct.json,"pressure_kpa")&&!strstr(direct.json,"standard_flow_nm3h"));
 
+  // Link heartbeat: fixed 13-byte layout, flags only, never a website event.
+  Record status{};
+  status.kind=STATION_STATUS;status.profile=0;status.index=STATUS_CLOCK_VALID|STATUS_HTTPS_ONLINE;
+  status.key=0x80000001;status.sequence=7;
+  uint8_t statusBytes[MAX_BYTES];
+  assert(encode(status,statusBytes)==13);
+  const uint8_t statusVector[13]={0x4D,1,4,0,0x0C,0x01,0,0,0x80,7,0,0,0};
+  assert(!memcmp(statusBytes,statusVector,13));
+  Record statusBack{};
+  assert(decode(statusBytes,13,statusBack)&&statusBack.kind==STATION_STATUS&&statusBack.index==0x0C&&
+         statusBack.key==0x80000001&&statusBack.sequence==7&&statusBack.profile==0);
+  assert(!decode(statusBytes,12,statusBack)&&!toWebsiteEvent(status,power,direct));
+  status.profile=GAS_PROFILE;assert(encode(status,statusBytes)==13);
+  status.profile=profiles::FORT;assert(encode(status,statusBytes)==13);
+  Record badStatus=status;badStatus.index=0x10;assert(!encode(badStatus,statusBytes));
+  badStatus=status;badStatus.sequence=0;assert(!encode(badStatus,statusBytes));
+  badStatus=status;badStatus.key=0;assert(!encode(badStatus,statusBytes));
+  statusBytes[4]=0x10;assert(!decode(statusBytes,13,statusBack));
+
   checkWindow(checkpoint);
   checkWindow(gasRecord);
   std::cout<<"PASS: LoRa application payload v1 exact vectors, strict codec and byte-identical website bodies\n";

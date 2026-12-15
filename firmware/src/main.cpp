@@ -2411,7 +2411,7 @@ class JsonResponseWriter final : public Print {
     }
     return total;
   }
-  void flush() override {if(used_)server.sendContent(reinterpret_cast<const char*>(buffer_),used_);used_=0;}
+  void flush() override {if(used_)server.sendChunk(reinterpret_cast<const char*>(buffer_),used_);used_=0;}
  private:
   // Two full TCP segments per write. lwIP allocates an MSS-sized buffer per
   // segment (TCP_OVERSIZE_MSS), so 512-byte writes tied up ~3x their size.
@@ -2482,7 +2482,7 @@ class JsonObjectStream {
     each(item,emit);
     out_.write(']');
   }
-  void end(){out_.write('}');out_.flush();server.sendContent("",0);}
+  void end(){out_.write('}');out_.flush();server.sendChunk("",0);}
  private:
   JsonResponseWriter out_;bool first_=true;
 };
@@ -3010,7 +3010,7 @@ void webSetup() {
     for(size_t offset=0;offset<size;){
       const size_t length=size-offset<sizeof(chunk)?size-offset:sizeof(chunk);
       if(offset&&esp_partition_read(partition,partitionOffset+offset,chunk,length)!=ESP_OK)break;
-      server.sendContent(reinterpret_cast<const char*>(chunk),length);offset+=length;
+      server.sendChunk(reinterpret_cast<const char*>(chunk),length);offset+=length;
       esp_task_wdt_reset();
       if(!server.client().connected())break;
     }

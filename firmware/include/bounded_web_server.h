@@ -13,6 +13,11 @@ class BoundedWebServer final : public WebServer {
   BoundedWebServer(uint16_t port,void (*idlePump)());
   void handleClient() override;
   uint8_t lastApiId() const {return lastApiId_;}
+  // WebServer::sendContent writes the chunk terminator with a blocking
+  // NetworkClient::write. A reader that stops reading then held loopTask past
+  // the 5 s task watchdog (core dump: loopTask in /api/status, select() in
+  // NetworkClient::write). Every byte here goes through the bounded writer.
+  void sendChunk(const char *data,size_t size);
  protected:
   size_t _currentClientWrite(const char *data,size_t size) override;
   size_t _currentClientWrite_P(PGM_P data,size_t size) override;

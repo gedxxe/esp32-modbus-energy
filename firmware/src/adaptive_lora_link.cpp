@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Core-0 adapter around the unmodified Adaptive-LoRa c95ee94 client objects:
-// Sx1262Hardware -> RadioDriver -> SecureLink + MulticlientLink. The task owns
-// SPI, the DIO1 interrupt and all crypto. It never opens NVS: core 1 copies the
-// credential blobs in once, and an in-memory ConfigStorage serves them to the
-// upstream loaders, which remain the authority on whether they are usable.
+// The core-0 worker owns the radio and crypto. Core 1 owns flash.
 #include "adaptive_lora_link.h"
+#include "adaptive_lora_sender.h"
 #include <Arduino.h>
 #include <esp_random.h>
 #include <esp_task_wdt.h>
@@ -34,10 +31,9 @@ constexpr UBaseType_t TASK_PRIORITY=5; // above loopTask and the HTTPS worker, b
 constexpr uint32_t TASK_STACK=12288;
 
 std::atomic<uint32_t> pendingFloor{0};
-enum LeaseState : uint8_t { LEASE_IDLE, LEASE_REQUESTED, LEASE_WRITING, LEASE_VERIFIED, LEASE_FAILED };
-std::atomic<LeaseState> leaseState{LEASE_IDLE};
+AirtimeHandoff handoff;
+static_assert(AirtimeHandoff::TOTAL_US<airtime_ledger::kFlashGapUs);
 std::atomic<bool> waiverRequested{false};
-uint64_t leaseClaimDeadline=0;
 QueueHandle_t offerQ=nullptr,resultQ=nullptr,viewQ=nullptr;
 std::atomic<TaskHandle_t> worker{nullptr};
 std::atomic<bool> httpsHealthy{false};
@@ -113,31 +109,35 @@ Runtime *rt=nullptr;
 void publish(){if(viewQ)xQueueOverwrite(viewQ,&view);}
 void fail(uint8_t phase,const char *error,int16_t code=0){
   view.phase=phase;view.radioCode=code;
-  snprintf(view.error,sizeof(view.error),"%s",error?error:"");
+  strlcpy(view.error,error,sizeof(view.error));
   publish();
+  if(*error)Serial.printf("[Adaptive] %s (%d)\n",error,int(code));
 }
 void post(uint32_t id,uint8_t outcome){
   if(!id)return;
   Result r;r.id=id;r.outcome=outcome;
-  if(xQueueSend(resultQ,&r,0)!=pdTRUE){ // core 1 drains every cycle; keep the newest
-    Result dropped;xQueueReceive(resultQ,&dropped,0);xQueueSend(resultQ,&r,0);
-  }
+  xQueueSend(resultQ,&r,0); // the only producer reserves space before removing an offer
 }
 uint8_t outcomeOf(PayloadResult result){
   switch(result){
-    case PayloadResult::ACCEPTED:return OUTCOME_ACCEPTED;
-    case PayloadResult::MISSING:return OUTCOME_MISSING;
-    case PayloadResult::NOT_ADMITTED:return OUTCOME_NOT_ADMITTED;
-    default:return OUTCOME_UNKNOWN;
+    case PayloadResult::ACCEPTED:return RESULT_ACCEPTED;
+    case PayloadResult::MISSING:return RESULT_MISSING;
+    case PayloadResult::NOT_ADMITTED:return RESULT_NOT_ADMITTED;
+    default:return RESULT_UNKNOWN;
   }
+}
+
+void rejectInactiveOffer(){
+  Offer o;
+  if(!uxQueueSpacesAvailable(resultQ))vTaskDelay(pdMS_TO_TICKS(VIEW_PERIOD_MS));
+  else if(xQueueReceive(offerQ,&o,pdMS_TO_TICKS(VIEW_PERIOD_MS))==pdTRUE)post(o.id,RESULT_INACTIVE);
 }
 // Without a usable configuration or radio, answer every offer so core 1
 // never waits forever, and keep the reason visible.
 [[noreturn]] void idleForever(){
   for(;;){
     if(esp_task_wdt_status(nullptr)==ESP_OK)esp_task_wdt_reset();
-    Offer o;
-    if(xQueueReceive(offerQ,&o,pdMS_TO_TICKS(VIEW_PERIOD_MS))==pdTRUE)post(o.id,OUTCOME_INACTIVE);
+    rejectInactiveOffer();
     view.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
     view.stackHighWater=uxTaskGetStackHighWaterMark(nullptr);
     publish();
@@ -200,32 +200,31 @@ void run(void *){
     const uint32_t started=millis();
     while(uint32_t(millis()-started)<RADIO_RETRY_MS){
       esp_task_wdt_reset();
-      Offer o;
-      if(xQueueReceive(offerQ,&o,pdMS_TO_TICKS(VIEW_PERIOD_MS))==pdTRUE)post(o.id,OUTCOME_INACTIVE);
+      rejectInactiveOffer();
     }
     code=probeRadio(radio,config.rf);
   }
   link.emplace(config,transport,logger,payload,security.population(),config.payloadCeiling,security,true);
   fail(LINK_SEARCHING,"");
-  uint32_t inFlight=0,lastView=0,lastHeapLog=0;
+  uint32_t inFlight=0,lastView=0,lastHeapLog=millis();
   uint64_t nextLeaseAttempt=0,nextCheckpoint=0;
   bool checkpointOpen=false;
+  const char *airtimeError="";
   int16_t restart=0;
   for(;;){
     esp_task_wdt_reset();
-    LeaseState lease=leaseState.load(std::memory_order_acquire);
-    if(lease==LEASE_REQUESTED&&nowUs()>=leaseClaimDeadline){
-      if(leaseState.compare_exchange_strong(lease,LEASE_FAILED))lease=LEASE_FAILED;
-    }
-    if(lease==LEASE_REQUESTED||lease==LEASE_WRITING){
+    const auto lease=handoff.poll(nowUs());
+    if(lease==AirtimeHandoff::REQUESTED||lease==AirtimeHandoff::WRITING){
       vTaskDelay(1);
       continue;
     }
-    if(lease==LEASE_VERIFIED||lease==LEASE_FAILED){
-      ledger.confirm(lease==LEASE_VERIFIED); // no-op for a wait checkpoint
-      leaseState.store(LEASE_IDLE,std::memory_order_release);
-      if(checkpointOpen)nextCheckpoint=nowUs()+(lease==LEASE_VERIFIED?60000000ULL:5000000ULL);
-      else if(lease==LEASE_FAILED)nextLeaseAttempt=nowUs()+1000000;
+    if(lease!=AirtimeHandoff::IDLE){
+      const bool verified=lease==AirtimeHandoff::VERIFIED;
+      ledger.confirm(verified); // no-op for a wait checkpoint
+      airtimeError=verified?"":lease==AirtimeHandoff::UNCLAIMED?"airtime_write_unclaimed":
+          lease==AirtimeHandoff::EXPIRED?"airtime_write_timeout":"airtime_write_unverified";
+      if(checkpointOpen)nextCheckpoint=nowUs()+(verified?60000000ULL:5000000ULL);
+      else if(!verified)nextLeaseAttempt=nowUs()+1000000;
       checkpointOpen=false;
     }
     if(waiverRequested.exchange(false)){
@@ -248,18 +247,19 @@ void run(void *){
     const RadioEvent event=transport.poll(nowUs());
     // A later offer supersedes a snapshot or an abandoned stream. Never
     // change bytes between Request and the end of its authenticated turn.
-    if(!payload.committed()){
+    // Reserve a result slot for the current turn and one for a new offer.
+    if(!payload.committed()&&uxQueueSpacesAvailable(resultQ)>1){
       Offer o;
       if(xQueueReceive(offerQ,&o,0)==pdTRUE){
         const SubmitResult submitted=o.length>kDefaultPayloadCeiling?SubmitResult::TOO_LARGE:
           payload.pending()?(payload.replace(o.bytes,o.length)?SubmitResult::QUEUED:SubmitResult::BUSY):
           payload.submit(o.bytes,o.length);
         if(submitted==SubmitResult::QUEUED){
-          if(inFlight)post(inFlight,OUTCOME_INACTIVE);
+          if(inFlight)post(inFlight,RESULT_INACTIVE);
           inFlight=o.id;++view.submitted;
         }
         else post(o.id,submitted==SubmitResult::TOO_LARGE||submitted==SubmitResult::INVALID_BYTES?
-                      OUTCOME_TOO_LARGE:OUTCOME_INACTIVE);
+                      RESULT_TOO_LARGE:RESULT_INACTIVE);
       }
     }
     link->update(nowUs(),event,true);
@@ -268,26 +268,20 @@ void run(void *){
     // window. Refill then if the usual inter-frame quiet interval is short.
     const bool quiet=link->safeToRefreshDisplay(quietNow,airtime_ledger::kFlashGapUs)||
         (link->idleForDelivery()&&ledger.deferredForLease(quietNow));
-    if(quietNow>=nextLeaseAttempt&&!radio.irqPending()&&
-       quiet&&ledger.prepare(quietNow,boot.airtime)){
-      // Hold the link in the quiet phase until core 1 finishes. If the
-      // acquisition task is busy, cancel an unclaimed handoff after 25 ms.
-      leaseClaimDeadline=quietNow+25000;
-      leaseState.store(LEASE_REQUESTED,std::memory_order_release);
-    }else if(quietNow>=nextCheckpoint&&!radio.irqPending()&&
-             link->safeToRefreshDisplay(quietNow,airtime_ledger::kFlashGapUs)&&
-             ledger.checkpoint(quietNow,boot.airtime)){
-      // While no frame fits, save the remaining wait once a minute so a
-      // reset resumes it. Same core-1 handoff as a lease; RAM is unchanged.
-      checkpointOpen=true;
-      leaseClaimDeadline=quietNow+25000;
-      leaseState.store(LEASE_REQUESTED,std::memory_order_release);
+    if(handoff.available()&&!radio.irqPending()){
+      if(quietNow>=nextLeaseAttempt&&quiet&&ledger.prepare(quietNow,boot.airtime)){
+        handoff.request(quietNow);
+      }else if(quietNow>=nextCheckpoint&&link->safeToRefreshDisplay(quietNow,airtime_ledger::kFlashGapUs)&&
+               ledger.checkpoint(quietNow,boot.airtime)){
+        checkpointOpen=true;
+        handoff.request(quietNow);
+      }
     }
     if(inFlight&&!payload.pending()){
       const uint8_t outcome=outcomeOf(payload.result());
-      if(outcome==OUTCOME_ACCEPTED)++view.accepted;
-      else if(outcome==OUTCOME_MISSING)++view.missing;
-      else if(outcome==OUTCOME_NOT_ADMITTED)++view.notAdmitted;
+      if(outcome==RESULT_ACCEPTED)++view.accepted;
+      else if(outcome==RESULT_MISSING)++view.missing;
+      else if(outcome==RESULT_NOT_ADMITTED)++view.notAdmitted;
       else ++view.unknown;
       post(inFlight,outcome);
       inFlight=0;
@@ -304,7 +298,7 @@ void run(void *){
       view.peerSeen=t.peer.seen;view.metrics=t.peer.metrics;
       view.peerAgeMs=t.peer.seen&&us>=t.peer.atUs?uint32_t(std::min<uint64_t>((us-t.peer.atUs)/1000,UINT32_MAX)):0;
       view.rssi=t.peer.rssi;view.snr=t.peer.snr;
-      view.dataSf=t.lastDataSf;view.lastResult=uint8_t(t.result);view.scheduleIssue=uint8_t(t.clientIssue);
+      view.dataSf=t.lastDataSf;view.scheduleIssue=uint8_t(t.clientIssue);
       view.authDrops=t.authDrops;view.cryptoLate=t.cryptoLate;view.radioErrors=t.radioErrors;
       view.airtimeWaiting=t.airtimeWaiting;
       {
@@ -318,7 +312,10 @@ void run(void *){
       view.payloadPending=payload.pending();
       view.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
       view.stackHighWater=uxTaskGetStackHighWaterMark(nullptr);
-      view.error[0]=0;
+      view.radioCode=0;
+      strlcpy(view.error,*airtimeError?airtimeError:
+          view.airtimeWaitS==UINT32_MAX?"airtime_frame_exceeds_budget":
+          t.beaconMissedPeriods>=2?"gateway_beacon_timeout":"",sizeof(view.error));
       publish();
       // Bench evidence for heap headroom with Wi-Fi, HTTPS, dashboard and radio
       // active together. One bounded line every 30 s from this worker.
@@ -326,12 +323,11 @@ void run(void *){
         lastHeapLog=now;
         constexpr uint32_t heapCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
         const uint64_t waitS=view.airtimeWaitS;
-        Serial.printf("[Adaptive] heap free=%u largest=%u min=%u stack_hw=%u phase=%u frame=%lu "
-                      "airtime_wait=%d boot_charge_s=%lu submitted=%lu accepted=%lu missing=%lu\n",
+        Serial.printf("[Adaptive] %s heap=%u/%u/%u stack=%u phase=%u frame=%lu floor=%lu airtime_s=%lu\n",
+                      *view.error?view.error:"status",
                       unsigned(heap_caps_get_free_size(heapCaps)),unsigned(heap_caps_get_largest_free_block(heapCaps)),
                       unsigned(heap_caps_get_minimum_free_size(heapCaps)),unsigned(view.stackHighWater),
-                      unsigned(view.phase),(unsigned long)view.frame,int(view.airtimeWaiting),(unsigned long)waitS,
-                      (unsigned long)view.submitted,(unsigned long)view.accepted,(unsigned long)view.missing);
+                      unsigned(view.phase),(unsigned long)view.frame,(unsigned long)security.sessionFloor(),(unsigned long)waitS);
       }
     }
     vTaskDelay(1); // 1 ms at CONFIG_FREERTOS_HZ=1000; DIO1 completion times are latched in the ISR
@@ -345,15 +341,11 @@ const char *schedulerPreset(){
 uint32_t requestedFloor(){return pendingFloor.load();}
 
 const airtime_ledger::Record *claimAirtimeWrite(){
-  LeaseState expected=LEASE_REQUESTED;
-  if(!leaseState.compare_exchange_strong(expected,LEASE_WRITING))return nullptr;
-  if(nowUs()<leaseClaimDeadline)return &boot.airtime;
-  finishAirtimeWrite(false);
-  return nullptr;
+  return handoff.claim(nowUs())?&boot.airtime:nullptr;
 }
 void requestAirtimeWaiver(){waiverRequested.store(true);}
 void finishAirtimeWrite(bool verified){
-  leaseState.store(verified?LEASE_VERIFIED:LEASE_FAILED,std::memory_order_release);
+  handoff.finish(verified,nowUs());
 }
 
 bool initAdaptiveLoRa(){
@@ -364,10 +356,10 @@ bool initAdaptiveLoRa(){
 }
 bool configureAdaptiveLoRa(const BootConfig &config){
   static bool configured=false;
-  if(configured||!viewQ||!config.start)return false;
+  if(configured||!viewQ)return false;
   configured=true;
   offerQ=xQueueCreate(1,sizeof(Offer));
-  resultQ=xQueueCreate(4,sizeof(Result));
+  resultQ=xQueueCreate(2,sizeof(Result));
   auto releaseQueues=[](){
     if(offerQ)vQueueDelete(offerQ);
     if(resultQ)vQueueDelete(resultQ);
@@ -381,7 +373,7 @@ bool configureAdaptiveLoRa(const BootConfig &config){
   boot=config;
   constexpr uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
   Serial.printf("[Adaptive] runtime=%u queues=%u stack=%u free=%u largest=%u minimum=%u\n",
-    unsigned(sizeof(Runtime)),unsigned(sizeof(Offer)+4*sizeof(Result)+sizeof(LinkView)),
+    unsigned(sizeof(Runtime)),unsigned(sizeof(Offer)+2*sizeof(Result)+sizeof(LinkView)),
     unsigned(TASK_STACK),unsigned(heap_caps_get_free_size(caps)),
     unsigned(heap_caps_get_largest_free_block(caps)),unsigned(heap_caps_get_minimum_free_size(caps)));
   rt=new (std::nothrow) Runtime;

@@ -10,6 +10,7 @@
 namespace fort {
 struct AdaptiveLoRaHooks {
   bool (*authorized)() = nullptr;
+  void (*reply)(int, const char *) = nullptr;
   // Each hook queues one core-1 command and sends the HTTP reply itself.
   void (*stack)(const adaptive::StackSettings &) = nullptr;
   void (*credential)(const adaptive::Credential &) = nullptr;

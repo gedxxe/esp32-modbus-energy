@@ -8,6 +8,7 @@
 #include "checkpoint_log.h"
 #include "flow_hourly.h"
 #include "lora_protocol.h"
+#include "verified_record.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -69,6 +70,7 @@ class StackStore {
 
     template<class Backend> bool load(Backend &b) {
         settings = StackSettings{}; generation = 0; bank = -1; corrupt = false;
+        uint8_t bytes[STACK_RECORD_SIZE];
         bool any = false;
         for (unsigned i = 0; i < 2; ++i) {
             const char *key = i ? "lstk_b" : "lstk_a";
@@ -76,8 +78,8 @@ class StackStore {
             any = true;
             StackSettings s; uint32_t gen = 0;
             if (b.getBytesLength(key) != STACK_RECORD_SIZE ||
-                b.getBytes(key, bytes_, sizeof(bytes_)) != sizeof(bytes_) ||
-                !decodeStack(bytes_, sizeof(bytes_), s, gen)) continue;
+                b.getBytes(key, bytes, sizeof(bytes)) != sizeof(bytes) ||
+                !decodeStack(bytes, sizeof(bytes), s, gen)) continue;
             if (bank < 0 || int32_t(gen - generation) > 0) {
                 settings = s; generation = gen; bank = int8_t(i);
             }
@@ -90,18 +92,14 @@ class StackStore {
         if (!validStack(s)) return false;
         uint32_t gen = generation + 1;
         if (!gen) gen = 1;
-        encodeStack(s, gen, bytes_);
+        uint8_t bytes[STACK_RECORD_SIZE], verify[STACK_RECORD_SIZE];
+        encodeStack(s, gen, bytes);
         const char *key = bank == 0 ? "lstk_b" : "lstk_a";
-        if (b.putBytes(key, bytes_, sizeof(bytes_)) != sizeof(bytes_) ||
-            b.getBytesLength(key) != sizeof(bytes_) ||
-            b.getBytes(key, verify_, sizeof(verify_)) != sizeof(verify_) ||
-            memcmp(bytes_, verify_, sizeof(bytes_))) return false;
+        if (!verifiedPut(b, key, bytes, verify, sizeof(bytes))) return false;
         settings = s; generation = gen; bank = bank == 0 ? 1 : 0; corrupt = false;
         return true;
     }
 
- private:
-    uint8_t bytes_[STACK_RECORD_SIZE] = {}, verify_[STACK_RECORD_SIZE] = {};
 };
 
 // ---------------------------------------------------------------------------
@@ -126,12 +124,28 @@ constexpr char CREDENTIAL_NAMESPACE[] = "alora_sec", CREDENTIAL_KEY[] = "v7";
 struct Credential {
     uint16_t network = 0, gateway = 0, node = 0;
     uint8_t clients = 0;
-    uint32_t intervalMs = 0;
     uint32_t tag = 0;       // FNV-1a over the generation: an identifier, not a secret or MAC
     uint32_t identity = 0;  // FNV-1a over network, gateway, node and generation
     uint8_t device[PROFILE_SIZE] = {};
     uint8_t record[BOUND_SIZE] = {};
 };
+
+// floor4 originally stored only generation and floor. Append the six wire
+// identity bytes so equal generations on different networks stay independent.
+constexpr size_t LEGACY_FLOOR_SIZE = GENERATION_BYTES + 4;
+constexpr size_t FLOOR_SIZE = LEGACY_FLOOR_SIZE + 6;
+
+inline uint32_t readSessionFloor(const uint8_t *bytes, size_t size, const uint8_t *record) {
+    if (size != LEGACY_FLOOR_SIZE && size != FLOOR_SIZE) return 0;
+    if (memcmp(bytes, record + 12, GENERATION_BYTES) ||
+        (size == FLOOR_SIZE && memcmp(bytes + LEGACY_FLOOR_SIZE, record + 5, 6))) return 0;
+    return lora::get32(bytes + GENERATION_BYTES);
+}
+
+inline void bindSessionFloor(uint8_t (&bytes)[FLOOR_SIZE], const uint8_t *record) {
+    memcpy(bytes, record + 12, GENERATION_BYTES);
+    memcpy(bytes + LEGACY_FLOOR_SIZE, record + 5, 6);
+}
 
 inline uint32_t fnv1a(const uint8_t *p, size_t n, uint32_t hash = 2166136261u) {
     for (size_t i = 0; i < n; ++i) hash = (hash ^ p[i]) * 16777619u;
@@ -188,7 +202,6 @@ inline const char *validateCredential(const uint8_t *device, size_t deviceSize,
     if (allZero(record + RECORD_PREFIX + PUBLIC_KEY_BYTES, PAIR_KEY_BYTES)) return "security_missing_key";
     Credential c;
     c.network = network; c.gateway = gateway; c.node = node; c.clients = clients;
-    c.intervalMs = interval;
     c.tag = fnv1a(record + 12, GENERATION_BYTES);
     uint8_t ids[6];
     lora::put16(ids, network); lora::put16(ids + 2, gateway); lora::put16(ids + 4, node);

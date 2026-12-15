@@ -9,10 +9,6 @@ namespace fort {
 namespace {
 AdaptiveLoRaHooks hooks;
 
-void reply(WebServer &server,int status,const char *code){
-  JsonDocument d;d["code"]=code;d["message"]=code;String out;serializeJson(d,out);
-  server.send(status,"application/json",out);
-}
 bool number(const String &s,uint32_t low,uint32_t high,uint32_t &out){
   if(!s.length()||s.length()>10)return false;
   uint64_t n=0;
@@ -93,12 +89,12 @@ void setupAdaptiveLoRaWeb(WebServer &server,const AdaptiveLoRaHooks &input){
     adaptive::StackSettings s;uint32_t policy=0,minutes=0;
     const String stack=server.arg("stack");
     if(stack=="adaptive")s.stack=adaptive::STACK_ADAPTIVE;else if(stack=="v1")s.stack=adaptive::STACK_V1;
-    else{reply(server,400,"invalid_lora_stack");return;}
+    else{hooks.reply(400,"invalid_lora_stack");return;}
     const String policyText=server.arg("telemetryPolicy");
     if(policyText=="off")policy=adaptive::TELEMETRY_OFF;else if(policyText=="https_offline")policy=adaptive::TELEMETRY_WHEN_HTTPS_OFFLINE;
-    else if(policyText=="always")policy=adaptive::TELEMETRY_ALWAYS;else{reply(server,400,"invalid_lora_stack");return;}
+    else if(policyText=="always")policy=adaptive::TELEMETRY_ALWAYS;else{hooks.reply(400,"invalid_lora_stack");return;}
     if(!number(server.arg("telemetryMinutes"),adaptive::MIN_TELEMETRY_MINUTES,adaptive::MAX_TELEMETRY_MINUTES,minutes)){
-      reply(server,400,"invalid_lora_stack");return;
+      hooks.reply(400,"invalid_lora_stack");return;
     }
     s.policy=uint8_t(policy);s.minutes=uint16_t(minutes);
     hooks.stack(s);
@@ -110,20 +106,25 @@ void setupAdaptiveLoRaWeb(WebServer &server,const AdaptiveLoRaHooks &input){
     const char *error=adaptive::parseCredentialCsv(csv.c_str(),csv.length(),parsed);
     if(!error&&parsed.device[4]!=3)error="rf_profile_required";
     if(!error)error=adaptive::validateProfile(parsed);
-    if(error){reply(server,strcmp(error,"gateway_credential_refused")?400:422,error);return;}
+    if(error){hooks.reply(strcmp(error,"gateway_credential_refused")?400:422,error);return;}
     hooks.credential(parsed);
     memset(parsed.record,0,sizeof(parsed.record));
   });
   // Operator attestation; an atomic flag for the radio worker, no NVS access here.
   server.on("/api/lora/adaptive/airtime/waive",HTTP_POST,[&server](){
     if(!hooks.authorized||!hooks.authorized())return;
-    if(server.arg("attestation")!="SILENT_ONE_WINDOW"){reply(server,400,"attestation_required");return;}
+    if(server.arg("attestation")!="SILENT_ONE_WINDOW"){hooks.reply(400,"attestation_required");return;}
+    const auto view=adaptive::readAdaptiveView();
+    if(!view.airtimeWaitS||view.airtimeWaitS==UINT32_MAX||view.transmissions||view.airtimeWaived||
+       (view.phase!=adaptive::LINK_SEARCHING&&view.phase!=adaptive::LINK_ONLINE&&view.phase!=adaptive::LINK_STALE)){
+      hooks.reply(409,"alora_waiver_unavailable");return;
+    }
     adaptive::requestAirtimeWaiver();
-    reply(server,202,"alora_waiver_queued");
+    hooks.reply(202,"alora_waiver_queued");
   });
   server.on("/api/lora/adaptive/credential/erase",HTTP_POST,[&server](){
     if(!hooks.authorized||!hooks.authorized())return;
-    if(server.arg("confirm")!="erase"){reply(server,400,"confirmation_required");return;}
+    if(server.arg("confirm")!="erase"){hooks.reply(400,"confirmation_required");return;}
     hooks.erase();
   });
 }

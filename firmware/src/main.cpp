@@ -1253,9 +1253,9 @@ void applyAdaptiveCredential(const adaptive::Credential &c){
   state.adaptive.network=c.network;state.adaptive.gateway=c.gateway;state.adaptive.node=c.node;
   state.adaptive.clients=c.clients;state.adaptive.tag=c.tag;setAdaptiveCredentialError("");
 }
-// Only core 1 opens Preferences. The floor belongs to the installed generation.
+// Core 1 keeps the boot binding even when a replacement is saved for reboot.
 constexpr char FLOOR_KEY[]="floor4";
-uint8_t adaptiveGeneration[adaptive::GENERATION_BYTES]={};
+uint8_t adaptiveFloorRecord[adaptive::FLOOR_SIZE]={};
 uint32_t savedFloor=0;
 
 const char *loadAdaptiveCredential(adaptive::Credential &out){
@@ -1272,12 +1272,14 @@ const char *loadAdaptiveCredential(adaptive::Credential &out){
     pair.record,sizeof(pair.record),out):"adaptive_storage_failed";
   if(!error)error=adaptive::validateProfile(out);
   if(!error){
-    memcpy(adaptiveGeneration,out.record+12,sizeof(adaptiveGeneration));
-    uint8_t bytes[sizeof(adaptiveGeneration)+4];
+    applyAdaptiveCredential(out);
+    adaptive::bindSessionFloor(adaptiveFloorRecord,out.record);
     if(store.isKey(FLOOR_KEY)){
-      if(store.getBytes(FLOOR_KEY,bytes,sizeof(bytes))!=sizeof(bytes))error="session_floor_unreadable";
-      else if(!memcmp(bytes,adaptiveGeneration,sizeof(adaptiveGeneration)))
-        savedFloor=lora::get32(bytes+sizeof(adaptiveGeneration));
+      uint8_t bytes[adaptive::FLOOR_SIZE];
+      const size_t size=store.getBytesLength(FLOOR_KEY);
+      if((size!=adaptive::LEGACY_FLOOR_SIZE&&size!=sizeof(bytes))||
+          store.getBytes(FLOOR_KEY,bytes,size)!=size)error="session_floor_unreadable";
+      else savedFloor=adaptive::readSessionFloor(bytes,size,out.record);
     }
   }
   store.end();
@@ -1290,14 +1292,14 @@ void serviceAdaptiveFloor(uint32_t now){
   const uint32_t floor=adaptive::requestedFloor();
   if(floor<=savedFloor||(attempt&&uint32_t(now-attempt)<5000))return;
   attempt=now;
-  uint8_t bytes[sizeof(adaptiveGeneration)+4],verify[sizeof(bytes)];
-  memcpy(bytes,adaptiveGeneration,sizeof(adaptiveGeneration));
-  lora::put32(bytes+sizeof(adaptiveGeneration),floor);
+  uint8_t verify[sizeof(adaptiveFloorRecord)];
+  lora::put32(adaptiveFloorRecord+adaptive::GENERATION_BYTES,floor);
   Preferences store;
   if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){
-    if(verifiedPut(store,FLOOR_KEY,bytes,verify,sizeof(bytes)))savedFloor=floor;
+    if(verifiedPut(store,FLOOR_KEY,adaptiveFloorRecord,verify,sizeof(verify)))savedFloor=floor;
     store.end();
   }
+  if(savedFloor<floor)Serial.println("[Adaptive] session floor write failed");
 }
 
 void readAdaptiveAirtime(adaptive::BootConfig &boot){
@@ -1341,9 +1343,25 @@ const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record)
   Preferences store;
   if(!nvsOK||!store.begin(adaptive::CREDENTIAL_NAMESPACE,false))return "adaptive_storage_failed";
   adaptive::ProfilePair pair;
+  uint8_t verify[sizeof(pair)];
+  // Bind a legacy floor to its current owner before replacing the credential.
+  // A power cut between these writes leaves the old floor valid for that owner.
+  if(store.getBytesLength(FLOOR_KEY)==adaptive::LEGACY_FLOOR_SIZE){
+    uint8_t bytes[adaptive::FLOOR_SIZE];
+    const bool read=store.getBytes(FLOOR_KEY,bytes,adaptive::LEGACY_FLOOR_SIZE)==adaptive::LEGACY_FLOOR_SIZE;
+    const bool owned=read&&store.getBytes(adaptive::EXPERIMENT_KEY,&pair,sizeof(pair))==sizeof(pair)&&
+        !memcmp(bytes,pair.record+12,adaptive::GENERATION_BYTES);
+    const bool wouldInherit=read&&!memcmp(bytes,record+12,adaptive::GENERATION_BYTES);
+    if(owned)adaptive::bindSessionFloor(bytes,pair.record);
+    const bool safe=read&&(owned?verifiedPut(store,FLOOR_KEY,bytes,verify,sizeof(bytes)):!wouldInherit);
+    if(!safe){
+      store.end();
+      memset(pair.record,0,sizeof(pair.record));memset(parsed.record,0,sizeof(parsed.record));
+      return "session_floor_unreadable";
+    }
+  }
   memcpy(pair.device,device,sizeof(pair.device));
   memcpy(pair.record,record,sizeof(pair.record));
-  uint8_t verify[sizeof(pair)];
   const bool ok=verifiedPut(store,adaptive::EXPERIMENT_KEY,reinterpret_cast<const uint8_t *>(&pair),verify,sizeof(pair));
   store.end();
   memset(verify,0,sizeof(verify));memset(pair.record,0,sizeof(pair.record));
@@ -1525,6 +1543,11 @@ void selectAdaptiveTelemetry(){
   const size_t length=lora_app::encode(r,bytes);
   if(length)adaptiveSender.begin(adaptive::KIND_TELEMETRY,adaptiveStream,0,0,bytes,length);
 }
+const char *adaptiveSenderError(){
+  if(adaptiveSender.stop==adaptive::STOP_NOT_ADMITTED)return "payload_not_admitted";
+  if(adaptiveSender.stop==adaptive::STOP_TOO_LARGE)return "payload_too_large";
+  return "";
+}
 void publishAdaptiveStatus(){
   auto &a=state.adaptive;
   a.storedStack=loraStackStore.settings.stack;a.policy=loraStackStore.settings.policy;a.minutes=loraStackStore.settings.minutes;
@@ -1534,9 +1557,10 @@ void publishAdaptiveStatus(){
   const auto &p=adaptiveSender.pending;
   a.pending=p.active;a.waiting=p.waiting;a.pendingKind=p.kind;a.pendingDay=p.day;a.pendingIndex=p.index;
   a.offered=adaptiveSender.offered;a.accepted=adaptiveSender.accepted;a.retried=adaptiveSender.retried;
-  a.droppedTelemetry=adaptiveSender.droppedTelemetry;a.stop=adaptiveSender.stop;a.lastResult=adaptiveSender.lastResult;
-  strlcpy(a.deliveryError,adaptiveSender.stop==adaptive::STOP_NOT_ADMITTED?"payload_not_admitted":
-          adaptiveSender.stop==adaptive::STOP_TOO_LARGE?"payload_too_large":adaptiveDeliveryError,sizeof(a.deliveryError));
+  a.droppedTelemetry=adaptiveSender.droppedTelemetry;a.lastResult=adaptiveSender.lastResult;
+  const char *bootError=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.active?a.credentialError:"";
+  const char *senderError=adaptiveSenderError();
+  strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
 }
 // Called once per acquisition cycle. Cheap when idle; archive scans are rate limited.
 void serviceAdaptiveLoRa(){
@@ -1554,8 +1578,10 @@ void serviceAdaptiveLoRa(){
   if(!window&&state.adaptive.credentialStored)serviceAdaptiveFloor(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
+    const bool alreadyStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
     const auto event=adaptiveSender.onResult(result.id,result.outcome,now);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
+    if(!alreadyStopped&&adaptiveSender.stop)Serial.printf("[Adaptive] %s\n",adaptiveSenderError());
   }
   if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
@@ -1592,7 +1618,7 @@ void serviceAdaptiveLoRa(){
   if(adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry();
   if(adaptiveSender.readyToOffer(now)){
     const auto &p=adaptiveSender.pending;
-    adaptive::Offer offer;offer.id=p.id;offer.kind=p.kind==adaptive::KIND_TELEMETRY?adaptive::OFFER_TELEMETRY:adaptive::OFFER_DURABLE;
+    adaptive::Offer offer;offer.id=p.id;
     offer.length=p.length;memcpy(offer.bytes,p.bytes,p.length);
     if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
   }
@@ -1602,20 +1628,27 @@ void serviceAdaptiveLoRa(){
 void loadAdaptiveBoot(){
   auto &a=state.adaptive;
   if(nvsOK)loraStackStore.load(prefs);
+  if(loraStackStore.corrupt)Serial.println("[Adaptive] stack record corrupt, save stack again");
   a.bootStack=loraStackStore.settings.stack;
   adaptive::Credential credential;
   const char *error=nvsOK?loadAdaptiveCredential(credential):"adaptive_storage_failed";
-  if(error)setAdaptiveCredentialError(error);else applyAdaptiveCredential(credential);
+  if(error)setAdaptiveCredentialError(error);
   adaptive::BootConfig boot;
   a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error;
   if(a.active){
-    boot.floor=savedFloor;boot.start=true;memcpy(boot.device,credential.device,sizeof(boot.device));
+    boot.floor=savedFloor;memcpy(boot.device,credential.device,sizeof(boot.device));
     readAdaptiveAirtime(boot);
     memcpy(boot.record,credential.record,sizeof(boot.record));
     adaptiveBootId=adaptive::loraBootId(esp_random());
     adaptiveBootIdentity=credential.identity;
   }
-  if(!adaptive::configureAdaptiveLoRa(boot))a.active=false;
+  if(a.bootStack==adaptive::STACK_ADAPTIVE){
+    if(error)Serial.printf("[Adaptive] %s\n",error);
+    else if(!adaptive::configureAdaptiveLoRa(boot)){
+      a.active=false;
+      adaptiveDeliveryError="adaptive_start_failed";
+    }
+  }
   memset(boot.record,0,sizeof(boot.record));memset(credential.record,0,sizeof(credential.record));
   publishAdaptiveStatus();
 }
@@ -2597,6 +2630,7 @@ void webSetup() {
   static const char *collected[]={"If-None-Match"};server.collectHeaders(collected,1);
   {
     AdaptiveLoRaHooks hooks;hooks.authorized=authorizePost;
+    hooks.reply=[](int status,const char *code){jsonReply(status,code,code);};
     hooks.stack=[](const adaptive::StackSettings &settings){Command c{};c.type=SET_LORA_STACK;c.stack=settings;enqueueCommand(c);};
     hooks.credential=[](const adaptive::Credential &credential){
       static Command c;c=Command{};c.type=SET_ADAPTIVE_CREDENTIAL; // static: keep it off loopTask's stack

@@ -88,7 +88,7 @@ int main(){
   {
     Credential c;
     assert(parse(csv(CLIENT_DEVICE,CLIENT_V7),c)==nullptr);
-    assert(c.network==1&&c.gateway==1&&c.node==3&&c.clients==4&&c.intervalMs==3000);
+    assert(c.network==1&&c.gateway==1&&c.node==3&&c.clients==4);
     assert(!memcmp(c.device,bytes(CLIENT_DEVICE).data(),CONFIG_BLOB_SIZE));
     assert(!memcmp(c.record,bytes(CLIENT_V7).data(),CLIENT_RECORD_SIZE));
     const uint32_t tag=c.tag,identity=c.identity;assert(tag&&identity&&tag!=identity);
@@ -159,6 +159,24 @@ int main(){
     // Identity binds network, gateway, node and generation.
     std::vector<uint8_t> g=rec;g[12]^=1;Credential other;assert(parse(csv(CLIENT_DEVICE,hex(g)),other)==nullptr&&other.identity!=identity&&other.tag!=tag);
   }
+  {
+    const auto record=bytes(CLIENT_V7);
+    auto other=record;
+    uint8_t floor[FLOOR_SIZE]={};
+    bindSessionFloor(floor,record.data());
+    lora::put32(floor+GENERATION_BYTES,47);
+    assert(readSessionFloor(floor,LEGACY_FLOOR_SIZE,record.data())==47);
+    assert(readSessionFloor(floor,sizeof(floor),record.data())==47);
+    other[12]^=1; // fresh gateway provisioning
+    assert(!readSessionFloor(floor,sizeof(floor),other.data()));
+    assert(!readSessionFloor(floor,LEGACY_FLOOR_SIZE,other.data()));
+    for(size_t offset:{5u,7u,9u}){ // same generation, different network, gateway or node
+      other=record;
+      other[offset]^=1;
+      assert(!readSessionFloor(floor,sizeof(floor),other.data()));
+    }
+    assert(!readSessionFloor(floor,sizeof(floor)-1,record.data()));
+  }
   // ---- cursor ---------------------------------------------------------------
   {
     const uint32_t day=uint32_t((1796145327UL+7*3600)/86400);
@@ -177,6 +195,6 @@ int main(){
     gas.index=24;assert(!encodeCursor(gas,p));
     gas.index=0;gas.day=CLOCK_MIN_UTC/86400-1;assert(!encodeCursor(gas,p));
   }
-  std::cout<<"PASS: Adaptive-LoRa stack record banks, upstream client credential CSV and blob gate, gateway refusal and LoRa cursor\n";
+  std::cout<<"PASS: Adaptive-LoRa stack banks, credential gate, session floor binding and LoRa cursor\n";
   return 0;
 }

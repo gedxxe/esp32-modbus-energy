@@ -8,6 +8,33 @@
 using namespace fort::adaptive;
 
 int main(){
+  {
+    using H = AirtimeHandoff;
+    H h;
+    assert(h.available()&&!h.claim(0));
+    h.request(1000000);
+    assert(h.poll(1100000)==H::REQUESTED&&h.claim(1100000)); // acquisition slept 100 ms
+    assert(h.poll(1749999)==H::WRITING);
+    h.finish(true,1749999);
+    assert(h.poll(1750000)==H::VERIFIED&&h.available());
+
+    h.request(2000000);
+    assert(h.poll(2250000)==H::UNCLAIMED&&h.available()&&!h.claim(2250001));
+    h.request(3000000);
+    assert(!h.claim(3250000)&&h.poll(3250001)==H::FAILED&&h.available());
+
+    h.request(4000000);
+    assert(h.claim(4010000));
+    assert(h.poll(4750000)==H::EXPIRED&&!h.available());
+    assert(h.poll(4750001)==H::IDLE&&!h.available()); // radio can run; buffer is pinned
+    h.finish(true,4750002);
+    assert(h.poll(4750003)==H::IDLE&&h.available()); // late success does not grant a lease
+
+    h.request(5000000);
+    assert(h.claim(5100000));
+    h.finish(true,5750000);
+    assert(h.poll(5750001)==H::FAILED&&h.available()); // also late if core 1 completes first
+  }
   const uint8_t bytes[17]={0x4d,1,1,0,3,0x10,0x51,1,2,0,0,0,0,0,0,0,0};
   // ---- durable record: never skipped, re-offered with the same bytes -------
   {
@@ -111,6 +138,6 @@ int main(){
       assert(loraBootId(r)&0x80000000u);assert(!(httpsBootId(r)&0x80000000u)&&httpsBootId(r));
     }
   }
-  std::cout<<"PASS: Adaptive-LoRa sender never skips a durable record, retries with fresh IDs, stops on refusal, and partitions boot IDs\n";
+  std::cout<<"PASS: Adaptive-LoRa airtime handoff deadlines, durable retries, refusal stop, and boot IDs\n";
   return 0;
 }

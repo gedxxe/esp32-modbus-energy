@@ -8,6 +8,7 @@
 // dropped on any outcome other than ACCEPTED.
 #include "adaptive_lora_store.h"
 #include "lora_app_payload.h"
+#include <atomic>
 #include <stdint.h>
 #include <string.h>
 
@@ -17,10 +18,51 @@ constexpr uint32_t RETRY_MS = 15000;          // re-offer after MISSING, UNKNOWN
 constexpr uint8_t NOT_ADMITTED_LIMIT = 3;     // consecutive refusals that stop delivery
 constexpr uint32_t CURSOR_RETRY_MS = 2000;    // re-attempt a failed cursor write
 
-// Same values as the link outcome codes in adaptive_lora_link.h.
 enum : uint8_t {
     RESULT_ACCEPTED = 1, RESULT_MISSING = 2, RESULT_UNKNOWN = 3, RESULT_NOT_ADMITTED = 4,
     RESULT_INACTIVE = 5, RESULT_TOO_LARGE = 6
+};
+
+// Core 0 owns publication and expiry. Core 1 keeps the flash buffer pinned
+// until it returns, even if core 0 has resumed after a timeout.
+class AirtimeHandoff {
+ public:
+    enum Phase : uint8_t { IDLE, REQUESTED, WRITING, VERIFIED, FAILED, EXPIRED, UNCLAIMED };
+    static constexpr uint32_t CLAIM_US = 250000, TOTAL_US = 750000;
+
+    void request(uint64_t now) {
+        started_ = now;
+        phase_.store(REQUESTED);
+    }
+    bool claim(uint64_t now) {
+        Phase expected = REQUESTED;
+        if (!phase_.compare_exchange_strong(expected, WRITING)) return false;
+        if (now < started_ + CLAIM_US) return true;
+        finish(false, now);
+        return false;
+    }
+    void finish(bool verified, uint64_t now) {
+        Phase expected = WRITING;
+        if (!phase_.compare_exchange_strong(expected, verified && now - started_ < TOTAL_US ? VERIFIED : FAILED) &&
+            expected == EXPIRED)
+            phase_.store(IDLE); // expired; the worker already discarded the lease
+    }
+    Phase poll(uint64_t now) {
+        Phase current = phase_.load();
+        if (current == REQUESTED && now - started_ >= CLAIM_US) {
+            if (phase_.compare_exchange_strong(current, IDLE)) return UNCLAIMED;
+        }
+        if (current == WRITING && now - started_ >= TOTAL_US) {
+            if (phase_.compare_exchange_strong(current, EXPIRED)) return EXPIRED;
+        }
+        if (current == VERIFIED || current == FAILED) phase_.store(IDLE);
+        return current == EXPIRED ? IDLE : current;
+    }
+    bool available() const { return phase_.load() == IDLE; }
+
+ private:
+    std::atomic<Phase> phase_{IDLE};
+    uint64_t started_ = 0;
 };
 enum : uint8_t { KIND_DURABLE = 0, KIND_TELEMETRY = 1 };
 enum SenderEvent : uint8_t { EVENT_NONE = 0, EVENT_SAVE_CURSOR = 1, EVENT_TELEMETRY_SENT = 2 };

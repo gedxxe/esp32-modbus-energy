@@ -305,6 +305,7 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=36864,TLS_MIN_FREE_HEAP=57344;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){
@@ -316,6 +317,19 @@ PostResult request(const Event *event,Response &response){
     status.psramFreeBeforePost=heap_caps_get_free_size(external);
     status.psramLargestBeforePost=heap_caps_get_largest_free_block(external);
   }else status.freeHeapBeforeProbe=esp_get_free_heap_size();
+  // Never start TLS without room for it. With Adaptive-LoRa, Wi-Fi, the AP and
+  // the dashboard active the bench Client had a 9 KB largest block; every
+  // handshake failed and drove free heap to 132 bytes (dashboard stuck on
+  // "Connecting"). Field rc.6 already failed at a 31.7 KB largest block.
+  {
+    constexpr uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    if(heap_caps_get_largest_free_block(internal)<TLS_MIN_LARGEST_BLOCK||
+       heap_caps_get_free_size(internal)<TLS_MIN_FREE_HEAP){
+      ++status.tlsHeapSkips;
+      result.transportError=ESP_ERR_NO_MEM;
+      return result;
+    }
+  }
   esp_http_client_config_t cfg={};
   cfg.url=endpoint;cfg.method=event?HTTP_METHOD_POST:HTTP_METHOD_GET;
   cfg.crt_bundle_attach=esp_crt_bundle_attach;

@@ -39,6 +39,7 @@ struct Status {
   uint32_t freeHeapBeforePost=0,freeHeapBeforeProbe=0;
   // Aggregate free heap is not the largest contiguous TLS allocation.
   uint32_t internalFreeBeforePost=0,internalLargestBeforePost=0;
+  uint32_t tlsHeapSkips=0; // HTTPS attempts not started: too little internal heap for TLS
   uint32_t psramFreeBeforePost=0,psramLargestBeforePost=0;
   bool tlsAllocatorPsram=false;
   bool probeAttempted=false;

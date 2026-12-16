@@ -428,7 +428,12 @@ bool configureAdaptiveLoRa(const BootConfig &config){
 bool offerAdaptive(const Offer &offer){return offerQ&&xQueueSend(offerQ,&offer,0)==pdTRUE;}
 bool takeAdaptiveResult(Result &result){return resultQ&&xQueueReceive(resultQ,&result,0)==pdTRUE;}
 void setAdaptiveHttpsHealthy(bool healthy){httpsHealthy.store(healthy,std::memory_order_relaxed);}
-LinkView readAdaptiveView(){LinkView copy;if(viewQ)xQueuePeek(viewQ,&copy,0);return copy;}
+LinkView readAdaptiveView(){
+  LinkView copy;
+  if(viewQ)xQueuePeek(viewQ,&copy,0);
+  copy.httpsHealthy=httpsHealthy.load(std::memory_order_relaxed);
+  return copy;
+}
 TaskHandle_t adaptiveTaskHandle(){return worker.load();}
 const char *upstreamCommit(){return "c95ee94bd9d8a8faf2d600e053f406cc01cbeabe";}
 

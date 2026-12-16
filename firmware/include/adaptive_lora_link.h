@@ -79,9 +79,10 @@ struct AdaptiveStatus {
     uint32_t tag = 0;
     char credentialError[40] = {};
     uint8_t stream = 0, cursorIndex = 0, lastResult = 0, pendingKind = 0, pendingIndex = 0;
-    bool floorPending = false, cursorKnown = false, pending = false, waiting = false;
+    bool floorPending = false, cursorKnown = false, pending = false, waiting = false, deliveryStopped = false;
     uint32_t cursorDay = 0, pendingDay = 0;
     uint32_t offered = 0, accepted = 0, retried = 0, droppedTelemetry = 0, telemetrySent = 0;
+    uint64_t lastAcceptedMs = 0;
     uint32_t skippedInvalid = 0, cursorWrites = 0, cursorWriteFailures = 0;
     char deliveryError[40] = {};
 };
@@ -94,8 +95,7 @@ bool configureAdaptiveLoRa(const BootConfig &);
 bool offerAdaptive(const Offer &);
 // Core 1: collect one outcome, if any.
 bool takeAdaptiveResult(Result &);
-// Core 0 loop: whether HTTPS currently delivers (accepted heartbeat within 180 s).
-// Core 1 reads it back through readAdaptiveView() for the telemetry policy.
+// Core 0 loop publishes direct delivery readiness for the radio fallback.
 void setAdaptiveHttpsHealthy(bool healthy);
 LinkView readAdaptiveView();
 TaskHandle_t adaptiveTaskHandle();

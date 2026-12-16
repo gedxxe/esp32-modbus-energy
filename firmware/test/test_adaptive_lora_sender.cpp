@@ -127,17 +127,29 @@ int main(){
   }
   // ---- telemetry policy and boot ID partition --------------------------------
   {
-    assert(!telemetryDue(TELEMETRY_OFF,false,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_ALWAYS,false,false,0,false,0,10));
-    assert(telemetryDue(TELEMETRY_ALWAYS,true,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,true,true,0,false,0,10));
-    assert(telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,false,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_ALWAYS,false,true,599999,true,0,10)&&telemetryDue(TELEMETRY_ALWAYS,false,true,600000,true,0,10));
-    assert(telemetryDue(TELEMETRY_ALWAYS,false,true,5,true,0xffffffffu-600000+6,10)); // wrap
+    const struct { bool wifi, website, synced; Transport path; } cases[]={
+      {false,false,false,Transport::None}, {false,false,true,Transport::LoRa},
+      {false,true,false,Transport::None}, {false,true,true,Transport::LoRa},
+      {true,false,false,Transport::None}, {true,false,true,Transport::LoRa},
+      {true,true,false,Transport::Https}, {true,true,true,Transport::Https}
+    };
+    for(const auto &c:cases){
+      assert(preferredTransport(c.wifi,c.website,c.synced)==c.path);
+      assert(loraTelemetryEnabled(TELEMETRY_WHEN_HTTPS_OFFLINE,c.path,c.synced)==(c.path==Transport::LoRa));
+      assert(loraTelemetryEnabled(TELEMETRY_ALWAYS,c.path,c.synced)==c.synced);
+      assert(!loraTelemetryEnabled(TELEMETRY_OFF,c.path,c.synced));
+    }
+    assert(!recentHttpsSuccess(0,0,false));
+    assert(recentHttpsSuccess(180001,1,false)&&!recentHttpsSuccess(180002,1,false));
+    assert(!recentHttpsSuccess(100,99,true)&&recentHttpsSuccess(101,101,false));
+    assert(!telemetryDue(false,true,0,false,0,10)&&!telemetryDue(true,false,0,false,0,10));
+    assert(telemetryDue(true,true,0,false,0,10));
+    assert(!telemetryDue(true,true,599999,true,0,10)&&telemetryDue(true,true,600000,true,0,10));
+    assert(telemetryDue(true,true,5,true,0xffffffffu-600000+6,10)); // wrap
     for(uint32_t r:{0u,1u,0x7fffffffu,0x80000000u,0xffffffffu}){
       assert(loraBootId(r)&0x80000000u);assert(!(httpsBootId(r)&0x80000000u)&&httpsBootId(r));
     }
   }
-  std::cout<<"PASS: Adaptive-LoRa airtime handoff deadlines, durable retries, refusal stop, and boot IDs\n";
+  std::cout<<"PASS: Adaptive-LoRa airtime handoff, durable retries, refusal stop, and transport fallback\n";
   return 0;
 }

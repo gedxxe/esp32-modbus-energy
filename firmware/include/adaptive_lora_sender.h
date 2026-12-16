@@ -153,12 +153,29 @@ class Sender {
     uint32_t takeId() { uint32_t id = nextId++; if (!nextId) nextId = 1; return id ? id : takeId(); }
 };
 
-// Telemetry policy (power mode only). Durable records always come first.
-inline bool telemetryDue(uint8_t policy, bool httpsHealthy, bool liveFresh, uint32_t now,
+enum class Transport : uint8_t { None, Https, LoRa };
+
+inline Transport preferredTransport(bool wifiUp, bool websiteReady, bool loraSynced) {
+    if (wifiUp && websiteReady) return Transport::Https;
+    return loraSynced ? Transport::LoRa : Transport::None;
+}
+
+// A new fallback period can send a fresh snapshot immediately. Durable
+// records keep their own cursors and may be sent on either path.
+inline bool loraTelemetryEnabled(uint8_t policy, Transport preferred, bool loraSynced) {
+    return loraSynced && (policy == TELEMETRY_ALWAYS ||
+        (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && preferred == Transport::LoRa));
+}
+
+inline bool recentHttpsSuccess(uint64_t now, uint64_t lastSuccess, bool failed) {
+    return !failed && lastSuccess && now >= lastSuccess && now - lastSuccess <= 180000;
+}
+
+// Telemetry policy (power mode only).
+inline bool telemetryDue(bool enabled, bool liveFresh, uint32_t now,
                          bool everSent, uint32_t lastAttempt, uint16_t minutes) {
-    if (policy == TELEMETRY_OFF || !liveFresh) return false;
-    if (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && httpsHealthy) return false;
-    return !everSent || uint32_t(now - lastAttempt) >= uint32_t(minutes) * 60000UL;
+    return enabled && liveFresh &&
+        (!everSent || uint32_t(now - lastAttempt) >= uint32_t(minutes) * 60000UL);
 }
 
 // The LoRa path draws telemetry boot IDs with the top bit set and the HTTPS

@@ -1464,18 +1464,20 @@ constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
 // Sets adaptiveDeliveryError when it must wait (busy) or stop for review.
 void selectAdaptiveDurable(){
   uint8_t bytes[lora_app::MAX_BYTES];
+  const char *boundProfile=iot::compiledMeterProfile();
   if(adaptiveStream==adaptive::STREAM_POWER){
     const uint32_t latest=captureLog.day.number;
     if(!latest)return;
-    if(adaptiveCursorKnown&&latest>adaptiveCursor.day&&latest-adaptiveCursor.day>ADAPTIVE_POWER_WINDOW_DAYS){adaptiveDeliveryError="archive_window_exceeded";return;}
-    const uint32_t earliest=adaptiveCursorKnown?adaptiveCursor.day:(latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1);
+    const uint32_t retained=latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1;
+    const uint32_t earliest=adaptiveCursorKnown?std::max(adaptiveCursor.day,retained):retained;
+    const char *windowError=adaptiveCursorKnown&&adaptiveCursor.day<retained?"archive_window_exceeded":"";
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
     adaptiveScanDay=0;
     {
       CaptureDay record;
       const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
       if(read==AdaptiveArchive::Absent){
-        adaptiveDeliveryError="";
+        adaptiveDeliveryError=windowError;
         if(day<latest)adaptiveScanDay=day+1;
         return;
       }
@@ -1483,7 +1485,7 @@ void selectAdaptiveDurable(){
       if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
-        const auto candidate=iot::checkpointUpload(record,i);
+        const auto candidate=iot::checkpointUpload(record,i,boundProfile);
         if(candidate==iot::CheckpointUpload::Skip)continue;
         if(candidate==iot::CheckpointUpload::Blocked){++state.adaptive.skippedInvalid;continue;} // the website rejects it permanently
         const MeterCapture &p=record.points[i];
@@ -1492,12 +1494,14 @@ void selectAdaptiveDurable(){
         const size_t length=lora_app::encode(r,bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
         adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
-        adaptiveDeliveryError="";return;
+        adaptiveDeliveryError=windowError;return;
       }
     }
     if(day<latest)adaptiveScanDay=day+1;
+    adaptiveDeliveryError=windowError;
+    return;
   }else if(adaptiveStream==adaptive::STREAM_GAS){
-    if(!state.utc)return;
+    if(!state.utc||(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY)))return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
     const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
@@ -1528,14 +1532,15 @@ void selectAdaptiveDurable(){
   }
   adaptiveDeliveryError="";
 }
-void selectAdaptiveTelemetry(){
+void selectAdaptiveTelemetry(bool enabled){
   if(adaptiveStream!=adaptive::STREAM_POWER)return;
   const uint32_t now=millis();
   const bool fresh=state.haveEnergy&&state.profileReady&&state.online&&!diagnosticActive&&!meterLabActive&&!scanner.running()&&
     isfinite(state.energy)&&state.lastEnergyUTC&&uint32_t(now-state.lastGoodMs)<=15000;
-  const adaptive::LinkView link=adaptive::readAdaptiveView();
-  if(!adaptive::telemetryDue(loraStackStore.settings.policy,link.httpsHealthy,fresh,now,
+  if(!adaptive::telemetryDue(enabled,fresh,now,
                              adaptiveTelemetryEver,adaptiveLastTelemetry,loraStackStore.settings.minutes))return;
+  const char *boundProfile=iot::compiledMeterProfile();
+  if(boundProfile&&strcmp(boundProfile,profiles::get(state.config.profile).key))return;
   adaptiveTelemetryEver=true;adaptiveLastTelemetry=now;
   lora_app::Record r;r.kind=lora_app::POWER_TELEMETRY;r.profile=state.config.profile;
   if(!++adaptiveSequence)adaptiveSequence=1;
@@ -1554,17 +1559,12 @@ const char *adaptiveSenderError(){
 // Link heartbeat. Sent while the station is synchronised and has nothing else
 // queued, so the Gateway lists it without a meter reading or a valid clock.
 constexpr uint32_t ADAPTIVE_STATUS_MS=2UL*60000UL;
-uint32_t adaptiveLastStatus=0,adaptiveStatusAcceptedMark=0;bool adaptiveStatusEver=false;
-void selectAdaptiveStatus(uint32_t now){
+uint32_t adaptiveLastStatus=0;
+bool adaptiveStatusEver=false,adaptiveStatusConfirmed=false;
+void selectAdaptiveStatus(uint32_t now,const adaptive::LinkView &link){
   if(!adaptiveSender.idle()||adaptiveSender.stop)return;
-  const adaptive::LinkView link=adaptive::readAdaptiveView();
   if(link.phase!=adaptive::LINK_ONLINE)return;
-  // Until an uplink is accepted after the last heartbeat, retry every 30 s.
-  const bool confirmed=adaptiveSender.accepted!=adaptiveStatusAcceptedMark;
-  if(adaptiveStatusEver&&uint32_t(now-adaptiveLastStatus)<(confirmed?ADAPTIVE_STATUS_MS:30000UL))return;
-  // Recent telemetry already shows the station is alive.
-  if(adaptiveStatusEver&&adaptiveTelemetryEver&&uint32_t(now-adaptiveLastTelemetry)<ADAPTIVE_STATUS_MS)return;
-  adaptiveStatusEver=true;adaptiveLastStatus=now;adaptiveStatusAcceptedMark=adaptiveSender.accepted;
+  if(adaptiveStatusEver&&uint32_t(now-adaptiveLastStatus)<(adaptiveStatusConfirmed?ADAPTIVE_STATUS_MS:30000UL))return;
   const bool flow=state.sourceReady&&flowReader(state);
   lora_app::Record r;r.kind=lora_app::STATION_STATUS;
   r.profile=!state.sourceReady?0:flow?lora_app::GAS_PROFILE:state.config.profile;
@@ -1575,10 +1575,13 @@ void selectAdaptiveStatus(uint32_t now){
           (state.utc?lora_app::STATUS_CLOCK_VALID:0)|(link.httpsHealthy?lora_app::STATUS_HTTPS_ONLINE:0);
   if(!++adaptiveSequence)adaptiveSequence=1;
   r.key=adaptiveBootId;r.sequence=adaptiveSequence;
+  r.deviceFingerprint=iot::deviceFingerprint();
   uint8_t bytes[lora_app::MAX_BYTES];
   const size_t length=lora_app::encode(r,bytes);
-  if(length&&adaptiveSender.begin(adaptive::KIND_TELEMETRY,adaptiveStream,0,0,bytes,length))
+  if(length&&adaptiveSender.begin(adaptive::KIND_TELEMETRY,adaptiveStream,0,0,bytes,length)){
+    adaptiveStatusEver=true;adaptiveLastStatus=now;
     Serial.printf("[Adaptive] status heartbeat seq=%lu flags=0x%02x\n",(unsigned long)r.sequence,unsigned(r.index));
+  }
 }
 void publishAdaptiveStatus(){
   auto &a=state.adaptive;
@@ -1590,6 +1593,7 @@ void publishAdaptiveStatus(){
   a.pending=p.active;a.waiting=p.waiting;a.pendingKind=p.kind;a.pendingDay=p.day;a.pendingIndex=p.index;
   a.offered=adaptiveSender.offered;a.accepted=adaptiveSender.accepted;a.retried=adaptiveSender.retried;
   a.droppedTelemetry=adaptiveSender.droppedTelemetry;a.lastResult=adaptiveSender.lastResult;
+  a.deliveryStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
   const char *bootError=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.active?a.credentialError:"";
   const char *senderError=adaptiveSenderError();
   strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
@@ -1598,6 +1602,11 @@ void publishAdaptiveStatus(){
 void serviceAdaptiveLoRa(){
   if(!state.adaptive.active)return;
   const uint32_t now=millis();
+  const adaptive::LinkView link=adaptive::readAdaptiveView();
+  const bool synced=link.phase==adaptive::LINK_ONLINE;
+  const auto preferred=adaptive::preferredTransport(true,link.httpsHealthy,synced);
+  const bool telemetryEnabled=adaptive::loraTelemetryEnabled(loraStackStore.settings.policy,preferred,synced);
+  if(!telemetryEnabled)adaptiveTelemetryEver=false;
   const bool flow=flowReader(state);
   const bool window=flow?(state.utc&&flow_meter::hourWindowProtected(state.utc)):
                         (state.rtc&&captureLog.urgent(state.utc));
@@ -1611,7 +1620,14 @@ void serviceAdaptiveLoRa(){
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
     const bool alreadyStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
+    const auto &pending=adaptiveSender.pending;
+    const bool statusResult=pending.waiting&&pending.id==result.id&&pending.bytes[2]==lora_app::STATION_STATUS;
     const auto event=adaptiveSender.onResult(result.id,result.outcome,now);
+    if(statusResult){
+      adaptiveLastStatus=now;
+      adaptiveStatusConfirmed=event==adaptive::EVENT_TELEMETRY_SENT;
+    }
+    if(event!=adaptive::EVENT_NONE)state.adaptive.lastAcceptedMs=uint64_t(esp_timer_get_time()/1000);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
     if(!alreadyStopped&&adaptiveSender.stop)Serial.printf("[Adaptive] %s\n",adaptiveSenderError());
   }
@@ -1632,7 +1648,7 @@ void serviceAdaptiveLoRa(){
     adaptiveDeliveryError="";
   }
   if(!adaptiveStream||diagnosticActive||meterLabActive){
-    if(!diagnosticActive&&!meterLabActive)selectAdaptiveStatus(now);
+    if(!diagnosticActive&&!meterLabActive)selectAdaptiveStatus(now,link);
     if(adaptiveSender.readyToOffer(now)){
       const auto &p=adaptiveSender.pending;
       adaptive::Offer offer;offer.id=p.id;
@@ -1642,24 +1658,34 @@ void serviceAdaptiveLoRa(){
     return;
   }
   // Keep archive reads away from the capture windows, as the HTTPS uploader does.
+  if(preferred==adaptive::Transport::Https)adaptiveLastScan=adaptiveScanDay=0;
   if(!window&&fsOK&&!adaptiveCursorLoaded){
-    if(!loadAdaptiveCursor(adaptiveStream)){adaptiveDeliveryError="cursor_read_retry";return;}
-    adaptiveCursorLoaded=true;
-    adaptiveDeliveryError="";
+    adaptiveCursorLoaded=loadAdaptiveCursor(adaptiveStream);
+    adaptiveDeliveryError=adaptiveCursorLoaded?"":"cursor_read_retry";
   }
   const uint32_t revision=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.revision:state.gasHistoryRevision;
   const uint32_t day=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.number:state.utc/86400;
   if(revision!=adaptiveObservedRevision||day!=adaptiveObservedDay){adaptiveObservedRevision=revision;adaptiveObservedDay=day;adaptiveLastScan=0;}
+  // Give a due identity heartbeat first use of an idle sender. Once offered
+  // it keeps its turn, while ordinary telemetry can yield to a checkpoint.
+  const auto &p=adaptiveSender.pending;
+  if(p.active&&!p.waiting&&!p.saving&&
+     ((p.kind==adaptive::KIND_DURABLE&&preferred==adaptive::Transport::Https)||
+      (p.bytes[2]==lora_app::POWER_TELEMETRY&&!telemetryEnabled))){
+    // An unaccepted archive remains available from its own cursor. A turn
+    // already handed to the radio can finish and save a genuine receipt.
+    adaptiveSender.abandon();
+  }
+  if(!window)selectAdaptiveStatus(now,link);
+  const bool statusPending=p.active&&p.bytes[2]==lora_app::STATION_STATUS;
   // At most one archive day per acquisition cycle, even after an outage.
-  if(adaptiveSender.canSelect()&&!window&&fsOK&&adaptiveCursorLoaded&&
+  if(preferred==adaptive::Transport::LoRa&&!statusPending&&adaptiveSender.canSelect()&&!window&&fsOK&&adaptiveCursorLoaded&&
      (adaptiveScanDay||!adaptiveLastScan||uint32_t(now-adaptiveLastScan)>=ADAPTIVE_IDLE_SCAN_MS)){
     adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
     selectAdaptiveDurable();
   }
-  if(adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry();
-  if(!adaptiveScanDay&&!window)selectAdaptiveStatus(now);
-  if(adaptiveSender.readyToOffer(now)){
-    const auto &p=adaptiveSender.pending;
+  if(!statusPending&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry(telemetryEnabled);
+  if(synced&&adaptiveSender.readyToOffer(now)){
     adaptive::Offer offer;offer.id=p.id;
     offer.length=p.length;memcpy(offer.bytes,p.bytes,p.length);
     if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
@@ -2767,9 +2793,10 @@ void webSetup() {
     status.flush(d);
     addLoRaJSON(d["lora"].to<JsonObject>());
     status.flush(d);
-    addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive);
+    const iot::Status uplink=iot::readStatus();
+    addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive,uplink.lastSuccessMs);
     status.flush(d);
-    addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis());
+    addIoTStatusJSON(d["iot"].to<JsonObject>(),uplink,millis());
     const esp_partition_t *fsPartition=storagePartition();
     status.flush(d);
     JsonObject storageDiagnostic=d["storageRecovery"].to<JsonObject>();
@@ -3708,14 +3735,15 @@ void loop() {
     }
     uint32_t tlsUTC=0;
     const bool tlsClockReady=networkClock(tlsUTC);
-    iot::update(s.captures,s.capturePending,s.captureDurable,stationReady(),
+    const bool wifiUp=stationReady();
+    iot::update(s.captures,s.capturePending,s.captureDurable,wifiUp,
                 tlsClockReady,s.utc,s.lastEnergyUTC,fresh,s.energy,s.config.profile,
                 freshCurrent,s.currentA,flow);
-    // Adaptive-LoRa telemetry policy: HTTPS delivers when an authenticated
-    // heartbeat was accepted within the website's 180-second presence window.
     const iot::Status uplink=iot::readStatus();
-    adaptive::setAdaptiveHttpsHealthy(uplink.enabled&&uplink.lastHeartbeatUTC&&s.utc>=uplink.lastHeartbeatUTC&&
-                                      s.utc-uplink.lastHeartbeatUTC<=180);
+    adaptive::setAdaptiveHttpsHealthy(wifiUp&&tlsClockReady&&s.utc&&uplink.enabled&&
+      (gas||uplink.archiveReady)&&uplink.readingClockSafe&&!uplink.profileBlocked&&
+      adaptive::recentHttpsSuccess(uint64_t(esp_timer_get_time()/1000),uplink.lastSuccessMs,
+                                  uplink.contactFailed||uplink.readingFailed));
   }
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;

@@ -14,6 +14,8 @@ struct Status {
   uint8_t clientRevision=4;
   uint8_t phase=0; // 0 disabled, 1 idle, 2 uploading, 3 retry, 4 blocked
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
+  uint64_t lastSuccessMs=0; // Authenticated website heartbeat or reading receipt
+  bool contactFailed=false,readingFailed=false;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
   // Store-and-forward ring: unacknowledged records in flash, the oldest one
@@ -62,4 +64,6 @@ void update(const CaptureDay &active,const CaptureDay &previous,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
             bool currentValid,double currentA,const FlowInput &flow);
 Status readStatus();
+uint32_t deviceFingerprint();
+const char *compiledMeterProfile(); // nullptr for LoRa-only provisioning
 } }

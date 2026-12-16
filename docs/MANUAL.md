@@ -1181,13 +1181,14 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `clock_ahead_of_website` (4.2.0-rc.2 and later) | The station clock is more than 240 seconds ahead of the website, so readings are held while heartbeats continue | Correct the station clock. Readings resume after the next accepted heartbeat |
 | `clock_reference_unknown` (4.2.0-rc.2 and later) | The station clock changed, or the last accepted heartbeat carried no usable website time | None if it clears after the next heartbeat. Otherwise check the website version |
 | `event_id_conflict` | An event ID already exists with different content | Stop and investigate. This usually means a reused `device_id` |
-| `archive_window_exceeded` | More than 30 days of power checkpoints are unacknowledged | Export the local archive and reconcile with the website operator |
+| `archive_window_exceeded` | The power cursor is older than the 30-day lookback, so uploads resume with retained checkpoints | Reconcile the older gap with the website operator |
 
 From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each boot and after each
 station clock change. A payload rejection (`review_binding_or_payload`, `event_id_conflict` and similar)
 sets `iot.readingsBlocked` and stops readings until reboot while heartbeats keep the card **Connected**,
-so the cause stays visible. A confirmed rejection of the heartbeat itself sets `iot.heartbeatBlocked`
-and stops everything until reboot.
+so the cause stays visible. A confirmed heartbeat payload rejection sets `iot.heartbeatBlocked` and
+stops HTTPS until reboot. For confirmed 401 or 403 responses, readings pause while the station
+retries the authenticated heartbeat. They resume after the website accepts that heartbeat again.
 
 `iot.clockSkewSeconds` is the website time minus the station time, measured on each accepted heartbeat.
 The website rejects readings stamped more than five minutes in the future, so a station clock running
@@ -1386,7 +1387,7 @@ most 32 bytes, the per-client ceiling of the upstream build.
 
 - **Power mode** sends every recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
-- **Live kWh** in power mode is optional. By default it is sent only while HTTPS is offline, meaning no authenticated heartbeat was accepted within 180 seconds. Durable records always go first.
+- **Live kWh** in power mode uses automatic fallback by default. With working Wi-Fi and website access it goes by HTTPS. It goes by Adaptive-LoRa during an outage once synchronised with the gateway, and returns to HTTPS after direct delivery recovers. Durable records have priority and may be sent on both paths.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the
 station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result
@@ -1405,7 +1406,7 @@ and HTTPS boot IDs have it clear.
 
 #### Read the status
 
-`/api/status` reports `adaptiveLora`. The most useful fields are listed below.
+In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Last success** lists the age in seconds for the latest authenticated HTTPS success and the latest gateway ACK. A gateway ACK confirms receipt at the gateway. Check the website card to confirm that a relayed reading reached the website. These fields are under `adaptiveLora.delivery` in `GET /api/status`.
 
 | Field | Meaning |
 | --- | --- |
@@ -1416,6 +1417,7 @@ and HTTPS boot IDs have it clear.
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
+| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Preferred path and seconds since the last success on each path |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 

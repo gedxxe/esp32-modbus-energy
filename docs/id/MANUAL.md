@@ -1199,14 +1199,16 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `clock_ahead_of_website` (4.2.0-rc.2 ke atas) | Jam stasiun lebih cepat lebih dari 240 detik dibanding website, sehingga pembacaan ditahan sementara heartbeat tetap berjalan | Koreksi jam stasiun. Pembacaan berlanjut setelah heartbeat berikutnya diterima |
 | `clock_reference_unknown` (4.2.0-rc.2 ke atas) | Jam stasiun baru berubah, atau heartbeat terakhir yang diterima tidak membawa waktu website yang dapat dipakai | Tidak ada jika hilang setelah heartbeat berikutnya. Jika menetap, periksa versi website |
 | `event_id_conflict` | Event ID sudah ada dengan isi berbeda | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
-| `archive_window_exceeded` | Lebih dari 30 hari checkpoint power belum diakui | Ekspor arsip lokal dan rekonsiliasi dengan operator website |
+| `archive_window_exceeded` | Kursor listrik lebih lama dari 30 hari sehingga pengiriman dilanjutkan dari checkpoint yang masih dalam jendela | Rekonsiliasi data lama dengan operator website |
 
 Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setelah setiap boot dan
 setelah setiap perubahan jam stasiun. Penolakan isi pembacaan (`review_binding_or_payload`,
 `event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked` dan menghentikan pembacaan sampai
 reboot, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap terlihat.
-Penolakan terkonfirmasi terhadap heartbeat itu sendiri mengaktifkan `iot.heartbeatBlocked` dan
-menghentikan semuanya sampai reboot.
+Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan
+menghentikan HTTPS sampai reboot. Jika terjadi respons 401 atau 403 terkonfirmasi, pengiriman
+pembacaan tertunda sementara stasiun mengulangi heartbeat terautentikasi. Pengiriman dilanjutkan
+setelah website menerima heartbeat kembali.
 
 `iot.clockSkewSeconds` adalah waktu website dikurangi waktu stasiun, diukur pada setiap heartbeat yang
 diterima. Website menolak pembacaan yang bercap waktu lebih dari lima menit di masa depan, jadi jam
@@ -1411,7 +1413,7 @@ berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 
 - **Mode power** mengirim setiap checkpoint yang terekam setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
-- **kWh live** pada mode power bersifat opsional. Bawaannya hanya dikirim saat HTTPS offline, yaitu tidak ada heartbeat terautentikasi yang diterima dalam 180 detik. Rekaman durable selalu didahulukan.
+- **kWh live** pada mode power memakai alih jalur otomatis secara bawaan. Stasiun memakai HTTPS saat Wi-Fi dan website siap, beralih ke Adaptive-LoRa bila tersinkron dengan gateway selama gangguan, lalu kembali ke HTTPS ketika pengiriman langsung pulih. Rekaman durable didahulukan dan boleh dikirim melalui kedua jalur.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru
 setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi.
@@ -1431,7 +1433,7 @@ HTTPS bernilai 0.
 
 #### Membaca status
 
-`/api/status` melaporkan `adaptiveLora`. Kolom yang paling berguna tercantum di bawah.
+Pada panel Adaptive-LoRa, **Jalur aktif** menunjukkan jalur utama. **Berhasil terakhir** menampilkan waktu dalam detik sejak keberhasilan HTTPS terautentikasi dan sejak ACK gateway terakhir. ACK gateway mengonfirmasi penerimaan di gateway. Periksa kartu website untuk memastikan rekaman dari gateway sudah tiba. Kolom ini terdapat di `adaptiveLora.delivery` pada `GET /api/status`.
 
 | Kolom | Arti |
 | --- | --- |
@@ -1442,6 +1444,7 @@ HTTPS bernilai 0.
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
+| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Jalur utama dan detik sejak keberhasilan terakhir pada tiap jalur |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 

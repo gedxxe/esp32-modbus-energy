@@ -28,7 +28,10 @@ assert tuple(re.findall(r'\bdropped\["([^"]+)"\]\s*=', source)) == ("stale", "no
 assert 'iotState["liveLastError"]=jsonText(live.liveLastError)' in source
 assert 'c["elfMatch"]=crash::elfMatchName(crashSummary.elfMatch)' in main
 assert 'if(uplink.profileBlocked){' in source
-assert main.count('addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis())') == 1
+iot_adapter = 'addIoTStatusJSON(d["iot"].to<JsonObject>(),uplink,millis())'
+adaptive_adapter = 'addAdaptiveLoRaJSON(d["adaptiveLora"].to<JsonObject>(),s.adaptive,uplink.lastSuccessMs)'
+assert main.count(iot_adapter) == main.count(adaptive_adapter) == 1
+assert 'const iot::Status uplink=iot::readStatus();' in main[main.index('addLoRaJSON(d["lora"]'):main.index(adaptive_adapter)]
 assert 'uint32_t(nowMs-uplink.workerPulseMs)' in source
 assert 'uplink.lastAckDay?uplink.lastAckSlot:-1' in source
 assert 'boundedWrite(data,size,requestStarted_,5000' in (
@@ -41,9 +44,7 @@ assert http.index("frame_.complete(received_)") < http.index("_parseRequest(buff
 # adapters. In particular the IRQ counters from the merged LoRa fix must not
 # disappear when the IoT status serializer is moved out of main.cpp.
 assert main.count('addLoRaJSON(d["lora"].to<JsonObject>())') == 1
-assert main.index('addLoRaJSON(d["lora"].to<JsonObject>())') < main.index(
-    'addIoTStatusJSON(d["iot"].to<JsonObject>(),iot::readStatus(),millis())'
-)
+assert main.index('addLoRaJSON(d["lora"].to<JsonObject>())') < main.index(adaptive_adapter) < main.index(iot_adapter)
 lora_json = (ROOT / "firmware/src/lora_web.cpp").read_text()
 lora_task = (ROOT / "firmware/src/lora_service.cpp").read_text()
 for field in ("irqNotifications", "irqPinFallbacks"):

@@ -3,6 +3,7 @@
 #include "adaptive_lora_profile.h"
 #include "json_text.h"
 #include "adaptive_lora_sender.h"
+#include <esp_timer.h>
 #include <string.h>
 
 namespace fort {
@@ -43,7 +44,7 @@ const char *resultName(uint8_t result){
 }
 } // namespace
 
-void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
+void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a,uint64_t lastHttpsSuccessMs){
   d["upstreamCommit"]=adaptive::upstreamCommit();
   d["clientPreset"]=adaptive::schedulerPreset();
   d["scheduleVersion"]=4;
@@ -69,6 +70,13 @@ void addAdaptiveLoRaJSON(JsonObject d,const adaptive::AdaptiveStatus &a){
   delivery["skippedInvalid"]=a.skippedInvalid;delivery["cursorWrites"]=a.cursorWrites;delivery["cursorWriteFailures"]=a.cursorWriteFailures;
   delivery["lastResult"]=resultName(a.lastResult);delivery["error"]=jsonText(a.deliveryError);
   const adaptive::LinkView v=adaptive::readAdaptiveView();
+  const auto transport=adaptive::preferredTransport(true,v.httpsHealthy,
+      a.active&&v.phase==adaptive::LINK_ONLINE&&!a.deliveryStopped);
+  delivery["transport"]=transport==adaptive::Transport::Https?"HTTPS":
+      transport==adaptive::Transport::LoRa?"LoRa":"";
+  const uint64_t now=esp_timer_get_time()/1000;
+  if(lastHttpsSuccessMs)delivery["httpsAgeS"]=(now-lastHttpsSuccessMs)/1000;
+  if(a.accepted)delivery["loraAgeS"]=(now-a.lastAcceptedMs)/1000;
   JsonObject link=d["link"].to<JsonObject>();
   link["started"]=v.started;link["phase"]=phaseName(v.phase);link["error"]=jsonText(v.error);link["radioCode"]=v.radioCode;
   link["registered"]=v.population;link["frame"]=v.frame;link["gatewaySeen"]=v.peerSeen;

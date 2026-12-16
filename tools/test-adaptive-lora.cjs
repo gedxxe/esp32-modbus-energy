@@ -37,7 +37,7 @@ module.exports = async ({ page, origin, state, calls }) => {
   // A renamed gateway file still reaches the device, which refuses it by role.
   await page.locator("#adaptive-lora-file").setInputFiles({ name: "renamed.csv", mimeType: "text/csv", buffer: Buffer.from(GATEWAY_CSV) });
   await page.locator("#adaptive-lora-upload").click();
-  await page.waitForFunction(() => document.querySelector("#adaptive-lora-feedback")?.innerText.includes("gateway credential"));
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-feedback")?.innerText.toLowerCase().includes("gateway credential"));
   assert(!state.adaptiveLora.credential.stored);
 
   await page.locator("#adaptive-lora-file").setInputFiles({ name: "client-3.csv", mimeType: "text/csv", buffer: Buffer.from(CLIENT_CSV) });
@@ -69,6 +69,11 @@ module.exports = async ({ page, origin, state, calls }) => {
   Object.assign(state.adaptiveLora.link, { started: true, phase: "online", gatewaySeen: true, gatewayAgeMs: 4200, rssi: -97.5, snr: 6.25, dataSf: 8 });
   Object.assign(state.adaptiveLora.delivery, { cursorKnown: true, cursorDay: 20789, cursorIndex: 4, offered: 6, accepted: 5, retried: 1, lastResult: "accepted" });
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-panel")?.innerText.includes("Synchronised"));
+  for (const transport of ["HTTPS", "LoRa", "HTTPS", ""]) {
+    Object.assign(state.adaptiveLora.delivery, { transport, httpsAgeS: 12, loraAgeS: 0 });
+    await panel.locator("dl div").filter({ hasText: "Active transport" }).getByText(transport || "—", { exact: true }).waitFor();
+    await panel.getByText("HTTPS 12 s · LoRa 0 s", { exact: true }).waitFor();
+  }
   // First-boot duty wait: countdown and an operator waiver gated by the attestation box.
   Object.assign(state.adaptiveLora.link, { airtimeLimited: true, airtimeWaitS: 3599, transmissions: 0, airtimeWaived: false, airtimeCheckpoints: 1 });
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "59:59");
@@ -94,6 +99,8 @@ module.exports = async ({ page, origin, state, calls }) => {
 
   await page.locator("#language").selectOption("id");
   assert((await panel.innerText()).includes("Tersinkron dengan gateway"));
+  await panel.getByText("Jalur aktif").waitFor();
+  await panel.getByText("Berhasil terakhir").waitFor();
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Horizontal overflow at ${width}px`);

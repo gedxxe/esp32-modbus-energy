@@ -65,6 +65,7 @@ export default function AdaptiveLoRaControls({ device }) {
     Number.isFinite(l.snr) ? `${number(l.snr, 1)} dB` : "—", l.dataSf ? `SF${l.dataSf}` : "—"].join(" / ") : "—";
   const delivery = d ? `${d.cursorKnown ? `${d.cursorDay}/${d.cursorIndex}` : "—"} · ${d.offered} / ${d.accepted} / ${d.retried}` : "—";
   const deliveryError = v?.active && device.data?.storageRecovery?.mounted === false ? "storage_failed" : d?.error;
+  const age = s => s == null ? "—" : `${number(s, 0)} s`;
 
   return <section className="panel" id="adaptive-lora-panel" aria-labelledby="adaptive-lora-title">
     <h2 id="adaptive-lora-title" className="panel-title"><Icon name="radio" size={23}/>{t("alora_title")}</h2>
@@ -78,6 +79,8 @@ export default function AdaptiveLoRaControls({ device }) {
     {[v?.active && l.error, deliveryError].filter(Boolean).map(code =>
       <p key={code} id="adaptive-lora-error" className="hint lora-blocking" role="status">{catalog.en[code] ? t(code) : t("alora_error", { code })}</p>)}
     <dl className="metrics">
+      <div><dt>{t("alora_transport")}</dt><dd>{d?.transport || "—"}</dd></div>
+      <div><dt>{t("alora_receipts")}</dt><dd>HTTPS {age(d?.httpsAgeS)} · LoRa {age(d?.loraAgeS)}</dd></div>
       <div><dt>{t("alora_gateway")}</dt><dd>{gateway}</dd></div>
       <div><dt>{t("alora_delivery")}</dt><dd>{delivery}</dd></div>
       <div><dt>{t("alora_wait")}</dt><dd id="adaptive-lora-wait">{w ? `${w / 60 | 0}:${String(w % 60).padStart(2, "0")}` : "—"}</dd></div>
@@ -104,7 +107,6 @@ export default function AdaptiveLoRaControls({ device }) {
       <form id="adaptive-lora-credential-form" onSubmit={upload} noValidate>
         <input id="adaptive-lora-file" ref={input} type="file" accept=".csv,text/csv" disabled={blocked} aria-label={t("alora_credential")}
           onChange={e => { setFile(e.target.files?.[0] || null); setNote(""); }} />
-        <p className="small muted">{t("alora_credential_note")}</p>
         <div className="lora-key-actions">
           <button id="adaptive-lora-upload" className="button" disabled={blocked}>{t("alora_upload")}</button>
           <button id="adaptive-lora-erase" type="button" className="button" disabled={blocked || !c?.stored || v?.storedStack !== "v1" || v?.activeStack !== "v1"} onClick={erase}>{t("alora_erase")}</button>

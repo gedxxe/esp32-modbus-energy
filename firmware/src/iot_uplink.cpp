@@ -134,6 +134,7 @@ Event outstandingLive{};
 bool hasOutstandingLive=false;
 bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false,readingsBlocked=false;
 bool heartbeatBlocked=false;
+bool readingAuthPaused=false;
 int64_t rawSkew=0;
 
 void report(const char *reason,uint8_t phase,int http=0){
@@ -384,6 +385,7 @@ bool confirmedServerRejection(const Response &response,int http){
 // Independent heartbeat retry state: failed contact must never postpone a
 // freshly captured reading or mutate the durable checkpoint cursor.
 void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
+  status.contactFailed=true;
   ++status.heartbeatFailures;
   if(heartbeatConsecutiveFailures<7)++heartbeatConsecutiveFailures;
   uint32_t delayMs=5000UL<<std::min(unsigned(heartbeatConsecutiveFailures-1),6U);
@@ -427,6 +429,9 @@ bool transmitHeartbeat(uint32_t utc){
   const bool accepted=gas?!response.overflow&&decodeGasAck(response.body,response.used,code,GasAckKind::Heartbeat,binding,gasReply):
                           heartbeatReceiptMatches(response,code);
   if(accepted){
+    status.lastSuccessMs=uptimeMs();
+    status.contactFailed=false;
+    readingAuthPaused=false;
     ++status.heartbeatAccepted;
     status.lastHeartbeatUTC=utc;
     heartbeatConsecutiveFailures=0;
@@ -481,12 +486,16 @@ bool transmitHeartbeat(uint32_t utc){
     if(code==401)reason=confirmed?"heartbeat_device_unauthorized":"heartbeat_401_upstream_protection";
     else if(code==403)reason=confirmed?"heartbeat_binding_mismatch":"heartbeat_403_upstream_protection";
     else if(code==415&&confirmed)reason="heartbeat_content_type_invalid";
-    if(confirmed){
+    if(confirmed&&code!=401&&code!=403){
+      status.contactFailed=true;
       ++status.heartbeatFailures;
       snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
       heartbeatBlocked=status.heartbeatBlocked=true;
       report(reason,4,code);
-    }else heartbeatBackoff(reason);
+    }else{
+      if(confirmed)readingAuthPaused=true; // 401/403, retry the authenticated heartbeat
+      heartbeatBackoff(reason);
+    }
     return false;
   }
   if(code==301||code==302||code==303||code==307||code==308||code==404){
@@ -535,6 +544,8 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     status.gasLive.lastLiveSentUTC+uint32_t(millis()-lastSend)/1000):
                                  (code==200||code==201)&&receiptMatches(response,event);
   if(accepted){
+    status.lastSuccessMs=uptimeMs();
+    status.contactFailed=status.readingFailed=false;
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
@@ -548,6 +559,7 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     consecutiveFailures=0;notBefore=0;
     report("accepted",1,code);return true;
   }
+  status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
     const char *reason="review_binding_or_payload";
     const bool confirmed=confirmedServerRejection(response,code);
@@ -556,9 +568,16 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     else if(code==409&&confirmed)reason="event_id_conflict";
     else if(code==415&&confirmed)reason="invalid_content_type";
     else if(!confirmed)reason="unverified_http_error";
-    // Documented, authenticated application rejections require re-provisioning
-    // or a code fix. Unknown intermediary responses are transient until proven.
-    if(confirmed){
+    // A confirmed payload rejection needs review. Retry transient failures
+    // without discarding the immutable event or advancing its cursor.
+    if(confirmed&&(code==401||code==403)){
+      // A card can become active again without changing the compiled identity.
+      // Resume readings only after the next authenticated heartbeat.
+      readingAuthPaused=true;
+      lastHeartbeatAttempt=0;
+      heartbeatNotBefore=backoffUntil(1);
+      backoff(reason);
+    }else if(confirmed){
       if(heartbeatSurvivesReadingRejection(code))readingsBlocked=status.readingsBlocked=true;
       report(reason,4,code);
     }
@@ -613,6 +632,11 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
     retrySeconds=response.retrySeconds;
   }
   const bool matches=(completedHttp==200||completedHttp==201)&&receiptMatches(response,outstandingLive);
+  if(matches){
+    status.lastSuccessMs=uptimeMs();
+    status.contactFailed=false;
+    if(statusQ)xQueueOverwrite(statusQ,&status);
+  }
   char error[40]={};
   if(!matches&&!response.overflow&&response.used){
     JsonDocument doc;
@@ -627,16 +651,10 @@ enum class ArchiveAttempt : uint8_t { None, Sent, Paused };
 ArchiveAttempt uploadNextCheckpoint(const Input &input){
   if(!input.active.number||!input.durable)return ArchiveAttempt::None;
   const uint32_t latest=input.active.number;
-  if(backfillWindowExceeded(latest,ack.day,BACKFILL_DAYS)){
-    // Retention may no longer contain the oldest unacknowledged day.
-    // Never advance the cursor or fabricate acknowledgements; the operator
-    // must export/reconcile the historical gap, while new traffic continues.
-    snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_window_exceeded");
-    report("archive_window_exceeded",3);
-    return ArchiveAttempt::Paused;
-  }
-  status.archiveError[0]=0;
-  const uint32_t earliest=ack.day?ack.day:(latest>BACKFILL_DAYS?latest-BACKFILL_DAYS:1);
+  const uint32_t retained=latest>BACKFILL_DAYS?latest-BACKFILL_DAYS:1;
+  const uint32_t earliest=std::max(ack.day,retained);
+  snprintf(status.archiveError,sizeof(status.archiveError),"%s",
+           backfillWindowExceeded(latest,ack.day,BACKFILL_DAYS)?"archive_window_exceeded":"");
   for(uint32_t day=earliest;day<=latest;++day){
     CaptureDay record{};
     bool found=false;
@@ -788,6 +806,7 @@ void worker(void *){
     Serial.printf("[Gas live] decision=%s lease=%lu effective=%lu interval=%lu\n",
       names[index],(unsigned long)live.liveUntilUTC,(unsigned long)gasLiveUntil,(unsigned long)live.liveIntervalSeconds);
   };
+  bool hadStation=false;
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
     // reading. A stalled HTTP task leaves its last pulse visibly stale.
@@ -799,6 +818,15 @@ void worker(void *){
     }
     Input next{};
     if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    if(input.station!=hadStation){
+      hadStation=input.station;
+      status.contactFailed=true;
+      if(hadStation){
+        lastHeartbeatAttempt=0;
+        heartbeatNotBefore=notBefore=0;
+      }
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
     if(gas){
       if(input.flow.capturedUTC&&input.flow.queuedUTC&&
          (!live.lastGasSampleQueuedUTC||input.flow.receivedAtMs!=live.lastGasSampleReceivedMs)){
@@ -941,7 +969,7 @@ void worker(void *){
       status.readingClockSafe=clockSafe;
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
-    const bool readingsAllowed=!readingsBlocked&&clockSafe;
+    const bool readingsAllowed=!readingsBlocked&&!readingAuthPaused&&clockSafe;
     if(!input.station||!input.clock||!input.utc){
       if(gas)observeLive(input.station?LiveDecision::Clock:LiveDecision::Offline,0,uptimeMs());
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
@@ -1043,7 +1071,7 @@ void worker(void *){
         continue;
       }
       LiveDecision reason=LiveDecision::Interval;
-      if(!readingsAllowed)reason=readingsBlocked?LiveDecision::Blocked:LiveDecision::Clock;
+      if(!readingsAllowed)reason=(readingsBlocked||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
       else if(readingPaused)reason=LiveDecision::Backoff;
       else if(!leaseActive)reason=LiveDecision::NoLease;
       else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
@@ -1210,5 +1238,12 @@ Status readStatus(){
   if(statusQ)xQueuePeek(statusQ,&out,0);
   else out=status; // startup/disabled state, before a worker exists
   return out;
+}
+uint32_t deviceFingerprint(){
+  static const uint32_t value=IOT_LOCAL_HEADER_PRESENT?lora_app::deviceFingerprint(deviceId):0;
+  return value;
+}
+const char *compiledMeterProfile(){
+  return IOT_LOCAL_HEADER_PRESENT&&meterProfile[0]?meterProfile:nullptr;
 }
 } } // namespace fort::iot

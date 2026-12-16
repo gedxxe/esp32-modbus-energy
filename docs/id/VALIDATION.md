@@ -2,6 +2,16 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-16 · Client LoraExperimental v0.2.0
+
+Suite native Windows lulus untuk format status stasiun 13 dan 17 byte, fingerprint `dev_source` → `7c98d70e`, JSON checkpoint listrik dan gas per jam yang identik, delapan kombinasi ketersediaan Wi-Fi, website dan LoRa, serta pemisahan ID boot telemetri. Uji mandiri provenance Adaptive-LoRa menolak perubahan satu byte pada sumber upstream. Kontrak dan kedua header firmware bersama identik dengan checkout Gateway.
+
+Bundle dashboard berukuran 171.914 byte gzip dengan Node 24.22.1. Chromium memakai bundle tersebut dan perangkat simulasi di localhost untuk memeriksa urutan HTTPS → LoRa → HTTPS, keberhasilan terbaru pada kedua jalur, keadaan tanpa jalur, serta panel dwibahasa pada lebar 320 sampai 1.440 px.
+
+Build `heltec_v3` tanpa credential lokal lulus. PlatformIO melaporkan 133.276 byte RAM statis dan 2.115.953 byte flash. ELF memuat `__wrap_mbedtls_ssl_setup`. Firmware belum dipasang ke perangkat.
+
+Alih jalur dan deduplikasi website masih perlu diuji dengan stasiun serta gateway yang telah diprovisi. Urutan pengujiannya adalah pengiriman HTTPS langsung, gangguan Wi-Fi atau website, pengiriman lewat gateway ke kartu yang sama, lalu pemulihan pengiriman langsung. Bitmap gateway hanya membuktikan penerimaan di gateway.
+
 ## 2026-12-15 · Build bench self-stress
 
 `self_http_stress.h` (identik di kedua repo) menjalankan skenario STALL, BURST, FLOOD, SLOW, ABORT dan SQUEEZE ke web server board sendiri lewat loopback lwIP, dan mencetak `[Stress] ...` tiap 30 s. Aktifkan dengan `PLATFORMIO_BUILD_FLAGS="-D STATION_STRESS=1" pio run -t upload`; jangan dipasang di instalasi.

@@ -1908,6 +1908,47 @@ void logStackMargins(uint32_t now){
   Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu adaptive=%u heap_min=%u\n",
                 free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
                 free(adaptive::adaptiveTaskHandle()),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+  // Website (HTTPS) path in the same minute: phase, last error and heartbeat
+  // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
+  const iot::Status u=iot::readStatus();
+  Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted=%lu "
+                "largest_before_post=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
+                (unsigned long)u.heartbeatAccepted,(unsigned long)u.heartbeatFailures,u.heartbeatError,
+                (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost);
+}
+// Boot-only: decode the stored Wi-Fi record and hand it to core 0. A separate
+// non-inlined function, so its 2-3 KB of settings, peer data and temporaries
+// never stay on the acquisition task's stack for the rest of its life.
+__attribute__((noinline)) void publishBootNetwork(){
+  NetworkUpdate networkBoot;networkBoot.stored=nvsOK;
+  if(nvsOK){
+    const bool bankOK=networkSettingsBank.load(prefs,"wifi_a","wifi_b",[](const uint8_t *bytes,size_t size){NetworkSettings parsed;return decodeNetwork(bytes,size,parsed);});
+    if(networkSettingsBank.present){networkBoot.stored=bankOK&&networkSettingsBank.bank>=0&&decodeNetwork(networkSettingsBank.payload(),NETWORK_RECORD_SIZE,networkBoot.settings);}
+    else if(prefs.isKey("wifi")){
+      uint8_t bytes[NETWORK_RECORD_SIZE]={};size_t size=prefs.getBytesLength("wifi");
+      networkBoot.stored=(size==104||size==108||size==sizeof(bytes))&&prefs.getBytes("wifi",bytes,size)==size&&decodeNetwork(bytes,size,networkBoot.settings);
+      if(networkBoot.stored){encodeNetwork(networkBoot.settings,bytes);networkBoot.stored=networkSettingsBank.save(prefs,"wifi_a","wifi_b",bytes);}
+    }
+  }
+  // Invalid settings must not apply a partially decoded client profile.
+  if(!networkBoot.stored)networkBoot.settings=NetworkSettings{};
+  ownerNetwork=networkBoot.settings;
+  networkBoot.peer=loadPeer(ownerNetwork);
+  xQueueSend(networkQueue,&networkBoot,pdMS_TO_TICKS(100));
+}
+// The reply and the capture day are large and only the acquisition task uses
+// them: keep them off its 12 KB stack (measured margin was 1.1 KB).
+void answerLoRaArchive(const LoRaArchiveQuery &query){
+  static LoRaArchiveReply reply;
+  static CaptureDay requested;
+  reply.day=0;reply.found=false;reply.request=query.request;reply.session=query.session;
+  memset(reply.bytes,0,sizeof(reply.bytes));
+  const uint32_t requestedDay=query.day?query.day:captureLog.day.number;
+  if(requestedDay==captureLog.day.number&&(captureNVSOK||captureFSOK)){requested=captureLog.day;reply.found=true;}
+  else if(requestedDay==capturePending.number&&capturePending.number){requested=capturePending;reply.found=true;}
+  else reply.found=readCaptureFile(requestedDay,requested);
+  if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}
+  replyLoRaArchive(reply);
 }
 void processCommands(){
   // Only the acquisition task consumes the queue. Command is several KB, so it
@@ -2178,21 +2219,7 @@ void acquisition(void *) {
     Serial.println("[LoRa] optional v1 service unavailable");
   if(selectedMeterId){const auto *saved=meterRegistry.registry.find(selectedMeterId);Settings expected;if(!saved||!canActivateSaved(*saved,expected)||!sameMeterSettings(config,expected)){selectedMeterId=0;configOK=false;}}
 
-  NetworkUpdate networkBoot;networkBoot.stored=nvsOK;
-  if(nvsOK){
-    const bool bankOK=networkSettingsBank.load(prefs,"wifi_a","wifi_b",[](const uint8_t *bytes,size_t size){NetworkSettings parsed;return decodeNetwork(bytes,size,parsed);});
-    if(networkSettingsBank.present){networkBoot.stored=bankOK&&networkSettingsBank.bank>=0&&decodeNetwork(networkSettingsBank.payload(),NETWORK_RECORD_SIZE,networkBoot.settings);}
-    else if(prefs.isKey("wifi")){
-      uint8_t bytes[NETWORK_RECORD_SIZE]={};size_t size=prefs.getBytesLength("wifi");
-      networkBoot.stored=(size==104||size==108||size==sizeof(bytes))&&prefs.getBytes("wifi",bytes,size)==size&&decodeNetwork(bytes,size,networkBoot.settings);
-      if(networkBoot.stored){encodeNetwork(networkBoot.settings,bytes);networkBoot.stored=networkSettingsBank.save(prefs,"wifi_a","wifi_b",bytes);}
-    }
-  }
-  // Invalid settings must not apply a partially decoded client profile.
-  if(!networkBoot.stored)networkBoot.settings=NetworkSettings{};
-  ownerNetwork=networkBoot.settings;
-  networkBoot.peer=loadPeer(ownerNetwork);
-  xQueueSend(networkQueue,&networkBoot,pdMS_TO_TICKS(100));
+  publishBootNetwork();
   state.displayStorageOK=nvsOK;
   if(nvsOK&&prefs.isKey("display")){
     uint8_t bytes[DISPLAY_RECORD_SIZE]={};
@@ -2220,13 +2247,7 @@ void acquisition(void *) {
   bool rtcRepairAttempted=false;
   while(true) {
     LoRaArchiveQuery query;
-    if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query)){
-      LoRaArchiveReply reply;reply.request=query.request;reply.session=query.session;CaptureDay requested;uint32_t requestedDay=query.day?query.day:captureLog.day.number;
-      if(requestedDay==captureLog.day.number&&(captureNVSOK||captureFSOK)){requested=captureLog.day;reply.found=true;}
-      else if(requestedDay==capturePending.number&&capturePending.number){requested=capturePending;reply.found=true;}
-      else reply.found=readCaptureFile(requestedDay,requested);
-      if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}replyLoRaArchive(reply);
-    }
+    if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query))answerLoRaArchive(query);
     serviceAdaptiveLoRa();
     state.acquisitionCycleMs=millis()-previousCycle;previousCycle=millis();
     esp_task_wdt_reset();pollDebugEntry();

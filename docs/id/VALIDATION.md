@@ -4,6 +4,9 @@
 
 ## 2026-12-16 · Client LoraExperimental v0.2.0
 
+**Uji meja, jalur bergantian.** Client Heltec V3.4 dengan header website office-001 dan credential Adaptive-LoRa tersimpan; Gateway (gw_jre_1, node 2 terikat ke office-001, fingerprint `c3ac4edc`) sengaja ditahan diam di bootloader ROM. Boot LoRa dimulai pukul 15:34:32 dengan runtime Adaptive (32.368 byte) dan HTTPS dijeda. Pukul 15:44:28 stasiun mencatat "switching to Wi-Fi: no Gateway Beacon for 10 min" lalu restart (`RTC_SW_CPU_RST`). Boot Wi-Fi tidak mengalokasikan runtime Adaptive dan memiliki heap bebas 73 KB dengan blok terbesar 31,7 KB. Tiga dari tiga heartbeat diterima tanpa TLS dilewati karena heap; heap bebas minimum 35.232 byte. Website development mencatat office-001 dengan `last_transport=wifi`. Sebelum perbaikan pada entri ini, boot Wi-Fi masih mengalokasikan runtime (bebas 30 KB, blok terbesar 18 KB) dan batas 36 KB melewati setiap percobaan. Perpindahan Wi-Fi → LoRa dan deduplikasi website dengan meter nyata belum diuji.
+
+
 Suite native Windows lulus untuk format status stasiun 13 dan 17 byte, fingerprint `dev_source` → `7c98d70e`, JSON checkpoint listrik dan gas per jam yang identik, delapan kombinasi ketersediaan Wi-Fi, website dan LoRa, serta pemisahan ID boot telemetri. Uji mandiri provenance Adaptive-LoRa menolak perubahan satu byte pada sumber upstream. Kontrak dan kedua header firmware bersama identik dengan checkout Gateway.
 
 Bundle dashboard berukuran 171.914 byte gzip dengan Node 24.22.1. Chromium memakai bundle tersebut dan perangkat simulasi di localhost untuk memeriksa urutan HTTPS → LoRa → HTTPS, keberhasilan terbaru pada kedua jalur, keadaan tanpa jalur, serta panel dwibahasa pada lebar 320 sampai 1.440 px.

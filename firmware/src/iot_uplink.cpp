@@ -307,7 +307,10 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
-constexpr uint32_t TLS_MIN_LARGEST_BLOCK=36864,TLS_MIN_FREE_HEAP=57344;
+// mbedTLS here uses dynamic asymmetric buffers (16 KB in, 4 KB out): the
+// largest single allocation is about 16.7 KB, the handshake peak about 40 KB.
+// A Wi-Fi-turn boot on the bench had 77 KB free and a 34.8 KB largest block.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=61440;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){

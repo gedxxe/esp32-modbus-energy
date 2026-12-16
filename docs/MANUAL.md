@@ -1388,6 +1388,7 @@ most 32 bytes, the per-client ceiling of the upstream build.
 - **Power mode** sends every recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
 - **Live kWh** in power mode uses automatic fallback by default. With working Wi-Fi and website access it goes by HTTPS. It goes by Adaptive-LoRa during an outage once synchronised with the gateway, and returns to HTTPS after direct delivery recovers. Durable records have priority and may be sent on both paths.
+- **Alternating transports.** When the station has both a website header and an Adaptive-LoRa credential, each boot runs one path only, because the Heltec V3 has no PSRAM for both. After power-on it starts with LoRa. If no Gateway Beacon arrives for 10 minutes, it restarts into Wi-Fi; if the website has no success for 10 minutes in Wi-Fi, it restarts into LoRa. The serial log shows `[Transport] boot mode=...` and `[Transport] switching to ...`. Expect a data gap of up to about 20 minutes around a switch.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the
 station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result

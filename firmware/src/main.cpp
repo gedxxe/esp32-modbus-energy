@@ -1729,7 +1729,8 @@ void loadAdaptiveBoot(){
   }
   if(a.bootStack==adaptive::STACK_ADAPTIVE){
     if(error)Serial.printf("[Adaptive] %s\n",error);
-    else if(!adaptive::configureAdaptiveLoRa(boot)){
+    // A Wi-Fi turn must not allocate the runtime: that RAM is what TLS needs.
+    else if(a.active&&!adaptive::configureAdaptiveLoRa(boot)){
       a.active=false;
       adaptiveDeliveryError="adaptive_start_failed";
     }

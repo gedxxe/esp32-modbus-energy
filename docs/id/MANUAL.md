@@ -1414,6 +1414,7 @@ berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 - **Mode power** mengirim setiap checkpoint yang terekam setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
 - **kWh live** pada mode power memakai alih jalur otomatis secara bawaan. Stasiun memakai HTTPS saat Wi-Fi dan website siap, beralih ke Adaptive-LoRa bila tersinkron dengan gateway selama gangguan, lalu kembali ke HTTPS ketika pengiriman langsung pulih. Rekaman durable didahulukan dan boleh dikirim melalui kedua jalur.
+- **Jalur bergantian.** Bila stasiun memiliki header website dan credential Adaptive-LoRa, setiap boot hanya menjalankan satu jalur karena Heltec V3 tidak memiliki PSRAM untuk keduanya. Setelah dinyalakan, stasiun mulai dengan LoRa. Bila tidak ada Beacon gateway selama 10 menit, stasiun restart ke Wi-Fi; bila website tidak berhasil dihubungi selama 10 menit dalam mode Wi-Fi, stasiun restart ke LoRa. Log serial menampilkan `[Transport] boot mode=...` dan `[Transport] switching to ...`. Data dapat tertunda hingga sekitar 20 menit di sekitar perpindahan.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru
 setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi.

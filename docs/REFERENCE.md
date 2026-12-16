@@ -980,11 +980,11 @@ Application payload v1 carries meter records in the selectable Adaptive-LoRa v7 
 
 ### Payload budget
 
-Adaptive-LoRa at `e6181be081638f9ebb29b0a94bff488161cdcfbf` defines a 96-byte frame budget and a 28-byte header, leaving 68 payload bytes. The four-byte multiclient prefix leaves 64 bytes in `PayloadPort`. The secure adaptive runtime uses a 32-byte per-client ceiling. It passes the roster budget to the link, rejects larger submissions and refuses payloads beyond the budget announced for the client. See `include/project_config.h:22,33-34`, `src/common/protocol/multiclient_protocol.h:34-35`, `src/app/payload_port.h:29-34,50`, `include/research_roster.h:6-9`, `src/app/firmware_runtime.cpp:196-197,286-288` and `src/app/multiclient_link.cpp:72,742-744` at that commit.
+The station retains its 32-byte ceiling within a 96-byte inner frame with a 28-byte header and four-byte prefix.
 
 The firmware constant `PAYLOAD_CEILING` is a cross-repository contract and must match `multiclient::kBenchPayloadBytes` in the gateway build. Update the constant and this specification together when that gateway value changes. Secure wire v7 DATA occupies 48 bytes plus the application length on air, including the 16-byte authentication tag. See `src/common/protocol/multiclient_protocol.h:112` and `src/common/protocol/secure_wire.h:9`.
 
-An Adaptive-LoRa ACK confirms that the gateway receive callback accepted the bytes. Website persistence requires a separate delivery result. Gas live and heartbeats have no encoding in this version. The gas sample expires after 3.5 seconds. Adaptive archive scanning when idle targets a 15-second interval. A later gateway design can define presence handling.
+An Adaptive-LoRa ACK confirms that the gateway receive callback accepted the bytes. Website persistence requires a separate delivery result. Gas live samples have no encoding in this version. A link heartbeat uses the station status kind below. Adaptive archive scanning when idle targets a 15-second interval.
 
 <a id="binary-layout"></a>
 
@@ -996,17 +996,22 @@ All multibyte fields are little-endian. `f32` and `f64` carry IEEE 754 binary32 
 | ---: | --- | --- | --- |
 | 0 | u8 | Magic | `0x4D` |
 | 1 | u8 | Version | `1` |
-| 2 | u8 | Kind | `1` power checkpoint, `2` power telemetry, `3` gas hourly |
+| 2 | u8 | Kind | `1` power checkpoint, `2` power telemetry, `3` gas hourly, `4` station status |
 
 | Kind | Fields after kind (byte offset) | Total bytes |
 | --- | --- | ---: |
 | Power checkpoint | `u8 profile` (3), `u8 slot` (4), `u16 WIB day` (5), `u8 start offset` (7), `u8 capture offset` (8), `f64 energy_kwh` (9) | 17 |
 | Power telemetry | `u8 profile` (3), `u8 flags` (4), `u32 boot ID` (5), `u32 sequence` (9), `u32 captured_utc` (13), `f64 energy_kwh` (17), optional `f32 current_a` (25) | 25 or 29 |
 | Gas hourly | `u8 UTC hour` (3), `u16 UTC day` (4), `u8 start offset` (6), `u8 capture offset` (7), `f64 total_nm3` (8), `f32 temperature_c` (16), `f32 pressure_kpa` (20), `f32 actual_m3h` (24), `f32 standard_nm3h` (28) | 32 |
+| Station status | `u8 profile` (3: `0` no meter source, the gas profile, or a valid power profile ID), `u8 flags` (4), `u32 boot ID` (5), `u32 sequence` (9), `u32 device_fingerprint` (13) | 17, or 13 from a legacy sender |
 
 The power profile is a valid immutable [power profile ID](#meter-profiles), including historical profile IDs. The power checkpoint slot is `0..9`, and its day is `CaptureDay.number` in WIB. The gas profile is implied as `gas-turbine`. Its index is the UTC hour `0..23`, and its day is the scheduled UTC hour epoch divided by 86,400. The codec validates both day values against the existing calendar range, whose last day number is 47,481. Encode checks the full input day before narrowing to `u16`.
 
 Checkpoint times are reconstructed by adding the encoded second offsets to `captureTarget(day, slot)` for power or `hourAt(day, hour)` for gas. Both offsets must be within 0 to 5 seconds. Capture must follow or coincide with start and may be at most two seconds later. Telemetry carries an absolute UTC epoch in seconds. Its boot ID and sequence are nonzero. Bit 0 is set when current is present, and all other flag bits must be zero. There are no reserved bytes.
+
+Station status is a link heartbeat without a measurement. Bits 0 to 3 indicate meter answering, reading fresh, clock valid and HTTPS online, respectively. Bits 4 to 7 must be zero. The nonzero boot ID and sequence share the telemetry counter. The station offers the heartbeat when synchronised and the sender is idle, at first contact and about every two minutes after an accepted status. It retries a failed status after 30 seconds. The gateway can use the fingerprint to verify the website card binding. Station status has no website ingest event.
+
+`device_fingerprint` is the IEEE CRC-32 of the ASCII `IOT_DEV_DEVICE_ID` in the compiled-in credential header, or zero when the header is absent. The encoder always emits 17 bytes. The decoder also accepts former 13-byte heartbeats and assigns fingerprint zero. For `dev_source`, the CRC is `7c98d70e` and the exact status vector is `4d 01 04 00 0c 01 00 00 80 07 00 00 00 0e d7 98 7c`. See the [exact vectors](lora-app-payload-v1-vectors.json).
 
 The codec requires the exact size for the kind and flags. Energy, present current and gas total must be finite. Current must also fit in binary32. The gas formatter omits non-finite optional measurements. The website event builders apply the existing admission and formatting rules.
 
@@ -1041,7 +1046,7 @@ A station can send its records over the Adaptive-LoRa scheduled protocol instead
 
 ### How it fits in the firmware
 
-Only one protocol can own the SX1262. The station chooses the owner once at boot from the saved protocol record. With Adaptive-LoRa selected, the wire-v1 service receives its settings with the radio switched off, so it never touches SPI, and a dedicated core-0 task named `adaptive-lora` runs the unmodified upstream client objects. With wire v1 selected, the Adaptive task is not created at all.
+Only one protocol can own the SX1262. Core 1 reads the saved selection before creating the radio worker. With Adaptive selected, wire v1 exposes only a disabled status view. Invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1 and restart first. Saving the selection alone does not stop a running Client.
 
 | Part | Core | Responsibility |
 | --- | --- | --- |
@@ -1057,7 +1062,7 @@ Core 0 never opens NVS. Core 1 reads the credential once at boot, validates it a
 ### What the station sends
 
 
-<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap at 915.0 MHz." width="920"></p>
+<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap using a matched profile." width="920"></p>
 <p align="center"><sub><b>Figure 8.1</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
 
 
@@ -1065,7 +1070,7 @@ Each LoRa DATA slot carries one [application payload v1](#lora-application-paylo
 
 - **Power mode** sends every eligible recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
-- **Live kWh** in power mode is optional. By default it is sent only while HTTPS is offline, meaning no authenticated heartbeat was accepted within 180 seconds. Durable records always go first.
+- **Live kWh** in power mode defaults to automatic fallback. HTTPS is preferred while Wi-Fi, the upload clock and the authenticated website path are ready. Losing Wi-Fi or an upload failure enables Adaptive-LoRa when synchronised. HTTPS continues to probe and retry in the background, and resumes preference after successful direct delivery. Durable records have priority over live kWh and may use both paths independently. The `always` and `off` policies affect LoRa live kWh only.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result re-offers the same bytes after 15 seconds, so a record is never skipped because of a radio outcome. Three consecutive `NOT_ADMITTED` refusals stop delivery with `payload_not_admitted`, which means the gateway build announces a smaller payload budget than the station expects. Live kWh is a snapshot and is dropped instead of retried.
 
@@ -1086,20 +1091,22 @@ An accepted record means that the gateway's receive callback took it. It does no
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
+| `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK, respectively. Each is omitted before the first success on its path. |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>
 
-### Fixed radio settings
+### Radio profile
 
-The [upstream PHY configuration](../firmware/lib/AdaptiveLoRa/include/radio_config.h) fixes 915.0 MHz, 125 kHz bandwidth, SF9 control, SF7 to SF10 data, coding rate 4/5, an eight-symbol preamble, sync word `0x12` and a requested transmit power of 22 dBm. On 2 December 2026 the project owner decided to keep 915.0 MHz for this integration. A different frequency is an upstream change that must be built into the gateway and every station together. The station dashboard shows these values but cannot change them.
+Match both RF profiles, BW 125 kHz, SF9 control, SF7 through SF10 DATA, CR 4/5, preamble 8, sync 0x12 and two-byte CRC. Missing site settings keep the radio off.
 
 <a id="build-dependency"></a>
 
 ### Build dependency
 
-The firmware compiles 36 files from Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`), unmodified, from the [vendor snapshot](../firmware/lib/AdaptiveLoRa/PROVENANCE.md). The `heltec_v3` environment defines `ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`, `ADAPTIVE_LORA_REGISTERED_CLIENTS=128` and `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` asserts wire version 7, schedule version 2 and that the upstream 32-byte payload ceiling equals the station's `PAYLOAD_CEILING`. `tools/check_adaptive_lora.py` verifies every vendored byte in CI.
+This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="limits-of-the-current-evidence"></a>
 
@@ -1121,9 +1128,7 @@ Three small records prepare the station for the Adaptive-LoRa client. They are d
 | Telemetry policy | off, only while HTTPS is offline, always | only while HTTPS is offline |
 | Telemetry interval | 10 to 1440 minutes | 10 minutes |
 
-**Client credential.** The network owner runs the upstream `tools/secure_provision.py` without `--bin`, in a private directory outside any checkout. It writes one `gateway-<id>.csv` and one `client-<id>.csv` per station. A station accepts only its own client file. The parser requires the exact five lines the generator writes, with LF or CRLF line endings, and decodes two blobs that the station later stores under the upstream NVS names, `alora_v7cfg/device` and `alora_sec/v7`. It checks the device blob checksum, schema, client role, IDs and interval, then the v7 record header, matching IDs, registry membership, a non-zero generation, the uncompressed public key marker and a non-zero pair key. The network, gateway and node IDs therefore always come from the credential and cannot disagree with it.
-
-A gateway file is refused with `gateway_credential_refused`, even when it is larger than the 1 KiB client limit, because it contains the network signing key and the keys of every client. Keep gateway files on the gateway and on protected offline storage only. The station shows a short `tag` derived from the credential generation so two people can confirm they hold the same generation. The tag is an identifier, not a secret or a checksum of the key. These checks run before anything is written. At runtime the unmodified upstream `NvsConfigStore` and `SecureLink` still decide whether the credential is usable.
+**Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
 
 **Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or hour, a sequence number and the credential identity, which combines the network, gateway and node IDs with the generation. A cursor written under a different credential is ignored, so a new credential starts its delivery history again. The website deduplicates re-sent durable events by `device_id` and `event_id`, which makes that repetition safe.
 
@@ -1142,7 +1147,7 @@ The serialized cursor is little-endian. A valid record requires a matching strea
 | 20 to 21 | Reserved zero |
 | 22 to 23 | u16 CRC of bytes 0 to 21 |
 
-Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. For power, the code uses a 30-day lookback relative to the latest day (31 dates inclusive) and reports `archive_window_exceeded` when an existing cursor is outside this window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. None of these outcomes fabricate an ACK or rewrite history.
+Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. Both power uploaders report `archive_window_exceeded` when a cursor falls outside the 30-day lookback (31 dates inclusive), then resume at the oldest day in the window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. Cursors advance only on an ACK for an actual record.
 
 Provisioning produces `gateway-1.csv` and one `client-<id>.csv` per station. With gateway 1, client IDs begin at 2. Keep the gateway and client files private and bind each authenticated client to the explicit website identifiers described above. The gateway and station records provide different roles and the station accepts only the client role.
 

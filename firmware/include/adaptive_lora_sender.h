@@ -8,6 +8,7 @@
 // dropped on any outcome other than ACCEPTED.
 #include "adaptive_lora_store.h"
 #include "lora_app_payload.h"
+#include <atomic>
 #include <stdint.h>
 #include <string.h>
 
@@ -17,10 +18,51 @@ constexpr uint32_t RETRY_MS = 15000;          // re-offer after MISSING, UNKNOWN
 constexpr uint8_t NOT_ADMITTED_LIMIT = 3;     // consecutive refusals that stop delivery
 constexpr uint32_t CURSOR_RETRY_MS = 2000;    // re-attempt a failed cursor write
 
-// Same values as the link outcome codes in adaptive_lora_link.h.
 enum : uint8_t {
     RESULT_ACCEPTED = 1, RESULT_MISSING = 2, RESULT_UNKNOWN = 3, RESULT_NOT_ADMITTED = 4,
     RESULT_INACTIVE = 5, RESULT_TOO_LARGE = 6
+};
+
+// Core 0 owns publication and expiry. Core 1 keeps the flash buffer pinned
+// until it returns, even if core 0 has resumed after a timeout.
+class AirtimeHandoff {
+ public:
+    enum Phase : uint8_t { IDLE, REQUESTED, WRITING, VERIFIED, FAILED, EXPIRED, UNCLAIMED };
+    static constexpr uint32_t CLAIM_US = 250000, TOTAL_US = 750000;
+
+    void request(uint64_t now) {
+        started_ = now;
+        phase_.store(REQUESTED);
+    }
+    bool claim(uint64_t now) {
+        Phase expected = REQUESTED;
+        if (!phase_.compare_exchange_strong(expected, WRITING)) return false;
+        if (now < started_ + CLAIM_US) return true;
+        finish(false, now);
+        return false;
+    }
+    void finish(bool verified, uint64_t now) {
+        Phase expected = WRITING;
+        if (!phase_.compare_exchange_strong(expected, verified && now - started_ < TOTAL_US ? VERIFIED : FAILED) &&
+            expected == EXPIRED)
+            phase_.store(IDLE); // expired; the worker already discarded the lease
+    }
+    Phase poll(uint64_t now) {
+        Phase current = phase_.load();
+        if (current == REQUESTED && now - started_ >= CLAIM_US) {
+            if (phase_.compare_exchange_strong(current, IDLE)) return UNCLAIMED;
+        }
+        if (current == WRITING && now - started_ >= TOTAL_US) {
+            if (phase_.compare_exchange_strong(current, EXPIRED)) return EXPIRED;
+        }
+        if (current == VERIFIED || current == FAILED) phase_.store(IDLE);
+        return current == EXPIRED ? IDLE : current;
+    }
+    bool available() const { return phase_.load() == IDLE; }
+
+ private:
+    std::atomic<Phase> phase_{IDLE};
+    uint64_t started_ = 0;
 };
 enum : uint8_t { KIND_DURABLE = 0, KIND_TELEMETRY = 1 };
 enum SenderEvent : uint8_t { EVENT_NONE = 0, EVENT_SAVE_CURSOR = 1, EVENT_TELEMETRY_SENT = 2 };
@@ -45,10 +87,13 @@ class Sender {
 
     bool idle() const { return !pending.active; }
 
-    // Start a new record. Refused while another one is in flight or after a stop.
+    // An outstanding snapshot must never block an archive during a long
+    // beacon outage. The radio task finishes any already committed turn.
+    bool canSelect() const { return !stop && (idle() || pending.kind == KIND_TELEMETRY); }
     bool begin(uint8_t kind, uint8_t stream, uint32_t day, uint8_t index,
                const uint8_t *bytes, size_t length) {
-        if (pending.active || stop || !bytes || !length || length > lora_app::MAX_BYTES) return false;
+        if (!canSelect() || !bytes || !length || length > lora_app::MAX_BYTES) return false;
+        if (pending.active) ++droppedTelemetry;
         Pending p;
         p.active = true; p.kind = kind; p.stream = stream; p.day = day; p.index = index;
         p.length = uint8_t(length);
@@ -69,6 +114,7 @@ class Sender {
         if (!pending.active || !pending.waiting || id != pending.id) return EVENT_NONE; // stale
         pending.waiting = false;
         lastResult = outcome;
+        if (outcome != RESULT_NOT_ADMITTED) notAdmittedStreak = 0;
         if (outcome == RESULT_ACCEPTED) {
             notAdmittedStreak = 0; ++accepted;
             if (pending.kind == KIND_DURABLE) { pending.saving = true; return EVENT_SAVE_CURSOR; }
@@ -96,18 +142,133 @@ class Sender {
     }
     // A meter mode or credential change abandons an unaccepted record. Its cursor
     // was not advanced, so the record is offered again later from storage.
-    void abandon() { if (!pending.saving) pending = Pending{}; }
+    void abandon() {
+        if (!pending.saving) {
+            pending = Pending{};
+            notAdmittedStreak = 0;
+        }
+    }
 
  private:
     uint32_t takeId() { uint32_t id = nextId++; if (!nextId) nextId = 1; return id ? id : takeId(); }
 };
 
-// Telemetry policy (power mode only). Durable records always come first.
-inline bool telemetryDue(uint8_t policy, bool httpsHealthy, bool liveFresh, uint32_t now,
+enum class Transport : uint8_t { None, Https, LoRa };
+
+inline Transport preferredTransport(bool wifiUp, bool websiteReady, bool loraSynced) {
+    if (wifiUp && websiteReady) return Transport::Https;
+    return loraSynced ? Transport::LoRa : Transport::None;
+}
+
+// A new fallback period can send a fresh snapshot immediately. Durable
+// records keep their own cursors and may be sent on either path.
+inline bool loraTelemetryEnabled(uint8_t policy, Transport preferred, bool loraSynced) {
+    return loraSynced && (policy == TELEMETRY_ALWAYS ||
+        (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && preferred == Transport::LoRa));
+}
+
+// The radio and TLS compete for internal RAM. Run one path per boot.
+constexpr uint64_t TRANSPORT_FAIL_MS = 10ULL * 60000;
+constexpr uint64_t LORA_MAX_TURN_MS = 60ULL * 60000;
+constexpr uint32_t TRANSPORT_MAGIC = 0x58505433; // XPT3
+
+struct OfflineBackoff {
+    uint8_t step;
+    uint8_t wifiFailed;
+};
+
+constexpr uint8_t MAX_BACKOFF_STEP = 3;
+
+inline uint64_t transportFailureWindow(OfflineBackoff backoff) {
+    if (backoff.step >= MAX_BACKOFF_STEP) return LORA_MAX_TURN_MS;
+    return TRANSPORT_FAIL_MS << backoff.step;
+}
+
+inline OfflineBackoff finishTransportTurn(OfflineBackoff backoff, Transport turn, bool succeeded) {
+    if (succeeded) return {};
+    if (turn == Transport::Https) backoff.wifiFailed = 1;
+    if (turn == Transport::LoRa) {
+        if (backoff.wifiFailed && backoff.step < MAX_BACKOFF_STEP) ++backoff.step;
+        backoff.wifiFailed = 0;
+    }
+    return backoff;
+}
+
+inline Transport bootTransport(bool websiteHeader, bool stationConfigured,
+                               bool softwareReset, uint32_t magic, uint32_t mode) {
+    if (softwareReset && magic == TRANSPORT_MAGIC) {
+        if (mode == uint32_t(Transport::Https) && websiteHeader && stationConfigured)
+            return Transport::Https;
+        if (mode == uint32_t(Transport::LoRa)) return Transport::LoRa;
+    }
+    return websiteHeader && stationConfigured ? Transport::Https : Transport::LoRa;
+}
+
+inline bool suspendHttps(bool websiteHeader, bool adaptiveRunning) {
+    return websiteHeader && adaptiveRunning;
+}
+
+inline Transport retainedTransport(Transport preferred, bool wifiCapable) {
+    return preferred == Transport::Https && !wifiCapable ? Transport::LoRa : preferred;
+}
+
+inline uint64_t transportAge(uint64_t now, uint64_t since) {
+    return now >= since ? now - since : 0;
+}
+
+// Retained captures begin waiting for this path at boot. For new ones, use
+// their capture time to account for discovery delay, then use uptime alone.
+inline uint64_t durableWaitSince(uint64_t now, uint32_t utc, uint32_t captured) {
+    const uint64_t age = utc >= captured ? uint64_t(utc - captured) * 1000 : 0;
+    return age > now ? 0 : now - age;
+}
+
+inline bool loraTurnSuccess(uint64_t now, uint64_t lastBeacon, bool durablePending,
+                            uint64_t durableSince) {
+    return lastBeacon && transportAge(now, lastBeacon) < TRANSPORT_FAIL_MS &&
+           (!durablePending || transportAge(now, durableSince) < TRANSPORT_FAIL_MS);
+}
+
+enum class TransportSwitch : uint8_t { Stay, WifiUnhealthy, BeaconMissing, DurableWaiting, WifiTrial };
+
+inline TransportSwitch leaveLoRa(uint64_t now, uint64_t lastBeacon, bool durablePending,
+                                 uint64_t durableSince, bool wifiCapable,
+                                 uint64_t failureWindow = TRANSPORT_FAIL_MS) {
+    if (!wifiCapable) return TransportSwitch::Stay;
+    if (transportAge(now, lastBeacon) >= failureWindow) return TransportSwitch::BeaconMissing;
+    if (durablePending && transportAge(now, durableSince) >= failureWindow)
+        return TransportSwitch::DurableWaiting;
+    return now >= LORA_MAX_TURN_MS ? TransportSwitch::WifiTrial : TransportSwitch::Stay;
+}
+
+inline bool wifiHeartbeatSuccess(bool accepted, uint64_t now, bool durablePending,
+                                 uint64_t durableSince) {
+    return accepted && (!durablePending || transportAge(now, durableSince) <= TRANSPORT_FAIL_MS);
+}
+
+inline TransportSwitch leaveWifi(uint64_t now, uint64_t lastSuccess, bool loraConfigured,
+                                 bool durablePending, uint64_t durableSince,
+                                 uint64_t failureWindow = TRANSPORT_FAIL_MS) {
+    if (!loraConfigured || now < failureWindow) return TransportSwitch::Stay;
+    if (durablePending && transportAge(now, durableSince) >= failureWindow)
+        return TransportSwitch::DurableWaiting;
+    return transportAge(now, lastSuccess) >= failureWindow
+        ? TransportSwitch::WifiUnhealthy : TransportSwitch::Stay;
+}
+
+inline bool restartDelayElapsed(uint32_t now, uint32_t requestedAt) {
+    return reached(now, requestedAt + 800);
+}
+
+inline bool recentHttpsSuccess(uint64_t now, uint64_t lastSuccess, bool failed) {
+    return !failed && lastSuccess && now >= lastSuccess && now - lastSuccess <= 180000;
+}
+
+// Telemetry policy (power mode only).
+inline bool telemetryDue(bool enabled, bool liveFresh, uint32_t now,
                          bool everSent, uint32_t lastAttempt, uint16_t minutes) {
-    if (policy == TELEMETRY_OFF || !liveFresh) return false;
-    if (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && httpsHealthy) return false;
-    return !everSent || uint32_t(now - lastAttempt) >= uint32_t(minutes) * 60000UL;
+    return enabled && liveFresh &&
+        (!everSent || uint32_t(now - lastAttempt) >= uint32_t(minutes) * 60000UL);
 }
 
 // The LoRa path draws telemetry boot IDs with the top bit set and the HTTPS

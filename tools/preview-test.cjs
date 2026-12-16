@@ -111,7 +111,7 @@ const state = {
   } },
   display:{available:true,idleSeconds:60,stored:false,storageOK:true,sleeping:false,startupSound:true},
   lora:{revision:0,ready:true,enabled:false,stored:false,available:false,paired:false,phase:0,code:0,frequencyHz:915000000,bandwidthKHz:125,sf:7,cr:5,powerDbm:14,preamble:8,syncWord:18,nodeId:2,gatewayId:1,networkId:1,intervalMs:60000,ackMs:10000,retries:2,hasKey:false,authErrors:0,addressErrors:0,replayErrors:0,lastTxSequence:0,lastRxSequence:0,tx:0,rx:0,acks:0,timeouts:0,rejected:0,crcErrors:0,drops:0,lastRxAgeMs:0,rssi:0,snr:0,waitMs:0,airtimeMs:0},
-  adaptiveLora:{upstreamCommit:"e6181be081638f9ebb29b0a94bff488161cdcfbf",payloadCeiling:32,storedStack:"v1",activeStack:"v1",rebootRequired:false,stackCorrupt:false,stackGeneration:0,telemetryPolicy:"https_offline",telemetryMinutes:10,active:false,
+  adaptiveLora:{upstreamCommit:"c95ee94bd9d8a8faf2d600e053f406cc01cbeabe",payloadCeiling:32,storedStack:"v1",activeStack:"v1",rebootRequired:false,stackCorrupt:false,stackGeneration:0,telemetryPolicy:"https_offline",telemetryMinutes:10,active:false,
     credential:{stored:false,error:"credential_absent"},
     delivery:{stream:"power_checkpoints",cursorKnown:false,pending:false,waiting:false,offered:0,accepted:0,retried:0,telemetrySent:0,telemetryDropped:0,skippedInvalid:0,cursorWrites:0,cursorWriteFailures:0,lastResult:"none",error:""},
     link:{started:false,phase:"off",error:"",radioCode:0,registered:0,frame:0,gatewaySeen:false,dataSf:0,scheduleIssue:0,payloadPending:false,submitted:0,accepted:0,missing:0,unknown:0,notAdmitted:0,authDrops:0,cryptoLate:0,radioErrors:0,logDropped:0,httpsHealthy:true,stackFreeMin:0}},
@@ -478,13 +478,20 @@ const server = http.createServer((req, res) => {
         return;
       }
       // Adaptive-LoRa routes answer refusals before the queued-command path, like the device does.
+      if (req.url === "/api/lora/adaptive/airtime/waive") {
+        const ok = data.get("attestation") === "SILENT_ONE_WINDOW";
+        if (ok) Object.assign(state.adaptiveLora.link, { airtimeWaived: true, airtimeWaitS: 0 });  // the worker clears the wait
+        res.statusCode = ok ? 202 : 400;
+        res.end(JSON.stringify({ code: ok ? "alora_waiver_queued" : "attestation_required", message: "" }));
+        return;
+      }
       if (req.url === "/api/lora/adaptive/credential" || req.url === "/api/lora/stack" || req.url === "/api/lora/adaptive/credential/erase") {
         const refuse = (status, code) => { res.statusCode = status; res.end(JSON.stringify({ code, message: code })); };
         const a = state.adaptiveLora;
         if (req.url === "/api/lora/adaptive/credential") {
           const csv = data.get("csv") || "";
           // Synthetic mock: a gateway device row (role byte 01) is refused like the firmware does.
-          if (/device,data,hex2bin,4d4644430100010/i.test(csv)) { refuse(422, "gateway_credential_refused"); return; }
+          if (/device,data,hex2bin,4d4644430300010/i.test(csv)) { refuse(422, "gateway_credential_refused"); return; }
           if (!/^key,type,encoding,value\r?\nalora_v7cfg,namespace,,/.test(csv)) { refuse(400, "credential_format"); return; }
           a.credential = { stored: true, error: "", networkId: 1, gatewayId: 1, nodeId: 3, registered: 4, tag: "1a2b3c4d" };
         } else if (req.url === "/api/lora/stack") {

@@ -339,7 +339,7 @@ Versi build yang dipatok adalah pioarduino 55.03.311, PlatformIO Core 6.1.19, Ar
 ESP-IDF 5.5.5, dengan komponen ESP-IDF espressif/esp-dl dipatok ke 3.3.15 karena 3.3.16 membuat build
 SDK dari awal gagal. Pustaka yang digunakan adalah ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13,
 GFX 1.11.11, BusIO 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1, dan
-[Adaptive-LoRa (salinan upstream, GPL-3.0-only, e6181be)](#adaptive-lora).
+[Adaptive-LoRa (salinan upstream, GPL-3.0-only, c95ee94)](#adaptive-lora).
 
 [Arsitektur](REFERENCE.md#design-decisions-and-limitations) · [OLED dan USER](#oled-and-user-button) ·
 [Protokol gateway](REFERENCE.md#lora-wire-protocol) · [Diagnostik mandiri](#install-fortserialdebug) ·
@@ -1199,14 +1199,16 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `clock_ahead_of_website` (4.2.0-rc.2 ke atas) | Jam stasiun lebih cepat lebih dari 240 detik dibanding website, sehingga pembacaan ditahan sementara heartbeat tetap berjalan | Koreksi jam stasiun. Pembacaan berlanjut setelah heartbeat berikutnya diterima |
 | `clock_reference_unknown` (4.2.0-rc.2 ke atas) | Jam stasiun baru berubah, atau heartbeat terakhir yang diterima tidak membawa waktu website yang dapat dipakai | Tidak ada jika hilang setelah heartbeat berikutnya. Jika menetap, periksa versi website |
 | `event_id_conflict` | Event ID sudah ada dengan isi berbeda | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
-| `archive_window_exceeded` | Lebih dari 30 hari checkpoint power belum diakui | Ekspor arsip lokal dan rekonsiliasi dengan operator website |
+| `archive_window_exceeded` | Kursor listrik lebih lama dari 30 hari sehingga pengiriman dilanjutkan dari checkpoint yang masih dalam jendela | Rekonsiliasi data lama dengan operator website |
 
 Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setelah setiap boot dan
 setelah setiap perubahan jam stasiun. Penolakan isi pembacaan (`review_binding_or_payload`,
 `event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked` dan menghentikan pembacaan sampai
 reboot, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap terlihat.
-Penolakan terkonfirmasi terhadap heartbeat itu sendiri mengaktifkan `iot.heartbeatBlocked` dan
-menghentikan semuanya sampai reboot.
+Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan
+menghentikan HTTPS sampai reboot. Jika terjadi respons 401 atau 403 terkonfirmasi, pengiriman
+pembacaan tertunda sementara stasiun mengulangi heartbeat terautentikasi. Pengiriman dilanjutkan
+setelah website menerima heartbeat kembali.
 
 `iot.clockSkewSeconds` adalah waktu website dikurangi waktu stasiun, diukur pada setiap heartbeat yang
 diterima. Website menolak pembacaan yang bercap waktu lebih dari lima menit di masa depan, jadi jam
@@ -1360,7 +1362,7 @@ Wi-Fi dan radio aktif.
 
 ### Client Adaptive-LoRa v7
 
-<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap pada 915 MHz." width="920"></p>
+<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap dengan profil yang sama." width="920"></p>
 <p align="center"><sub><b>Gambar 8.2</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
 
 
@@ -1372,10 +1374,7 @@ bertanda tangan. Gateway dikelola dalam repositori Adaptive-LoRa terpisah.
 
 #### Posisinya di firmware
 
-Hanya satu protokol yang dapat memegang SX1262. Stasiun memilih pemiliknya sekali saat boot dari catatan
-protokol yang tersimpan. Jika Adaptive-LoRa dipilih, service wire v1 menerima pengaturannya dengan radio
-dimatikan sehingga tidak pernah menyentuh SPI, dan task core 0 bernama `adaptive-lora` menjalankan objek
-client upstream yang tidak diubah. Jika wire v1 dipilih, task Adaptive tidak dibuat sama sekali.
+Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca pilihan protokol sebelum membuat task radio. Jika Adaptive dipilih, wire v1 hanya memiliki status nonaktif. Konfigurasi Adaptive yang tidak valid tidak mengaktifkan radio lain. Untuk menghapus credential, simpan Energy Station v1 lalu restart terlebih dahulu. Pengaturan yang baru disimpan belum mengganti task yang aktif.
 
 | Bagian | Core | Tanggung jawab |
 | --- | --- | --- |
@@ -1395,7 +1394,7 @@ driver upstream, sehingga periode polling ini tidak menggeser timing slot.
 
 #### Menyiapkan stasiun
 
-1. Di komputer tepercaya, jalankan `tools/secure_provision.py` dari repositori Adaptive-LoRa tanpa `--bin`, di direktori privat baru di luar checkout mana pun, misalnya `python tools/secure_provision.py --out PRIVATE_DIR --clients 4`. Alat itu menulis `gateway-1.csv` dan satu `client-<id>.csv` per stasiun. Dengan gateway 1, client ID dimulai dari 2.
+1. Di terminal komputer tepercaya, gunakan `tools/secure_provision.py` pada commit upstream `c95ee94` dengan `--workload application`, batas 32 byte dan profil RF lokasi yang telah disetujui. Simpan CSV di direktori privat di luar repositori. Jangan gunakan mode sintetis bawaan.
 2. Provisi gateway dengan `gateway-1.csv` mengikuti prosedur Adaptive-LoRa. Jangan pernah menyalin file itu ke stasiun. Isinya kunci penanda tangan jaringan dan semua kunci client, dan stasiun menolaknya dengan `gateway_credential_refused`.
 3. Buka dashboard stasiun, masuk ke **Adaptive-LoRa v7**, pilih `client-<id>.csv` milik stasiun tersebut lalu tekan **Simpan credential**. Dashboard kemudian menampilkan network, gateway dan node ID serta tag pendek. Bandingkan tag dengan stasiun lain dari generasi yang sama bila perlu memastikan keduanya berasal dari satu kali pembuatan.
 4. Pilih **Adaptive-LoRa v7** sebagai protokol, pilih opsi kWh live dan tekan **Simpan protokol**. Pilih **Restart perangkat** di **Penyimpanan dan restart** atau tekan RST. Panel Adaptive-LoRa menampilkan protokol yang aktif setelah restart. Untuk menggunakan kembali kontrol radio Energy Station v1, simpan **Energy Station v1** lalu restart.
@@ -1414,7 +1413,8 @@ berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 
 - **Mode power** mengirim setiap checkpoint yang terekam setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
-- **kWh live** pada mode power bersifat opsional. Bawaannya hanya dikirim saat HTTPS offline, yaitu tidak ada heartbeat terautentikasi yang diterima dalam 180 detik. Rekaman durable selalu didahulukan.
+- **kWh live** dalam mode power mengikuti jalur yang sedang aktif. Checkpoint yang tersimpan mendapat prioritas. Setiap jalur menyimpan posisi pengirimannya sendiri, sehingga website dapat menerima rekaman melalui salah satu jalur dan mengenali pengiriman ulang.
+- **Jalur bergantian.** Jika kedua jalur sudah disiapkan, Heltec V3 menjalankan satu jalur setiap kali boot. Saat dinyalakan, stasiun mulai dengan Wi-Fi jika firmware sudah memuat header website dan jaringan stasiun sudah dikonfigurasi. Jika salah satunya belum siap, stasiun mulai dengan LoRa. Pada giliran Wi-Fi, heartbeat yang diterima dihitung sebagai keberhasilan selama tidak ada rekaman tersimpan yang menunggu konfirmasi website lebih dari 10 menit. Setelah waktu minimum sejak boot terpenuhi, stasiun restart ke LoRa jika tidak ada heartbeat yang memenuhi syarat atau jika rekaman tertua belum diterima dalam batas waktu tunggu. Heartbeat sebelumnya tidak memperpanjang batas waktu rekaman. Pada giliran LoRa, stasiun restart ke Wi-Fi jika Beacon gateway tidak diterima atau rekaman masih menunggu konfirmasi gateway hingga batas waktu yang sama. Stasiun juga mencoba Wi-Fi setelah 60 menit di LoRa. Jika giliran Wi-Fi gagal dan giliran LoRa berikutnya juga gagal, batas waktu tunggu naik dari 10 ke 20, 40, lalu maksimal 60 menit. Keberhasilan pada salah satu jalur mengembalikan batas ke 10 menit. Mode dan batas waktu tunggu hanya dipakai kembali setelah restart lewat perangkat lunak. Jika Adaptive-LoRa gagal dimulai, stasiun segera melanjutkan HTTPS. Pemilihan Wi-Fi untuk restart berikutnya hanya berlaku jika jaringan stasiun sudah dikonfigurasi. Log serial mencatat mode saat boot dan alasan setiap perpindahan.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru
 setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi.
@@ -1434,7 +1434,7 @@ HTTPS bernilai 0.
 
 #### Membaca status
 
-`/api/status` melaporkan `adaptiveLora`. Kolom yang paling berguna tercantum di bawah.
+Pada panel Adaptive-LoRa, **Jalur aktif** menunjukkan jalur utama. **Berhasil terakhir** menampilkan waktu dalam detik sejak keberhasilan HTTPS terautentikasi dan sejak ACK gateway terakhir. ACK gateway mengonfirmasi penerimaan di gateway. Periksa kartu website untuk memastikan rekaman dari gateway sudah tiba. Kolom ini terdapat di `adaptiveLora.delivery` pada `GET /api/status`.
 
 | Kolom | Arti |
 | --- | --- |
@@ -1445,30 +1445,21 @@ HTTPS bernilai 0.
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
+| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Jalur utama dan detik sejak keberhasilan terakhir pada tiap jalur |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 
 <a id="fixed-radio-settings"></a>
 
-#### Pengaturan radio yang tetap
+#### Profil radio
 
-[Konfigurasi PHY upstream](../../firmware/lib/AdaptiveLoRa/include/radio_config.h) menetapkan 915,0 MHz,
-bandwidth 125 kHz, kontrol SF9, data SF7 sampai SF10, coding rate 4/5, preamble delapan simbol, sync
-word `0x12` dan daya pancar yang diminta 22 dBm. Pada 2 Desember 2026 pemilik proyek memutuskan untuk
-tetap memakai 915,0 MHz pada integrasi ini. Frekuensi lain adalah perubahan upstream yang harus dibangun
-ke gateway dan semua stasiun bersamaan. Dashboard stasiun menampilkan nilai ini tetapi tidak dapat
-mengubahnya.
+Kedua sisi harus memakai profil RF yang sama, BW 125 kHz, kontrol SF9, DATA SF7 sampai SF10, CR 4/5, preamble 8, sync 0x12 dan CRC dua byte. Profil yang tidak lengkap menonaktifkan radio.
 
 <a id="adaptive-build-dependency"></a>
 
 #### Dependensi build
 
-Firmware mengompilasi 36 file dari Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`) tanpa perubahan, dari
-[snapshot vendor](../../firmware/lib/AdaptiveLoRa/PROVENANCE.md). Environment `heltec_v3` mendefinisikan
-`ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`,
-`ADAPTIVE_LORA_REGISTERED_CLIENTS=128` dan `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` memastikan
-wire version 7, schedule version 2, dan batas payload upstream 32 byte sama dengan `PAYLOAD_CEILING`
-milik stasiun. `tools/check_adaptive_lora.py` memverifikasi setiap byte vendor di CI.
+Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNESS / ROTATION](../engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="adaptive-evidence-and-limits"></a>
 
@@ -1499,23 +1490,7 @@ secara tidak sengaja.
 | Kebijakan telemetry | mati, hanya saat HTTPS offline, selalu | hanya saat HTTPS offline |
 | Interval telemetry | 10 sampai 1440 menit | 10 menit |
 
-**Credential client.** Pemilik jaringan menjalankan `tools/secure_provision.py` dari upstream tanpa
-`--bin`, di direktori privat di luar checkout mana pun. Alat itu menulis satu `gateway-<id>.csv` dan
-satu `client-<id>.csv` untuk setiap stasiun. Stasiun hanya menerima file client miliknya sendiri. Parser
-mewajibkan lima baris persis seperti yang ditulis generator, dengan akhir baris LF atau CRLF, lalu
-mendekode dua blob yang nantinya disimpan stasiun dengan nama NVS upstream, `alora_v7cfg/device` dan
-`alora_sec/v7`. Parser memeriksa checksum blob device, skema, peran client, ID dan interval, lalu header
-catatan v7, kecocokan ID, keanggotaan registry, generasi yang tidak nol, penanda public key tanpa
-kompresi dan pair key yang tidak nol. Dengan demikian network, gateway dan node ID selalu berasal dari
-credential dan tidak mungkin bertentangan dengannya.
-
-File gateway ditolak dengan `gateway_credential_refused`, walaupun ukurannya melebihi batas file client
-1 KiB, karena isinya adalah kunci penanda tangan jaringan dan kunci semua client. Simpan file gateway
-hanya di gateway dan di penyimpanan offline yang terlindungi. Stasiun menampilkan `tag` pendek yang
-diturunkan dari generasi credential agar dua orang dapat memastikan bahwa mereka memegang generasi yang
-sama. Tag ini hanya penanda, bukan rahasia dan bukan checksum kunci. Semua pemeriksaan ini berjalan
-sebelum ada data yang ditulis. Saat runtime, `NvsConfigStore` dan `SecureLink` upstream yang tidak
-diubah tetap menjadi penentu apakah credential dapat dipakai.
+**Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
 
 **Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link
 Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream,
@@ -2437,6 +2412,7 @@ koneksi terputus di tengah transfer, dashboard melaporkan unduhan yang tidak sel
 | --- | --- | --- |
 | Parameter node SX1262 dan kontrol pairing | `/api/lora/config`, `/api/lora/control` | Generasi setting core 1 terverifikasi, antrean radio core 0 terbatas |
 | Protokol Adaptive-LoRa v7, unggah dan hapus credential | `/api/lora/stack`, `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Input core 0 tervalidasi, penulisan NVS core 1 terverifikasi, protokol berlaku setelah reset |
+| Waiver tunggu airtime Adaptive-LoRa | `/api/lora/adaptive/airtime/waive` | Pernyataan operator (`attestation=SILENT_ONE_WINDOW`); radio worker menerapkannya hanya sebelum frame pertama setelah boot |
 | Pengukuran, kualitas, koneksi tersimpan dan Wi-Fi | `/api/status` | Snapshot akuisisi dan status jaringan core 0 |
 | Koneksi meter dan scanner | `/api/config`, `/api/scan/start`, `/api/scan/cancel`, `/api/scan/apply` | Eksekusi core 1 melalui pembaca FC03 bersama |
 | Setting uji, raw read, float dan resep diagnostik | `/api/diagnostic` GET/POST | FortDiagnostics core 1, FortTransport sama dengan produksi dan INO |

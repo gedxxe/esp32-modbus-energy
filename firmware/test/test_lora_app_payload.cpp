@@ -193,6 +193,32 @@ int main(){
   checkVector(gasRecord,gas,direct,PAYLOAD_CEILING,nullptr,nullptr);
   assert(!strstr(direct.json,"pressure_kpa")&&!strstr(direct.json,"standard_flow_nm3h"));
 
+  // Link heartbeat: current and legacy layouts, with no website event.
+  Record status{};
+  status.kind=STATION_STATUS;status.profile=0;status.index=STATUS_CLOCK_VALID|STATUS_HTTPS_ONLINE;
+  status.key=0x80000001;status.sequence=7;
+  assert(deviceFingerprint("")==0&&deviceFingerprint("dev_source")==0x7c98d70e);
+  status.deviceFingerprint=deviceFingerprint("dev_source");
+  uint8_t statusBytes[MAX_BYTES];
+  assert(encode(status,statusBytes)==17);
+  const uint8_t statusVector[17]={0x4D,1,4,0,0x0C,0x01,0,0,0x80,7,0,0,0,0x0e,0xd7,0x98,0x7c};
+  assert(!memcmp(statusBytes,statusVector,sizeof(statusVector)));
+  Record statusBack{};
+  assert(decode(statusBytes,17,statusBack)&&statusBack.deviceFingerprint==0x7c98d70e);
+  assert(decode(statusBytes,13,statusBack)&&statusBack.kind==STATION_STATUS&&statusBack.index==0x0C&&
+         statusBack.key==0x80000001&&statusBack.sequence==7&&statusBack.profile==0&&
+         statusBack.deviceFingerprint==0);
+  for(size_t n : {12,14,15,16,18})assert(!decode(statusBytes,n,statusBack));
+  assert(!toWebsiteEvent(status,power,direct));
+  status.profile=GAS_PROFILE;assert(encode(status,statusBytes)==17);
+  status.profile=profiles::FORT;assert(encode(status,statusBytes)==17);
+  status.deviceFingerprint=0;
+  assert(encode(status,statusBytes)==17&&decode(statusBytes,17,statusBack)&&!statusBack.deviceFingerprint);
+  Record badStatus=status;badStatus.index=0x10;assert(!encode(badStatus,statusBytes));
+  badStatus=status;badStatus.sequence=0;assert(!encode(badStatus,statusBytes));
+  badStatus=status;badStatus.key=0;assert(!encode(badStatus,statusBytes));
+  statusBytes[4]=0x10;assert(!decode(statusBytes,13,statusBack));
+
   checkWindow(checkpoint);
   checkWindow(gasRecord);
   std::cout<<"PASS: LoRa application payload v1 exact vectors, strict codec and byte-identical website bodies\n";

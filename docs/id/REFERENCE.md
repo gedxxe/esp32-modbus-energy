@@ -969,11 +969,11 @@ Payload aplikasi v1 membawa rekaman meter dalam slot DATA Adaptive-LoRa v7 yang 
 
 ### Batas ukuran payload
 
-Adaptive-LoRa pada commit `e6181be081638f9ebb29b0a94bff488161cdcfbf` menetapkan batas frame 96 byte dan header 28 byte, sehingga tersisa 68 byte untuk payload. Prefiks multiclient berukuran empat byte, sehingga `PayloadPort` menyediakan 64 byte. Runtime secure adaptive membatasi setiap klien hingga 32 byte. Runtime meneruskan batas dari roster ke link, menolak pengiriman yang lebih besar, dan menolak payload yang melebihi batas yang diumumkan untuk klien. Lihat `include/project_config.h:22,33-34`, `src/common/protocol/multiclient_protocol.h:34-35`, `src/app/payload_port.h:29-34,50`, `include/research_roster.h:6-9`, `src/app/firmware_runtime.cpp:196-197,286-288`, dan `src/app/multiclient_link.cpp:72,742-744` pada commit tersebut.
+Batas aplikasi tetap 32 byte. Frame internal berukuran maksimum 96 byte dengan header 28 byte dan awalan empat byte.
 
 Konstanta firmware `PAYLOAD_CEILING` merupakan kontrak antar-repositori dan harus sesuai dengan `multiclient::kBenchPayloadBytes` pada build gateway. Perbarui konstanta dan spesifikasi ini bersamaan jika nilai pada gateway berubah. Frame DATA secure wire v7 yang dikirim melalui radio berukuran 48 byte ditambah panjang payload aplikasi, termasuk tag autentikasi 16 byte. Lihat `src/common/protocol/multiclient_protocol.h:112` dan `src/common/protocol/secure_wire.h:9`.
 
-ACK Adaptive-LoRa mengonfirmasi bahwa callback penerima di gateway telah menerima byte tersebut. Penyimpanan di website memerlukan hasil pengiriman tersendiri. Versi ini tidak memuat pembacaan gas langsung atau heartbeat. Sampel gas kedaluwarsa setelah 3,5 detik. Saat idle, pencarian arsip Adaptive menargetkan interval 15 detik. Desain gateway berikutnya dapat menetapkan cara pelaporan status kehadiran.
+ACK Adaptive-LoRa mengonfirmasi penerimaan di gateway. Penyimpanan di website memerlukan hasil pengiriman tersendiri. Format ini tidak memuat pembacaan gas langsung. Heartbeat tautan memakai rekaman status stasiun. Saat idle, pencarian arsip Adaptive menargetkan interval 15 detik.
 
 <a id="binary-layout"></a>
 
@@ -985,13 +985,18 @@ Semua kolom multibyte menggunakan little-endian. `f32` dan `f64` menyimpan nilai
 | ---: | --- | --- | --- |
 | 0 | u8 | Magic | `0x4D` |
 | 1 | u8 | Versi | `1` |
-| 2 | u8 | Jenis | `1` checkpoint listrik, `2` telemetri listrik, `3` rekaman gas per jam |
+| 2 | u8 | Jenis | `1` checkpoint listrik, `2` telemetri listrik, `3` rekaman gas per jam, `4` status stasiun |
 
 | Jenis | Kolom setelah jenis (offset byte) | Total byte |
 | --- | --- | ---: |
 | Checkpoint listrik | `u8 profil` (3), `u8 slot` (4), `u16 hari WIB` (5), `u8 offset awal` (7), `u8 offset tangkap` (8), `f64 energy_kwh` (9) | 17 |
 | Telemetri listrik | `u8 profil` (3), `u8 flags` (4), `u32 ID boot` (5), `u32 nomor urut` (9), `u32 captured_utc` (13), `f64 energy_kwh` (17), `f32 current_a` opsional (25) | 25 atau 29 |
 | Rekaman gas per jam | `u8 jam UTC` (3), `u16 hari UTC` (4), `u8 offset awal` (6), `u8 offset tangkap` (7), `f64 total_nm3` (8), `f32 temperature_c` (16), `f32 pressure_kpa` (20), `f32 actual_m3h` (24), `f32 standard_nm3h` (28) | 32 |
+| Status stasiun | `u8 profil` (3), `u8 flags` (4), `u32 ID boot` (5), `u32 nomor urut` (9), `u32 device_fingerprint` (13) | 17, atau 13 dari pengirim lama |
+
+Bit 0 hingga 3 pada status menandakan meter merespons, bacaan masih baru, jam valid, dan HTTPS online. Bit 4 hingga 7 harus nol. Gateway mencocokkan fingerprint dengan kartu website. Status dikirim sebagai heartbeat tanpa event ingest website.
+
+Fingerprint adalah CRC-32 IEEE dari byte ASCII `IOT_DEV_DEVICE_ID` dalam header credential yang disertakan saat kompilasi. Jika header tidak ada, nilainya nol. Encoder selalu mengirim 17 byte. Decoder menerima heartbeat lama sepanjang 13 byte dengan nilai fingerprint nol. CRC untuk `dev_source` adalah `7c98d70e`. Lihat [vektor biner](../lora-app-payload-v1-vectors.json).
 
 Profil listrik memakai [ID profil listrik](#meter-profiles) yang valid dan tetap, termasuk ID profil historis. Slot checkpoint listrik adalah `0..9`, dan harinya memakai `CaptureDay.number` dalam WIB. Profil gas tersirat sebagai `gas-turbine`. Indeksnya adalah jam UTC `0..23`, dan harinya diperoleh dari epoch jadwal jam UTC dibagi 86.400. Codec memeriksa kedua nomor hari terhadap rentang kalender yang sudah berlaku, dengan nomor hari terakhir 47.481. Encoder memeriksa nomor hari sebelum mengubahnya menjadi `u16`.
 
@@ -1030,7 +1035,7 @@ Stasiun dapat mengirim rekamannya lewat protokol terjadwal Adaptive-LoRa sebagai
 
 ### Posisinya di firmware
 
-Hanya satu protokol yang dapat memegang SX1262. Stasiun memilih pemiliknya sekali saat boot dari catatan protokol yang tersimpan. Jika Adaptive-LoRa dipilih, service wire v1 menerima pengaturannya dengan radio dimatikan sehingga tidak pernah menyentuh SPI, dan task core 0 bernama `adaptive-lora` menjalankan objek client upstream yang tidak diubah. Jika wire v1 dipilih, task Adaptive tidak dibuat sama sekali.
+Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca pilihan protokol sebelum membuat task radio. Jika Adaptive dipilih, wire v1 hanya memiliki status nonaktif. Konfigurasi Adaptive yang tidak valid tidak mengaktifkan radio lain. Untuk menghapus credential, simpan Energy Station v1 lalu restart terlebih dahulu. Pengaturan yang baru disimpan belum mengganti task yang aktif.
 
 | Bagian | Core | Tanggung jawab |
 | --- | --- | --- |
@@ -1046,7 +1051,7 @@ Core 0 tidak pernah membuka NVS. Core 1 membaca credential sekali saat boot, mem
 ### Apa yang dikirim stasiun
 
 
-<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap pada 915 MHz." width="920"></p>
+<p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap dengan profil yang sama." width="920"></p>
 <p align="center"><sub><b>Gambar 8.1</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
 
 
@@ -1054,7 +1059,9 @@ Setiap slot DATA LoRa membawa satu [payload aplikasi v1](#lora-application-paylo
 
 - **Mode power** mengirim setiap checkpoint yang memenuhi kontrak pengiriman setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
-- **kWh live** pada mode power bersifat opsional. Bawaannya hanya dikirim saat HTTPS offline, yaitu tidak ada heartbeat terautentikasi yang diterima dalam 180 detik. Rekaman durable selalu didahulukan.
+- **kWh live** pada mode power memakai alih jalur otomatis secara bawaan. HTTPS diutamakan selama Wi-Fi, jam pengiriman dan website siap. Saat Wi-Fi putus atau pengiriman HTTPS gagal, stasiun memakai Adaptive-LoRa jika tersinkron. HTTPS terus mencoba dan kembali diutamakan setelah berhasil. Rekaman durable didahulukan dan boleh dikirim lewat kedua jalur. Opsi `always` dan `off` hanya mengatur kWh live lewat LoRa.
+
+Setelah gangguan melampaui jendela 30 hari untuk listrik, kedua pengunggah melanjutkan pemindaian dari hari tertua dalam jendela. Kursor maju setelah ACK untuk rekaman yang benar-benar dikirim.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi. Hasil missing atau unknown membuat byte yang sama ditawarkan lagi setelah 15 detik, sehingga rekaman tidak pernah terlewat karena hasil radio. Tiga penolakan `NOT_ADMITTED` berturut-turut menghentikan pengiriman dengan `payload_not_admitted`, yang berarti build gateway mengumumkan budget payload lebih kecil dari yang diharapkan stasiun. kWh live adalah snapshot dan dibuang alih-alih diulang.
 
@@ -1075,20 +1082,22 @@ Rekaman yang diterima berarti callback penerima di gateway sudah mengambilnya. H
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
+| `delivery.transport` | Jalur utama `HTTPS` atau `LoRa`. Nilai kosong berarti kedua jalur belum siap. |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Detik sejak keberhasilan terakhir di website dan ACK bitmap gateway. Kolom muncul setelah jalur itu berhasil untuk pertama kali. |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 
 <a id="fixed-radio-settings"></a>
 
-### Pengaturan radio yang tetap
+### Profil radio
 
-[Konfigurasi PHY upstream](../../firmware/lib/AdaptiveLoRa/include/radio_config.h) menetapkan 915,0 MHz, bandwidth 125 kHz, kontrol SF9, data SF7 sampai SF10, coding rate 4/5, preamble delapan simbol, sync word `0x12` dan daya pancar yang diminta 22 dBm. Pada 2 Desember 2026 pemilik proyek memutuskan untuk tetap memakai 915,0 MHz pada integrasi ini. Frekuensi lain adalah perubahan upstream yang harus dibangun ke gateway dan semua stasiun bersamaan. Dashboard stasiun menampilkan nilai ini tetapi tidak dapat mengubahnya.
+Kedua sisi harus memakai profil RF yang sama, BW 125 kHz, kontrol SF9, DATA SF7 sampai SF10, CR 4/5, preamble 8, sync 0x12 dan CRC dua byte. Profil yang tidak lengkap menonaktifkan radio.
 
 <a id="build-dependency"></a>
 
 ### Dependensi build
 
-Firmware mengompilasi 36 file dari Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`) tanpa perubahan, dari [snapshot vendor](../../firmware/lib/AdaptiveLoRa/PROVENANCE.md). Environment `heltec_v3` mendefinisikan `ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`, `ADAPTIVE_LORA_REGISTERED_CLIENTS=128` dan `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` memastikan wire version 7, schedule version 2, dan batas payload upstream 32 byte sama dengan `PAYLOAD_CEILING` milik stasiun. `tools/check_adaptive_lora.py` memverifikasi setiap byte vendor di CI.
+Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNESS / ROTATION](../engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="limits-of-the-current-evidence"></a>
 
@@ -1110,9 +1119,7 @@ Tiga catatan kecil menyiapkan stasiun untuk client Adaptive-LoRa. Ketiganya dide
 | Kebijakan telemetry | mati, hanya saat HTTPS offline, selalu | hanya saat HTTPS offline |
 | Interval telemetry | 10 sampai 1440 menit | 10 menit |
 
-**Credential client.** Pemilik jaringan menjalankan `tools/secure_provision.py` dari upstream tanpa `--bin`, di direktori privat di luar checkout mana pun. Alat itu menulis satu `gateway-<id>.csv` dan satu `client-<id>.csv` untuk setiap stasiun. Stasiun hanya menerima file client miliknya sendiri. Parser mewajibkan lima baris persis seperti yang ditulis generator, dengan akhir baris LF atau CRLF, lalu mendekode dua blob yang nantinya disimpan stasiun dengan nama NVS upstream, `alora_v7cfg/device` dan `alora_sec/v7`. Parser memeriksa checksum blob device, skema, peran client, ID dan interval, lalu header catatan v7, kecocokan ID, keanggotaan registry, generasi yang tidak nol, penanda public key tanpa kompresi dan pair key yang tidak nol. Dengan demikian network, gateway dan node ID selalu berasal dari credential dan tidak mungkin bertentangan dengannya.
-
-File gateway ditolak dengan `gateway_credential_refused`, walaupun ukurannya melebihi batas file client 1 KiB, karena isinya adalah kunci penanda tangan jaringan dan kunci semua client. Simpan file gateway hanya di gateway dan di penyimpanan offline yang terlindungi. Stasiun menampilkan `tag` pendek yang diturunkan dari generasi credential agar dua orang dapat memastikan bahwa mereka memegang generasi yang sama. Tag ini hanya penanda, bukan rahasia dan bukan checksum kunci. Semua pemeriksaan ini berjalan sebelum ada data yang ditulis. Saat runtime, `NvsConfigStore` dan `SecureLink` upstream yang tidak diubah tetap menjadi penentu apakah credential dapat dipakai.
+**Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
 
 **Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream, hari, slot atau jam, nomor urut dan identitas credential, yaitu gabungan network, gateway dan node ID dengan generasinya. Cursor yang ditulis dengan credential lain diabaikan, sehingga credential baru memulai riwayat pengirimannya dari awal. Website menghapus duplikat event durable yang dikirim ulang berdasarkan `device_id` dan `event_id`, sehingga pengulangan tersebut aman.
 

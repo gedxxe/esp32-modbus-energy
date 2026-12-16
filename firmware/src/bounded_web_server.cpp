@@ -129,6 +129,17 @@ size_t BoundedWebServer::_currentClientWrite(const char *data,size_t size){
   return sent;
 }
 
+void BoundedWebServer::sendChunk(const char *data,size_t size){
+  if(!_chunked){if(size)_currentClientWrite(data,size);return;}
+  char head[12];
+  const int n=snprintf(head,sizeof(head),"%x\r\n",unsigned(size));
+  // A failed write closes the client, so later calls return at once.
+  if(_currentClientWrite(head,size_t(n))!=size_t(n))return;
+  if(size&&_currentClientWrite(data,size)!=size)return;
+  _currentClientWrite("\r\n",2);
+  if(!size)_chunked=false;
+}
+
 size_t BoundedWebServer::_currentClientWrite_P(PGM_P data,size_t size){
   return _currentClientWrite(data,size);
 }

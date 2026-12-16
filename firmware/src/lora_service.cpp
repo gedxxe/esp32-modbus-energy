@@ -5,6 +5,7 @@
 #include "version.h"
 #include <Arduino.h>
 #include <SPI.h>
+#include <atomic>
 #include <RadioLib.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
@@ -15,6 +16,7 @@ using namespace lora;
 struct Update {uint32_t revision=0;Settings settings{};bool stored=false;};
 QueueHandle_t settingsQ=nullptr,controlQ=nullptr,telemetryQ=nullptr,viewQ=nullptr,queryQ=nullptr,replyQ=nullptr;
 TaskHandle_t worker=nullptr;
+std::atomic<TaskHandle_t> publishedWorker{nullptr};
 // ISR->task communication uses FreeRTOS notifications, not a volatile
 // cross-context flag. No SPI/RadioLib call may execute inside this ISR.
 void IRAM_ATTR radioIRQ(){
@@ -229,9 +231,30 @@ void run(void *){
 }
 } // namespace
 bool initLoRaService(){
-  settingsQ=xQueueCreate(2,sizeof(Update));controlQ=xQueueCreate(4,sizeof(uint8_t));telemetryQ=xQueueCreate(1,sizeof(LoRaTelemetry));viewQ=xQueueCreate(1,sizeof(LoRaView));queryQ=xQueueCreate(1,sizeof(LoRaArchiveQuery));replyQ=xQueueCreate(1,sizeof(LoRaArchiveReply));
-  if(!settingsQ||!controlQ||!telemetryQ||!viewQ||!queryQ||!replyQ)return false;
-  xQueueOverwrite(viewQ,&view);return xTaskCreatePinnedToCore(run,"sx1262-link",8192,nullptr,1,&worker,0)==pdPASS;
+  viewQ=xQueueCreate(1,sizeof(LoRaView));
+  return viewQ&&xQueueOverwrite(viewQ,&view)==pdTRUE;
+}
+// Core 1 calls once. A disabled v1 view needs no SPI task or work queues.
+bool startLoRaService(bool ownsRadio,const lora::Settings &settings,bool stored,uint32_t revision){
+  if(!viewQ||worker)return false;
+  if(!ownsRadio){
+    LoRaView disabled;
+    disabled.configured=true;disabled.settings=settings;disabled.settings.enabled=false;
+    disabled.stored=stored;disabled.revision=revision;
+    return xQueueOverwrite(viewQ,&disabled)==pdTRUE;
+  }
+  settingsQ=xQueueCreate(2,sizeof(Update));controlQ=xQueueCreate(4,sizeof(uint8_t));telemetryQ=xQueueCreate(1,sizeof(LoRaTelemetry));queryQ=xQueueCreate(1,sizeof(LoRaArchiveQuery));replyQ=xQueueCreate(1,sizeof(LoRaArchiveReply));
+  if(settingsQ&&controlQ&&telemetryQ&&queryQ&&replyQ&&
+     updateLoRaSettings(settings,stored,revision)&&
+     xTaskCreatePinnedToCore(run,"sx1262-link",8192,nullptr,1,&worker,0)==pdPASS){
+    publishedWorker.store(worker);
+    return true;
+  }
+  for(auto q:{&settingsQ,&controlQ,&telemetryQ,&queryQ,&replyQ}){
+    if(*q)vQueueDelete(*q);
+    *q=nullptr;
+  }
+  return false;
 }
 bool canQueueLoRaSettings(){return worker&&settingsQ&&uxQueueSpacesAvailable(settingsQ)>0;}
 bool updateLoRaSettings(const lora::Settings &s,bool stored,uint32_t revision){Update u;u.revision=revision;u.settings=s;u.stored=stored;return settingsQ&&xQueueSend(settingsQ,&u,0)==pdTRUE;}
@@ -240,5 +263,5 @@ void publishLoRaTelemetry(const LoRaTelemetry &s){if(telemetryQ)xQueueOverwrite(
 bool takeLoRaArchiveQuery(LoRaArchiveQuery &q){return queryQ&&xQueueReceive(queryQ,&q,0)==pdTRUE;}
 void replyLoRaArchive(const LoRaArchiveReply &r){if(replyQ)xQueueOverwrite(replyQ,&r);}
 LoRaView readLoRaView(){LoRaView copy;if(viewQ)xQueuePeek(viewQ,&copy,0);return copy;}
-TaskHandle_t loRaTaskHandle(){return worker;}
+TaskHandle_t loRaTaskHandle(){return publishedWorker.load();}
 } // namespace fort

@@ -6,14 +6,14 @@ const assert = require("node:assert/strict");
 const CLIENT_CSV = [
   "key,type,encoding,value",
   "alora_v7cfg,namespace,,",
-  "device,data,hex2bin,4d464443010002000100030001000000b80b0000fe327f9f",
+  "device,data,hex2bin,4d464443030002000100030001002000b80b00009c0f0e000a01010000000000cbc49f0a",
   "alora_sec,namespace,,",
-  "v7,data,hex2bin,414c3037020100010003000411111111111111111111111111111111" +
-    "04" + "22".repeat(64) + "33".repeat(16),
+  "v7,data,hex2bin,414c3038020100010003000411111111111111111111111111111111" +
+    "04" + "22".repeat(64) + "33".repeat(16) + "41c283ab22706255d447846c2f803e8ced5f4670619b9202b9579afcd7a7c72e",
   "",
 ].join("\r\n");
-const GATEWAY_CSV = CLIENT_CSV.replace("4d464443010002000100030001000000b80b0000fe327f9f",
-  "4d464443010001000100010001000000b80b00001f39f44b");
+const GATEWAY_CSV = CLIENT_CSV.replace("4d464443030002000100030001002000b80b00009c0f0e000a01010000000000cbc49f0a",
+  "4d464443030001000100010001002000b80b00009c0f0e000a01010000000000564b7a77");
 
 module.exports = async ({ page, origin, state, calls }) => {
   const errors = [];
@@ -22,7 +22,7 @@ module.exports = async ({ page, origin, state, calls }) => {
   await page.goto(origin + "/#device");
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-save") && !document.querySelector("#adaptive-lora-save").disabled);
   const panel = page.locator("#adaptive-lora-panel");
-  assert((await panel.innerText()).includes("915.0 MHz"), "Fixed PHY must be stated");
+  assert((await panel.innerText()).includes("schedule 4"), "Schedule compatibility must be stated");
   assert((await page.locator("#adaptive-lora-identity").innerText()).includes("No client credential"));
   const optionState = await page.locator('#adaptive-lora-stack option[value="adaptive"]').evaluate(o => ({ disabled: o.disabled, html: o.outerHTML, panel: !!document.querySelector("#adaptive-lora-identity") }));
   assert(optionState.disabled, "Adaptive needs a stored credential: " + JSON.stringify(optionState));
@@ -37,7 +37,7 @@ module.exports = async ({ page, origin, state, calls }) => {
   // A renamed gateway file still reaches the device, which refuses it by role.
   await page.locator("#adaptive-lora-file").setInputFiles({ name: "renamed.csv", mimeType: "text/csv", buffer: Buffer.from(GATEWAY_CSV) });
   await page.locator("#adaptive-lora-upload").click();
-  await page.waitForFunction(() => document.querySelector("#adaptive-lora-feedback")?.innerText.includes("gateway credential"));
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-feedback")?.innerText.toLowerCase().includes("gateway credential"));
   assert(!state.adaptiveLora.credential.stored);
 
   await page.locator("#adaptive-lora-file").setInputFiles({ name: "client-3.csv", mimeType: "text/csv", buffer: Buffer.from(CLIENT_CSV) });
@@ -69,15 +69,38 @@ module.exports = async ({ page, origin, state, calls }) => {
   Object.assign(state.adaptiveLora.link, { started: true, phase: "online", gatewaySeen: true, gatewayAgeMs: 4200, rssi: -97.5, snr: 6.25, dataSf: 8 });
   Object.assign(state.adaptiveLora.delivery, { cursorKnown: true, cursorDay: 20789, cursorIndex: 4, offered: 6, accepted: 5, retried: 1, lastResult: "accepted" });
   await page.waitForFunction(() => document.querySelector("#adaptive-lora-panel")?.innerText.includes("Synchronised"));
+  for (const transport of ["HTTPS", "LoRa", "HTTPS", ""]) {
+    Object.assign(state.adaptiveLora.delivery, { transport, httpsAgeS: 12, loraAgeS: 0 });
+    await panel.locator("dl div").filter({ hasText: "Active transport" }).getByText(transport || "—", { exact: true }).waitFor();
+    await panel.getByText("HTTPS 12 s · LoRa 0 s", { exact: true }).waitFor();
+  }
+  // First-boot duty wait: countdown and an operator waiver gated by the attestation box.
+  Object.assign(state.adaptiveLora.link, { airtimeLimited: true, airtimeWaitS: 3599, transmissions: 0, airtimeWaived: false, airtimeCheckpoints: 1 });
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "59:59");
+  assert(await page.locator("#adaptive-lora-waive").isDisabled(), "The waiver needs the attestation first");
+  await page.locator("#adaptive-lora-waive-confirm").check();
+  await page.locator("#adaptive-lora-waive").click();
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "—");
+  assert.equal(calls.filter(x => x.url === "/api/lora/adaptive/airtime/waive").at(-1).data.get("attestation"), "SILENT_ONE_WINDOW");
+  assert.equal(await page.locator("#adaptive-lora-waiver").count(), 0, "No waiver once applied");
+  Object.assign(state.adaptiveLora.link, { airtimeWaived: false, airtimeWaitS: 120, transmissions: 4 });
+  await page.waitForFunction(() => document.querySelector("#adaptive-lora-wait")?.innerText === "2:00");
+  assert.equal(await page.locator("#adaptive-lora-waiver").count(), 0, "No waiver after a transmission in this boot");
+  state.adaptiveLora.link.airtimeWaitS = 0;
   assert((await panel.innerText()).includes("SF8"));
   assert.equal(await page.locator("#adaptive-lora-reboot").count(), 0);
   assert.equal(await page.locator("#lora-enabled").count(), 0, "Wire v1 cannot be enabled while Adaptive-LoRa owns the radio");
   assert((await page.locator("#lora-panel").innerText()).includes("Adaptive-LoRa v7 owns the radio"));
+  Object.assign(state.adaptiveLora, {storedStack: "v1", rebootRequired: true});
+  await page.waitForSelector("#adaptive-lora-reboot");
+  assert(await page.locator("#adaptive-lora-erase").isDisabled(), "A saved switch cannot erase the running Client");
   state.adaptiveLora.delivery.error = "payload_not_admitted";
   await page.waitForSelector("#adaptive-lora-error");
 
   await page.locator("#language").selectOption("id");
   assert((await panel.innerText()).includes("Tersinkron dengan gateway"));
+  await panel.getByText("Jalur aktif").waitFor();
+  await panel.getByText("Berhasil terakhir").waitFor();
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Horizontal overflow at ${width}px`);

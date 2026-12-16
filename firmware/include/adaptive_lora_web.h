@@ -10,6 +10,7 @@
 namespace fort {
 struct AdaptiveLoRaHooks {
   bool (*authorized)() = nullptr;
+  void (*reply)(int, const char *) = nullptr;
   // Each hook queues one core-1 command and sends the HTTP reply itself.
   void (*stack)(const adaptive::StackSettings &) = nullptr;
   void (*credential)(const adaptive::Credential &) = nullptr;
@@ -17,5 +18,5 @@ struct AdaptiveLoRaHooks {
 };
 constexpr size_t ADAPTIVE_CREDENTIAL_BODY_LIMIT = 6144; // a gateway file reaches the parser and is refused by role
 void setupAdaptiveLoRaWeb(WebServer &, const AdaptiveLoRaHooks &);
-void addAdaptiveLoRaJSON(JsonObject, const adaptive::AdaptiveStatus &);
+void addAdaptiveLoRaJSON(JsonObject, const adaptive::AdaptiveStatus &, uint64_t lastHttpsSuccessMs);
 } // namespace fort

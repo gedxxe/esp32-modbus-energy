@@ -2,6 +2,73 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-16 · Audit ulang Client untuk produksi
+
+Suite native pengirim Adaptive-LoRa lulus 209 pemeriksaan, termasuk penambahan waktu tunggu setelah kedua jalur gagal, pemulihan pada salah satu jalur, dan perpindahan dari Wi-Fi saat rekaman belum diterima hingga batas waktunya meski heartbeat baru diterima. Suite native arsip lulus pemeriksaan berkas sementara, promosi arsip, dan operasi tulis yang terputus. Diagnostik tugas kini melaporkan nilai minimum sisa stack dari ESP-IDF dalam byte.
+
+Pemeriksaan perangkat lunak mencakup kebijakan alih jalur dan perilaku arsip. Uji pemilihan, penyimpanan, dan penghapusan meter dengan arsip yang sudah ada pada stasiun, lalu ukur sisa stack pada beban tersebut. Alih jalur saat koneksi gagal, retensi RTC saat restart terkontrol, serta perilaku TLS dan radio juga masih perlu diuji di meja uji.
+
+Pemeriksaan anggaran stack (`tools/check_stack.py`) awalnya menolak meter-acquisition (sisa 768 byte saat promosi arsip gas per jam) dan iot-https-uplink (sisa 640 byte saat POST heartbeat). Kedua stack kini 13 KiB dan setiap tugas menyisakan minimal 1 KiB. Pada Heltec V3.4 tanpa jaringan stasiun yang terjangkau, build yang di-flash meninggalkan giliran Wi-Fi setelah 10 menit ("no healthy website heartbeat within the failure window"), restart ke LoRa, bergabung dengan Gateway yang dipasangkan ulang, dan heartbeat statusnya diterima. Tidak ada meter yang terhubung, sehingga tidak ada telemetri daya yang dikirim.
+
+## 2026-12-16 · Kebijakan alih jalur Client LoraExperimental v0.2.1
+
+Suite native pengirim Adaptive-LoRa lulus 154 pemeriksaan. Pengujian mencakup pemilihan jalur saat dinyalakan, pemulihan mode setelah restart lewat perangkat lunak, pemulihan HTTPS saat Adaptive gagal dimulai, pemeriksaan heartbeat dan rekaman tersimpan, batas 60 menit di LoRa, serta waktu tunda restart saat penghitung milidetik 32-bit kembali ke nol. Pemeriksaan asal-usul seluruh 42 berkas Adaptive-LoRa, dokumentasi, dan pemindaian kredensial pada berkas kerja juga lulus.
+
+Build PlatformIO dengan akses eksklusif lulus untuk `heltec_v3`. PlatformIO melaporkan 136.484 byte RAM statis dan 2.198.053 byte flash.
+
+Entri ini mencatat hasil pemeriksaan perangkat lunak. Perilaku reset, alih jalur Wi-Fi dan LoRa dengan meter nyata, pengiriman dari gateway ke website, dan sisa heap untuk TLS selama pemulihan masih perlu diuji di meja uji.
+
+## 2026-12-16 · Client LoraExperimental v0.2.0
+
+**Uji meja, jalur bergantian.** Client Heltec V3.4 dengan header website office-001 dan credential Adaptive-LoRa tersimpan; Gateway (gw_jre_1, node 2 terikat ke office-001, fingerprint `c3ac4edc`) sengaja ditahan diam di bootloader ROM. Boot LoRa dimulai pukul 15:34:32 dengan runtime Adaptive (32.368 byte) dan HTTPS dijeda. Pukul 15:44:28 stasiun mencatat "switching to Wi-Fi: no Gateway Beacon for 10 min" lalu restart (`RTC_SW_CPU_RST`). Boot Wi-Fi tidak mengalokasikan runtime Adaptive dan memiliki heap bebas 73 KB dengan blok terbesar 31,7 KB. Tiga dari tiga heartbeat diterima tanpa TLS dilewati karena heap; heap bebas minimum 35.232 byte. Website development mencatat office-001 dengan `last_transport=wifi`. Sebelum perbaikan pada entri ini, boot Wi-Fi masih mengalokasikan runtime (bebas 30 KB, blok terbesar 18 KB) dan batas 36 KB melewati setiap percobaan. Untuk jalur kembali, office-001 dinonaktifkan di website development pukul 16:17 sehingga heartbeat gagal (tercatat `heartbeat_transport_failed`, bukan HTTP 401). Pukul 16:27:04 stasiun mencatat "switching to LoRa: no website success for 10 min", restart, lalu boot dalam mode LoRa; kartu langsung diaktifkan kembali. Beacon terautentikasi diterima dalam 30 detik, pengiriman pertama diterima pukul 16:28:40, dan website memperbarui binding node 2 pukul 16:28:15. Baris upstream `V3_SESSION,result=floor_write_failed` memang diharapkan: adapter stasiun mengantrekan floor dan core 1 menulis sesi 945 dengan baca-ulang (tidak ada baris `session floor write failed`). Deduplikasi website dengan meter nyata belum diuji.
+
+
+Suite native Windows lulus untuk format status stasiun 13 dan 17 byte, fingerprint `dev_source` → `7c98d70e`, JSON checkpoint listrik dan gas per jam yang identik, delapan kombinasi ketersediaan Wi-Fi, website dan LoRa, serta pemisahan ID boot telemetri. Uji mandiri provenance Adaptive-LoRa menolak perubahan satu byte pada sumber upstream. Kontrak dan kedua header firmware bersama identik dengan checkout Gateway.
+
+Bundle dashboard berukuran 171.914 byte gzip dengan Node 24.22.1. Chromium memakai bundle tersebut dan perangkat simulasi di localhost untuk memeriksa urutan HTTPS → LoRa → HTTPS, keberhasilan terbaru pada kedua jalur, keadaan tanpa jalur, serta panel dwibahasa pada lebar 320 sampai 1.440 px.
+
+Build `heltec_v3` tanpa credential lokal lulus. PlatformIO melaporkan 133.276 byte RAM statis dan 2.115.953 byte flash. ELF memuat `__wrap_mbedtls_ssl_setup`. Firmware belum dipasang ke perangkat.
+
+Alih jalur dan deduplikasi website masih perlu diuji dengan stasiun serta gateway yang telah diprovisi. Urutan pengujiannya adalah pengiriman HTTPS langsung, gangguan Wi-Fi atau website, pengiriman lewat gateway ke kartu yang sama, lalu pemulihan pengiriman langsung. Bitmap gateway hanya membuktikan penerimaan di gateway.
+
+## 2026-12-15 · Build bench self-stress
+
+`self_http_stress.h` (identik di kedua repo) menjalankan skenario STALL, BURST, FLOOD, SLOW, ABORT dan SQUEEZE ke web server board sendiri lewat loopback lwIP, dan mencetak `[Stress] ...` tiap 30 s. Aktifkan dengan `PLATFORMIO_BUILD_FLAGS="-D STATION_STRESS=1" pio run -t upload`; jangan dipasang di instalasi.
+
+Temuan: start discovery Meter Lab memicu panic `Stack canary watchpoint triggered (meter-acquisiti)`. Diukur dengan `-fstack-usage`, rantai acquisition 5120 + processCommands 3440 + processMeterLab 2864 + MeterDiscovery::begin 3184 byte melebihi stack 12.288 byte. MeterDiscovery kini di-reset di tempat dan buffer command dibuat static: rantai menjadi 10.304 byte. Baris `[Stack]` melaporkan margin stack minimum tiap menit.
+
+## 2026-12-15 · Task watchdog saat streaming /api/status
+
+Riwayat boot Client bench mencatat reset `task_wdt`, `int_wdt` dan `panic`. Core dump yang tersimpan (task watchdog, loopTask di CPU 0), dibaca dari partisi `coredump` dan disimbolkan dengan build lokal dari commit yang sama, menunjukkan loopTask di `/api/status` tertahan di `NetworkClient::write` -> `select()`: `WebServer::sendContent` milik Arduino menulis penutup chunk secara blocking. `BoundedWebServer::sendChunk` kini mengirim setiap byte respons chunked lewat penulis berbatas 5 s. `./tools/test.ps1` dan build firmware lulus; capture bench 10 menit tanpa reset. Dump `int_wdt` dan `panic` sudah tertimpa sebelum dianalisis: NOT DIAGNOSED.
+
+## 2026-12-15 · Heartbeat status stasiun
+
+Bench hardware, dua Heltec V3.4 berjarak beberapa meter, US_FCC_15_249 di 915.000 MHz: sebelum perubahan Client menerima semua Beacon terautentikasi tetapi tidak mengirim apa pun; setelahnya Gateway menerima record status (`V3_DATA_RX`, -27 dBm, SNR 12 dB, `app_ack=1`). `./tools/test.ps1` dan build firmware lulus. Meter Modbus asli, profil duty ID_920_923 dan operasi multi-Client NOT MEASURED pada sesi ini.
+
+## 2026-12-14 · Checkpoint tunggu airtime dan waiver operator
+
+`airtime_ledger.h` bersama (identik byte dengan Gateway) menyimpan sisa tunggu duty setiap menit dan menyediakan waiver operator sebelum frame pertama setelah boot. Uji native ledger (termasuk 10.000 urutan pemadaman acak dengan checkpoint tunggu, terburuk 16,97 s dari 36 s), `./tools/test.ps1`, uji browser Adaptive-LoRa, self-test vendor dan build FRESHNESS lulus. Lanjutan tunggu dan waiver di board NOT MEASURED.
+
+## 2026-12-14 · Band board 863-928 MHz
+
+Profil board vendor menerima 863-928 MHz untuk `EU_868_SRD` (keputusan pemilik, patch lokal tercatat dan identik dengan Gateway). `python tools/check_adaptive_lora.py --self-test`, `./tools/test.ps1` dan build FRESHNESS dijalankan untuk perubahan ini. Performa RF di 868 MHz NOT MEASURED.
+
+## 2026-12-14 · Riwayat airtime Adaptive-LoRa di flash
+
+[Catatan eksperimen](../engineering/LORA_EXPERIMENTAL_V0_1_0.md#persistent-airtime-history) menjelaskan penyimpanan jatah airtime, pemulihan setelah listrik padam, dan diagnostik saat boot. Boot pertama pada profil `ID_920_923` tanpa riwayat yang dapat dipakai tetap menunggu sekitar 61 menit. Pengujian native stasiun, pemeriksaan dokumentasi, dan pengujian mandiri file vendor Adaptive-LoRa lulus. Riwayat airtime bersama lulus 10.000 rangkaian uji acak dengan simulasi padam listrik. Waktu pemulihan, perilaku NVS saat tegangan turun, airtime, dan heap pada board belum diukur.
+
+## 2026-12-14 · Pairing gateway dan diagnostik trial
+
+Worker Adaptive kini mencetak pemberitahuan tunggu duty saat boot dan baris `[Adaptive] heap free/largest/min/stack_hw` setiap 30 detik; tidak ada byte protokol, codec, file vendor atau web yang berubah. `./tools/test.ps1` dan `python tools/check_docs.py` lulus. Build `heltec_v3` FRESHNESS lulus dengan RAM statis 131.476 byte dan flash 2.107.897 byte. Suite lintas repositori milik repositori Gateway lulus dengan encoder, sender, parser kredensial dan gerbang profil branch ini, termasuk kredensial hasil `secure_provision.py` upstream untuk profil bench dan `ID_920_923` (transmisi pertama sekitar 3.660 detik setelah boot karena beban duty). Sweep seed 228 dinyatakan sebagai asersi khusus ROTATION ([rincian](../engineering/LORA_EXPERIMENTAL_V0_1_0.md#gateway-pairing-and-seed-228-resolution-14-december-2026)). Heap bebas dan RF fisik tetap NOT MEASURED.
+
+## 2026-12-14 · Audit lanjutan client LoRa
+
+Build lokal heltec_v3 FRESHNESS lulus dengan RAM statis 131.476 byte, flash 2.106.921 byte dan wrapper TLS terverifikasi. Saat Adaptive dipilih, stack wire v1 sebesar 8.192 byte tidak dialokasikan. Pengujian native stasiun, enam kasus integrasi untuk kedua preset dan pengujian dasbor Adaptive dua bahasa lulus. Pengujian mencakup pergantian sampel sebelum Request, penolakan pergantian setelah Request, ACK lama dan penghapusan credential setelah restart. Heap aktual, RF, watchdog dan HTTPS bersamaan dengan radio belum diukur. Kegagalan historis pengujian rotasi upstream masih terbuka.
+
+## 2026-12-14 · Eksperimen client Adaptive-LoRa
+
+[Catatan eksperimen](../engineering/LORA_EXPERIMENTAL_V0_1_0.md) membahas client jadwal 4 pada cabang terpisah. Build Heltec awal, ROTATION dan FRESHNESS lulus. Pengujian native stasiun, dasbor hasil build, kontrak gas situs dan enam pengujian integrasi stasiun lulus. Sebanyak 460 pengujian bawaan upstream lulus. Saat FRESHNESS dipaksakan untuk seluruh pengujian upstream, satu pemeriksaan rotasi gagal karena ada 129 pengiriman sementara harapannya 128. RAM statis bertambah 168 byte dan objek Runtime opsional bertambah 9.824 byte. RF fisik, heap, operasi bersamaan dengan TLS dan margin watchdog belum diukur. Tidak ada stasiun yang di-flash.
+
 ## Simpan-lalu-kirim tren gas untuk 4.2.0-rc.12
 
 `./tools/test.ps1` lulus, termasuk executable baru `test_gas_trend_store`. Pengujian ini mencakup putaran ring melewati 4.032 slot dengan 288 record hari terlama yang belum dikonfirmasi dihitung sebagai dibuang, penolakan penulisan setelah jam mundur, penolakan CRC untuk setiap perubahan satu byte dalam record, listrik padam setelah 10 dari 32 byte capture dan setelah 31 byte record pelepasan (record terpotong diabaikan setelah reboot dan penambahan berikutnya mengisi sampai batas record), pelepasan hanya setelah konfirmasi, pelepasan pada tanda terima duplikat (HTTP 200 dengan `event_id` yang sama), batas 14 hari satu detik sebelum dan sesudahnya serta penghapusan hari yang capture terakhirnya sudah berumur 14 hari, header rusak yang dikarantina, dan file milik binding lain. `test_iot_contract` memeriksa jendela capture pada 0, 120, dan 121 detik serta **Read now** dengan selisih jam perangkat −30, −2, 0, dan +2 detik terhadap jam website. `python tools/test_iot_status_schema.py` memverifikasi empat kolom status baru.

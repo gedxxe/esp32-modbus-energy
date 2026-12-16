@@ -14,6 +14,10 @@ struct Status {
   uint8_t clientRevision=4;
   uint8_t phase=0; // 0 disabled, 1 idle, 2 uploading, 3 retry, 4 blocked
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
+  uint64_t lastSuccessMs=0; // Authenticated website heartbeat or reading receipt
+  uint64_t lastTransportSuccessMs=0,durableSinceMs=0;
+  bool durableWaiting=false;
+  bool contactFailed=false,readingFailed=false;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
   // Store-and-forward ring: unacknowledged records in flash, the oldest one
@@ -37,6 +41,7 @@ struct Status {
   uint32_t freeHeapBeforePost=0,freeHeapBeforeProbe=0;
   // Aggregate free heap is not the largest contiguous TLS allocation.
   uint32_t internalFreeBeforePost=0,internalLargestBeforePost=0;
+  uint32_t tlsHeapSkips=0; // HTTPS attempts not started: too little internal heap for TLS
   uint32_t psramFreeBeforePost=0,psramLargestBeforePost=0;
   bool tlsAllocatorPsram=false;
   bool probeAttempted=false;
@@ -62,4 +67,10 @@ void update(const CaptureDay &active,const CaptureDay &previous,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
             bool currentValid,double currentA,const FlowInput &flow);
 Status readStatus();
+// Alternating transports: true while Adaptive-LoRa owns the RAM this boot.
+// The worker then starts no TLS at all and reports lora_transport_active.
+void setSuspended(bool loraTransport);
+uint32_t deviceFingerprint();
+bool websiteHeaderPresent();
+const char *compiledMeterProfile(); // nullptr for LoRa-only provisioning
 } }

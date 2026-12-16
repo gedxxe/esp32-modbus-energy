@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-only
 #include "serial_logger.h"
 #include <Arduino.h>
 #include <cstdio>
@@ -8,15 +9,15 @@
 
 namespace adaptive_lora {
 void SerialLogger::text(const char* line) {
-    if (count_ == 16) { ++dropped_; return; }
+    if (count_ == kLogQueueLines) { ++dropped_; return; }
     const int size = std::snprintf(lines_[tail_], sizeof(lines_[tail_]), "%s\n", line);
     if (size < 0 || static_cast<size_t>(size) >= sizeof(lines_[tail_])) { ++dropped_; return; }
-    tail_ = (tail_ + 1) % 16;
+    tail_ = (tail_ + 1) % kLogQueueLines;
     ++count_;
 }
 void SerialLogger::event(const char* name, const char* result, const Frame* frame,
                          const RadioEvent* rx, int16_t code, uint32_t toa, uint8_t sf) {
-    char line[512];
+    char line[kLogLineBytes];
     char identity[192];
     if (frame) std::snprintf(identity, sizeof(identity),
         "source_id=%u,destination_id=%u,sequence=%u,boot_id=%" PRIu32 ",frame_id=%" PRIu32 ",config_version=%u,schedule_version=%u",
@@ -31,7 +32,7 @@ void SerialLogger::event(const char* name, const char* result, const Frame* fram
     const int size = std::snprintf(line, sizeof(line),
         "uptime_us=%" PRId64 ",role=%s,network_id=%u,node_id=%u,event=%s,%s,sf=%u,bw_khz=%.0f,freq_mhz=%.3f,%s,toa_us=%s,code=%d,result=%s",
         esp_timer_get_time(), roleName(config_.role), config_.networkId, config_.nodeId, name, identity,
-        unsigned(sf ? sf : phy::dataSf), phy::bandwidthKhz, phy::frequencyMhz, metrics, airtime, code, result);
+        unsigned(sf ? sf : phy::dataSf), phy::bandwidthKhz, config_.rf.frequencyKhz / 1000.0, metrics, airtime, code, result);
     if (size < 0 || static_cast<size_t>(size) >= sizeof(line)) { ++dropped_; return; }
     text(line);
 }
@@ -41,12 +42,12 @@ void SerialLogger::drain() {
     if (available <= 0) return;
     size_t bytes = std::strlen(lines_[head_]) - offset_;
     if (bytes > static_cast<size_t>(available)) bytes = static_cast<size_t>(available);
-    if (bytes > 128) bytes = 128;
+    if (bytes > kLogWriteChunk) bytes = kLogWriteChunk;
     const size_t written = Serial.write(reinterpret_cast<const uint8_t*>(lines_[head_] + offset_), bytes);
     offset_ += written;
     if (lines_[head_][offset_] == '\0') {
         offset_ = 0;
-        head_ = (head_ + 1) % 16;
+        head_ = (head_ + 1) % kLogQueueLines;
         --count_;
     }
 }

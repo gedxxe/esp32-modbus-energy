@@ -3,11 +3,127 @@
 #include "adaptive_lora_sender.h"
 #include <cstdlib>
 #include <iostream>
+static unsigned checks=0;
 #undef assert
-#define assert(x) do{if(!(x)){std::cerr<<"FAIL adaptive sender line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);}}while(0)
+#define assert(x) do{++checks;if(!(x)){std::cerr<<"FAIL adaptive sender line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);}}while(0)
 using namespace fort::adaptive;
 
 int main(){
+  {
+    using T = Transport;
+    using S = TransportSwitch;
+    constexpr uint64_t m=60000;
+    constexpr uint32_t wifi=uint32_t(T::Https),lora=uint32_t(T::LoRa);
+    assert(bootTransport(true,true,false,TRANSPORT_MAGIC,lora)==T::Https);
+    assert(bootTransport(true,false,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,true,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,false,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,lora)==T::LoRa);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,wifi)==T::Https);
+    assert(bootTransport(true,false,true,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,true,true,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(true,true,true,0,lora)==T::Https);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,99)==T::Https);
+    assert(!suspendHttps(true,false));
+    assert(!suspendHttps(false,true));
+    assert(suspendHttps(true,true));
+    assert(retainedTransport(T::Https,false)==T::LoRa);
+    assert(retainedTransport(T::Https,true)==T::Https);
+    assert(retainedTransport(T::LoRa,true)==T::LoRa);
+
+    assert(!wifiHeartbeatSuccess(false,12*m,false,0));
+    assert(wifiHeartbeatSuccess(true,12*m,false,0));
+    assert(wifiHeartbeatSuccess(true,12*m,true,2*m));
+    assert(!wifiHeartbeatSuccess(true,12*m+1,true,2*m));
+    assert(leaveWifi(10*m-1,0,true,false,0)==S::Stay);
+    assert(leaveWifi(10*m,0,true,false,0)==S::WifiUnhealthy);
+    assert(leaveWifi(18*m,9*m,true,false,0)==S::Stay);
+    assert(leaveWifi(19*m,9*m,true,false,0)==S::WifiUnhealthy);
+    assert(leaveWifi(19*m,0,false,false,0)==S::Stay);
+    assert(leaveWifi(10*m-1,9*m,true,true,0)==S::Stay);
+    assert(leaveWifi(19*m-1,18*m,true,true,9*m)==S::Stay);
+    assert(leaveWifi(19*m,18*m,true,true,9*m)==S::DurableWaiting);
+    assert(leaveWifi(25*m,24*m,false,true,0)==S::Stay);
+
+    OfflineBackoff backoff{};
+    backoff=finishTransportTurn(backoff,T::LoRa,false); // A cold LoRa turn has no Wi-Fi predecessor.
+    assert(!backoff.wifiFailed&&transportFailureWindow(backoff)==10*m);
+    for(uint64_t minutes : {10,20,40,60,60}){
+      const uint64_t window=minutes*m;
+      assert(transportFailureWindow(backoff)==window);
+      backoff=finishTransportTurn(backoff,T::Https,false);
+      assert(backoff.wifiFailed&&transportFailureWindow(backoff)==window);
+      assert(leaveWifi(window-1,0,true,true,0,window)==S::Stay);
+      assert(leaveWifi(window,window-1,true,true,0,window)==S::DurableWaiting);
+      assert(leaveLoRa(window-1,0,false,0,true,window)==S::Stay);
+      assert(leaveLoRa(window,0,false,0,true,window)==S::BeaconMissing);
+      assert(leaveLoRa(window,window-1,true,0,true,window)==S::DurableWaiting);
+      backoff=finishTransportTurn(backoff,T::LoRa,false);
+      assert(!backoff.wifiFailed);
+    }
+    const auto wifiRecovery=finishTransportTurn(backoff,T::Https,true);
+    assert(!wifiRecovery.wifiFailed&&transportFailureWindow(wifiRecovery)==10*m);
+    backoff=finishTransportTurn(backoff,T::Https,false);
+    const auto loraRecovery=finishTransportTurn(backoff,T::LoRa,true);
+    assert(!loraRecovery.wifiFailed&&transportFailureWindow(loraRecovery)==10*m);
+    assert(leaveLoRa(60*m,59*m,false,0,true,transportFailureWindow(backoff))==S::WifiTrial);
+
+    assert(!loraTurnSuccess(1,0,false,0));
+    assert(!loraTurnSuccess(15*m,5*m,false,0));
+    assert(!loraTurnSuccess(15*m,14*m,true,5*m));
+    assert(loraTurnSuccess(15*m,14*m,true,5*m+1));
+    assert(loraTurnSuccess(15*m,14*m,false,0));
+    assert(leaveLoRa(10*m-1,0,false,0,true)==S::Stay);
+    assert(leaveLoRa(10*m,0,false,0,true)==S::BeaconMissing);
+    assert(leaveLoRa(20*m,11*m,false,0,true)==S::Stay);
+    assert(leaveLoRa(20*m,10*m,false,0,true)==S::BeaconMissing);
+    assert(leaveLoRa(20*m-1,19*m,true,10*m,true)==S::Stay);
+    assert(leaveLoRa(20*m,19*m,true,10*m,true)==S::DurableWaiting);
+    assert(leaveLoRa(60*m-1,59*m,false,0,true)==S::Stay);
+    assert(leaveLoRa(60*m,59*m,false,0,true)==S::WifiTrial);
+    assert(leaveLoRa(60*m,0,true,0,false)==S::Stay);
+    assert(durableWaitSince(12*m,720,660)==11*m);
+    assert(durableWaitSince(12*m,720,721)==12*m);
+    assert(durableWaitSince(12*m,1000,1)==0);
+
+    const uint64_t rollover=uint64_t(UINT32_MAX)+1;
+    assert(leaveWifi(rollover+1,rollover+1-10*m,true,false,0)==S::WifiUnhealthy);
+    assert(leaveLoRa(rollover+1,rollover-1,true,rollover+1-10*m,true)==S::DurableWaiting);
+    assert(leaveLoRa(rollover+1,rollover+1-10*m,false,0,true)==S::BeaconMissing);
+    assert(!restartDelayElapsed(99,100));
+    assert(!restartDelayElapsed(101,100));
+    assert(!restartDelayElapsed(899,100));
+    assert(restartDelayElapsed(900,100));
+    assert(!restartDelayElapsed(699,UINT32_MAX-99));
+    assert(restartDelayElapsed(700,UINT32_MAX-99));
+  }
+  {
+    using H = AirtimeHandoff;
+    H h;
+    assert(h.available()&&!h.claim(0));
+    h.request(1000000);
+    assert(h.poll(1100000)==H::REQUESTED&&h.claim(1100000)); // acquisition slept 100 ms
+    assert(h.poll(1749999)==H::WRITING);
+    h.finish(true,1749999);
+    assert(h.poll(1750000)==H::VERIFIED&&h.available());
+
+    h.request(2000000);
+    assert(h.poll(2250000)==H::UNCLAIMED&&h.available()&&!h.claim(2250001));
+    h.request(3000000);
+    assert(!h.claim(3250000)&&h.poll(3250001)==H::FAILED&&h.available());
+
+    h.request(4000000);
+    assert(h.claim(4010000));
+    assert(h.poll(4750000)==H::EXPIRED&&!h.available());
+    assert(h.poll(4750001)==H::IDLE&&!h.available()); // radio can run; buffer is pinned
+    h.finish(true,4750002);
+    assert(h.poll(4750003)==H::IDLE&&h.available()); // late success does not grant a lease
+
+    h.request(5000000);
+    assert(h.claim(5100000));
+    h.finish(true,5750000);
+    assert(h.poll(5750001)==H::FAILED&&h.available()); // also late if core 1 completes first
+  }
   const uint8_t bytes[17]={0x4d,1,1,0,3,0x10,0x51,1,2,0,0,0,0,0,0,0,0};
   // ---- durable record: never skipped, re-offered with the same bytes -------
   {
@@ -65,6 +181,31 @@ int main(){
     s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,0)==EVENT_TELEMETRY_SENT&&s.idle());
     assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));s.abandon();assert(s.idle());
   }
+  // A snapshot waiting for a Beacon cannot hold up a real capture.
+  {
+    Sender s;
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,12));
+    const auto old=s.pending.id;
+    s.offeredNow();
+    assert(s.canSelect()&&s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    assert(s.droppedTelemetry==1&&s.pending.id!=old&&!s.canSelect());
+    s.offeredNow();
+    assert(s.onResult(old,RESULT_ACCEPTED,1)==EVENT_NONE&&s.pending.waiting&&!s.pending.saving);
+    assert(!s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,12));
+    assert(s.onResult(s.pending.id,RESULT_ACCEPTED,2)==EVENT_SAVE_CURSOR);
+    s.abandon();
+    assert(s.cursorSaveDue(3)&&!s.canSelect());
+  }
+  {
+    Sender s;
+    assert(s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    for(uint8_t result:{RESULT_NOT_ADMITTED,RESULT_UNKNOWN,RESULT_NOT_ADMITTED,RESULT_NOT_ADMITTED}){
+      s.offeredNow();s.onResult(s.pending.id,result,0);
+    }
+    assert(!s.stop&&s.notAdmittedStreak==2);
+    s.abandon();
+    assert(!s.notAdmittedStreak);
+  }
   // ---- input bounds ------------------------------------------------------------
   {
     Sender s;uint8_t big[fort::lora_app::MAX_BYTES+1]={};
@@ -75,17 +216,29 @@ int main(){
   }
   // ---- telemetry policy and boot ID partition --------------------------------
   {
-    assert(!telemetryDue(TELEMETRY_OFF,false,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_ALWAYS,false,false,0,false,0,10));
-    assert(telemetryDue(TELEMETRY_ALWAYS,true,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,true,true,0,false,0,10));
-    assert(telemetryDue(TELEMETRY_WHEN_HTTPS_OFFLINE,false,true,0,false,0,10));
-    assert(!telemetryDue(TELEMETRY_ALWAYS,false,true,599999,true,0,10)&&telemetryDue(TELEMETRY_ALWAYS,false,true,600000,true,0,10));
-    assert(telemetryDue(TELEMETRY_ALWAYS,false,true,5,true,0xffffffffu-600000+6,10)); // wrap
+    const struct { bool wifi, website, synced; Transport path; } cases[]={
+      {false,false,false,Transport::None}, {false,false,true,Transport::LoRa},
+      {false,true,false,Transport::None}, {false,true,true,Transport::LoRa},
+      {true,false,false,Transport::None}, {true,false,true,Transport::LoRa},
+      {true,true,false,Transport::Https}, {true,true,true,Transport::Https}
+    };
+    for(const auto &c:cases){
+      assert(preferredTransport(c.wifi,c.website,c.synced)==c.path);
+      assert(loraTelemetryEnabled(TELEMETRY_WHEN_HTTPS_OFFLINE,c.path,c.synced)==(c.path==Transport::LoRa));
+      assert(loraTelemetryEnabled(TELEMETRY_ALWAYS,c.path,c.synced)==c.synced);
+      assert(!loraTelemetryEnabled(TELEMETRY_OFF,c.path,c.synced));
+    }
+    assert(!recentHttpsSuccess(0,0,false));
+    assert(recentHttpsSuccess(180001,1,false)&&!recentHttpsSuccess(180002,1,false));
+    assert(!recentHttpsSuccess(100,99,true)&&recentHttpsSuccess(101,101,false));
+    assert(!telemetryDue(false,true,0,false,0,10)&&!telemetryDue(true,false,0,false,0,10));
+    assert(telemetryDue(true,true,0,false,0,10));
+    assert(!telemetryDue(true,true,599999,true,0,10)&&telemetryDue(true,true,600000,true,0,10));
+    assert(telemetryDue(true,true,5,true,0xffffffffu-600000+6,10)); // wrap
     for(uint32_t r:{0u,1u,0x7fffffffu,0x80000000u,0xffffffffu}){
       assert(loraBootId(r)&0x80000000u);assert(!(httpsBootId(r)&0x80000000u)&&httpsBootId(r));
     }
   }
-  std::cout<<"PASS: Adaptive-LoRa sender never skips a durable record, retries with fresh IDs, stops on refusal, and partitions boot IDs\n";
+  std::cout<<"PASS "<<checks<<" assertions: Adaptive-LoRa airtime handoff, durable retries, refusal stop, and transport fallback\n";
   return 0;
 }

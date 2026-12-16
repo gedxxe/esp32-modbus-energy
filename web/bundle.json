@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.12",
   "transport": "gzip",
-  "compressed_total": 171754,
+  "compressed_total": 171914,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 518931,
-      "gzip": 158910,
-      "sha256": "79321a63d7f53626003502b83898fa31dfccc16572b689876799ffca2360e8ce"
+      "raw": 519649,
+      "gzip": 159070,
+      "sha256": "033ed7ecbb5aae6399edbfb0b064d554d7eefd2c0ad1416d94026bf0b20b34c3"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -45,9 +45,9 @@
     "package.json": "d68824189d5ae78ab65ea909b8e2397d2f8112cb4c5935845aa4da6ada6bb7ad",
     "tools/build-web.cjs": "ec6e8373a80b6933660a947a4e9a0e67264e72ea8bf9d4fc6562e5b107a7eeb4",
     "web/Application.jsx": "f1e68bf1e378a47a95faff95e20d36a10dad46a79504b3643d067a4b9da6294d",
-    "web/adaptive-lora-i18n.js": "858c930dd95bb39b0e3850133388facee777b392f9127f9c5a1f8ac590320d94",
+    "web/adaptive-lora-i18n.js": "fd85c7bf9da0931d89f29c2f9ffd6e79a866106a09e1b50b08c73d04e9af40f9",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
-    "web/components/AdaptiveLoRaControls.jsx": "397575048d51ecd4dfa10b3ab722491a5fd45029c2c57605d384e85a91162618",
+    "web/components/AdaptiveLoRaControls.jsx": "a64ebefa2b0ef4b9046398334eafc2344309d30e374b73e8237b8497a14c8d20",
     "web/components/CheckpointRecords.jsx": "d25664891b3e2a303a291ff73ec80b1c6275033fb2820d71fbd83bb8b7387df2",
     "web/components/DeviceClock.jsx": "0db4a1efc73b0fb017f804491c95d4031dbe76122f7e229b4eec7ca976b20cdf",
     "web/components/DiagnosticConsole.jsx": "89e1f6321527ffc9672c80ed4b5007ff01f90344a4f40953db3c8a26ebad4b05",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "0058e2da8eb8cac4b5ee37603b8d43365bda21d5ae1fa59ab1442bfe9720f074"
+  "header_sha256": "f47eb163e92927c5076499001e94942be28703a8c1690a4f43718c52688464a5"
 }

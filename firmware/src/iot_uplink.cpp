@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Development-only, opt-in HTTPS uplink. Existing CRC-verified captures are the
 // durable source; the small dual-bank cursor is advanced only on server ACK.
+#include <atomic>
 #include "iot_uplink.h"
+#include "adaptive_lora_sender.h"
 #include "flow_archive.h"
 #include "gas_trend_archive.h"
 #include "iot_gas_ack.h"
@@ -90,6 +92,7 @@ constexpr uint32_t BACKFILL_DAYS=30;
 constexpr size_t CURSOR_SIZE=20;
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
 constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
+std::atomic<bool> suspendedForLoRa{false};
 struct Input {
   CaptureDay active{},previous{};
   bool durable=false,station=false,clock=false,live=false,currentValid=false;
@@ -134,6 +137,7 @@ Event outstandingLive{};
 bool hasOutstandingLive=false;
 bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false,readingsBlocked=false;
 bool heartbeatBlocked=false;
+bool readingAuthPaused=false;
 int64_t rawSkew=0;
 
 void report(const char *reason,uint8_t phase,int http=0){
@@ -304,6 +308,10 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
+// mbedTLS here uses dynamic asymmetric buffers (16 KB in, 4 KB out): the
+// largest single allocation is about 16.7 KB, the handshake peak about 40 KB.
+// A Wi-Fi-turn boot on the bench had 77 KB free and a 34.8 KB largest block.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=61440;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){
@@ -315,6 +323,19 @@ PostResult request(const Event *event,Response &response){
     status.psramFreeBeforePost=heap_caps_get_free_size(external);
     status.psramLargestBeforePost=heap_caps_get_largest_free_block(external);
   }else status.freeHeapBeforeProbe=esp_get_free_heap_size();
+  // Never start TLS without room for it. With Adaptive-LoRa, Wi-Fi, the AP and
+  // the dashboard active the bench Client had a 9 KB largest block; every
+  // handshake failed and drove free heap to 132 bytes (dashboard stuck on
+  // "Connecting"). Field rc.6 already failed at a 31.7 KB largest block.
+  {
+    constexpr uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    if(heap_caps_get_largest_free_block(internal)<TLS_MIN_LARGEST_BLOCK||
+       heap_caps_get_free_size(internal)<TLS_MIN_FREE_HEAP){
+      ++status.tlsHeapSkips;
+      result.transportError=ESP_ERR_NO_MEM;
+      return result;
+    }
+  }
   esp_http_client_config_t cfg={};
   cfg.url=endpoint;cfg.method=event?HTTP_METHOD_POST:HTTP_METHOD_GET;
   cfg.crt_bundle_attach=esp_crt_bundle_attach;
@@ -384,6 +405,7 @@ bool confirmedServerRejection(const Response &response,int http){
 // Independent heartbeat retry state: failed contact must never postpone a
 // freshly captured reading or mutate the durable checkpoint cursor.
 void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
+  status.contactFailed=true;
   ++status.heartbeatFailures;
   if(heartbeatConsecutiveFailures<7)++heartbeatConsecutiveFailures;
   uint32_t delayMs=5000UL<<std::min(unsigned(heartbeatConsecutiveFailures-1),6U);
@@ -427,6 +449,11 @@ bool transmitHeartbeat(uint32_t utc){
   const bool accepted=gas?!response.overflow&&decodeGasAck(response.body,response.used,code,GasAckKind::Heartbeat,binding,gasReply):
                           heartbeatReceiptMatches(response,code);
   if(accepted){
+    status.lastSuccessMs=uptimeMs();
+    if(adaptive::wifiHeartbeatSuccess(true,status.lastSuccessMs,status.durableWaiting,status.durableSinceMs))
+      status.lastTransportSuccessMs=status.lastSuccessMs;
+    status.contactFailed=false;
+    readingAuthPaused=false;
     ++status.heartbeatAccepted;
     status.lastHeartbeatUTC=utc;
     heartbeatConsecutiveFailures=0;
@@ -481,12 +508,16 @@ bool transmitHeartbeat(uint32_t utc){
     if(code==401)reason=confirmed?"heartbeat_device_unauthorized":"heartbeat_401_upstream_protection";
     else if(code==403)reason=confirmed?"heartbeat_binding_mismatch":"heartbeat_403_upstream_protection";
     else if(code==415&&confirmed)reason="heartbeat_content_type_invalid";
-    if(confirmed){
+    if(confirmed&&code!=401&&code!=403){
+      status.contactFailed=true;
       ++status.heartbeatFailures;
       snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
       heartbeatBlocked=status.heartbeatBlocked=true;
       report(reason,4,code);
-    }else heartbeatBackoff(reason);
+    }else{
+      if(confirmed)readingAuthPaused=true; // 401/403, retry the authenticated heartbeat
+      heartbeatBackoff(reason);
+    }
     return false;
   }
   if(code==301||code==302||code==303||code==307||code==308||code==404){
@@ -535,6 +566,9 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     status.gasLive.lastLiveSentUTC+uint32_t(millis()-lastSend)/1000):
                                  (code==200||code==201)&&receiptMatches(response,event);
   if(accepted){
+    status.lastSuccessMs=uptimeMs();
+    status.contactFailed=status.readingFailed=false;
+    if(checkpointEvent)status.durableWaiting=false;
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
@@ -548,6 +582,7 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     consecutiveFailures=0;notBefore=0;
     report("accepted",1,code);return true;
   }
+  status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
     const char *reason="review_binding_or_payload";
     const bool confirmed=confirmedServerRejection(response,code);
@@ -556,9 +591,16 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     else if(code==409&&confirmed)reason="event_id_conflict";
     else if(code==415&&confirmed)reason="invalid_content_type";
     else if(!confirmed)reason="unverified_http_error";
-    // Documented, authenticated application rejections require re-provisioning
-    // or a code fix. Unknown intermediary responses are transient until proven.
-    if(confirmed){
+    // A confirmed payload rejection needs review. Retry transient failures
+    // without discarding the immutable event or advancing its cursor.
+    if(confirmed&&(code==401||code==403)){
+      // A card can become active again without changing the compiled identity.
+      // Resume readings only after the next authenticated heartbeat.
+      readingAuthPaused=true;
+      lastHeartbeatAttempt=0;
+      heartbeatNotBefore=backoffUntil(1);
+      backoff(reason);
+    }else if(confirmed){
       if(heartbeatSurvivesReadingRejection(code))readingsBlocked=status.readingsBlocked=true;
       report(reason,4,code);
     }
@@ -613,6 +655,11 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
     retrySeconds=response.retrySeconds;
   }
   const bool matches=(completedHttp==200||completedHttp==201)&&receiptMatches(response,outstandingLive);
+  if(matches){
+    status.lastSuccessMs=uptimeMs();
+    status.contactFailed=false;
+    if(statusQ)xQueueOverwrite(statusQ,&status);
+  }
   char error[40]={};
   if(!matches&&!response.overflow&&response.used){
     JsonDocument doc;
@@ -623,20 +670,13 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
   return classifyTrendReply(code,matches,error[0]?error:nullptr);
 }
-enum class ArchiveAttempt : uint8_t { None, Sent, Paused };
-ArchiveAttempt uploadNextCheckpoint(const Input &input){
-  if(!input.active.number||!input.durable)return ArchiveAttempt::None;
+void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
+  if(!input.active.number||!input.durable)return;
   const uint32_t latest=input.active.number;
-  if(backfillWindowExceeded(latest,ack.day,BACKFILL_DAYS)){
-    // Retention may no longer contain the oldest unacknowledged day.
-    // Never advance the cursor or fabricate acknowledgements; the operator
-    // must export/reconcile the historical gap, while new traffic continues.
-    snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_window_exceeded");
-    report("archive_window_exceeded",3);
-    return ArchiveAttempt::Paused;
-  }
-  status.archiveError[0]=0;
-  const uint32_t earliest=ack.day?ack.day:(latest>BACKFILL_DAYS?latest-BACKFILL_DAYS:1);
+  const uint32_t retained=latest>BACKFILL_DAYS?latest-BACKFILL_DAYS:1;
+  const uint32_t earliest=std::max(ack.day,retained);
+  snprintf(status.archiveError,sizeof(status.archiveError),"%s",
+           backfillWindowExceeded(latest,ack.day,BACKFILL_DAYS)?"archive_window_exceeded":"");
   for(uint32_t day=earliest;day<=latest;++day){
     CaptureDay record{};
     bool found=false;
@@ -647,12 +687,12 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
       if(result==ARCHIVE_RETRY){
         notBefore=uptimeMs()+2000UL;
         report("archive_read_retry",3);
-        return ArchiveAttempt::Paused; // Never skip a busy archive.
+        return; // Never skip a busy archive.
       }
       if(result==ARCHIVE_INVALID){
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_corrupt_needs_review");
         report("archive_corrupt_needs_review",3);
-        return ArchiveAttempt::Paused; // Preserve cursor and require review.
+        return; // Preserve cursor and require review.
       }
       found=result==ARCHIVE_OK;
     }
@@ -661,21 +701,19 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
       if(!later(day,i,ack.day,ack.index))continue;
       const auto candidate=checkpointUpload(record,i,binding.profile);
       if(candidate==CheckpointUpload::Skip)continue;
-      Event event{};
       if(candidate==CheckpointUpload::Blocked||!checkpoint(record,i,binding,event)){
         // The website rejects this record permanently. Pausing here would stop
         // every later checkpoint forever, so keep it local and report it.
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","power_checkpoint_payload_invalid");
         continue;
       }
-      transmit(event,true);
-      return ArchiveAttempt::Sent; // at most one HTTP request per cycle
+      captured=record.points[i].capturedUTC;
+      return;
     }
   }
-  return ArchiveAttempt::None;
 }
 
-ArchiveAttempt uploadNextHourly(uint32_t utc){
+void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
   using namespace flow_meter;
   const uint32_t latest=utc/86400;
   // Hours older than the 62-day ring no longer exist. Report the gap and
@@ -691,22 +729,20 @@ ArchiveAttempt uploadNextHourly(uint32_t utc){
       const char *reason=result==HourlyRead::Busy?"archive_read_retry":"gas_archive_corrupt_needs_review";
       snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
       report(reason,3);
-      return ArchiveAttempt::Paused;
+      return;
     }
     for(unsigned i=0;i<HOURS_PER_DAY;++i){
       if(!later(day,i,ack.day,ack.index)||!record.records[i].captured)continue;
-      Event event;
       if(!gasCheckpoint(hourAt(day,i),record.records[i],binding,event)){
         report("gas_hourly_payload_invalid",4);
-        return ArchiveAttempt::Paused;
+        return;
       }
-      transmit(event,true);
-      return ArchiveAttempt::Sent;
+      captured=record.records[i].captured;
+      return;
     }
   }
   if(windowExceeded)snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
   else status.archiveError[0]=0;
-  return ArchiveAttempt::None;
 }
 
 void worker(void *){
@@ -717,10 +753,11 @@ void worker(void *){
   // lock contention must not permanently delete the HTTPS worker task.
   bool archiveCursorReady=!mounted;
   uint64_t cursorRetryAt=0,nextArchiveCheck=0;
+  Event durableEvent{};
   uint32_t observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
   uint32_t lastPulse=0;
-  uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
+  uint32_t observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
   bool gasLiveSampleAttempted=false;
   // Five-minute trend: the newest point is held in RAM and stored in the
@@ -788,6 +825,7 @@ void worker(void *){
     Serial.printf("[Gas live] decision=%s lease=%lu effective=%lu interval=%lu\n",
       names[index],(unsigned long)live.liveUntilUTC,(unsigned long)gasLiveUntil,(unsigned long)live.liveIntervalSeconds);
   };
+  bool hadStation=false;
   for(;;){
     // This is a scheduler-progress marker, NOT an API heartbeat or meter
     // reading. A stalled HTTP task leaves its last pulse visibly stale.
@@ -799,6 +837,15 @@ void worker(void *){
     }
     Input next{};
     if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    if(input.station!=hadStation){
+      hadStation=input.station;
+      status.contactFailed=true;
+      if(hadStation){
+        lastHeartbeatAttempt=0;
+        heartbeatNotBefore=notBefore=0;
+      }
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
     if(gas){
       if(input.flow.capturedUTC&&input.flow.queuedUTC&&
          (!live.lastGasSampleQueuedUTC||input.flow.receivedAtMs!=live.lastGasSampleReceivedMs)){
@@ -941,7 +988,36 @@ void worker(void *){
       status.readingClockSafe=clockSafe;
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
-    const bool readingsAllowed=!readingsBlocked&&clockSafe;
+    const bool readingsAllowed=!readingsBlocked&&!readingAuthPaused&&clockSafe;
+    if(suspendedForLoRa.load(std::memory_order_relaxed)){
+      if(status.phase!=1||strcmp(status.error,"lora_transport_active"))report("lora_transport_active",1);
+      continue;
+    }
+    // Discover the oldest eligible record even during a reading or network hold.
+    // Its immutable bytes stay queued until the matching receipt and cursor write.
+    const uint64_t scanTime=uptimeMs();
+    const uint32_t day=gas?input.utc/86400:input.active.number;
+    const uint32_t revision=gas?input.flow.archiveRevision:input.active.revision;
+    if(day!=observedDay||revision!=observedRevision){
+      observedDay=day;observedRevision=revision;nextArchiveCheck=0;
+    }
+    const bool archiveWindow=input.utc&&(gas?flow_meter::hourWindowProtected(input.utc):
+                                             checkpointWindowProtected(input.utc));
+    if(!durableEvent.size&&mounted&&archiveCursorReady&&!archiveWindow&&
+       !retryDelayPending(scanTime,nextArchiveCheck)){
+      uint32_t captured=0;
+      if(gas){
+        if(input.utc&&input.flow.archiveReady)selectNextHourly(input.utc,durableEvent,captured);
+      }else selectNextCheckpoint(input,durableEvent,captured);
+      if(captured){
+        status.durableWaiting=true;
+        status.durableSinceMs=adaptive::durableWaitSince(scanTime,input.utc,captured);
+        if(statusQ)xQueueOverwrite(statusQ,&status);
+      }else{
+        durableEvent.size=0;
+        nextArchiveCheck=scanTime+15000;
+      }
+    }
     if(!input.station||!input.clock||!input.utc){
       if(gas)observeLive(input.station?LiveDecision::Clock:LiveDecision::Offline,0,uptimeMs());
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
@@ -1043,7 +1119,7 @@ void worker(void *){
         continue;
       }
       LiveDecision reason=LiveDecision::Interval;
-      if(!readingsAllowed)reason=readingsBlocked?LiveDecision::Blocked:LiveDecision::Clock;
+      if(!readingsAllowed)reason=(readingsBlocked||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
       else if(readingPaused)reason=LiveDecision::Backoff;
       else if(!leaseActive)reason=LiveDecision::NoLease;
       else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
@@ -1067,25 +1143,12 @@ void worker(void *){
         }
         backlogCheckAt=monotonic+(found==TrendIo::Empty?60000ULL:found==TrendIo::Busy?2000ULL:30000ULL);
       }
-      const uint32_t day=utc/86400;
-      if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
-        observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
-      }
-      const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
-        !flow_meter::hourWindowProtected(utc)&&!retryDelayPending(monotonic,nextArchiveCheck);
-      if(readingsAllowed&&archiveDue){
-        const auto attempt=uploadNextHourly(utc);
-        nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;
-      }
+      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&
+        !flow_meter::hourWindowProtected(utc);
+      if(readingsAllowed&&archiveDue&&transmit(durableEvent,true))durableEvent.size=0;
       if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
         reportClockHold();
       continue;
-    }
-    // A new captured checkpoint should be offered immediately; with no records,
-    // avoid repeatedly opening 31 days of LittleFS archives every loop tick.
-    if(input.active.number!=observedDay||input.active.revision!=observedRevision){
-      observedDay=input.active.number;observedRevision=input.active.revision;
-      nextArchiveCheck=0;
     }
     // Due real-time traffic must not wait behind hundreds of historic
     // checkpoint uploads after a long Wi-Fi outage.
@@ -1097,19 +1160,12 @@ void worker(void *){
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatNotBefore);
-    const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&
-      !retryDelayPending(monotonic,nextArchiveCheck);
+    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
-      const ArchiveAttempt attempt=uploadNextCheckpoint(input);
-      if(attempt==ArchiveAttempt::Sent){
-        if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
-        nextArchiveCheck=0;
-        continue;
-      }
-      // Do not spin on a missing, invalid or temporarily busy old archive.
-      // Its failure stays visible in archiveError; new data still flows.
-      nextArchiveCheck=monotonic+15000UL;
+      if(transmit(durableEvent,true))durableEvent.size=0;
+      if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
+      continue;
     }
     if(status.phase==4&&!readingsBlocked)continue;
     // Presence uses the same authenticated HTTPS route as readings.
@@ -1184,7 +1240,7 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
     report("filesystem_unavailable_heartbeat_only",1);
   }else report("waiting_for_wifi_rtc",1);
   TaskHandle_t handle=nullptr;
-  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",12288,nullptr,1,&handle,0)!=pdPASS){
+  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",13312,nullptr,1,&handle,0)!=pdPASS){
     status.enabled=false;report("task_allocation_failed",4);return false;
   }
   ready=true;return true;
@@ -1210,5 +1266,14 @@ Status readStatus(){
   if(statusQ)xQueuePeek(statusQ,&out,0);
   else out=status; // startup/disabled state, before a worker exists
   return out;
+}
+void setSuspended(bool loraTransport){suspendedForLoRa.store(loraTransport,std::memory_order_relaxed);}
+uint32_t deviceFingerprint(){
+  static const uint32_t value=IOT_LOCAL_HEADER_PRESENT?lora_app::deviceFingerprint(deviceId):0;
+  return value;
+}
+bool websiteHeaderPresent(){return IOT_LOCAL_HEADER_PRESENT!=0;}
+const char *compiledMeterProfile(){
+  return IOT_LOCAL_HEADER_PRESENT&&meterProfile[0]?meterProfile:nullptr;
 }
 } } // namespace fort::iot

@@ -705,7 +705,7 @@ s.text(40,484,'Admission uses the valid active clock. Missed hours are never rec
 s.save('gas-hourly-archive.svg')
 
 s=SVG(1120,608,'Adaptive-LoRa v7 transaction')
-s.heading('Adaptive-LoRa · durable delivery sequence','Station and gateway use the same fixed 915.0 MHz PHY.')
+s.heading('Adaptive-LoRa · durable delivery sequence','Station and gateway use the same provisioned RF profile.')
 for x,title,sub in [(264,'Heltec station','SX1262 on core 0'),(856,'Adaptive gateway','Separate firmware')]:
     s.rect(x-160,128,320,72,PANEL,LINE,8)
     s.text(x,156,title,22,RADIO,700,anchor='middle')

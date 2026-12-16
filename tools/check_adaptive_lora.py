@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 VENDOR = Path(__file__).resolve().parents[1] / "firmware/lib/AdaptiveLoRa"
 REPOSITORY = "https://github.com/gedxxe/Adaptive-LoRa.git"
-COMMIT = "e6181be081638f9ebb29b0a94bff488161cdcfbf"
+COMMIT = "c95ee94bd9d8a8faf2d600e053f406cc01cbeabe"
 LOCAL_FILES = {".gitattributes", "PROVENANCE.md", "provenance.json", "library.json"}
 SOURCE_DIRS = {"include", "src"}
 
@@ -51,7 +51,7 @@ def self_test(root):
         copy = Path(temporary) / root.name
         shutil.copytree(root, copy)
         verify(copy)
-        name = "include/board_pins.h"
+        name = "include/board_profile.h"
         modified = copy / name
         contents = bytearray(modified.read_bytes())
         contents[0] ^= 1

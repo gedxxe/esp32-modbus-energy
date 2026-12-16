@@ -334,7 +334,7 @@ The pinned build uses pioarduino 55.03.311, PlatformIO Core 6.1.19, Arduino ESP3
 5.5.5, with the ESP-IDF component espressif/esp-dl pinned to 3.3.15 because 3.3.16 breaks clean SDK
 builds. Dependencies are ModbusMaster 2.0.1 + fort.1, Adafruit SSD1306 2.5.13, GFX 1.11.11, BusIO
 1.17.0, RTClib 2.1.4, ArduinoJson 7.3.1, RadioLib 7.8.1 and
-[Adaptive-LoRa (vendored, GPL-3.0-only, e6181be)](#adaptive-lora).
+[Adaptive-LoRa (vendored, GPL-3.0-only, c95ee94)](#adaptive-lora).
 
 [Architecture](REFERENCE.md#design-decisions-and-limitations) · [OLED and USER](#oled-and-user-button) ·
 [Gateway protocol](REFERENCE.md#lora-wire-protocol) · [Standalone diagnostic](#install-fortserialdebug)
@@ -1181,13 +1181,14 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `clock_ahead_of_website` (4.2.0-rc.2 and later) | The station clock is more than 240 seconds ahead of the website, so readings are held while heartbeats continue | Correct the station clock. Readings resume after the next accepted heartbeat |
 | `clock_reference_unknown` (4.2.0-rc.2 and later) | The station clock changed, or the last accepted heartbeat carried no usable website time | None if it clears after the next heartbeat. Otherwise check the website version |
 | `event_id_conflict` | An event ID already exists with different content | Stop and investigate. This usually means a reused `device_id` |
-| `archive_window_exceeded` | More than 30 days of power checkpoints are unacknowledged | Export the local archive and reconcile with the website operator |
+| `archive_window_exceeded` | The power cursor is older than the 30-day lookback, so uploads resume with retained checkpoints | Reconcile the older gap with the website operator |
 
 From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each boot and after each
 station clock change. A payload rejection (`review_binding_or_payload`, `event_id_conflict` and similar)
 sets `iot.readingsBlocked` and stops readings until reboot while heartbeats keep the card **Connected**,
-so the cause stays visible. A confirmed rejection of the heartbeat itself sets `iot.heartbeatBlocked`
-and stops everything until reboot.
+so the cause stays visible. A confirmed heartbeat payload rejection sets `iot.heartbeatBlocked` and
+stops HTTPS until reboot. For confirmed 401 or 403 responses, readings pause while the station
+retries the authenticated heartbeat. They resume after the website accepts that heartbeat again.
 
 `iot.clockSkewSeconds` is the website time minus the station time, measured on each accepted heartbeat.
 The website rejects readings stamped more than five minutes in the future, so a station clock running
@@ -1335,7 +1336,7 @@ active Wi-Fi and radio traffic.
 
 ### Adaptive-LoRa v7 client
 
-<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap at 915.0 MHz." width="920"></p>
+<p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap using a matched profile." width="920"></p>
 <p align="center"><sub><b>Figure 8.2</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
 
 
@@ -1347,10 +1348,7 @@ bitmap. The gateway is maintained in the separate Adaptive-LoRa repository.
 
 #### How it fits in the firmware
 
-Only one protocol can own the SX1262. The station chooses the owner once at boot from the saved protocol
-record. With Adaptive-LoRa selected, the wire-v1 service receives its settings with the radio switched
-off, so it never touches SPI, and a dedicated core-0 task named `adaptive-lora` runs the unmodified
-upstream client objects. With wire v1 selected, the Adaptive task is not created at all.
+Only one protocol can own the SX1262. Core 1 reads the saved selection before creating the radio worker. With Adaptive selected, wire v1 exposes only a disabled status view. Invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1 and restart first. Saving the selection alone does not stop a running Client.
 
 | Part | Core | Responsibility |
 | --- | --- | --- |
@@ -1370,7 +1368,7 @@ polling period does not move slot timing.
 
 #### Set up a station
 
-1. In a computer terminal on a trusted computer, run the upstream `tools/secure_provision.py` from the Adaptive-LoRa repository without `--bin`, in a new private directory outside any checkout, for example `python tools/secure_provision.py --out PRIVATE_DIR --clients 4`. It writes `gateway-1.csv` and one `client-<id>.csv` per station. With gateway 1, client IDs start at 2.
+1. In a trusted computer terminal use upstream `tools/secure_provision.py` at `c95ee94` with `--workload application`, a 32-byte ceiling and the approved site RF profile. Generate CSV files in a private directory outside the repository. The default synthetic workload is rejected.
 2. Provision the gateway with `gateway-1.csv` using the Adaptive-LoRa procedure. Never copy that file to a station. It holds the network signing key and every client key, and the station refuses it with `gateway_credential_refused`.
 3. Open the station dashboard, go to **Adaptive-LoRa v7**, choose that station's `client-<id>.csv` and select **Store credential**. The dashboard then shows the network, gateway and node IDs and a short tag. Compare the tag with another station of the same generation if you need to confirm that both came from one run.
 4. Select **Adaptive-LoRa v7** as the protocol, choose the live kWh option and select **Save protocol**. Use **Restart device** in **Storage and restart**, or press RST. After restart the Adaptive-LoRa panel shows the active protocol. To use the Energy Station v1 radio controls again, save **Energy Station v1** and restart.
@@ -1389,7 +1387,8 @@ most 32 bytes, the per-client ceiling of the upstream build.
 
 - **Power mode** sends every recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
-- **Live kWh** in power mode is optional. By default it is sent only while HTTPS is offline, meaning no authenticated heartbeat was accepted within 180 seconds. Durable records always go first.
+- **Live kWh** follows the active path in power mode. Durable checkpoints take priority. Each path keeps its own delivery cursor, so the website can receive a stored record through either one and deduplicate it.
+- **Alternating transports.** The Heltec V3 runs one path per boot when both are provisioned. On power-up it starts with Wi-Fi if the website header is compiled in and a station network is configured. Otherwise it starts with LoRa. On Wi-Fi, an accepted heartbeat counts as success while no durable record has waited more than 10 minutes for website acceptance. The station switches to LoRa when it has been up for the failure window and either no healthy heartbeat or the oldest unaccepted durable record reaches that window. An earlier heartbeat does not extend the record's deadline. On LoRa, a missing Gateway Beacon or a durable record still waiting for Gateway acceptance triggers a Wi-Fi turn at the failure window. The station also tries Wi-Fi after 60 minutes on LoRa. After a failed Wi-Fi turn followed by a failed LoRa turn, the failure window advances from 10 to 20, 40 and at most 60 minutes. A successful turn resets it to 10 minutes. Only a software restart reuses the retained mode and backoff. If Adaptive-LoRa fails to start, HTTPS resumes immediately. The station selects Wi-Fi for the next software restart only when a station network is configured. The serial log records the boot mode and switch reasons.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the
 station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result
@@ -1408,7 +1407,7 @@ and HTTPS boot IDs have it clear.
 
 #### Read the status
 
-`/api/status` reports `adaptiveLora`. The most useful fields are listed below.
+In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Last success** lists the age in seconds for the latest authenticated HTTPS success and the latest gateway ACK. A gateway ACK confirms receipt at the gateway. Check the website card to confirm that a relayed reading reached the website. These fields are under `adaptiveLora.delivery` in `GET /api/status`.
 
 | Field | Meaning |
 | --- | --- |
@@ -1419,29 +1418,21 @@ and HTTPS boot IDs have it clear.
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
+| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Preferred path and seconds since the last success on each path |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>
 
-#### Fixed radio settings
+#### Radio profile
 
-The [upstream PHY configuration](../firmware/lib/AdaptiveLoRa/include/radio_config.h) fixes 915.0 MHz,
-125 kHz bandwidth, SF9 control, SF7 to SF10 data, coding rate 4/5, an eight-symbol preamble, sync word
-`0x12` and a requested transmit power of 22 dBm. On 2 December 2026 the project owner decided to keep
-915.0 MHz for this integration. A different frequency is an upstream change that must be built into the
-gateway and every station together. The station dashboard shows these values but cannot change them.
+Match both RF profiles, BW 125 kHz, SF9 control, SF7 through SF10 DATA, CR 4/5, preamble 8, sync 0x12 and two-byte CRC. Missing site settings keep the radio off.
 
 <a id="adaptive-build-dependency"></a>
 
 #### Build dependency
 
-The firmware compiles 36 files from Adaptive-LoRa 0.2.0-alpha.4 (`e6181be`), unmodified, from the
-[vendor snapshot](../firmware/lib/AdaptiveLoRa/PROVENANCE.md). The `heltec_v3` environment defines
-`ADAPTIVE_LORA_MULTICLIENT=1`, `ADAPTIVE_LORA_LINK_ADAPTATION=1`, `ADAPTIVE_LORA_ROTATING=1`,
-`ADAPTIVE_LORA_REGISTERED_CLIENTS=128` and `ADAPTIVE_LORA_SECURE=1`. `adaptive_lora_link.cpp` asserts
-wire version 7, schedule version 2 and that the upstream 32-byte payload ceiling equals the station's
-`PAYLOAD_CEILING`. `tools/check_adaptive_lora.py` verifies every vendored byte in CI.
+This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="adaptive-evidence-and-limits"></a>
 
@@ -1471,22 +1462,7 @@ corrupted record can never switch the radio to Adaptive-LoRa by accident.
 | Telemetry policy | off, only while HTTPS is offline, always | only while HTTPS is offline |
 | Telemetry interval | 10 to 1440 minutes | 10 minutes |
 
-**Client credential.** The network owner runs the upstream `tools/secure_provision.py` without `--bin`,
-in a private directory outside any checkout. It writes one `gateway-<id>.csv` and one `client-<id>.csv`
-per station. A station accepts only its own client file. The parser requires the exact five lines the
-generator writes, with LF or CRLF line endings, and decodes two blobs that the station later stores
-under the upstream NVS names, `alora_v7cfg/device` and `alora_sec/v7`. It checks the device blob
-checksum, schema, client role, IDs and interval, then the v7 record header, matching IDs, registry
-membership, a non-zero generation, the uncompressed public key marker and a non-zero pair key. The
-network, gateway and node IDs therefore always come from the credential and cannot disagree with it.
-
-A gateway file is refused with `gateway_credential_refused`, even when it is larger than the 1 KiB
-client limit, because it contains the network signing key and the keys of every client. Keep gateway
-files on the gateway and on protected offline storage only. The station shows a short `tag` derived from
-the credential generation so two people can confirm they hold the same generation. The tag is an
-identifier, not a secret or a checksum of the key. These checks run before anything is written. At
-runtime the unmodified upstream `NvsConfigStore` and `SecureLink` still decide whether the credential is
-usable.
+**Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
 
 **Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link
 accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or
@@ -2410,6 +2386,7 @@ drops partway through the transfer, the dashboard reports an incomplete download
 | --- | --- | --- |
 | SX1262 node parameters and pairing controls | `/api/lora/config`, `/api/lora/control` | Verified core 1 settings generation, bounded core 0 radio queues |
 | Adaptive-LoRa v7 protocol, credential upload and erase | `/api/lora/stack`, `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Validated core 0 input, verified core 1 NVS writes, protocol applied after reset |
+| Adaptive-LoRa airtime wait waiver | `/api/lora/adaptive/airtime/waive` | Operator attestation (`attestation=SILENT_ONE_WINDOW`); the radio worker applies it only before the first frame of the boot |
 | Live measurements, quality, saved connection and Wi-Fi state | `/api/status` | Copied acquisition snapshot plus core 0 network state |
 | Meter connection and confirmed scan result | `/api/config`, `/api/scan/start`, `/api/scan/cancel`, `/api/scan/apply` | Core 1 command execution, shared FC03 reader |
 | Trial settings, raw reads, float comparison and diagnostic recipes | `/api/diagnostic` GET/POST | Core 1 FortDiagnostics, same FortTransport as acquisition and INO |

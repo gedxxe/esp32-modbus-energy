@@ -88,7 +88,7 @@ int main(){
   {
     Credential c;
     assert(parse(csv(CLIENT_DEVICE,CLIENT_V7),c)==nullptr);
-    assert(c.network==1&&c.gateway==1&&c.node==3&&c.clients==4&&c.intervalMs==3000);
+    assert(c.network==1&&c.gateway==1&&c.node==3&&c.clients==4);
     assert(!memcmp(c.device,bytes(CLIENT_DEVICE).data(),CONFIG_BLOB_SIZE));
     assert(!memcmp(c.record,bytes(CLIENT_V7).data(),CLIENT_RECORD_SIZE));
     const uint32_t tag=c.tag,identity=c.identity;assert(tag&&identity&&tag!=identity);
@@ -96,6 +96,23 @@ int main(){
     assert(parse(csv(CLIENT_DEVICE,CLIENT_V7,"\n",false),crlf)==nullptr);
     std::string upper=CLIENT_V7;std::transform(upper.begin(),upper.end(),upper.begin(),::toupper);
     assert(parse(csv(CLIENT_DEVICE,upper),crlf)==nullptr);
+    // Only the framing layer is tested here. The upstream validator checks
+    // the site and AL08 digest before a save and again at startup.
+    {
+      auto profile=bytes(CLIENT_DEVICE),bound=bytes(CLIENT_V7);
+      profile.resize(PROFILE_SIZE);profile[4]=3;profile[14]=32;
+      lora::put32(profile.data()+32,fnv1a(profile.data(),32));
+      bound.resize(BOUND_SIZE);bound[3]='8';
+      Credential next;
+      assert(!parse(csv(hex(profile),hex(bound)),next)&&next.identity==identity);
+      assert(!memcmp(next.record,bound.data(),BOUND_SIZE));
+      assert(parse(csv(hex(profile),CLIENT_V7),next));
+      assert(parse(csv(CLIENT_DEVICE,hex(bound)),next));
+      bound.pop_back();
+      assert(parse(csv(hex(profile),hex(bound)),next));
+      profile[6]=1;
+      assert(std::string(parse(csv(hex(profile),hex(bound)),next))=="gateway_credential_refused");
+    }
     // Gateway files are refused by role, even when larger than the CSV limit.
     std::string big=csv(GATEWAY_DEVICE,std::string(4216,'4'));
     assert(big.size()>MAX_CREDENTIAL_CSV&&std::string(parse(big,c))=="gateway_credential_refused");
@@ -142,6 +159,24 @@ int main(){
     // Identity binds network, gateway, node and generation.
     std::vector<uint8_t> g=rec;g[12]^=1;Credential other;assert(parse(csv(CLIENT_DEVICE,hex(g)),other)==nullptr&&other.identity!=identity&&other.tag!=tag);
   }
+  {
+    const auto record=bytes(CLIENT_V7);
+    auto other=record;
+    uint8_t floor[FLOOR_SIZE]={};
+    bindSessionFloor(floor,record.data());
+    lora::put32(floor+GENERATION_BYTES,47);
+    assert(readSessionFloor(floor,LEGACY_FLOOR_SIZE,record.data())==47);
+    assert(readSessionFloor(floor,sizeof(floor),record.data())==47);
+    other[12]^=1; // fresh gateway provisioning
+    assert(!readSessionFloor(floor,sizeof(floor),other.data()));
+    assert(!readSessionFloor(floor,LEGACY_FLOOR_SIZE,other.data()));
+    for(size_t offset:{5u,7u,9u}){ // same generation, different network, gateway or node
+      other=record;
+      other[offset]^=1;
+      assert(!readSessionFloor(floor,sizeof(floor),other.data()));
+    }
+    assert(!readSessionFloor(floor,sizeof(floor)-1,record.data()));
+  }
   // ---- cursor ---------------------------------------------------------------
   {
     const uint32_t day=uint32_t((1796145327UL+7*3600)/86400);
@@ -160,6 +195,6 @@ int main(){
     gas.index=24;assert(!encodeCursor(gas,p));
     gas.index=0;gas.day=CLOCK_MIN_UTC/86400-1;assert(!encodeCursor(gas,p));
   }
-  std::cout<<"PASS: Adaptive-LoRa stack record banks, upstream client credential CSV and blob gate, gateway refusal and LoRa cursor\n";
+  std::cout<<"PASS: Adaptive-LoRa stack banks, credential gate, session floor binding and LoRa cursor\n";
   return 0;
 }

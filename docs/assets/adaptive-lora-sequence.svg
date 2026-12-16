@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="608" viewBox="0 0 1120 608" role="img" aria-labelledby="title desc"><title id="title">Adaptive-LoRa v7 transaction</title><desc id="desc">Logical diagram for Midea Energy Station.</desc>
 <rect x="0.75" y="0.75" width="1118.5" height="606.5" rx="16" fill="#f4f7fb" stroke="#c6d1df" stroke-width="1.25"/>
 <text x="40" y="56" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start">Adaptive-LoRa · durable delivery sequence</text>
-<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Station and gateway use the same fixed 915.0 MHz PHY.</text>
+<text x="40" y="88" fill="#46586c" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start">Station and gateway use the same provisioned RF profile.</text>
 <polyline points="40,104 1080,104" fill="none" stroke="#c6d1df" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="104" y="128" width="320" height="72" rx="8" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
 <text x="264" y="156" fill="#64458e" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" text-anchor="middle">Heltec station</text>

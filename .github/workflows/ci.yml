@@ -93,6 +93,9 @@ jobs:
           python tools/setup-core.py
           echo "${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/penv/bin" >> "$GITHUB_PATH"
       - name: Build Heltec WiFi LoRa 32 V3.4
+        id: firmware-build
+        env:
+          MIDEA_STACK_AUDIT: '1'
         working-directory: firmware
         shell: bash
         run: |
@@ -109,6 +112,10 @@ jobs:
             echo "External SDK/tool download failed. Retrying installation (attempt $((attempt+1))/3)." >&2
             sleep $((attempt * 10))
           done
+      - name: Check FreeRTOS task stack budgets
+        run: |
+          python tools/test_check_stack.py
+          python tools/check_stack.py heltec_v3
       - name: Compile standalone Arduino diagnostic
         run: pio run -d examples/FortSerialDebug
       - uses: actions/upload-artifact@v7
@@ -121,7 +128,10 @@ jobs:
             firmware/.pio/build/heltec_v3/firmware.elf
             firmware/.pio/build/heltec_v3/bootloader.bin
             firmware/.pio/build/heltec_v3/partitions.bin
-      - name: Build opt-in HTTPS variant with synthetic credentials (never distributed)
+      - name: Build and audit opt-in HTTPS with synthetic credentials (never distributed)
+        if: ${{ !cancelled() && steps.firmware-build.outcome == 'success' }}
+        env:
+          MIDEA_STACK_AUDIT: '1'
         working-directory: firmware
         shell: bash
         run: |
@@ -145,6 +155,7 @@ jobs:
           git check-ignore -q include/iot_credentials.local.h
           pio run --target clean
           pio run
+          python ../tools/check_stack.py heltec_v3 --require-https
 
   browser:
     runs-on: ubuntu-24.04

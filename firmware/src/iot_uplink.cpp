@@ -3,6 +3,7 @@
 // durable source; the small dual-bank cursor is advanced only on server ACK.
 #include <atomic>
 #include "iot_uplink.h"
+#include "adaptive_lora_sender.h"
 #include "flow_archive.h"
 #include "gas_trend_archive.h"
 #include "iot_gas_ack.h"
@@ -449,6 +450,8 @@ bool transmitHeartbeat(uint32_t utc){
                           heartbeatReceiptMatches(response,code);
   if(accepted){
     status.lastSuccessMs=uptimeMs();
+    if(adaptive::wifiHeartbeatSuccess(true,status.lastSuccessMs,status.durableWaiting,status.durableSinceMs))
+      status.lastTransportSuccessMs=status.lastSuccessMs;
     status.contactFailed=false;
     readingAuthPaused=false;
     ++status.heartbeatAccepted;
@@ -565,6 +568,7 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   if(accepted){
     status.lastSuccessMs=uptimeMs();
     status.contactFailed=status.readingFailed=false;
+    if(checkpointEvent)status.durableWaiting=false;
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
@@ -666,9 +670,8 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
   return classifyTrendReply(code,matches,error[0]?error:nullptr);
 }
-enum class ArchiveAttempt : uint8_t { None, Sent, Paused };
-ArchiveAttempt uploadNextCheckpoint(const Input &input){
-  if(!input.active.number||!input.durable)return ArchiveAttempt::None;
+void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
+  if(!input.active.number||!input.durable)return;
   const uint32_t latest=input.active.number;
   const uint32_t retained=latest>BACKFILL_DAYS?latest-BACKFILL_DAYS:1;
   const uint32_t earliest=std::max(ack.day,retained);
@@ -684,12 +687,12 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
       if(result==ARCHIVE_RETRY){
         notBefore=uptimeMs()+2000UL;
         report("archive_read_retry",3);
-        return ArchiveAttempt::Paused; // Never skip a busy archive.
+        return; // Never skip a busy archive.
       }
       if(result==ARCHIVE_INVALID){
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_corrupt_needs_review");
         report("archive_corrupt_needs_review",3);
-        return ArchiveAttempt::Paused; // Preserve cursor and require review.
+        return; // Preserve cursor and require review.
       }
       found=result==ARCHIVE_OK;
     }
@@ -698,21 +701,19 @@ ArchiveAttempt uploadNextCheckpoint(const Input &input){
       if(!later(day,i,ack.day,ack.index))continue;
       const auto candidate=checkpointUpload(record,i,binding.profile);
       if(candidate==CheckpointUpload::Skip)continue;
-      Event event{};
       if(candidate==CheckpointUpload::Blocked||!checkpoint(record,i,binding,event)){
         // The website rejects this record permanently. Pausing here would stop
         // every later checkpoint forever, so keep it local and report it.
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","power_checkpoint_payload_invalid");
         continue;
       }
-      transmit(event,true);
-      return ArchiveAttempt::Sent; // at most one HTTP request per cycle
+      captured=record.points[i].capturedUTC;
+      return;
     }
   }
-  return ArchiveAttempt::None;
 }
 
-ArchiveAttempt uploadNextHourly(uint32_t utc){
+void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
   using namespace flow_meter;
   const uint32_t latest=utc/86400;
   // Hours older than the 62-day ring no longer exist. Report the gap and
@@ -728,22 +729,20 @@ ArchiveAttempt uploadNextHourly(uint32_t utc){
       const char *reason=result==HourlyRead::Busy?"archive_read_retry":"gas_archive_corrupt_needs_review";
       snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
       report(reason,3);
-      return ArchiveAttempt::Paused;
+      return;
     }
     for(unsigned i=0;i<HOURS_PER_DAY;++i){
       if(!later(day,i,ack.day,ack.index)||!record.records[i].captured)continue;
-      Event event;
       if(!gasCheckpoint(hourAt(day,i),record.records[i],binding,event)){
         report("gas_hourly_payload_invalid",4);
-        return ArchiveAttempt::Paused;
+        return;
       }
-      transmit(event,true);
-      return ArchiveAttempt::Sent;
+      captured=record.records[i].captured;
+      return;
     }
   }
   if(windowExceeded)snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
   else status.archiveError[0]=0;
-  return ArchiveAttempt::None;
 }
 
 void worker(void *){
@@ -754,10 +753,11 @@ void worker(void *){
   // lock contention must not permanently delete the HTTPS worker task.
   bool archiveCursorReady=!mounted;
   uint64_t cursorRetryAt=0,nextArchiveCheck=0;
+  Event durableEvent{};
   uint32_t observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
   uint32_t lastPulse=0;
-  uint32_t observedGasDay=0,observedGasRevision=0,observedClockRevision=0;
+  uint32_t observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
   bool gasLiveSampleAttempted=false;
   // Five-minute trend: the newest point is held in RAM and stored in the
@@ -993,6 +993,31 @@ void worker(void *){
       if(status.phase!=1||strcmp(status.error,"lora_transport_active"))report("lora_transport_active",1);
       continue;
     }
+    // Discover the oldest eligible record even during a reading or network hold.
+    // Its immutable bytes stay queued until the matching receipt and cursor write.
+    const uint64_t scanTime=uptimeMs();
+    const uint32_t day=gas?input.utc/86400:input.active.number;
+    const uint32_t revision=gas?input.flow.archiveRevision:input.active.revision;
+    if(day!=observedDay||revision!=observedRevision){
+      observedDay=day;observedRevision=revision;nextArchiveCheck=0;
+    }
+    const bool archiveWindow=input.utc&&(gas?flow_meter::hourWindowProtected(input.utc):
+                                             checkpointWindowProtected(input.utc));
+    if(!durableEvent.size&&mounted&&archiveCursorReady&&!archiveWindow&&
+       !retryDelayPending(scanTime,nextArchiveCheck)){
+      uint32_t captured=0;
+      if(gas){
+        if(input.utc&&input.flow.archiveReady)selectNextHourly(input.utc,durableEvent,captured);
+      }else selectNextCheckpoint(input,durableEvent,captured);
+      if(captured){
+        status.durableWaiting=true;
+        status.durableSinceMs=adaptive::durableWaitSince(scanTime,input.utc,captured);
+        if(statusQ)xQueueOverwrite(statusQ,&status);
+      }else{
+        durableEvent.size=0;
+        nextArchiveCheck=scanTime+15000;
+      }
+    }
     if(!input.station||!input.clock||!input.utc){
       if(gas)observeLive(input.station?LiveDecision::Clock:LiveDecision::Offline,0,uptimeMs());
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
@@ -1118,25 +1143,12 @@ void worker(void *){
         }
         backlogCheckAt=monotonic+(found==TrendIo::Empty?60000ULL:found==TrendIo::Busy?2000ULL:30000ULL);
       }
-      const uint32_t day=utc/86400;
-      if(observedGasDay!=day||observedGasRevision!=input.flow.archiveRevision){
-        observedGasDay=day;observedGasRevision=input.flow.archiveRevision;nextArchiveCheck=0;
-      }
-      const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&input.flow.archiveReady&&
-        !flow_meter::hourWindowProtected(utc)&&!retryDelayPending(monotonic,nextArchiveCheck);
-      if(readingsAllowed&&archiveDue){
-        const auto attempt=uploadNextHourly(utc);
-        nextArchiveCheck=attempt==ArchiveAttempt::Sent?0:monotonic+15000UL;
-      }
+      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&
+        !flow_meter::hourWindowProtected(utc);
+      if(readingsAllowed&&archiveDue&&transmit(durableEvent,true))durableEvent.size=0;
       if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
         reportClockHold();
       continue;
-    }
-    // A new captured checkpoint should be offered immediately; with no records,
-    // avoid repeatedly opening 31 days of LittleFS archives every loop tick.
-    if(input.active.number!=observedDay||input.active.revision!=observedRevision){
-      observedDay=input.active.number;observedRevision=input.active.revision;
-      nextArchiveCheck=0;
     }
     // Due real-time traffic must not wait behind hundreds of historic
     // checkpoint uploads after a long Wi-Fi outage.
@@ -1148,19 +1160,12 @@ void worker(void *){
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatNotBefore);
-    const bool archiveDue=mounted&&!readingPaused&&archiveCursorReady&&
-      !retryDelayPending(monotonic,nextArchiveCheck);
+    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
-      const ArchiveAttempt attempt=uploadNextCheckpoint(input);
-      if(attempt==ArchiveAttempt::Sent){
-        if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
-        nextArchiveCheck=0;
-        continue;
-      }
-      // Do not spin on a missing, invalid or temporarily busy old archive.
-      // Its failure stays visible in archiveError; new data still flows.
-      nextArchiveCheck=monotonic+15000UL;
+      if(transmit(durableEvent,true))durableEvent.size=0;
+      if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
+      continue;
     }
     if(status.phase==4&&!readingsBlocked)continue;
     // Presence uses the same authenticated HTTPS route as readings.
@@ -1267,6 +1272,7 @@ uint32_t deviceFingerprint(){
   static const uint32_t value=IOT_LOCAL_HEADER_PRESENT?lora_app::deviceFingerprint(deviceId):0;
   return value;
 }
+bool websiteHeaderPresent(){return IOT_LOCAL_HEADER_PRESENT!=0;}
 const char *compiledMeterProfile(){
   return IOT_LOCAL_HEADER_PRESENT&&meterProfile[0]?meterProfile:nullptr;
 }

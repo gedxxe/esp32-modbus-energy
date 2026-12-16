@@ -14,6 +14,7 @@ namespace fort { namespace adaptive {
 // Sent once by core 1 after it has read the stack record and credential.
 struct BootConfig {
     uint32_t floor = 0;
+    bool httpsFallback = false;
     uint8_t device[PROFILE_SIZE] = {};
     uint8_t record[BOUND_SIZE] = {};
     airtime_ledger::Record airtime;
@@ -46,7 +47,7 @@ enum LinkPhase : uint8_t {
     LINK_STALE = 5
 };
 struct LinkView {
-    bool started = false;
+    bool started = false, startupFailed = false;
     uint8_t phase = LINK_OFF;
     char error[40] = {};
     int16_t radioCode = 0;
@@ -64,6 +65,7 @@ struct LinkView {
     uint32_t airtimeWaitS = 0, airtimeCheckpoints = 0, transmissions = 0;
     // Age of the last authenticated Gateway Beacon; UINT32_MAX before the first.
     uint32_t beaconAgeMs = UINT32_MAX;
+    uint64_t lastBeaconMs = 0;
     bool airtimeLimited = false, airtimeWaived = false;
 };
 
@@ -82,7 +84,8 @@ struct AdaptiveStatus {
     bool floorPending = false, cursorKnown = false, pending = false, waiting = false, deliveryStopped = false;
     uint32_t cursorDay = 0, pendingDay = 0;
     uint32_t offered = 0, accepted = 0, retried = 0, droppedTelemetry = 0, telemetrySent = 0;
-    uint64_t lastAcceptedMs = 0;
+    uint64_t lastAcceptedMs = 0, durableSinceMs = 0;
+    bool durableWaiting = false, wifiTurn = false;
     uint32_t skippedInvalid = 0, cursorWrites = 0, cursorWriteFailures = 0;
     char deliveryError[40] = {};
 };

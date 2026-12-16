@@ -15,6 +15,8 @@ struct Status {
   uint8_t phase=0; // 0 disabled, 1 idle, 2 uploading, 3 retry, 4 blocked
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint64_t lastSuccessMs=0; // Authenticated website heartbeat or reading receipt
+  uint64_t lastTransportSuccessMs=0,durableSinceMs=0;
+  bool durableWaiting=false;
   bool contactFailed=false,readingFailed=false;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
@@ -69,5 +71,6 @@ Status readStatus();
 // The worker then starts no TLS at all and reports lora_transport_active.
 void setSuspended(bool loraTransport);
 uint32_t deviceFingerprint();
+bool websiteHeaderPresent();
 const char *compiledMeterProfile(); // nullptr for LoRa-only provisioning
 } }

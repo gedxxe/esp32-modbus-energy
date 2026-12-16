@@ -1458,12 +1458,19 @@ AdaptiveArchive readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
   return found?AdaptiveArchive::Ready:present?AdaptiveArchive::Corrupt:AdaptiveArchive::Absent;
 }
 
+struct AdaptiveDurable {
+  uint64_t sinceMs=0;
+  uint32_t day=0;
+  uint8_t index=0,length=0;
+  uint8_t bytes[lora_app::MAX_BYTES]={};
+} adaptiveDurable;
+uint64_t monotonicMs(){return uint64_t(esp_timer_get_time()/1000);}
 constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
 constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
-// Finds the oldest durable record after the cursor and starts it in the sender.
-// Sets adaptiveDeliveryError when it must wait (busy) or stop for review.
+// Find the oldest durable record even while a status offer is awaiting a Grant.
+// Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
-  uint8_t bytes[lora_app::MAX_BYTES];
+  auto &recordOffer=adaptiveDurable;
   const char *boundProfile=iot::compiledMeterProfile();
   if(adaptiveStream==adaptive::STREAM_POWER){
     const uint32_t latest=captureLog.day.number;
@@ -1491,9 +1498,10 @@ void selectAdaptiveDurable(){
         const MeterCapture &p=record.points[i];
         lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
         r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
-        const size_t length=lora_app::encode(r,bytes);
+        const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
-        adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
+        recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
+        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,p.capturedUTC);
         adaptiveDeliveryError=windowError;return;
       }
     }
@@ -1522,9 +1530,10 @@ void selectAdaptiveDurable(){
         if(!h.captured)continue;
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
         r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
-        const size_t length=lora_app::encode(r,bytes);
+        const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
-        adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,day,uint8_t(i),bytes,length);
+        recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
+        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,h.captured);
         adaptiveDeliveryError="";return;
       }
     }
@@ -1591,6 +1600,8 @@ void publishAdaptiveStatus(){
   a.stream=adaptiveStream;a.cursorKnown=adaptiveCursorKnown;a.cursorDay=adaptiveCursor.day;a.cursorIndex=adaptiveCursor.index;
   const auto &p=adaptiveSender.pending;
   a.pending=p.active;a.waiting=p.waiting;a.pendingKind=p.kind;a.pendingDay=p.day;a.pendingIndex=p.index;
+  a.durableWaiting=adaptiveDurable.length||(p.active&&p.kind==adaptive::KIND_DURABLE&&!p.saving);
+  a.durableSinceMs=adaptiveDurable.sinceMs;
   a.offered=adaptiveSender.offered;a.accepted=adaptiveSender.accepted;a.retried=adaptiveSender.retried;
   a.droppedTelemetry=adaptiveSender.droppedTelemetry;a.lastResult=adaptiveSender.lastResult;
   a.deliveryStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
@@ -1598,11 +1609,24 @@ void publishAdaptiveStatus(){
   const char *senderError=adaptiveSenderError();
   strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
 }
+// Only an intentional software restart can reuse the selected RTC turn.
+RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+void retainTransport(adaptive::Transport mode){
+  transportMode=uint32_t(mode);
+  transportMagic=adaptive::TRANSPORT_MAGIC;
+}
 // Called once per acquisition cycle. Cheap when idle; archive scans are rate limited.
 void serviceAdaptiveLoRa(){
   if(!state.adaptive.active)return;
   const uint32_t now=millis();
   const adaptive::LinkView link=adaptive::readAdaptiveView();
+  if(link.startupFailed){
+    state.adaptive.active=false;
+    adaptiveDeliveryError="adaptive_start_failed";
+    retainTransport(adaptive::nextRestartTransport(adaptive::Transport::LoRa,false));
+    iot::setSuspended(false);
+    return;
+  }
   const bool synced=link.phase==adaptive::LINK_ONLINE;
   const auto preferred=adaptive::preferredTransport(true,link.httpsHealthy,synced);
   const bool telemetryEnabled=adaptive::loraTelemetryEnabled(loraStackStore.settings.policy,preferred,synced);
@@ -1643,6 +1667,7 @@ void serviceAdaptiveLoRa(){
     adaptiveSender.abandon();
     if(!adaptiveSender.idle())return;
     adaptiveStream=stream;
+    adaptiveDurable.length=0;
     adaptiveCursorLoaded=false;adaptiveCursorKnown=false;
     adaptiveLastScan=adaptiveScanDay=0;
     adaptiveDeliveryError="";
@@ -1679,29 +1704,28 @@ void serviceAdaptiveLoRa(){
   if(!window)selectAdaptiveStatus(now,link);
   const bool statusPending=p.active&&p.bytes[2]==lora_app::STATION_STATUS;
   // At most one archive day per acquisition cycle, even after an outage.
-  if(preferred==adaptive::Transport::LoRa&&!statusPending&&adaptiveSender.canSelect()&&!window&&fsOK&&adaptiveCursorLoaded&&
+  if(preferred==adaptive::Transport::LoRa&&!adaptiveDurable.length&&
+     (!p.active||p.kind==adaptive::KIND_TELEMETRY)&&!window&&fsOK&&adaptiveCursorLoaded&&
      (adaptiveScanDay||!adaptiveLastScan||uint32_t(now-adaptiveLastScan)>=ADAPTIVE_IDLE_SCAN_MS)){
     adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
     selectAdaptiveDurable();
   }
-  if(!statusPending&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)selectAdaptiveTelemetry(telemetryEnabled);
+  if(preferred==adaptive::Transport::LoRa&&!statusPending&&!window&&adaptiveDurable.length&&
+     adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
+                          adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length))
+    adaptiveDurable.length=0;
+  if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)
+    selectAdaptiveTelemetry(telemetryEnabled);
   if(synced&&adaptiveSender.readyToOffer(now)){
     adaptive::Offer offer;offer.id=p.id;
     offer.length=p.length;memcpy(offer.bytes,p.bytes,p.length);
     if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
   }
 }
-// Boot: decide which stack owns the SX1262. Runs once, on core 1, before the
-// Alternating transports (see adaptive_lora_sender.h). The mode survives a
-// software restart in RTC memory; a power cycle starts again with LoRa.
-RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
-constexpr uint32_t TRANSPORT_MAGIC=0x58505431; // "XPT1"
-enum : uint32_t {TRANSPORT_LORA=1,TRANSPORT_WIFI=2};
-uint32_t bootTransport(){return transportMagic==TRANSPORT_MAGIC&&transportMode==TRANSPORT_WIFI?TRANSPORT_WIFI:TRANSPORT_LORA;}
-void switchTransport(uint32_t mode,const char *reason){
-  transportMagic=TRANSPORT_MAGIC;transportMode=mode;
-  Serial.printf("[Transport] switching to %s: %s; controlled restart\n",mode==TRANSPORT_WIFI?"Wi-Fi":"LoRa",reason);
-  restartRequested=true;restartRequestedAt=millis();
+void switchTransport(adaptive::Transport mode,const char *reason){
+  retainTransport(mode);
+  Serial.printf("[Transport] switching to %s: %s; controlled restart\n",mode==adaptive::Transport::Https?"Wi-Fi":"LoRa",reason);
+  restartRequestedAt=millis();restartRequested=true;
 }
 // v1 settings are handed to its service.
 void loadAdaptiveBoot(){
@@ -1713,28 +1737,29 @@ void loadAdaptiveBoot(){
   const char *error=nvsOK?loadAdaptiveCredential(credential):"adaptive_storage_failed";
   if(error)setAdaptiveCredentialError(error);
   adaptive::BootConfig boot;
-  // Alternating transports: a Wi-Fi boot leaves Adaptive-LoRa off so TLS fits.
-  const bool websiteHeader=iot::compiledMeterProfile()!=nullptr;
-  const bool wifiTurn=websiteHeader&&bootTransport()==TRANSPORT_WIFI;
-  a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&!wifiTurn;
-  iot::setSuspended(a.active&&websiteHeader);
-  if(a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&websiteHeader)
-    Serial.printf("[Transport] boot mode=%s\n",wifiTurn?"Wi-Fi (Adaptive-LoRa paused this boot)":"LoRa (HTTPS paused this boot)");
-  if(a.active){
+  const bool websiteHeader=iot::websiteHeaderPresent();
+  const bool stationConfigured=ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.ssid[0];
+  const bool softwareReset=esp_reset_reason()==ESP_RST_SW;
+  const auto turn=adaptive::bootTransport(websiteHeader,stationConfigured,softwareReset,
+      softwareReset?transportMagic:0,softwareReset?transportMode:0);
+  a.wifiTurn=websiteHeader&&turn==adaptive::Transport::Https;
+  const bool loraTurn=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.wifiTurn;
+  boot.httpsFallback=websiteHeader;
+  if(loraTurn&&!error){
     boot.floor=savedFloor;memcpy(boot.device,credential.device,sizeof(boot.device));
     readAdaptiveAirtime(boot);
     memcpy(boot.record,credential.record,sizeof(boot.record));
     adaptiveBootId=adaptive::loraBootId(esp_random());
     adaptiveBootIdentity=credential.identity;
+    a.active=adaptive::configureAdaptiveLoRa(boot);
+    if(!a.active)adaptiveDeliveryError="adaptive_start_failed";
+  }else if(a.bootStack==adaptive::STACK_ADAPTIVE&&error){
+    Serial.printf("[Adaptive] %s\n",error);
   }
-  if(a.bootStack==adaptive::STACK_ADAPTIVE){
-    if(error)Serial.printf("[Adaptive] %s\n",error);
-    // A Wi-Fi turn must not allocate the runtime: that RAM is what TLS needs.
-    else if(a.active&&!adaptive::configureAdaptiveLoRa(boot)){
-      a.active=false;
-      adaptiveDeliveryError="adaptive_start_failed";
-    }
-  }
+  retainTransport(adaptive::nextRestartTransport(turn,!loraTurn||a.active));
+  iot::setSuspended(adaptive::suspendHttps(websiteHeader,a.active));
+  if(a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&websiteHeader)
+    Serial.printf("[Transport] boot mode=%s\n",a.active?"LoRa (HTTPS paused this boot)":"Wi-Fi");
   memset(boot.record,0,sizeof(boot.record));memset(credential.record,0,sizeof(credential.record));
   publishAdaptiveStatus();
 }
@@ -1968,21 +1993,31 @@ void answerLoRaArchive(const LoRaArchiveQuery &query){
   if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}
   replyLoRaArchive(reply);
 }
-// Core 0, from loop(): compares the active path with its failure window.
-void serviceTransport(const Snapshot &s,uint32_t now){
-  static uint32_t lastCheck=0;
-  if(restartRequested||uint32_t(now-lastCheck)<5000)return;
+// Core 0 evaluates the active path using the same monotonic clock as its workers.
+void serviceTransport(const Snapshot &s){
+  static uint64_t lastCheck=0;
+  const uint64_t now=monotonicMs();
+  if(restartRequested||now-lastCheck<5000)return;
   lastCheck=now;
-  if(!iot::compiledMeterProfile()||!s.adaptive.credentialStored||s.adaptive.storedStack!=adaptive::STACK_ADAPTIVE)return;
+  if(!iot::websiteHeaderPresent()||!s.adaptive.credentialStored||
+     s.adaptive.storedStack!=adaptive::STACK_ADAPTIVE)return;
+  using adaptive::Transport;
+  using adaptive::TransportSwitch;
   if(s.adaptive.active){
-    const adaptive::LinkView link=adaptive::readAdaptiveView();
-    const uint32_t lost=link.beaconAgeMs==UINT32_MAX?now:link.beaconAgeMs;
-    if(adaptive::leaveLoRa(now,lost,stationReady(),true))switchTransport(TRANSPORT_WIFI,"no Gateway Beacon for 10 min");
-  }else if(bootTransport()==TRANSPORT_WIFI){
-    const iot::Status u=iot::readStatus();
-    const uint64_t ms=uint64_t(esp_timer_get_time()/1000);
-    const uint32_t lost=u.lastSuccessMs&&ms>=u.lastSuccessMs?uint32_t(std::min<uint64_t>(ms-u.lastSuccessMs,UINT32_MAX)):now;
-    if(adaptive::leaveWifi(now,lost,true))switchTransport(TRANSPORT_LORA,"no website success for 10 min");
+    const auto link=adaptive::readAdaptiveView();
+    if(link.startupFailed)return; // Core 1 releases HTTPS and records the next turn.
+    const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,s.adaptive.durableWaiting,
+                                          s.adaptive.durableSinceMs,true);
+    switch(action){
+      case TransportSwitch::BeaconMissing: switchTransport(Transport::Https,"no Gateway Beacon for 10 min");break;
+      case TransportSwitch::DurableWaiting: switchTransport(Transport::Https,"durable record waiting for Gateway acceptance");break;
+      case TransportSwitch::WifiTrial: switchTransport(Transport::Https,"60 min LoRa turn complete");break;
+      default: break;
+    }
+  }else if(s.adaptive.wifiTurn){
+    const auto u=iot::readStatus();
+    if(adaptive::leaveWifi(now,u.lastTransportSuccessMs,true)==TransportSwitch::WifiUnhealthy)
+      switchTransport(Transport::LoRa,"no healthy website heartbeat for 10 min");
   }
 }
 void processCommands(){
@@ -2248,13 +2283,13 @@ void acquisition(void *) {
   if(!configOK)setError(configMissing?"Select the installed meter and save its settings before recording":"Stored configuration invalid. Save verified meter settings to resume",configMissing?"config_required":"config_corrupt");
   meterRegistry.load(prefs,nvsOK);
   bool radioValid=nvsOK&&radioSettingsStore.load(prefs);bool radioStored=radioValid&&radioSettingsStore.bank>=0;
+  publishBootNetwork();
   loadAdaptiveBoot(); // decides the single SX1262 owner before the v1 service sees its settings
   if(!startLoRaService(state.adaptive.bootStack==adaptive::STACK_V1,
                        effectiveV1(radioSettingsStore.settings),radioStored,radioSettingsStore.generation))
     Serial.println("[LoRa] optional v1 service unavailable");
   if(selectedMeterId){const auto *saved=meterRegistry.registry.find(selectedMeterId);Settings expected;if(!saved||!canActivateSaved(*saved,expected)||!sameMeterSettings(config,expected)){selectedMeterId=0;configOK=false;}}
 
-  publishBootNetwork();
   state.displayStorageOK=nvsOK;
   if(nvsOK&&prefs.isKey("display")){
     uint8_t bytes[DISPLAY_RECORD_SIZE]={};
@@ -3749,6 +3784,7 @@ void setup() {
   esp_task_wdt_config_t wdt{};wdt.timeout_ms=8000;wdt.idle_core_mask=3;wdt.trigger_panic=true;if(esp_task_wdt_status(nullptr)==ESP_ERR_INVALID_STATE)esp_task_wdt_init(&wdt);else esp_task_wdt_reconfigure(&wdt);esp_task_wdt_add(nullptr);
   if(!initLoRaService())Serial.println("[LoRa] optional service allocation failed");
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
+  iot::setSuspended(iot::websiteHeaderPresent()); // acquisition selects the boot path
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",ACQUISITION_STACK,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
@@ -3759,9 +3795,9 @@ void loop() {
   sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   logStackMargins(now);
-  serviceTransport(s,now);
-  if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){
-    Serial.println("[Boot] Restart requested from the dashboard");ESP.restart();
+  serviceTransport(s);
+  if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
+    Serial.println("[Boot] Controlled restart");ESP.restart();
   }
   digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);
   // Copies only: the HTTP worker never touches UART, Preferences or capture tracker.

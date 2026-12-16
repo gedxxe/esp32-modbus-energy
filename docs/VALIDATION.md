@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-16 · LoraExperimental v0.2.1 Client transport policy
+
+The native Adaptive-LoRa sender suite passed 154 assertions. It covers power-on transport selection, software-reset handoff validation, Adaptive startup fallback, heartbeat and durable-record health, the 60-minute LoRa limit, and restart timing across the 32-bit millisecond rollover. The Adaptive-LoRa provenance check passed for all 42 files. Documentation and the current-tree credential scan passed.
+
+The locked PlatformIO build passed for `heltec_v3`. PlatformIO reported 136,484 bytes of static RAM and 2,198,053 bytes of flash.
+
+This entry records software checks. Reset behavior, Wi-Fi and LoRa failover with a live meter, Gateway-to-website delivery, and TLS heap headroom during recovery require bench verification.
+
 ## 2026-12-16 · LoraExperimental v0.2.0 Client
 
 **Bench, alternating transports.** Heltec V3.4 Client with the office-001 website header and a stored Adaptive-LoRa credential; the Gateway (gw_jre_1, node 2 bound to office-001, fingerprint `c3ac4edc`) was held silent in its ROM bootloader. The LoRa boot started at 15:34:32 with the Adaptive runtime (32,368 bytes) and HTTPS paused. At 15:44:28 the station logged "switching to Wi-Fi: no Gateway Beacon for 10 min" and restarted (`RTC_SW_CPU_RST`). The Wi-Fi boot allocated no Adaptive runtime and had 73 KB free with a 31.7 KB largest block. Three of three heartbeats were accepted with no TLS heap skip; the minimum free heap was 35,232 bytes. The development website recorded office-001 with `last_transport=wifi`. Before the fix in this entry, a Wi-Fi boot still allocated the runtime (30 KB free, 18 KB largest) and the 36 KB guard skipped every attempt. For the return path, office-001 was set inactive on the development website at 16:17, so heartbeats failed (logged as `heartbeat_transport_failed`, not as HTTP 401). At 16:27:04 the station logged "switching to LoRa: no website success for 10 min", restarted and booted in LoRa mode; the card was reactivated at once. Authenticated Beacons arrived within 30 s, the first submission was accepted at 16:28:40, and the website refreshed the node 2 binding at 16:28:15. The upstream line `V3_SESSION,result=floor_write_failed` is expected: the station adapter queues the floor and core 1 wrote session 945 with read-back (no `session floor write failed` line). Website deduplication with a real meter is not yet tested.

@@ -140,6 +140,7 @@ void rejectInactiveOffer(){
 // Without a usable configuration or radio, answer every offer so core 1
 // never waits forever, and keep the reason visible.
 [[noreturn]] void idleForever(){
+  worker.store(xTaskGetCurrentTaskHandle());
   for(;;){
     if(esp_task_wdt_status(nullptr)==ESP_OK)esp_task_wdt_reset();
     rejectInactiveOffer();
@@ -149,16 +150,31 @@ void rejectInactiveOffer(){
   }
 }
 
+[[noreturn]] void startupFailed(uint8_t phase,const char *error,int16_t code=0){
+  memset(boot.record,0,sizeof(boot.record));
+  if(boot.httpsFallback){
+    delete rt;
+    rt=nullptr;
+    if(esp_task_wdt_status(nullptr)==ESP_OK)esp_task_wdt_delete(nullptr);
+    view.startupFailed=true;
+    fail(phase,error,code);
+    vTaskDelete(nullptr);
+  }
+  fail(phase,error,code);
+  idleForever();
+}
+
 // RadioLib may repeat chip detection ten times. Run only this bounded
 // setup/recovery step at idle priority, outside the worker's 8 s subscription.
 // Keep both idle tasks, the acquisition worker and the HTTP loop supervised.
-int16_t probeRadio(RadioDriver &radio,const phy::RfSettings &rf){
+int16_t probeRadio(RadioDriver &radio,const phy::RfSettings &rf,bool starting=false){
   const bool subscribed=esp_task_wdt_status(nullptr)==ESP_OK;
   if(subscribed&&esp_task_wdt_delete(nullptr)!=ESP_OK)return RADIOLIB_ERR_UNKNOWN;
   vTaskPrioritySet(nullptr,tskIDLE_PRIORITY);
   const int16_t result=radio.begin(rf);
   vTaskPrioritySet(nullptr,TASK_PRIORITY);
   if(esp_task_wdt_add(nullptr)!=ESP_OK){
+    if(starting)startupFailed(LINK_RADIO_ERROR,"radio_watchdog_failed");
     fail(LINK_RADIO_ERROR,"radio_watchdog_failed");
     idleForever();
   }
@@ -166,11 +182,7 @@ int16_t probeRadio(RadioDriver &radio,const phy::RfSettings &rf){
 }
 
 void run(void *){
-  if(esp_task_wdt_add(nullptr)!=ESP_OK){
-    memset(boot.record,0,sizeof(boot.record));
-    fail(LINK_RADIO_ERROR,"radio_watchdog_failed");
-    idleForever();
-  }
+  if(esp_task_wdt_add(nullptr)!=ESP_OK)startupFailed(LINK_RADIO_ERROR,"radio_watchdog_failed");
   view.started=true;
   auto &storage=rt->storage;auto &radio=rt->radio;auto &logger=rt->logger;
   auto &security=rt->security;auto &payload=rt->payload;auto &link=rt->link;
@@ -182,7 +194,7 @@ void run(void *){
   airtime_ledger::Binding binding;
   memcpy(binding.credential.data(),boot.record,binding.credential.size());
   memset(boot.record,0,sizeof(boot.record)); // the upstream SecureLink keeps its own copy
-  if(error){fail(LINK_CONFIG_ERROR,error);idleForever();}
+  if(error)startupFailed(LINK_CONFIG_ERROR,error);
   view.population=security.population();
   const auto &profile=*regulatory::find(config.site.profile);
   const auto rules=regulatory::accessRules(profile,false);
@@ -199,7 +211,8 @@ void run(void *){
                 ledger.result()==Restore::RESTORED?"restored from flash":ledger.limited()?"fallback":"unlimited",
                 airtime_ledger::restoreName(ledger.result()),(unsigned long)remaining);
   logger.begin(config);
-  int16_t code=probeRadio(radio,config.rf);
+  int16_t code=probeRadio(radio,config.rf,true);
+  if(code&&boot.httpsFallback)startupFailed(LINK_RADIO_ERROR,"radio_init_failed",code);
   while(code){
     fail(LINK_RADIO_ERROR,"radio_init_failed",code);
     const uint32_t started=millis();
@@ -210,10 +223,13 @@ void run(void *){
     code=probeRadio(radio,config.rf);
   }
   link.emplace(config,transport,logger,payload,security.population(),config.payloadCeiling,security,true);
+  // Diagnostics may retain this handle. Publish it only after the startup
+  // failure path can no longer delete the task.
+  worker.store(xTaskGetCurrentTaskHandle());
   fail(LINK_SEARCHING,"");
   uint32_t inFlight=0,lastView=0,lastHeapLog=millis();
   uint64_t nextLeaseAttempt=0,nextCheckpoint=0,lastBeaconUs=0;
-  uint32_t authenticatedSeen=0;
+  uint32_t beaconSession=0,beaconFrame=0;
   bool checkpointOpen=false;
   const char *airtimeError="";
   int16_t restart=0;
@@ -313,7 +329,10 @@ void run(void *){
       const LinkFreshness fresh=t.freshness(us);
       // A Client hears authenticated Beacons long before its first Grant; the
       // upstream peer age only follows Grants and bitmaps.
-      if(t.authenticated!=authenticatedSeen){authenticatedSeen=t.authenticated;lastBeaconUs=us;}
+      if(t.session&&(t.session!=beaconSession||t.frame!=beaconFrame)){
+        beaconSession=t.session;beaconFrame=t.frame;lastBeaconUs=us;
+        view.lastBeaconMs=us/1000;
+      }
       view.beaconAgeMs=lastBeaconUs?uint32_t(std::min<uint64_t>((us-lastBeaconUs)/1000,UINT32_MAX)):UINT32_MAX;
       const bool synced=view.beaconAgeMs<=BEACON_SYNC_MS;
       view.phase=fresh==LinkFreshness::ONLINE||synced?LINK_ONLINE:
@@ -415,14 +434,12 @@ bool configureAdaptiveLoRa(const BootConfig &config){
     fail(LINK_CONFIG_ERROR,"runtime_allocation_failed");
     return false;
   }
-  TaskHandle_t created=nullptr;
-  if(xTaskCreatePinnedToCore(run,"adaptive-lora",TASK_STACK,nullptr,TASK_PRIORITY,&created,0)!=pdPASS){
+  if(xTaskCreatePinnedToCore(run,"adaptive-lora",TASK_STACK,nullptr,TASK_PRIORITY,nullptr,0)!=pdPASS){
     releaseQueues();memset(boot.record,0,sizeof(boot.record));
     delete rt;rt=nullptr;
     fail(LINK_CONFIG_ERROR,"task_allocation_failed");
     return false;
   }
-  worker.store(created);
   return true;
 }
 bool offerAdaptive(const Offer &offer){return offerQ&&xQueueSend(offerQ,&offer,0)==pdTRUE;}

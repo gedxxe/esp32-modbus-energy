@@ -167,19 +167,63 @@ inline bool loraTelemetryEnabled(uint8_t policy, Transport preferred, bool loraS
         (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && preferred == Transport::LoRa));
 }
 
-// Alternating transports. Without PSRAM the Heltec V3 cannot hold the
-// Adaptive-LoRa runtime and a TLS session together (bench 2026-12-16: 22 KB
-// free, 12-17 KB largest block with LoRa and the Guest station; TLS needs
-// about 36 KB contiguous). One path runs per boot; a controlled restart moves
-// to the other one after the active path has failed for TRANSPORT_FAIL_MS,
-// never earlier than TRANSPORT_DWELL_MS after boot. Durable records keep a
-// cursor per path and the website removes duplicates.
-constexpr uint32_t TRANSPORT_DWELL_MS = 10UL * 60000UL, TRANSPORT_FAIL_MS = 10UL * 60000UL;
-inline bool leaveLoRa(uint32_t uptimeMs, uint32_t beaconLostMs, bool stationOnline, bool websiteConfigured) {
-    return websiteConfigured && stationOnline && uptimeMs >= TRANSPORT_DWELL_MS && beaconLostMs >= TRANSPORT_FAIL_MS;
+// The radio and TLS compete for internal RAM. Run one path per boot.
+constexpr uint64_t TRANSPORT_FAIL_MS = 10ULL * 60000;
+constexpr uint64_t LORA_MAX_TURN_MS = 60ULL * 60000;
+constexpr uint32_t TRANSPORT_MAGIC = 0x58505432; // XPT2
+
+inline Transport bootTransport(bool websiteHeader, bool stationConfigured,
+                               bool softwareReset, uint32_t magic, uint32_t mode) {
+    if (softwareReset && magic == TRANSPORT_MAGIC) {
+        if (mode == uint32_t(Transport::Https)) return Transport::Https;
+        if (mode == uint32_t(Transport::LoRa)) return Transport::LoRa;
+    }
+    return websiteHeader && stationConfigured ? Transport::Https : Transport::LoRa;
 }
-inline bool leaveWifi(uint32_t uptimeMs, uint32_t websiteLostMs, bool loraConfigured) {
-    return loraConfigured && uptimeMs >= TRANSPORT_DWELL_MS && websiteLostMs >= TRANSPORT_FAIL_MS;
+
+inline bool suspendHttps(bool websiteHeader, bool adaptiveRunning) {
+    return websiteHeader && adaptiveRunning;
+}
+
+inline Transport nextRestartTransport(Transport turn, bool adaptiveStarted) {
+    return turn == Transport::LoRa && !adaptiveStarted ? Transport::Https : turn;
+}
+
+inline uint64_t transportAge(uint64_t now, uint64_t since) {
+    return now >= since ? now - since : 0;
+}
+
+// Retained captures begin waiting for this path at boot. For new ones, use
+// their capture time to account for discovery delay, then use uptime alone.
+inline uint64_t durableWaitSince(uint64_t now, uint32_t utc, uint32_t captured) {
+    const uint64_t age = utc >= captured ? uint64_t(utc - captured) * 1000 : 0;
+    return age > now ? 0 : now - age;
+}
+
+enum class TransportSwitch : uint8_t { Stay, WifiUnhealthy, BeaconMissing, DurableWaiting, WifiTrial };
+
+inline TransportSwitch leaveLoRa(uint64_t now, uint64_t lastBeacon, bool durablePending,
+                                 uint64_t durableSince, bool websiteHeader) {
+    if (!websiteHeader) return TransportSwitch::Stay;
+    if (transportAge(now, lastBeacon) >= TRANSPORT_FAIL_MS) return TransportSwitch::BeaconMissing;
+    if (durablePending && transportAge(now, durableSince) >= TRANSPORT_FAIL_MS)
+        return TransportSwitch::DurableWaiting;
+    return now >= LORA_MAX_TURN_MS ? TransportSwitch::WifiTrial : TransportSwitch::Stay;
+}
+
+inline bool wifiHeartbeatSuccess(bool accepted, uint64_t now, bool durablePending,
+                                 uint64_t durableSince) {
+    return accepted && (!durablePending || transportAge(now, durableSince) <= TRANSPORT_FAIL_MS);
+}
+
+inline TransportSwitch leaveWifi(uint64_t now, uint64_t lastSuccess, bool loraConfigured) {
+    if (!loraConfigured || now < TRANSPORT_FAIL_MS) return TransportSwitch::Stay;
+    return transportAge(now, lastSuccess) >= TRANSPORT_FAIL_MS
+        ? TransportSwitch::WifiUnhealthy : TransportSwitch::Stay;
+}
+
+inline bool restartDelayElapsed(uint32_t now, uint32_t requestedAt) {
+    return reached(now, requestedAt + 800);
 }
 
 inline bool recentHttpsSuccess(uint64_t now, uint64_t lastSuccess, bool failed) {

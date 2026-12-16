@@ -3,25 +3,65 @@
 #include "adaptive_lora_sender.h"
 #include <cstdlib>
 #include <iostream>
+static unsigned checks=0;
 #undef assert
-#define assert(x) do{if(!(x)){std::cerr<<"FAIL adaptive sender line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);}}while(0)
+#define assert(x) do{++checks;if(!(x)){std::cerr<<"FAIL adaptive sender line "<<__LINE__<<": "<<#x<<"\n";std::exit(1);}}while(0)
 using namespace fort::adaptive;
 
 int main(){
   {
-    using namespace fort::adaptive;
-    const uint32_t m = 60000;
-    // LoRa -> Wi-Fi only with a website header, a station, the dwell time and 10 min without a Beacon.
-    assert(!leaveLoRa(9 * m, 20 * m, true, true));
-    assert(!leaveLoRa(20 * m, 9 * m, true, true));
-    assert(!leaveLoRa(20 * m, 20 * m, false, true));
-    assert(!leaveLoRa(20 * m, 20 * m, true, false));
-    assert(leaveLoRa(10 * m, 10 * m, true, true));
-    // Wi-Fi -> LoRa only with a LoRa credential, the dwell time and 10 min without a website success.
-    assert(!leaveWifi(9 * m, 20 * m, true));
-    assert(!leaveWifi(20 * m, 9 * m, true));
-    assert(!leaveWifi(20 * m, 20 * m, false));
-    assert(leaveWifi(10 * m, 10 * m, true));
+    using T = Transport;
+    using S = TransportSwitch;
+    constexpr uint64_t m=60000;
+    constexpr uint32_t wifi=uint32_t(T::Https),lora=uint32_t(T::LoRa);
+    assert(bootTransport(true,true,false,TRANSPORT_MAGIC,lora)==T::Https);
+    assert(bootTransport(true,false,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,true,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,false,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,lora)==T::LoRa);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,wifi)==T::Https);
+    assert(bootTransport(true,true,true,0,lora)==T::Https);
+    assert(bootTransport(true,true,true,TRANSPORT_MAGIC,99)==T::Https);
+    assert(!suspendHttps(true,false));
+    assert(!suspendHttps(false,true));
+    assert(suspendHttps(true,true));
+    assert(nextRestartTransport(T::LoRa,false)==T::Https);
+    assert(nextRestartTransport(T::LoRa,true)==T::LoRa);
+    assert(nextRestartTransport(T::Https,false)==T::Https);
+
+    assert(!wifiHeartbeatSuccess(false,12*m,false,0));
+    assert(wifiHeartbeatSuccess(true,12*m,false,0));
+    assert(wifiHeartbeatSuccess(true,12*m,true,2*m));
+    assert(!wifiHeartbeatSuccess(true,12*m+1,true,2*m));
+    assert(leaveWifi(10*m-1,0,true)==S::Stay);
+    assert(leaveWifi(10*m,0,true)==S::WifiUnhealthy);
+    assert(leaveWifi(18*m,9*m,true)==S::Stay);
+    assert(leaveWifi(19*m,9*m,true)==S::WifiUnhealthy);
+    assert(leaveWifi(19*m,0,false)==S::Stay);
+
+    assert(leaveLoRa(10*m-1,0,false,0,true)==S::Stay);
+    assert(leaveLoRa(10*m,0,false,0,true)==S::BeaconMissing);
+    assert(leaveLoRa(20*m,11*m,false,0,true)==S::Stay);
+    assert(leaveLoRa(20*m,10*m,false,0,true)==S::BeaconMissing);
+    assert(leaveLoRa(20*m-1,19*m,true,10*m,true)==S::Stay);
+    assert(leaveLoRa(20*m,19*m,true,10*m,true)==S::DurableWaiting);
+    assert(leaveLoRa(60*m-1,59*m,false,0,true)==S::Stay);
+    assert(leaveLoRa(60*m,59*m,false,0,true)==S::WifiTrial);
+    assert(leaveLoRa(60*m,0,true,0,false)==S::Stay);
+    assert(durableWaitSince(12*m,720,660)==11*m);
+    assert(durableWaitSince(12*m,720,721)==12*m);
+    assert(durableWaitSince(12*m,1000,1)==0);
+
+    const uint64_t rollover=uint64_t(UINT32_MAX)+1;
+    assert(leaveWifi(rollover+1,rollover+1-10*m,true)==S::WifiUnhealthy);
+    assert(leaveLoRa(rollover+1,rollover-1,true,rollover+1-10*m,true)==S::DurableWaiting);
+    assert(leaveLoRa(rollover+1,rollover+1-10*m,false,0,true)==S::BeaconMissing);
+    assert(!restartDelayElapsed(99,100));
+    assert(!restartDelayElapsed(101,100));
+    assert(!restartDelayElapsed(899,100));
+    assert(restartDelayElapsed(900,100));
+    assert(!restartDelayElapsed(699,UINT32_MAX-99));
+    assert(restartDelayElapsed(700,UINT32_MAX-99));
   }
   {
     using H = AirtimeHandoff;
@@ -165,6 +205,6 @@ int main(){
       assert(loraBootId(r)&0x80000000u);assert(!(httpsBootId(r)&0x80000000u)&&httpsBootId(r));
     }
   }
-  std::cout<<"PASS: Adaptive-LoRa airtime handoff, durable retries, refusal stop, and transport fallback\n";
+  std::cout<<"PASS "<<checks<<" assertions: Adaptive-LoRa airtime handoff, durable retries, refusal stop, and transport fallback\n";
   return 0;
 }

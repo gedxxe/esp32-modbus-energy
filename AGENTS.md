@@ -114,7 +114,7 @@ Add new operator and engineer instructions to the [manual](docs/MANUAL.md) and i
 
 Batch changes to PlatformIO option values that `tools/sdk_bootstrap.py` hashes. These include `platform`, `board`, `board_build.*`, `board_upload.*`, `framework`, `custom_sdkconfig`, `build_flags` and `build_unflags`. Editing any of these values invalidates the SDK cache and forces a rebuild that takes about 18 minutes on the owner's machine.
 
-On Windows, `Error removing framework libs` indicates that another process, such as VS Code IntelliSense or antivirus, is locking `C:\Users\<user>\.platformio\packages\framework-arduinoespressif32-libs`. Close the process holding the files and rebuild. Set `PYTHONUTF8=1` before redirecting upload output to a file. Otherwise esptool's progress bar can raise `UnicodeEncodeError` mid-flash and leave esptool holding the COM port. SDK caches live in `<PLATFORMIO_CORE_DIR>/midea-sdk-cache/<key>`. Only cache keys whose `verified-sdk.json` matches the installed libraries are useful.
+On Windows, `Error removing framework libs` indicates that another process, such as VS Code IntelliSense or antivirus, is locking `<PLATFORMIO_CORE_DIR>/packages/framework-arduinoespressif32-libs`. Close the process holding the files and rebuild. Set `PYTHONUTF8=1` before redirecting upload output to a file. Otherwise esptool's progress bar can raise `UnicodeEncodeError` mid-flash and leave esptool holding the COM port. SDK caches live in `<PLATFORMIO_CORE_DIR>/midea-sdk-cache/<key>`. Only cache keys whose `verified-sdk.json` matches the installed libraries are useful.
 
 ## Verification
 

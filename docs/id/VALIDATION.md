@@ -2,6 +2,14 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-16 · Kebijakan alih jalur Client LoraExperimental v0.2.1
+
+Suite native pengirim Adaptive-LoRa lulus 154 pemeriksaan. Pengujian mencakup pemilihan jalur saat dinyalakan, pemulihan mode setelah restart lewat perangkat lunak, pemulihan HTTPS saat Adaptive gagal dimulai, pemeriksaan heartbeat dan rekaman tersimpan, batas 60 menit di LoRa, serta waktu tunda restart saat penghitung milidetik 32-bit kembali ke nol. Pemeriksaan asal-usul seluruh 42 berkas Adaptive-LoRa, dokumentasi, dan pemindaian kredensial pada berkas kerja juga lulus.
+
+Build PlatformIO dengan akses eksklusif lulus untuk `heltec_v3`. PlatformIO melaporkan 136.484 byte RAM statis dan 2.198.053 byte flash.
+
+Entri ini mencatat hasil pemeriksaan perangkat lunak. Perilaku reset, alih jalur Wi-Fi dan LoRa dengan meter nyata, pengiriman dari gateway ke website, dan sisa heap untuk TLS selama pemulihan masih perlu diuji di meja uji.
+
 ## 2026-12-16 · Client LoraExperimental v0.2.0
 
 **Uji meja, jalur bergantian.** Client Heltec V3.4 dengan header website office-001 dan credential Adaptive-LoRa tersimpan; Gateway (gw_jre_1, node 2 terikat ke office-001, fingerprint `c3ac4edc`) sengaja ditahan diam di bootloader ROM. Boot LoRa dimulai pukul 15:34:32 dengan runtime Adaptive (32.368 byte) dan HTTPS dijeda. Pukul 15:44:28 stasiun mencatat "switching to Wi-Fi: no Gateway Beacon for 10 min" lalu restart (`RTC_SW_CPU_RST`). Boot Wi-Fi tidak mengalokasikan runtime Adaptive dan memiliki heap bebas 73 KB dengan blok terbesar 31,7 KB. Tiga dari tiga heartbeat diterima tanpa TLS dilewati karena heap; heap bebas minimum 35.232 byte. Website development mencatat office-001 dengan `last_transport=wifi`. Sebelum perbaikan pada entri ini, boot Wi-Fi masih mengalokasikan runtime (bebas 30 KB, blok terbesar 18 KB) dan batas 36 KB melewati setiap percobaan. Untuk jalur kembali, office-001 dinonaktifkan di website development pukul 16:17 sehingga heartbeat gagal (tercatat `heartbeat_transport_failed`, bukan HTTP 401). Pukul 16:27:04 stasiun mencatat "switching to LoRa: no website success for 10 min", restart, lalu boot dalam mode LoRa; kartu langsung diaktifkan kembali. Beacon terautentikasi diterima dalam 30 detik, pengiriman pertama diterima pukul 16:28:40, dan website memperbarui binding node 2 pukul 16:28:15. Baris upstream `V3_SESSION,result=floor_write_failed` memang diharapkan: adapter stasiun mengantrekan floor dan core 1 menulis sesi 945 dengan baca-ulang (tidak ada baris `session floor write failed`). Deduplikasi website dengan meter nyata belum diuji.

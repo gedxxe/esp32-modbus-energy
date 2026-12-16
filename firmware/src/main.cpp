@@ -1743,6 +1743,7 @@ void loadAdaptiveBoot(){
   const auto turn=adaptive::bootTransport(websiteHeader,stationConfigured,softwareReset,
       softwareReset?transportMagic:0,softwareReset?transportMode:0);
   a.wifiTurn=websiteHeader&&turn==adaptive::Transport::Https;
+  a.wifiCapable=websiteHeader&&stationConfigured;
   const bool loraTurn=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.wifiTurn;
   boot.httpsFallback=websiteHeader;
   if(loraTurn&&!error){
@@ -2007,7 +2008,7 @@ void serviceTransport(const Snapshot &s){
     const auto link=adaptive::readAdaptiveView();
     if(link.startupFailed)return; // Core 1 releases HTTPS and records the next turn.
     const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,s.adaptive.durableWaiting,
-                                          s.adaptive.durableSinceMs,true);
+                                          s.adaptive.durableSinceMs,s.adaptive.wifiCapable);
     switch(action){
       case TransportSwitch::BeaconMissing: switchTransport(Transport::Https,"no Gateway Beacon for 10 min");break;
       case TransportSwitch::DurableWaiting: switchTransport(Transport::Https,"durable record waiting for Gateway acceptance");break;

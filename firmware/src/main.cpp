@@ -1692,6 +1692,17 @@ void serviceAdaptiveLoRa(){
   }
 }
 // Boot: decide which stack owns the SX1262. Runs once, on core 1, before the
+// Alternating transports (see adaptive_lora_sender.h). The mode survives a
+// software restart in RTC memory; a power cycle starts again with LoRa.
+RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+constexpr uint32_t TRANSPORT_MAGIC=0x58505431; // "XPT1"
+enum : uint32_t {TRANSPORT_LORA=1,TRANSPORT_WIFI=2};
+uint32_t bootTransport(){return transportMagic==TRANSPORT_MAGIC&&transportMode==TRANSPORT_WIFI?TRANSPORT_WIFI:TRANSPORT_LORA;}
+void switchTransport(uint32_t mode,const char *reason){
+  transportMagic=TRANSPORT_MAGIC;transportMode=mode;
+  Serial.printf("[Transport] switching to %s: %s; controlled restart\n",mode==TRANSPORT_WIFI?"Wi-Fi":"LoRa",reason);
+  restartRequested=true;restartRequestedAt=millis();
+}
 // v1 settings are handed to its service.
 void loadAdaptiveBoot(){
   auto &a=state.adaptive;
@@ -1702,7 +1713,13 @@ void loadAdaptiveBoot(){
   const char *error=nvsOK?loadAdaptiveCredential(credential):"adaptive_storage_failed";
   if(error)setAdaptiveCredentialError(error);
   adaptive::BootConfig boot;
-  a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error;
+  // Alternating transports: a Wi-Fi boot leaves Adaptive-LoRa off so TLS fits.
+  const bool websiteHeader=iot::compiledMeterProfile()!=nullptr;
+  const bool wifiTurn=websiteHeader&&bootTransport()==TRANSPORT_WIFI;
+  a.active=a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&!wifiTurn;
+  iot::setSuspended(a.active&&websiteHeader);
+  if(a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&websiteHeader)
+    Serial.printf("[Transport] boot mode=%s\n",wifiTurn?"Wi-Fi (Adaptive-LoRa paused this boot)":"LoRa (HTTPS paused this boot)");
   if(a.active){
     boot.floor=savedFloor;memcpy(boot.device,credential.device,sizeof(boot.device));
     readAdaptiveAirtime(boot);
@@ -1949,6 +1966,23 @@ void answerLoRaArchive(const LoRaArchiveQuery &query){
   else reply.found=readCaptureFile(requestedDay,requested);
   if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}
   replyLoRaArchive(reply);
+}
+// Core 0, from loop(): compares the active path with its failure window.
+void serviceTransport(const Snapshot &s,uint32_t now){
+  static uint32_t lastCheck=0;
+  if(restartRequested||uint32_t(now-lastCheck)<5000)return;
+  lastCheck=now;
+  if(!iot::compiledMeterProfile()||!s.adaptive.credentialStored||s.adaptive.storedStack!=adaptive::STACK_ADAPTIVE)return;
+  if(s.adaptive.active){
+    const adaptive::LinkView link=adaptive::readAdaptiveView();
+    const uint32_t lost=link.beaconAgeMs==UINT32_MAX?now:link.beaconAgeMs;
+    if(adaptive::leaveLoRa(now,lost,stationReady(),true))switchTransport(TRANSPORT_WIFI,"no Gateway Beacon for 10 min");
+  }else if(bootTransport()==TRANSPORT_WIFI){
+    const iot::Status u=iot::readStatus();
+    const uint64_t ms=uint64_t(esp_timer_get_time()/1000);
+    const uint32_t lost=u.lastSuccessMs&&ms>=u.lastSuccessMs?uint32_t(std::min<uint64_t>(ms-u.lastSuccessMs,UINT32_MAX)):now;
+    if(adaptive::leaveWifi(now,lost,true))switchTransport(TRANSPORT_LORA,"no website success for 10 min");
+  }
 }
 void processCommands(){
   // Only the acquisition task consumes the queue. Command is several KB, so it
@@ -3724,6 +3758,7 @@ void loop() {
   sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   logStackMargins(now);
+  serviceTransport(s,now);
   if(restartRequested&&uint32_t(now-restartRequestedAt)>=800){
     Serial.println("[Boot] Restart requested from the dashboard");ESP.restart();
   }

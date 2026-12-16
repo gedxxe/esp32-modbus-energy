@@ -9,6 +9,21 @@ using namespace fort::adaptive;
 
 int main(){
   {
+    using namespace fort::adaptive;
+    const uint32_t m = 60000;
+    // LoRa -> Wi-Fi only with a website header, a station, the dwell time and 10 min without a Beacon.
+    assert(!leaveLoRa(9 * m, 20 * m, true, true));
+    assert(!leaveLoRa(20 * m, 9 * m, true, true));
+    assert(!leaveLoRa(20 * m, 20 * m, false, true));
+    assert(!leaveLoRa(20 * m, 20 * m, true, false));
+    assert(leaveLoRa(10 * m, 10 * m, true, true));
+    // Wi-Fi -> LoRa only with a LoRa credential, the dwell time and 10 min without a website success.
+    assert(!leaveWifi(9 * m, 20 * m, true));
+    assert(!leaveWifi(20 * m, 9 * m, true));
+    assert(!leaveWifi(20 * m, 20 * m, false));
+    assert(leaveWifi(10 * m, 10 * m, true));
+  }
+  {
     using H = AirtimeHandoff;
     H h;
     assert(h.available()&&!h.claim(0));

@@ -167,6 +167,21 @@ inline bool loraTelemetryEnabled(uint8_t policy, Transport preferred, bool loraS
         (policy == TELEMETRY_WHEN_HTTPS_OFFLINE && preferred == Transport::LoRa));
 }
 
+// Alternating transports. Without PSRAM the Heltec V3 cannot hold the
+// Adaptive-LoRa runtime and a TLS session together (bench 2026-12-16: 22 KB
+// free, 12-17 KB largest block with LoRa and the Guest station; TLS needs
+// about 36 KB contiguous). One path runs per boot; a controlled restart moves
+// to the other one after the active path has failed for TRANSPORT_FAIL_MS,
+// never earlier than TRANSPORT_DWELL_MS after boot. Durable records keep a
+// cursor per path and the website removes duplicates.
+constexpr uint32_t TRANSPORT_DWELL_MS = 10UL * 60000UL, TRANSPORT_FAIL_MS = 10UL * 60000UL;
+inline bool leaveLoRa(uint32_t uptimeMs, uint32_t beaconLostMs, bool stationOnline, bool websiteConfigured) {
+    return websiteConfigured && stationOnline && uptimeMs >= TRANSPORT_DWELL_MS && beaconLostMs >= TRANSPORT_FAIL_MS;
+}
+inline bool leaveWifi(uint32_t uptimeMs, uint32_t websiteLostMs, bool loraConfigured) {
+    return loraConfigured && uptimeMs >= TRANSPORT_DWELL_MS && websiteLostMs >= TRANSPORT_FAIL_MS;
+}
+
 inline bool recentHttpsSuccess(uint64_t now, uint64_t lastSuccess, bool failed) {
     return !failed && lastSuccess && now >= lastSuccess && now - lastSuccess <= 180000;
 }

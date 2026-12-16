@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Development-only, opt-in HTTPS uplink. Existing CRC-verified captures are the
 // durable source; the small dual-bank cursor is advanced only on server ACK.
+#include <atomic>
 #include "iot_uplink.h"
 #include "flow_archive.h"
 #include "gas_trend_archive.h"
@@ -90,6 +91,7 @@ constexpr uint32_t BACKFILL_DAYS=30;
 constexpr size_t CURSOR_SIZE=20;
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
 constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
+std::atomic<bool> suspendedForLoRa{false};
 struct Input {
   CaptureDay active{},previous{};
   bool durable=false,station=false,clock=false,live=false,currentValid=false;
@@ -984,6 +986,10 @@ void worker(void *){
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
     const bool readingsAllowed=!readingsBlocked&&!readingAuthPaused&&clockSafe;
+    if(suspendedForLoRa.load(std::memory_order_relaxed)){
+      if(status.phase!=1||strcmp(status.error,"lora_transport_active"))report("lora_transport_active",1);
+      continue;
+    }
     if(!input.station||!input.clock||!input.utc){
       if(gas)observeLive(input.station?LiveDecision::Clock:LiveDecision::Offline,0,uptimeMs());
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
@@ -1253,6 +1259,7 @@ Status readStatus(){
   else out=status; // startup/disabled state, before a worker exists
   return out;
 }
+void setSuspended(bool loraTransport){suspendedForLoRa.store(loraTransport,std::memory_order_relaxed);}
 uint32_t deviceFingerprint(){
   static const uint32_t value=IOT_LOCAL_HEADER_PRESENT?lora_app::deviceFingerprint(deviceId):0;
   return value;

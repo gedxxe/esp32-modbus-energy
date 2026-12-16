@@ -2,6 +2,14 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-16 · Client production re-audit
+
+The native Adaptive-LoRa sender suite passed 209 assertions, including the failed-pair backoff, recovery on either transport, and the Wi-Fi switch when an unaccepted durable record reaches its deadline despite a recent heartbeat. The native archive suite passed its staging, promotion and interrupted-write checks. The task diagnostics now report ESP-IDF stack high-water marks in bytes.
+
+The software checks cover policy and archive behavior. Verify meter select, save and remove with a pre-existing archive on the station, and measure the task stack under that workload. Offline failover, RTC retention across controlled restart, and TLS and radio behavior also require bench verification.
+
+The task stack gate (`tools/check_stack.py`) first failed meter-acquisition (768 bytes spare on gas hourly promotion) and iot-https-uplink (640 bytes spare on a heartbeat POST). Both stacks are now 13 KiB and every task keeps at least 1 KiB spare. On a Heltec V3.4 with no reachable station network, the flashed build left its power-on Wi-Fi turn after 10 minutes ("no healthy website heartbeat within the failure window"), restarted into LoRa, joined the re-paired Gateway and had its status heartbeats accepted. No meter was connected, so no power telemetry was sent.
+
 ## 2026-12-16 · LoraExperimental v0.2.1 Client transport policy
 
 The native Adaptive-LoRa sender suite passed 154 assertions. It covers power-on transport selection, software-reset handoff validation, Adaptive startup fallback, heartbeat and durable-record health, the 60-minute LoRa limit, and restart timing across the 32-bit millisecond rollover. The Adaptive-LoRa provenance check passed for all 42 files. Documentation and the current-tree credential scan passed.

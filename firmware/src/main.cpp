@@ -378,6 +378,7 @@ uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
 uint32_t pendingStorageFormat=0; // Core 0 only. Reserve before the owner starts formatting.
 uint32_t restartRequestedAt=0;
 bool restartRequested=false; // Core 0: dashboard restart, executed after the reply is sent.
+std::atomic<bool> transportRestartPending{false}; // Core 1 publishes after writing the RTC handoff.
 struct Snapshot {
   adaptive::AdaptiveStatus adaptive{};
   flow_meter::Settings source{};
@@ -911,9 +912,15 @@ bool readCaptureFile(uint32_t day,CaptureDay &out){
   }
   xSemaphoreGive(fsMutex);return ok;
 }
-// Caller owns fsMutex. This validator also rejects a valid record for another day.
+// Acquisition-only archive scratch. HTTP uses readCaptureFile() with its own buffers.
+static uint8_t captureArchiveReadBytes[CAPTURE_RECORD_SIZE];
+static uint8_t captureArchiveWriteBytes[CAPTURE_RECORD_SIZE];
+static CaptureDay captureArchiveStaged;
+
+// Caller owns fsMutex. Callers validate the decoded day against their expected day.
 bool readCapturePathLocked(const String &path,CaptureDay &day){
-  File f=LittleFS.open(path,"r");uint8_t bytes[CAPTURE_RECORD_SIZE];size_t size=f?f.size():0;
+  File f=LittleFS.open(path,"r");size_t size=f?f.size():0;
+  auto &bytes=captureArchiveReadBytes;
   bool ok=f&&captureRecordSize(size)&&f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,day);
   if(f)f.close();return ok;
 }
@@ -923,10 +930,16 @@ bool writeCaptureFile(const CaptureDay &day){
   if(!captureRecoveryScanComplete||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   // Rescue a fully flushed staging record before opening that name with truncation.
-  File pending=LittleFS.open("/capture.pending","r");CaptureDay staged;uint8_t recovered[CAPTURE_RECORD_SIZE];
-  size_t stagedSize=pending?pending.size():0;
-  bool stagedOK=pending&&captureRecordSize(stagedSize)&&pending.read(recovered,stagedSize)==stagedSize&&decodeCaptureDay(recovered,stagedSize,staged);
-  if(pending)pending.close();
+  auto &staged=captureArchiveStaged;
+  auto &verify=captureArchiveReadBytes;
+  bool stagedOK;
+  {
+    File pending=LittleFS.open("/capture.pending","r");
+    const size_t stagedSize=pending?pending.size():0;
+    stagedOK=pending&&captureRecordSize(stagedSize)&&pending.read(verify,stagedSize)==stagedSize&&
+        decodeCaptureDay(verify,stagedSize,staged);
+    if(pending)pending.close();
+  }
   if(!stagedOK&&LittleFS.exists("/capture.pending")){
     // Corrupt staging may contain partial measurements from a brownout.
     // Preserve it before opening the same name with truncation.
@@ -939,7 +952,8 @@ bool writeCaptureFile(const CaptureDay &day){
     String target=capturePath(staged.number),backup=target+".bak";
     if(!promoteCapture(LittleFS,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
   }
-  uint8_t bytes[CAPTURE_RECORD_SIZE],verify[CAPTURE_RECORD_SIZE];encodeCaptureDay(day,bytes);
+  auto &bytes=captureArchiveWriteBytes;
+  encodeCaptureDay(day,bytes);
   String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";File f=LittleFS.open(temp,"w");bool ok=bool(f);
   if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
   if(ok){f=LittleFS.open(temp,"r");ok=f&&f.size()==sizeof(bytes)&&f.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(f)f.close();}
@@ -1609,11 +1623,24 @@ void publishAdaptiveStatus(){
   const char *senderError=adaptiveSenderError();
   strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
 }
-// Only an intentional software restart can reuse the selected RTC turn.
+// Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+RTC_NOINIT_ATTR adaptive::OfflineBackoff transportBackoff;
+bool transportSucceeded=false;
+bool transportStartupFallback=false;
+
+bool transportWifiCapable(){
+  return iot::websiteHeaderPresent()&&ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.ssid[0];
+}
 void retainTransport(adaptive::Transport mode){
-  transportMode=uint32_t(mode);
+  transportMode=uint32_t(adaptive::retainedTransport(mode,transportWifiCapable()));
   transportMagic=adaptive::TRANSPORT_MAGIC;
+}
+void fallbackFromLoRaStartup(){
+  transportStartupFallback=true;
+  transportBackoff=adaptive::finishTransportTurn(transportBackoff,adaptive::Transport::LoRa,false);
+  retainTransport(adaptive::Transport::Https);
+  iot::setSuspended(false);
 }
 // Called once per acquisition cycle. Cheap when idle; archive scans are rate limited.
 void serviceAdaptiveLoRa(){
@@ -1623,8 +1650,7 @@ void serviceAdaptiveLoRa(){
   if(link.startupFailed){
     state.adaptive.active=false;
     adaptiveDeliveryError="adaptive_start_failed";
-    retainTransport(adaptive::nextRestartTransport(adaptive::Transport::LoRa,false));
-    iot::setSuspended(false);
+    fallbackFromLoRaStartup();
     return;
   }
   const bool synced=link.phase==adaptive::LINK_ONLINE;
@@ -1722,10 +1748,11 @@ void serviceAdaptiveLoRa(){
     if(adaptive::offerAdaptive(offer))adaptiveSender.offeredNow();
   }
 }
-void switchTransport(adaptive::Transport mode,const char *reason){
-  retainTransport(mode);
-  Serial.printf("[Transport] switching to %s: %s; controlled restart\n",mode==adaptive::Transport::Https?"Wi-Fi":"LoRa",reason);
-  restartRequestedAt=millis();restartRequested=true;
+void switchTransport(adaptive::Transport turn,adaptive::Transport next,const char *reason){
+  transportBackoff=adaptive::finishTransportTurn(transportBackoff,turn,transportSucceeded);
+  retainTransport(next);
+  Serial.printf("[Transport] switching to %s: %s; controlled restart\n",next==adaptive::Transport::Https?"Wi-Fi":"LoRa",reason);
+  transportRestartPending.store(true,std::memory_order_release);
 }
 // v1 settings are handed to its service.
 void loadAdaptiveBoot(){
@@ -1739,11 +1766,11 @@ void loadAdaptiveBoot(){
   adaptive::BootConfig boot;
   const bool websiteHeader=iot::websiteHeaderPresent();
   const bool stationConfigured=ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.ssid[0];
-  const bool softwareReset=esp_reset_reason()==ESP_RST_SW;
-  const auto turn=adaptive::bootTransport(websiteHeader,stationConfigured,softwareReset,
-      softwareReset?transportMagic:0,softwareReset?transportMode:0);
+  const bool useRetained=esp_reset_reason()==ESP_RST_SW&&transportMagic==adaptive::TRANSPORT_MAGIC;
+  if(!useRetained)transportBackoff={};
+  const auto turn=adaptive::bootTransport(websiteHeader,stationConfigured,useRetained,
+      useRetained?transportMagic:0,useRetained?transportMode:0);
   a.wifiTurn=websiteHeader&&turn==adaptive::Transport::Https;
-  a.wifiCapable=websiteHeader&&stationConfigured;
   const bool loraTurn=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.wifiTurn;
   boot.httpsFallback=websiteHeader;
   if(loraTurn&&!error){
@@ -1757,7 +1784,8 @@ void loadAdaptiveBoot(){
   }else if(a.bootStack==adaptive::STACK_ADAPTIVE&&error){
     Serial.printf("[Adaptive] %s\n",error);
   }
-  retainTransport(adaptive::nextRestartTransport(turn,!loraTurn||a.active));
+  if(loraTurn&&!a.active)fallbackFromLoRaStartup();
+  else retainTransport(turn);
   iot::setSuspended(adaptive::suspendHttps(websiteHeader,a.active));
   if(a.bootStack==adaptive::STACK_ADAPTIVE&&!error&&websiteHeader)
     Serial.printf("[Transport] boot mode=%s\n",a.active?"LoRa (HTTPS paused this boot)":"Wi-Fi");
@@ -1910,19 +1938,11 @@ bool applyMeterSettings(const Settings &settings,uint16_t id,bool clearScan){
   state.scanAddress=profiles::get(settings.profile).probe.address;state.scanWords=profiles::get(settings.profile).probe.words;
   saveCheckpoint(true);startBus();publishDiagnostic();return true;
 }
-const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
-  auto &discovery=normalReader.discovery;auto &registry=meterRegistry.registry;
-  if(request.operation==LAB_START){
-    DiscoveryConfig config=request.config;config.preferred.baud=state.config.baud;config.preferred.parity=state.config.parity;config.preferred.slave=state.config.slave;config.direction=state.config.direction;
-    if(!discovery.begin(config,commandId,millis(),state.flow.boot))return "Invalid discovery plan";
-    ++state.modeRevision;meterLabActive=true;interruptRecording();saveCheckpoint(true);resetMeterMeasurements();normalReader.abortRequested=false;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
-    strlcpy(labOwnerView.error,"",sizeof(labOwnerView.error));setError("Generic discovery running. Recording paused","discovery_running");return "";
-  }
-  if(request.operation==LAB_SELECT){
-    const auto *saved=registry.find(request.meterId);Settings settings;
-    if(!saved||!canActivateSaved(*saved,settings))return "Select a verified supported profile with one stop bit";
-    return applyMeterSettings(settings,saved->id,true)?"":"Saved meter settings could not be verified in flash";
-  }
+// Save/remove copies the inventory. Keep that frame out of select and discovery,
+// which can both nest checkpoint archive promotion.
+__attribute__((noinline)) const char *updateMeterRegistry(const MeterLabRequest &request){
+  const auto &discovery=normalReader.discovery;
+  const auto &registry=meterRegistry.registry;
   MeterRegistry next=registry;
   if(request.operation==LAB_REMOVE){
     if(request.meterId==selectedMeterId)return "Change the active connection before removing this saved meter";
@@ -1941,7 +1961,22 @@ const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
   if(!meterRegistry.commit(prefs,next))return "Meter registry save failed. Previous verified bank retained";
   return "";
 }
-constexpr uint32_t ACQUISITION_STACK=12288;
+const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
+  auto &discovery=normalReader.discovery;auto &registry=meterRegistry.registry;
+  if(request.operation==LAB_START){
+    DiscoveryConfig config=request.config;config.preferred.baud=state.config.baud;config.preferred.parity=state.config.parity;config.preferred.slave=state.config.slave;config.direction=state.config.direction;
+    if(!discovery.begin(config,commandId,millis(),state.flow.boot))return "Invalid discovery plan";
+    ++state.modeRevision;meterLabActive=true;interruptRecording();saveCheckpoint(true);resetMeterMeasurements();normalReader.abortRequested=false;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
+    strlcpy(labOwnerView.error,"",sizeof(labOwnerView.error));setError("Generic discovery running. Recording paused","discovery_running");return "";
+  }
+  if(request.operation==LAB_SELECT){
+    const auto *saved=registry.find(request.meterId);Settings settings;
+    if(!saved||!canActivateSaved(*saved,settings))return "Select a verified supported profile with one stop bit";
+    return applyMeterSettings(settings,saved->id,true)?"":"Saved meter settings could not be verified in flash";
+  }
+  return updateMeterRegistry(request);
+}
+constexpr uint32_t ACQUISITION_STACK=13312; // Stack audit: gas hourly promotion needs 11.5 KiB plus 1 KiB reserve.
 // One Serial line a minute with the smallest stack margin each task has seen,
 // so a shrinking margin shows up before a stack canary panic.
 void logStackMargins(uint32_t now){
@@ -1994,31 +2029,47 @@ void answerLoRaArchive(const LoRaArchiveQuery &query){
   if(reply.found){reply.day=requested.number;encodeCaptureDay(requested,reply.bytes);}
   replyLoRaArchive(reply);
 }
-// Core 0 evaluates the active path using the same monotonic clock as its workers.
-void serviceTransport(const Snapshot &s){
+// Core 1 alone updates the RTC preference and backoff. Core 0 executes the restart.
+void serviceTransport(){
   static uint64_t lastCheck=0;
   const uint64_t now=monotonicMs();
-  if(restartRequested||now-lastCheck<5000)return;
+  if(transportRestartPending.load(std::memory_order_relaxed)||now-lastCheck<5000)return;
   lastCheck=now;
-  if(!iot::websiteHeaderPresent()||!s.adaptive.credentialStored||
-     s.adaptive.storedStack!=adaptive::STACK_ADAPTIVE)return;
+  const auto &a=state.adaptive;
+  if(!iot::websiteHeaderPresent()||!a.credentialStored||
+     a.bootStack!=adaptive::STACK_ADAPTIVE||a.storedStack!=adaptive::STACK_ADAPTIVE)return;
   using adaptive::Transport;
   using adaptive::TransportSwitch;
-  if(s.adaptive.active){
+  const auto recordSuccess=[](){
+    transportSucceeded=true;
+    transportBackoff={};
+  };
+  if(a.active){
     const auto link=adaptive::readAdaptiveView();
-    if(link.startupFailed)return; // Core 1 releases HTTPS and records the next turn.
-    const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,s.adaptive.durableWaiting,
-                                          s.adaptive.durableSinceMs,s.adaptive.wifiCapable);
+    if(link.startupFailed)return;
+    const auto &pending=adaptiveSender.pending;
+    const bool waiting=adaptiveDurable.length||
+        (pending.active&&pending.kind==adaptive::KIND_DURABLE&&!pending.saving);
+    const uint64_t since=adaptiveDurable.sinceMs;
+    if(adaptive::loraTurnSuccess(now,link.lastBeaconMs,waiting,since))recordSuccess();
+    const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,waiting,since,
+                                          transportWifiCapable(),adaptive::transportFailureWindow(transportBackoff));
     switch(action){
-      case TransportSwitch::BeaconMissing: switchTransport(Transport::Https,"no Gateway Beacon for 10 min");break;
-      case TransportSwitch::DurableWaiting: switchTransport(Transport::Https,"durable record waiting for Gateway acceptance");break;
-      case TransportSwitch::WifiTrial: switchTransport(Transport::Https,"60 min LoRa turn complete");break;
+      case TransportSwitch::BeaconMissing: switchTransport(Transport::LoRa,Transport::Https,"no Gateway Beacon within the failure window");break;
+      case TransportSwitch::DurableWaiting: switchTransport(Transport::LoRa,Transport::Https,"durable record waiting for Gateway acceptance");break;
+      case TransportSwitch::WifiTrial: switchTransport(Transport::LoRa,Transport::Https,"60 min LoRa turn complete");break;
       default: break;
     }
-  }else if(s.adaptive.wifiTurn){
+  }else if(a.wifiTurn||transportStartupFallback){
     const auto u=iot::readStatus();
-    if(adaptive::leaveWifi(now,u.lastTransportSuccessMs,true)==TransportSwitch::WifiUnhealthy)
-      switchTransport(Transport::LoRa,"no healthy website heartbeat for 10 min");
+    if(u.lastTransportSuccessMs)recordSuccess();
+    if(transportStartupFallback)return; // HTTPS remains available until the next restart.
+    const auto action=adaptive::leaveWifi(now,u.lastTransportSuccessMs,true,u.durableWaiting,
+                                          u.durableSinceMs,adaptive::transportFailureWindow(transportBackoff));
+    if(action==TransportSwitch::WifiUnhealthy)
+      switchTransport(Transport::Https,Transport::LoRa,"no healthy website heartbeat within the failure window");
+    else if(action==TransportSwitch::DurableWaiting)
+      switchTransport(Transport::Https,Transport::LoRa,"durable record waiting for website acceptance");
   }
 }
 void processCommands(){
@@ -2159,6 +2210,7 @@ void processCommands(){
         uint8_t bytes[NETWORK_RECORD_SIZE];encodeNetwork(cmd.network,bytes);
         if(!nvsOK||!networkSettingsBank.save(prefs,"wifi_a","wifi_b",bytes)){error="network_storage_failed";break;}
         ownerNetwork=cmd.network;
+        retainTransport(static_cast<adaptive::Transport>(transportMode));
         NetworkUpdate update;update.settings=cmd.network;update.peer=loadPeer(cmd.network);update.stored=true;update.deferred=true;
         if(xQueueSend(networkQueue,&update,0)!=pdTRUE)error="network_queue_busy";
         break;
@@ -2320,6 +2372,7 @@ void acquisition(void *) {
     LoRaArchiveQuery query;
     if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query))answerLoRaArchive(query);
     serviceAdaptiveLoRa();
+    serviceTransport();
     state.acquisitionCycleMs=millis()-previousCycle;previousCycle=millis();
     esp_task_wdt_reset();pollDebugEntry();
     serviceDiagnostic();
@@ -3024,7 +3077,8 @@ void webSetup() {
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}
     JsonArray tasks=d["tasks"].to<JsonArray>();
     TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle(),adaptive::adaptiveTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI","adaptive-lora / SPI"};const uint8_t pinned[]={0,1,0,1,0,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
-    for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i])*sizeof(StackType_t);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
+    // ESP-IDF reports the high-water mark in bytes.
+    for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i]);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
     d["taskListScope"]="owned_and_idle";
     sendJson(200,d);
   });
@@ -3796,7 +3850,9 @@ void loop() {
   sampleRunHeap();
   esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
   logStackMargins(now);
-  serviceTransport(s);
+  if(transportRestartPending.load(std::memory_order_acquire)&&!restartRequested){
+    restartRequestedAt=millis();restartRequested=true;
+  }
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
     Serial.println("[Boot] Controlled restart");ESP.restart();
   }

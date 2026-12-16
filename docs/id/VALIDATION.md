@@ -2,6 +2,14 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-16 · Audit ulang Client untuk produksi
+
+Suite native pengirim Adaptive-LoRa lulus 209 pemeriksaan, termasuk penambahan waktu tunggu setelah kedua jalur gagal, pemulihan pada salah satu jalur, dan perpindahan dari Wi-Fi saat rekaman belum diterima hingga batas waktunya meski heartbeat baru diterima. Suite native arsip lulus pemeriksaan berkas sementara, promosi arsip, dan operasi tulis yang terputus. Diagnostik tugas kini melaporkan nilai minimum sisa stack dari ESP-IDF dalam byte.
+
+Pemeriksaan perangkat lunak mencakup kebijakan alih jalur dan perilaku arsip. Uji pemilihan, penyimpanan, dan penghapusan meter dengan arsip yang sudah ada pada stasiun, lalu ukur sisa stack pada beban tersebut. Alih jalur saat koneksi gagal, retensi RTC saat restart terkontrol, serta perilaku TLS dan radio juga masih perlu diuji di meja uji.
+
+Pemeriksaan anggaran stack (`tools/check_stack.py`) awalnya menolak meter-acquisition (sisa 768 byte saat promosi arsip gas per jam) dan iot-https-uplink (sisa 640 byte saat POST heartbeat). Kedua stack kini 13 KiB dan setiap tugas menyisakan minimal 1 KiB. Pada Heltec V3.4 tanpa jaringan stasiun yang terjangkau, build yang di-flash meninggalkan giliran Wi-Fi setelah 10 menit ("no healthy website heartbeat within the failure window"), restart ke LoRa, bergabung dengan Gateway yang dipasangkan ulang, dan heartbeat statusnya diterima. Tidak ada meter yang terhubung, sehingga tidak ada telemetri daya yang dikirim.
+
 ## 2026-12-16 · Kebijakan alih jalur Client LoraExperimental v0.2.1
 
 Suite native pengirim Adaptive-LoRa lulus 154 pemeriksaan. Pengujian mencakup pemilihan jalur saat dinyalakan, pemulihan mode setelah restart lewat perangkat lunak, pemulihan HTTPS saat Adaptive gagal dimulai, pemeriksaan heartbeat dan rekaman tersimpan, batas 60 menit di LoRa, serta waktu tunda restart saat penghitung milidetik 32-bit kembali ke nol. Pemeriksaan asal-usul seluruh 42 berkas Adaptive-LoRa, dokumentasi, dan pemindaian kredensial pada berkas kerja juga lulus.

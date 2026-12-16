@@ -86,7 +86,6 @@ struct AdaptiveStatus {
     uint32_t offered = 0, accepted = 0, retried = 0, droppedTelemetry = 0, telemetrySent = 0;
     uint64_t lastAcceptedMs = 0, durableSinceMs = 0;
     bool durableWaiting = false, wifiTurn = false;
-    bool wifiCapable = false; // website header and a configured station network
     uint32_t skippedInvalid = 0, cursorWrites = 0, cursorWriteFailures = 0;
     char deliveryError[40] = {};
 };

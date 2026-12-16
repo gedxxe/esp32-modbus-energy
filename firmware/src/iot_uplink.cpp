@@ -1240,7 +1240,7 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
     report("filesystem_unavailable_heartbeat_only",1);
   }else report("waiting_for_wifi_rtc",1);
   TaskHandle_t handle=nullptr;
-  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",12288,nullptr,1,&handle,0)!=pdPASS){
+  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",13312,nullptr,1,&handle,0)!=pdPASS){
     status.enabled=false;report("task_allocation_failed",4);return false;
   }
   ready=true;return true;

@@ -20,25 +20,59 @@ int main(){
     assert(bootTransport(false,false,false,TRANSPORT_MAGIC,wifi)==T::LoRa);
     assert(bootTransport(true,true,true,TRANSPORT_MAGIC,lora)==T::LoRa);
     assert(bootTransport(true,true,true,TRANSPORT_MAGIC,wifi)==T::Https);
+    assert(bootTransport(true,false,true,TRANSPORT_MAGIC,wifi)==T::LoRa);
+    assert(bootTransport(false,true,true,TRANSPORT_MAGIC,wifi)==T::LoRa);
     assert(bootTransport(true,true,true,0,lora)==T::Https);
     assert(bootTransport(true,true,true,TRANSPORT_MAGIC,99)==T::Https);
     assert(!suspendHttps(true,false));
     assert(!suspendHttps(false,true));
     assert(suspendHttps(true,true));
-    assert(nextRestartTransport(T::LoRa,false)==T::Https);
-    assert(nextRestartTransport(T::LoRa,true)==T::LoRa);
-    assert(nextRestartTransport(T::Https,false)==T::Https);
+    assert(retainedTransport(T::Https,false)==T::LoRa);
+    assert(retainedTransport(T::Https,true)==T::Https);
+    assert(retainedTransport(T::LoRa,true)==T::LoRa);
 
     assert(!wifiHeartbeatSuccess(false,12*m,false,0));
     assert(wifiHeartbeatSuccess(true,12*m,false,0));
     assert(wifiHeartbeatSuccess(true,12*m,true,2*m));
     assert(!wifiHeartbeatSuccess(true,12*m+1,true,2*m));
-    assert(leaveWifi(10*m-1,0,true)==S::Stay);
-    assert(leaveWifi(10*m,0,true)==S::WifiUnhealthy);
-    assert(leaveWifi(18*m,9*m,true)==S::Stay);
-    assert(leaveWifi(19*m,9*m,true)==S::WifiUnhealthy);
-    assert(leaveWifi(19*m,0,false)==S::Stay);
+    assert(leaveWifi(10*m-1,0,true,false,0)==S::Stay);
+    assert(leaveWifi(10*m,0,true,false,0)==S::WifiUnhealthy);
+    assert(leaveWifi(18*m,9*m,true,false,0)==S::Stay);
+    assert(leaveWifi(19*m,9*m,true,false,0)==S::WifiUnhealthy);
+    assert(leaveWifi(19*m,0,false,false,0)==S::Stay);
+    assert(leaveWifi(10*m-1,9*m,true,true,0)==S::Stay);
+    assert(leaveWifi(19*m-1,18*m,true,true,9*m)==S::Stay);
+    assert(leaveWifi(19*m,18*m,true,true,9*m)==S::DurableWaiting);
+    assert(leaveWifi(25*m,24*m,false,true,0)==S::Stay);
 
+    OfflineBackoff backoff{};
+    backoff=finishTransportTurn(backoff,T::LoRa,false); // A cold LoRa turn has no Wi-Fi predecessor.
+    assert(!backoff.wifiFailed&&transportFailureWindow(backoff)==10*m);
+    for(uint64_t minutes : {10,20,40,60,60}){
+      const uint64_t window=minutes*m;
+      assert(transportFailureWindow(backoff)==window);
+      backoff=finishTransportTurn(backoff,T::Https,false);
+      assert(backoff.wifiFailed&&transportFailureWindow(backoff)==window);
+      assert(leaveWifi(window-1,0,true,true,0,window)==S::Stay);
+      assert(leaveWifi(window,window-1,true,true,0,window)==S::DurableWaiting);
+      assert(leaveLoRa(window-1,0,false,0,true,window)==S::Stay);
+      assert(leaveLoRa(window,0,false,0,true,window)==S::BeaconMissing);
+      assert(leaveLoRa(window,window-1,true,0,true,window)==S::DurableWaiting);
+      backoff=finishTransportTurn(backoff,T::LoRa,false);
+      assert(!backoff.wifiFailed);
+    }
+    const auto wifiRecovery=finishTransportTurn(backoff,T::Https,true);
+    assert(!wifiRecovery.wifiFailed&&transportFailureWindow(wifiRecovery)==10*m);
+    backoff=finishTransportTurn(backoff,T::Https,false);
+    const auto loraRecovery=finishTransportTurn(backoff,T::LoRa,true);
+    assert(!loraRecovery.wifiFailed&&transportFailureWindow(loraRecovery)==10*m);
+    assert(leaveLoRa(60*m,59*m,false,0,true,transportFailureWindow(backoff))==S::WifiTrial);
+
+    assert(!loraTurnSuccess(1,0,false,0));
+    assert(!loraTurnSuccess(15*m,5*m,false,0));
+    assert(!loraTurnSuccess(15*m,14*m,true,5*m));
+    assert(loraTurnSuccess(15*m,14*m,true,5*m+1));
+    assert(loraTurnSuccess(15*m,14*m,false,0));
     assert(leaveLoRa(10*m-1,0,false,0,true)==S::Stay);
     assert(leaveLoRa(10*m,0,false,0,true)==S::BeaconMissing);
     assert(leaveLoRa(20*m,11*m,false,0,true)==S::Stay);
@@ -53,7 +87,7 @@ int main(){
     assert(durableWaitSince(12*m,1000,1)==0);
 
     const uint64_t rollover=uint64_t(UINT32_MAX)+1;
-    assert(leaveWifi(rollover+1,rollover+1-10*m,true)==S::WifiUnhealthy);
+    assert(leaveWifi(rollover+1,rollover+1-10*m,true,false,0)==S::WifiUnhealthy);
     assert(leaveLoRa(rollover+1,rollover-1,true,rollover+1-10*m,true)==S::DurableWaiting);
     assert(leaveLoRa(rollover+1,rollover+1-10*m,false,0,true)==S::BeaconMissing);
     assert(!restartDelayElapsed(99,100));

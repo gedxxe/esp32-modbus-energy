@@ -170,12 +170,35 @@ inline bool loraTelemetryEnabled(uint8_t policy, Transport preferred, bool loraS
 // The radio and TLS compete for internal RAM. Run one path per boot.
 constexpr uint64_t TRANSPORT_FAIL_MS = 10ULL * 60000;
 constexpr uint64_t LORA_MAX_TURN_MS = 60ULL * 60000;
-constexpr uint32_t TRANSPORT_MAGIC = 0x58505432; // XPT2
+constexpr uint32_t TRANSPORT_MAGIC = 0x58505433; // XPT3
+
+struct OfflineBackoff {
+    uint8_t step;
+    uint8_t wifiFailed;
+};
+
+constexpr uint8_t MAX_BACKOFF_STEP = 3;
+
+inline uint64_t transportFailureWindow(OfflineBackoff backoff) {
+    if (backoff.step >= MAX_BACKOFF_STEP) return LORA_MAX_TURN_MS;
+    return TRANSPORT_FAIL_MS << backoff.step;
+}
+
+inline OfflineBackoff finishTransportTurn(OfflineBackoff backoff, Transport turn, bool succeeded) {
+    if (succeeded) return {};
+    if (turn == Transport::Https) backoff.wifiFailed = 1;
+    if (turn == Transport::LoRa) {
+        if (backoff.wifiFailed && backoff.step < MAX_BACKOFF_STEP) ++backoff.step;
+        backoff.wifiFailed = 0;
+    }
+    return backoff;
+}
 
 inline Transport bootTransport(bool websiteHeader, bool stationConfigured,
                                bool softwareReset, uint32_t magic, uint32_t mode) {
     if (softwareReset && magic == TRANSPORT_MAGIC) {
-        if (mode == uint32_t(Transport::Https)) return Transport::Https;
+        if (mode == uint32_t(Transport::Https) && websiteHeader && stationConfigured)
+            return Transport::Https;
         if (mode == uint32_t(Transport::LoRa)) return Transport::LoRa;
     }
     return websiteHeader && stationConfigured ? Transport::Https : Transport::LoRa;
@@ -185,8 +208,8 @@ inline bool suspendHttps(bool websiteHeader, bool adaptiveRunning) {
     return websiteHeader && adaptiveRunning;
 }
 
-inline Transport nextRestartTransport(Transport turn, bool adaptiveStarted) {
-    return turn == Transport::LoRa && !adaptiveStarted ? Transport::Https : turn;
+inline Transport retainedTransport(Transport preferred, bool wifiCapable) {
+    return preferred == Transport::Https && !wifiCapable ? Transport::LoRa : preferred;
 }
 
 inline uint64_t transportAge(uint64_t now, uint64_t since) {
@@ -200,13 +223,20 @@ inline uint64_t durableWaitSince(uint64_t now, uint32_t utc, uint32_t captured) 
     return age > now ? 0 : now - age;
 }
 
+inline bool loraTurnSuccess(uint64_t now, uint64_t lastBeacon, bool durablePending,
+                            uint64_t durableSince) {
+    return lastBeacon && transportAge(now, lastBeacon) < TRANSPORT_FAIL_MS &&
+           (!durablePending || transportAge(now, durableSince) < TRANSPORT_FAIL_MS);
+}
+
 enum class TransportSwitch : uint8_t { Stay, WifiUnhealthy, BeaconMissing, DurableWaiting, WifiTrial };
 
 inline TransportSwitch leaveLoRa(uint64_t now, uint64_t lastBeacon, bool durablePending,
-                                 uint64_t durableSince, bool websiteHeader) {
-    if (!websiteHeader) return TransportSwitch::Stay;
-    if (transportAge(now, lastBeacon) >= TRANSPORT_FAIL_MS) return TransportSwitch::BeaconMissing;
-    if (durablePending && transportAge(now, durableSince) >= TRANSPORT_FAIL_MS)
+                                 uint64_t durableSince, bool wifiCapable,
+                                 uint64_t failureWindow = TRANSPORT_FAIL_MS) {
+    if (!wifiCapable) return TransportSwitch::Stay;
+    if (transportAge(now, lastBeacon) >= failureWindow) return TransportSwitch::BeaconMissing;
+    if (durablePending && transportAge(now, durableSince) >= failureWindow)
         return TransportSwitch::DurableWaiting;
     return now >= LORA_MAX_TURN_MS ? TransportSwitch::WifiTrial : TransportSwitch::Stay;
 }
@@ -216,9 +246,13 @@ inline bool wifiHeartbeatSuccess(bool accepted, uint64_t now, bool durablePendin
     return accepted && (!durablePending || transportAge(now, durableSince) <= TRANSPORT_FAIL_MS);
 }
 
-inline TransportSwitch leaveWifi(uint64_t now, uint64_t lastSuccess, bool loraConfigured) {
-    if (!loraConfigured || now < TRANSPORT_FAIL_MS) return TransportSwitch::Stay;
-    return transportAge(now, lastSuccess) >= TRANSPORT_FAIL_MS
+inline TransportSwitch leaveWifi(uint64_t now, uint64_t lastSuccess, bool loraConfigured,
+                                 bool durablePending, uint64_t durableSince,
+                                 uint64_t failureWindow = TRANSPORT_FAIL_MS) {
+    if (!loraConfigured || now < failureWindow) return TransportSwitch::Stay;
+    if (durablePending && transportAge(now, durableSince) >= failureWindow)
+        return TransportSwitch::DurableWaiting;
+    return transportAge(now, lastSuccess) >= failureWindow
         ? TransportSwitch::WifiUnhealthy : TransportSwitch::Stay;
 }
 

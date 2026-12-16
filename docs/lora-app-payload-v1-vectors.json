@@ -22,5 +22,19 @@
     "length": 25,
     "hex": "4d01020000403020108170605012d5eb6a000000002486ea40",
     "website_json": "{\"schema_version\":1,\"event_id\":\"live_10203040_50607081\",\"device_id\":\"dev_station\",\"meter_id\":\"meter_1\",\"meter_profile\":\"fort\",\"event_type\":\"telemetry\",\"captured_at\":\"2026-11-05T01:00:02Z\",\"quality\":\"valid\",\"readings\":{\"active_energy_kwh\":\"54321.125000\"}}"
+  },
+  {
+    "kind": "station_status",
+    "length": 17,
+    "hex": "4d0104000c01000080070000000ed7987c",
+    "device_fingerprint": "7c98d70e",
+    "website_json": null
+  },
+  {
+    "kind": "station_status_legacy",
+    "length": 13,
+    "hex": "4d0104000c0100008007000000",
+    "device_fingerprint": null,
+    "website_json": null
   }
 ]

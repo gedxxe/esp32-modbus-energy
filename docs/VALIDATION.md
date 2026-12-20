@@ -2,6 +2,21 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-20 · LoraExperimental v0.3.0 Client bench baseline
+
+The installed Client reported 72,692 to 72,708 bytes of free heap on COM8 at 605 and 665 seconds of
+uptime, with a 35,688-byte minimum and a 31,732-byte largest free block. The loop and acquisition task
+stack high-water marks were 7,244 and 5,076 free bytes. The Adaptive task was inactive. The station
+reported 11 accepted HTTPS heartbeats, zero failures or heap skips, and a 31,732-byte largest internal
+allocation before the last POST. It was waiting for a meter reading, so these are heartbeat and idle
+observations. They leave the PEAP, Modbus and radio workload peaks unmeasured.
+
+The native suite passed. A host fixture also checked BSSID matching, advertised PMF flags, truncated
+RSN elements and observer cleanup. The rebuilt SDK passed the PlatformIO cache check at 12:07 WIB,
+then all four fingerprinted SDK files changed at 12:11 WIB during the Client build. The application
+stopped at the certificate-date compile guard. The scan firmware still needs a verified build, a flash
+and three scans on COM8.
+
 ## 2026-12-16 · Client production re-audit
 
 The native Adaptive-LoRa sender suite passed 209 assertions, including the failed-pair backoff, recovery on either transport, and the Wi-Fi switch when an unaccepted durable record reaches its deadline despite a recent heartbeat. The native archive suite passed its staging, promotion and interrupted-write checks. The task diagnostics now report ESP-IDF stack high-water marks in bytes.

@@ -23,6 +23,8 @@
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
+#include <Preferences.h>
 #include <sdkconfig.h>
 #include <algorithm>
 #include <cmath>
@@ -81,7 +83,12 @@ static_assert(-MBEDTLS_ERR_SSL_ALLOC_FAILED==0x7F00,"Unexpected Mbed TLS allocat
 namespace fort { namespace iot {
 namespace {
 inline uint64_t uptimeMs(){return uint64_t(esp_timer_get_time()/1000LL);}
-constexpr char endpoint[]=IOT_DEV_ENDPOINT;
+constexpr char builtEndpoint[]=IOT_DEV_ENDPOINT;
+// A USB-provisioned override replaces the compiled URL and, when present,
+// the public CA bundle with one private root (see storeSiteOverride).
+char siteEndpoint[256]={},siteCa[SITE_CA_MAX+1]={};
+const char *endpoint=builtEndpoint;
+std::atomic<bool> probeRequested{false};
 constexpr char token[]=IOT_DEV_BEARER;
 constexpr char deviceId[]=IOT_DEV_DEVICE_ID;
 constexpr char meterId[]=IOT_DEV_METER_ID;
@@ -309,9 +316,12 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
 // mbedTLS here uses dynamic asymmetric buffers (16 KB in, 4 KB out): the
-// largest single allocation is about 16.7 KB, the handshake peak about 40 KB.
-// A Wi-Fi-turn boot on the bench had 77 KB free and a 34.8 KB largest block.
-constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=61440;
+// largest single allocation is about 16.7 KB. Measured session peaks: 37 KB on
+// the Client (72.7 KB free, 35.5 KB minimum) and 31 KB on the Gateway with the
+// same SDK. 52 KiB keeps 15 KB for other tasks after a 37 KB session. The
+// former 60 KiB gate left 1.6 KB of margin once 802.1X joined (63 KB free,
+// about 10 KB held by the supplicant), so one dashboard client blocked TLS.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=53248;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){
@@ -338,7 +348,7 @@ PostResult request(const Event *event,Response &response){
   }
   esp_http_client_config_t cfg={};
   cfg.url=endpoint;cfg.method=event?HTTP_METHOD_POST:HTTP_METHOD_GET;
-  cfg.crt_bundle_attach=esp_crt_bundle_attach;
+  if(siteCa[0])cfg.cert_pem=siteCa;else cfg.crt_bundle_attach=esp_crt_bundle_attach;
   cfg.skip_cert_common_name_check=false;
   cfg.timeout_ms=6000;cfg.disable_auto_redirect=true;
   cfg.event_handler=onHttp;cfg.user_data=&response;
@@ -837,6 +847,18 @@ void worker(void *){
     }
     Input next{};
     if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    // USB-requested reachability check: GET without bearer or payload, so it
+    // writes nothing on the server. 405 proves TLS trust and routing only.
+    if(probeRequested.load(std::memory_order_relaxed)&&input.station&&
+       !suspendedForLoRa.load(std::memory_order_relaxed)){
+      probeRequested.store(false,std::memory_order_relaxed);
+      Response probeResponse{};
+      const PostResult probe=request(nullptr,probeResponse);
+      Serial.printf("[IoT] probe endpoint=%s trust=%s http=%d transport=0x%lx errno=%ld tls=-0x%lx flags=0x%lx free_before=%lu\n",
+                    siteEndpoint[0]?"usb":"compiled",siteCa[0]?"private_ca":"public_bundle",probe.http,
+                    (unsigned long)probe.transportError,(long)probe.socketErrno,(unsigned long)(-probe.tlsError>0?-probe.tlsError:probe.tlsError),
+                    (unsigned long)probe.tlsFlags,(unsigned long)status.freeHeapBeforeProbe);
+    }
     if(input.station!=hadStation){
       hadStation=input.station;
       status.contactFailed=true;
@@ -1214,12 +1236,56 @@ void worker(void *){
 }
 } // namespace
 
+constexpr char SITE_NAMESPACE[]="iotsite",SITE_KEY[]="rec";
+constexpr size_t SITE_HEADER=9,SITE_RECORD_MAX=SITE_HEADER+255+SITE_CA_MAX+2;
+// Every certificate must parse and be a CA: the website server's own leaf
+// rotates (Caddy: 12 h), so only its root is a stable trust anchor.
+bool validSiteCa(const char *pem,size_t length){
+  if(!length)return true;
+  if(length>SITE_CA_MAX||!strstr(pem,"-----BEGIN CERTIFICATE-----")||strstr(pem,"PRIVATE KEY"))return false;
+  mbedtls_x509_crt crt;mbedtls_x509_crt_init(&crt);
+  bool ok=mbedtls_x509_crt_parse(&crt,reinterpret_cast<const unsigned char*>(pem),length+1)==0;
+  unsigned count=0;
+  for(const mbedtls_x509_crt *c=&crt;ok&&c&&c->version;c=c->next){++count;if(mbedtls_x509_crt_get_ca_istrue(c)!=1)ok=false;}
+  mbedtls_x509_crt_free(&crt);
+  return ok&&count>0&&count<=3;
+}
+void loadSiteOverride(){
+  Preferences store;
+  if(!store.begin(SITE_NAMESPACE,true))return;
+  const size_t size=store.getBytesLength(SITE_KEY);
+  if(!size){store.end();return;}
+  uint8_t *bytes=static_cast<uint8_t*>(malloc(SITE_RECORD_MAX));
+  bool ok=bytes&&size>=SITE_HEADER+2&&size<=SITE_RECORD_MAX&&store.getBytes(SITE_KEY,bytes,size)==size;
+  store.end();
+  size_t urlLength=0,caLength=0;
+  if(ok){
+    urlLength=bytes[5]|(size_t(bytes[6])<<8);caLength=bytes[7]|(size_t(bytes[8])<<8);
+    ok=!memcmp(bytes,"SITE",4)&&bytes[4]==1&&urlLength&&urlLength<sizeof(siteEndpoint)&&
+       caLength<=SITE_CA_MAX&&size==SITE_HEADER+urlLength+caLength+2&&
+       crc16(bytes,size-2)==(uint16_t(bytes[size-2])|(uint16_t(bytes[size-1])<<8));
+  }
+  if(ok){
+    memcpy(siteEndpoint,bytes+SITE_HEADER,urlLength);siteEndpoint[urlLength]=0;
+    memcpy(siteCa,bytes+SITE_HEADER+urlLength,caLength);siteCa[caLength]=0;
+    ok=strlen(siteEndpoint)==urlLength&&strlen(siteCa)==caLength&&validSiteCa(siteCa,caLength);
+  }
+  free(bytes);
+  if(ok){
+    endpoint=siteEndpoint;
+    Serial.printf("[IoT] website endpoint set over USB, trust=%s\n",siteCa[0]?"private CA":"public CA bundle");
+  }else{
+    memset(siteEndpoint,0,sizeof(siteEndpoint));memset(siteCa,0,sizeof(siteCa));
+    Serial.println("[IoT] stored website endpoint is invalid; using the compiled endpoint");
+  }
+}
 bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
   binding=Binding{};
   snprintf(binding.device,sizeof(binding.device),"%s",deviceId);
   snprintf(binding.meter,sizeof(binding.meter),"%s",meterId);
   snprintf(binding.profile,sizeof(binding.profile),"%s",meterProfile);
   status=Status{};status.localHeaderPresent=IOT_LOCAL_HEADER_PRESENT!=0;
+  loadSiteOverride();
 #if defined(CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC) && CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC
   status.tlsAllocatorPsram=true;
 #endif
@@ -1273,6 +1339,39 @@ uint32_t deviceFingerprint(){
   return value;
 }
 bool websiteHeaderPresent(){return IOT_LOCAL_HEADER_PRESENT!=0;}
+const char *storeSiteOverride(const char *url,const char *caPem){
+  const size_t urlLength=strnlen(url,256),caLength=strnlen(caPem,SITE_CA_MAX+1);
+  if(urlLength>=sizeof(siteEndpoint))return "endpoint_too_long";
+  Binding probe{};
+  snprintf(probe.device,sizeof(probe.device),"%s",deviceId);
+  snprintf(probe.meter,sizeof(probe.meter),"%s",meterId);
+  snprintf(probe.profile,sizeof(probe.profile),"%s",meterProfile);
+  if(const char *issue=validateProvision(true,probe,token,url,true))return issue;
+  if(!validSiteCa(caPem,caLength))return "website_ca_invalid";
+  const size_t size=SITE_HEADER+urlLength+caLength+2;
+  uint8_t *bytes=static_cast<uint8_t*>(malloc(size));
+  if(!bytes)return "low_memory";
+  memcpy(bytes,"SITE",4);bytes[4]=1;
+  bytes[5]=uint8_t(urlLength);bytes[6]=uint8_t(urlLength>>8);bytes[7]=uint8_t(caLength);bytes[8]=uint8_t(caLength>>8);
+  memcpy(bytes+SITE_HEADER,url,urlLength);memcpy(bytes+SITE_HEADER+urlLength,caPem,caLength);
+  const uint16_t crc=crc16(bytes,size-2);bytes[size-2]=uint8_t(crc);bytes[size-1]=uint8_t(crc>>8);
+  Preferences store;bool ok=store.begin(SITE_NAMESPACE,false);
+  if(ok)ok=store.putBytes(SITE_KEY,bytes,size)==size;
+  if(ok){
+    uint8_t *verify=static_cast<uint8_t*>(malloc(size));
+    ok=verify&&store.getBytesLength(SITE_KEY)==size&&store.getBytes(SITE_KEY,verify,size)==size&&!memcmp(bytes,verify,size);
+    free(verify);
+  }
+  store.end();free(bytes);
+  return ok?"":"website_storage_failed";
+}
+void requestProbe(){probeRequested.store(true,std::memory_order_relaxed);}
+bool clearSiteOverride(){
+  Preferences store;
+  if(!store.begin(SITE_NAMESPACE,false))return false;
+  const bool ok=!store.isKey(SITE_KEY)||store.remove(SITE_KEY);
+  store.end();return ok;
+}
 const char *compiledMeterProfile(){
   return IOT_LOCAL_HEADER_PRESENT&&meterProfile[0]?meterProfile:nullptr;
 }

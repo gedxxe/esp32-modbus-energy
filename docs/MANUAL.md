@@ -968,6 +968,14 @@ scan generation and keeps the last list. Copy the scan reason and driver code to
 Select Enterprise for a PEAP network and use the station AP to add or change credentials. Follow the
 [Wi-Fi Enterprise setup](#enterprise-wifi) for server trust, authentication and DHCP.
 
+Before provisioning the Midea profile on the bench, open the **Arduino IDE Serial Monitor** at
+**115200 baud** with **New Line** selected. Enter `wifi-scan-midea` in the **INPUT** field and press
+**Enter/Send**. Repeat after each scan has completed, allowing at least two seconds between scans.
+Copy the resulting `[WiFi bench]` **OUTPUT** lines to the support chat. The report lists the radio's
+channel range and each matching BSSID with channel, RSSI, ESP-IDF authentication and pairwise cipher
+codes, and advertised PMF flags. A PMF flag of `-1` means the advertisement was unavailable. Hold
+Enterprise commissioning if the SSID is absent from three completed scans at the installation site.
+
 <a id="peap-connection-steps"></a>
 
 ### Connect with PEAP
@@ -1017,9 +1025,19 @@ and select **Approve replacement certificate**. The device verifies the saved fi
 before retrying. A certificate rotation or a different RADIUS leaf in a server pool also triggers this
 step.
 
-SNTP starts after the station obtains a lease. On a cold boot with a failed RTC and no prior sync, PEAP
-needs a working clock before it can associate. A Personal network or hotspot with internet access can
-supply the initial NTP sync before switching to Enterprise.
+To pin a known fingerprint before the first connection, use a USB serial terminal at 115200 baud
+with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (Enter keeps `Midea`),
+username, password and the RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
+device saves the PEAP profile with leaf pinning and the fingerprint together. The first attempt then
+accepts only that leaf, so the login never reaches another server. Take the fingerprint from a client
+that already trusts the network, or from the Gateway's `wifi-enterprise-learn` output, after
+comparing it with that client. The reply line
+`OUTPUT: enterprise=saved` repeats the SSID, username length and fingerprint. An AP or dual mode setting
+is kept; AP-only becomes dual so the recovery AP stays available.
+
+SNTP starts after the station obtains a lease. With a failed RTC and no prior sync, the TLS system
+clock is raised to one day before the firmware build date, so PEAP can check certificate dates. Records
+never use this floor. They wait for the DS3231 or SNTP, which replaces the floor once PEAP is up.
 
 The station verifies the first authenticated leaf in NVS before reporting the link online. A changed
 leaf is rejected before inner authentication.
@@ -1129,6 +1147,19 @@ station, because a station cannot tell a missing database migration from a broke
 6. Connect the station to Wi-Fi in the network settings of the local dashboard and confirm that the clock is valid. TLS needs correct time.
 7. Open `/api/status` or the dashboard status panel and wait for `iot.error` to read `heartbeat_accepted`. The website card then changes to **Connected** within one heartbeat, normally 60 seconds.
 8. Wait for the next checkpoint at 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 or 19:00 WIB, or for the ten-minute live reading. Compare the website value with the meter display.
+
+<a id="private-website-endpoint"></a>
+
+### Private website endpoint over USB
+
+A station can post to a private HTTPS server, for example an intranet copy of the website, without rebuilding. Keep the same private header: the device ID and key stay valid when the server holds the same device records. In a USB serial terminal at 115200 baud:
+
+1. Enter `website-endpoint`. Type the URL in the form `https://host[:port]/api/iot-ingest`. An IP address works when the server certificate lists that address.
+2. Paste the server's **root** CA PEM and finish with a line containing only `.`. Use the root, not the server certificate: servers such as Caddy replace their own certificate every few hours. Press Enter alone instead to keep the public CA bundle.
+3. Wait for `OUTPUT: website=saved` and restart the station. The boot log shows `[IoT] website endpoint set over USB`.
+4. Enter `website-probe`. The station sends one GET without key or payload and logs `[IoT] probe ... http=405`. A 405 proves trust and routing only; nothing is written. An untrusted certificate shows `http=0` with a TLS error.
+
+`website-endpoint-clear` restores the compiled endpoint after the next restart. The record is checked and read back from NVS. The CA must contain CA certificates only, at most 2,048 bytes.
 
 <a id="provision-a-gas-flow-meter-station"></a>
 

@@ -979,12 +979,12 @@ scan yang sama dan mempertahankan daftar terakhir. Salin alasan serta kode drive
 
 ### Pengaturan Wi-Fi Enterprise
 
-Pilih Enterprise untuk jaringan PEAP dan gunakan AP perangkat untuk menambah atau mengubah kredensial.
-Ikuti [panduan Wi-Fi Enterprise](#enterprise-wifi) untuk pengaturan kepercayaan server, autentikasi, dan
-DHCP.
+Pilih Enterprise untuk SSID WPA2-Enterprise apa pun yang memakai PEAP/MSCHAPv2, misalnya `CorpWiFi`.
+Gunakan AP stasiun untuk menambah atau mengubah kredensial dan ikuti [langkah koneksi PEAP](#peap-connection-steps).
 
-Sebelum menyiapkan profil Midea di meja pengujian, buka **Arduino IDE Serial Monitor** pada
-**115200 baud** dengan **New Line**. Ketik `wifi-scan-midea` di kolom **INPUT** lalu tekan
+Gunakan pemindaian Wi-Fi di dashboard untuk memeriksa jaringan sebelum provisi. Untuk memindai SSID
+tersimpan secara terperinci, buka **Arduino IDE Serial Monitor** pada **115200 baud** dengan
+**New Line**. Ketik `wifi-scan-ssid` di kolom **INPUT** lalu tekan
 **Enter/Send**. Ulangi setelah setiap pemindaian selesai dengan jeda minimal dua detik. Salin baris
 **OUTPUT** `[WiFi bench]` ke chat bantuan. Laporan mencantumkan rentang kanal radio serta setiap BSSID
 yang cocok dengan kanal, RSSI, kode autentikasi dan cipher pairwise ESP-IDF, dan flag PMF yang
@@ -1125,14 +1125,15 @@ tetap utuh.
 
 ### Siapkan deployment website
 
-Operator website menyelesaikan langkah ini satu kali per deployment. Periksa setiap butir sebelum
-memprovisi stasiun pertama, karena stasiun tidak dapat membedakan migrasi database yang belum diterapkan
-dari jaringan yang bermasalah.
+Stasiun dapat mengirim catatan ke endpoint website HTTPS mana pun yang dapat dijangkau dan menerapkan
+API ingest IoT. Operator website menyelesaikan langkah ini satu kali per deployment. Periksa setiap
+butir sebelum memprovisi stasiun pertama, karena stasiun tidak dapat membedakan migrasi database yang
+belum diterapkan dari jaringan yang bermasalah.
 
-1. `APP_ORIGIN` dan `IOT_PUBLIC_ORIGIN` berisi origin HTTPS publik yang persis, tanpa path dan tanpa garis miring di akhir. Endpoint ingest adalah origin tersebut ditambah `/api/iot-ingest`.
+1. Untuk website proyek ini, isi `APP_ORIGIN` dan `IOT_PUBLIC_ORIGIN` dengan origin HTTPS yang persis, tanpa path atau garis miring di akhir. Endpoint ingest memakai tambahan `/api/iot-ingest`, seperti `https://server.example/api/iot-ingest`.
 2. `IOT_ENABLED=1`. Sumber gas juga memerlukan `IOT_GAS_ENABLED=1` dan migrasi `013_iot_gas_live.sql`. Tombol **Read now** untuk sumber power memerlukan `IOT_MANUAL_REFRESH_ENABLED=1` dan migrasi `010`. Stasiun membandingkan waktu permintaan dengan jamnya sendiri yang sudah dikoreksi memakai selisih waktu website dari heartbeat terakhir, sehingga jam yang tertinggal beberapa detik tetap melayani permintaan.
-3. Stasiun harus dapat menjangkau endpoint tanpa login interaktif. Preview Vercel yang dilindungi deployment authentication menjawab dengan halaman 401 miliknya sendiri, dan firmware melaporkannya sebagai `heartbeat_401_upstream_protection`. Gunakan domain produksi atau domain development tanpa proteksi untuk perangkat.
-4. Firmware memvalidasi sertifikat server dengan bundle CA publik ESP-IDF dan tidak pernah mengikuti redirect. Daftarkan hostname akhir, bukan domain yang mengalihkan ke hostname tersebut.
+3. Stasiun harus dapat menjangkau endpoint tanpa login interaktif. Lapisan proteksi deployment dapat mengembalikan HTTP 401 sebelum permintaan mencapai API ingest. Firmware melaporkannya sebagai `heartbeat_401_upstream_protection`.
+4. Gunakan URL ingest akhir karena firmware tidak mengikuti pengalihan. Secara bawaan, firmware memakai bundle CA publik ESP-IDF. Untuk endpoint LAN dengan sertifikat yang diterbitkan oleh CA internal, [pasang CA root berumur panjang lewat USB](#private-website-endpoint).
 
 <a id="private-station-build"></a>
 
@@ -1154,6 +1155,24 @@ dari jaringan yang bermasalah.
 6. Hubungkan stasiun ke Wi-Fi melalui pengaturan jaringan di dashboard lokal dan pastikan jam valid. TLS memerlukan waktu yang benar.
 7. Buka `/api/status` atau panel status dashboard dan tunggu sampai `iot.error` bernilai `heartbeat_accepted`. Kartu di website berubah menjadi **Connected** dalam satu heartbeat, biasanya 60 detik.
 8. Tunggu checkpoint berikutnya pada 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 atau 19:00 WIB, atau pembacaan live sepuluh menitan. Bandingkan nilai di website dengan layar meter.
+
+<a id="private-website-endpoint"></a>
+
+### Endpoint website privat lewat USB
+
+Stasiun dapat beralih ke endpoint HTTPS di LAN tanpa build ulang. Gunakan header provisi privat
+yang sama jika server tujuan memiliki registrasi perangkat yang sama. Sambungkan lewat USB dan buka
+**Arduino IDE Serial Monitor** pada **115200 baud** dengan **New Line**. Masukkan setiap perintah
+atau jawaban di bawah ke kolom **INPUT**, lalu tekan **Enter/Send**.
+
+1. Masukkan `website-endpoint`. Saat diminta, masukkan URL ingest lengkap, misalnya `https://192.0.2.10:8443/api/iot-ingest`. Jika URL memakai alamat IP, sertifikat server harus mencantumkan alamat itu di bagian *Subject Alternative Name*.
+2. Pasang **sertifikat root berumur panjang dari CA internal server** agar verifikasi tetap berfungsi saat sertifikat leaf server yang berumur pendek diganti. Tempel CA root berformat PEM dan kirim satu baris yang hanya berisi `.`. Firmware hanya menerima sertifikat CA, menolak PEM non-CA seperti sertifikat leaf server, dan membatasi ukuran PEM hingga 2.048 byte. Jika endpoint sudah dipercaya oleh bundle CA publik, kirim baris kosong saat diminta memasukkan CA.
+3. Tunggu `OUTPUT: website=saved` lalu mulai ulang stasiun. Log saat boot menampilkan `[IoT] website endpoint set over USB`.
+4. Masukkan `website-probe`. Stasiun mengirim satu permintaan GET tanpa kunci atau payload. Jika rute ingest hanya menerima POST, `[IoT] probe ... http=405` mengonfirmasi verifikasi TLS dan bahwa rute dapat dijangkau. Periksa heartbeat terautentikasi secara terpisah. Kegagalan TLS menampilkan `http=0` beserta kode kesalahan TLS.
+
+Masukkan `website-endpoint-clear` di kolom **INPUT** yang sama lalu tekan **Enter/Send**. Stasiun
+kembali memakai endpoint dari build setelah dimulai ulang. Firmware memverifikasi record dengan
+membacanya kembali dari NVS.
 
 <a id="provision-a-gas-flow-meter-station"></a>
 

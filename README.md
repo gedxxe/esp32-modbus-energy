@@ -16,7 +16,7 @@ Midea Energy Station turns a Heltec WiFi LoRa 32 V3.4 into a read-only Modbus RT
 | Power measurement | Read cumulative kWh from a Fort, supported Acrel model or Schneider PM5100 series meter. Export ten scheduled checkpoints per day as CSV. |
 | Gas measurement | View flow, pressure, temperature and totalizer values from a supported turbine flow meter. Review hourly volume changes and set operating alarms. |
 | Meter commissioning | Match the installed serial settings, inspect captured TX/RX frames and verify named meter bindings from the dashboard. |
-| Local and remote access | Use the station AP or an existing Wi-Fi network for the dashboard. Provision HTTPS delivery or configure the onboard SX1262 for a compatible LoRa gateway. |
+| Local and remote access | Use the station AP, personal Wi-Fi or any WPA2-Enterprise SSID using PEAP/MSCHAPv2. Send records to any HTTPS website endpoint that implements the ingest API, or configure the onboard SX1262 for a compatible LoRa gateway. |
 | Record recovery | Review retained records and storage health after a restart. Use the documented recovery checks before formatting storage. |
 
 ## Start here

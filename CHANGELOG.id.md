@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Dokumentasikan pengiriman ke endpoint website HTTPS yang kompatibel, termasuk server LAN dengan CA root privat, serta pengaturan Wi-Fi untuk SSID WPA2-Enterprise yang memakai PEAP/MSCHAPv2. Gunakan URL tanpa nama penyedia pada contoh konfigurasi.
 - Satukan panduan operator dan teknisi ke dalam manual dan referensi dwibahasa. Perbarui diagram, halaman awal, pemeriksaan tautan, dan panduan flashing yang disertakan dalam paket rilis.
 - Hapus driver RGB dan dua alat yang tidak lagi dipakai. Selaraskan peta pin bersama dan gunakan pin Rev.5 pada diagram UART sebelum frame pertama diterima.
 

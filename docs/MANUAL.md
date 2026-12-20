@@ -965,11 +965,12 @@ scan generation and keeps the last list. Copy the scan reason and driver code to
 
 ### Enterprise Wi-Fi setup
 
-Select Enterprise for a PEAP network and use the station AP to add or change credentials. Follow the
-[Wi-Fi Enterprise setup](#enterprise-wifi) for server trust, authentication and DHCP.
+Select Enterprise for any WPA2-Enterprise SSID that uses PEAP/MSCHAPv2, such as `CorpWiFi`. Use
+the station AP to add or change credentials and follow the [PEAP connection steps](#peap-connection-steps).
 
-Before provisioning the Midea profile on the bench, open the **Arduino IDE Serial Monitor** at
-**115200 baud** with **New Line** selected. Enter `wifi-scan-midea` in the **INPUT** field and press
+Use the dashboard Wi-Fi scan to check the network before provisioning. For a detailed scan of the
+saved SSID, open the **Arduino IDE Serial Monitor** at **115200 baud** with **New Line** selected.
+Enter `wifi-scan-ssid` in the **INPUT** field and press
 **Enter/Send**. Repeat after each scan has completed, allowing at least two seconds between scans.
 Copy the resulting `[WiFi bench]` **OUTPUT** lines to the support chat. The report lists the radio's
 channel range and each matching BSSID with channel, RSSI, ESP-IDF authentication and pairwise cipher
@@ -1120,13 +1121,14 @@ board stay intact.
 
 ### Prepare the website deployment
 
-The website operator completes this once per deployment. Check each item before provisioning the first
-station, because a station cannot tell a missing database migration from a broken network.
+The station can send records to any reachable HTTPS website endpoint that implements the IoT ingest API.
+The website operator completes these steps once per deployment. Check each item before provisioning
+the first station, because a station cannot tell a missing database migration from a broken network.
 
-1. `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` hold the exact public HTTPS origin, without a path or trailing slash. The ingest endpoint is that origin followed by `/api/iot-ingest`.
+1. For this project's website, set `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` to the exact HTTPS origin, omitting the path and trailing slash. The ingest endpoint adds `/api/iot-ingest`, as in `https://server.example/api/iot-ingest`.
 2. `IOT_ENABLED=1`. Gas sources additionally need `IOT_GAS_ENABLED=1` and migration `013_iot_gas_live.sql`. The **Read now** button for power sources needs `IOT_MANUAL_REFRESH_ENABLED=1` and migration `010`. The station compares the request time with its own clock corrected by the website offset measured at the last heartbeat, so a clock a few seconds behind still serves the request.
-3. The station must reach the endpoint without an interactive login. A Vercel preview protected by deployment authentication answers with its own 401 page, which the firmware reports as `heartbeat_401_upstream_protection`. Use a production or unprotected development domain for devices.
-4. The firmware validates the server certificate with the ESP-IDF public CA bundle and never follows redirects. Register the final hostname, not a domain that redirects to it.
+3. The station must reach the endpoint without an interactive login. Deployment access protection can return its own HTTP 401 before the request reaches the ingest API. The firmware reports this as `heartbeat_401_upstream_protection`.
+4. Use the final ingest URL because the firmware never follows redirects. The firmware uses the ESP-IDF public CA bundle by default. For a LAN endpoint signed by an internal CA, [install its long-lived root CA over USB](#private-website-endpoint).
 
 <a id="private-station-build"></a>
 
@@ -1153,14 +1155,18 @@ station, because a station cannot tell a missing database migration from a broke
 
 ### Private website endpoint over USB
 
-A station can post to a private HTTPS server, for example an intranet copy of the website, without rebuilding. Keep the same private header: the device ID and key stay valid when the server holds the same device records. In a USB serial terminal at 115200 baud:
+A station can switch to a LAN HTTPS endpoint without rebuilding. Keep the same private provisioning
+header when the destination server has the same device registration. Connect over USB and open the
+**Arduino IDE Serial Monitor** at **115200 baud** with **New Line** selected. For each command or
+prompt response below, use the **INPUT** field and press **Enter/Send**.
 
-1. Enter `website-endpoint`. Type the URL in the form `https://host[:port]/api/iot-ingest`. An IP address works when the server certificate lists that address.
-2. Paste the server's **root** CA PEM and finish with a line containing only `.`. Use the root, not the server certificate: servers such as Caddy replace their own certificate every few hours. Press Enter alone instead to keep the public CA bundle.
+1. Enter `website-endpoint`. At the URL prompt, enter the full ingest URL, such as `https://192.0.2.10:8443/api/iot-ingest`. If the URL uses an IP address, the server's certificate must list that IP in its subject alternative names.
+2. Install the **long-lived root certificate of the server's internal CA** so trust survives rotation of the short-lived server leaf. Paste the root CA in PEM format and submit a line containing only `.`. The firmware accepts CA certificates only, rejects non-CA PEMs such as the server leaf, and limits the PEM to 2,048 bytes. For an endpoint already trusted by the public CA bundle, submit an empty line at the CA prompt.
 3. Wait for `OUTPUT: website=saved` and restart the station. The boot log shows `[IoT] website endpoint set over USB`.
-4. Enter `website-probe`. The station sends one GET without key or payload and logs `[IoT] probe ... http=405`. A 405 proves trust and routing only; nothing is written. An untrusted certificate shows `http=0` with a TLS error.
+4. Enter `website-probe`. The station sends one GET with no key or payload. For a POST-only ingest route, `[IoT] probe ... http=405` confirms TLS trust and routing. Check the authenticated heartbeat separately. A TLS failure shows `http=0` with a TLS error.
 
-`website-endpoint-clear` restores the compiled endpoint after the next restart. The record is checked and read back from NVS. The CA must contain CA certificates only, at most 2,048 bytes.
+Enter `website-endpoint-clear` in the same **INPUT** field and press **Enter/Send** to restore the
+compiled endpoint after the next restart. The firmware verifies the saved record by reading it back from NVS.
 
 <a id="provision-a-gas-flow-meter-station"></a>
 

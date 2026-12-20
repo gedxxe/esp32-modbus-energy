@@ -16,7 +16,7 @@ Midea Energy Station memakai Heltec WiFi LoRa 32 V3.4 sebagai stasiun Modbus RTU
 | Pengukuran daya | Baca kWh kumulatif dari Fort, model Acrel yang didukung, atau meter seri Schneider PM5100. Ekspor sepuluh checkpoint terjadwal setiap hari ke CSV. |
 | Pengukuran gas | Pantau laju alir, tekanan, suhu, dan totalizer pada flow meter turbin yang didukung. Tinjau selisih volume per jam dan atur alarm. |
 | Commissioning meter | Cocokkan pengaturan serial, periksa frame TX/RX yang tertangkap, dan verifikasi binding perangkat bernama dari dasbor. |
-| Akses lokal dan jarak jauh | Gunakan AP stasiun atau jaringan Wi-Fi yang tersedia untuk mengakses dasbor. Siapkan pengiriman HTTPS atau atur SX1262 bawaan untuk gateway LoRa yang kompatibel. |
+| Akses lokal dan jarak jauh | Gunakan AP stasiun, Wi-Fi personal, atau SSID WPA2-Enterprise apa pun yang memakai PEAP/MSCHAPv2. Kirim catatan ke endpoint website HTTPS yang menerapkan API ingest, atau atur SX1262 bawaan untuk gateway LoRa yang kompatibel. |
 | Pemulihan rekaman | Tinjau rekaman yang bertahan dan status penyimpanan setelah restart. Ikuti pemeriksaan pemulihan sebelum memformat penyimpanan. |
 
 ## Mulai di sini

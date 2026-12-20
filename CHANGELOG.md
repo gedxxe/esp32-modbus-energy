@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- Document HTTPS delivery to any compatible website endpoint, including LAN servers with a private root CA, and Wi-Fi setup for any WPA2-Enterprise PEAP/MSCHAPv2 SSID. Use a provider-neutral URL in the example config.
 - Consolidate the operator and engineering guides into a bilingual manual and technical reference. Refresh the diagrams and landing pages, and update the link checks and the release package's flashing guide.
 - Remove the unused RGB driver and two obsolete tools. Share the board pin map and show the Rev.5 UART pins before the dashboard receives its first captured frame.
 

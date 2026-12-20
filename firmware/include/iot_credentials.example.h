@@ -3,7 +3,12 @@
 // meter/source in the website's development database; production remains off.
 #pragma once
 #define IOT_DEV_ENABLED 1
-#define IOT_DEV_ENDPOINT "https://YOUR-DEVELOPMENT-DEPLOYMENT.vercel.app/api/iot-ingest"
+// Any HTTPS origin that implements the ingest API works. A public deployment
+// can use the public CA bundle. For a LAN server on IP:port, install the
+// long-lived root of its internal CA over USB with website-endpoint
+// (see docs/MANUAL.md#private-website-endpoint). The firmware accepts only
+// CA certificates in this PEM and rejects a server leaf.
+#define IOT_DEV_ENDPOINT "https://YOUR-SERVER.example/api/iot-ingest"
 #define IOT_DEV_DEVICE_ID "dev_source"
 #define IOT_DEV_METER_ID "meter_1"
 #define IOT_DEV_METER_PROFILE "fort"

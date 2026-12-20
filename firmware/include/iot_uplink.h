@@ -73,4 +73,13 @@ void setSuspended(bool loraTransport);
 uint32_t deviceFingerprint();
 bool websiteHeaderPresent();
 const char *compiledMeterProfile(); // nullptr for LoRa-only provisioning
+// Website endpoint and private CA set over USB (for example an intranet
+// server with its own root). Stored in NVS namespace "iotsite"; applied at
+// the next boot. Returns "" when saved, otherwise a short error code. An
+// empty CA keeps the public CA bundle; clearing restores the compiled URL.
+constexpr size_t SITE_CA_MAX=2048;
+const char *storeSiteOverride(const char *url,const char *caPem);
+bool clearSiteOverride();
+// One GET without bearer to the effective endpoint; result on the serial log.
+void requestProbe();
 } }

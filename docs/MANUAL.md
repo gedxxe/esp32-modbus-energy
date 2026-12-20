@@ -1148,6 +1148,19 @@ station, because a station cannot tell a missing database migration from a broke
 7. Open `/api/status` or the dashboard status panel and wait for `iot.error` to read `heartbeat_accepted`. The website card then changes to **Connected** within one heartbeat, normally 60 seconds.
 8. Wait for the next checkpoint at 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 or 19:00 WIB, or for the ten-minute live reading. Compare the website value with the meter display.
 
+<a id="private-website-endpoint"></a>
+
+### Private website endpoint over USB
+
+A station can post to a private HTTPS server, for example an intranet copy of the website, without rebuilding. Keep the same private header: the device ID and key stay valid when the server holds the same device records. In a USB serial terminal at 115200 baud:
+
+1. Enter `website-endpoint`. Type the URL in the form `https://host[:port]/api/iot-ingest`. An IP address works when the server certificate lists that address.
+2. Paste the server's **root** CA PEM and finish with a line containing only `.`. Use the root, not the server certificate: servers such as Caddy replace their own certificate every few hours. Press Enter alone instead to keep the public CA bundle.
+3. Wait for `OUTPUT: website=saved` and restart the station. The boot log shows `[IoT] website endpoint set over USB`.
+4. Enter `website-probe`. The station sends one GET without key or payload and logs `[IoT] probe ... http=405`. A 405 proves trust and routing only; nothing is written. An untrusted certificate shows `http=0` with a TLS error.
+
+`website-endpoint-clear` restores the compiled endpoint after the next restart. The record is checked and read back from NVS. The CA must contain CA certificates only, at most 2,048 bytes.
+
 <a id="provision-a-gas-flow-meter-station"></a>
 
 ### Provision a gas flow meter station

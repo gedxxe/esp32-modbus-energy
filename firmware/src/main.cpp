@@ -83,6 +83,7 @@
 #include "json_text.h"
 #include "enterprise_wifi.h"
 #include "build_clock.h"
+#include <esp_heap_caps.h>
 #include "screen_saver.h"
 #include "buzzer.h"
 #include "oled_frames.h"
@@ -157,6 +158,7 @@ void startStation(){
 // Without DS3231 or SNTP time, raise only the TLS system clock to the build
 // date so PEAP can check certificate dates. syncSystemClock() replaces it
 // with the real time once a trusted source exists; records never read it.
+constexpr size_t PEAP_MIN_LARGEST_BLOCK=18432,PEAP_MIN_FREE_HEAP=40960;
 bool raiseTlsClockFloor(){
   if(time(nullptr)>=time_t(BUILD_DATE_FLOOR_UTC))return true;
   timeval floor{time_t(BUILD_DATE_FLOOR_UTC),0};
@@ -176,6 +178,22 @@ void beginStation(){
   bool certificate=true;
   memset(stationCA,0,sizeof(stationCA));
   if(activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork)){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
+  // PEAP runs a TLS handshake inside EAP: a 16.7 KB record buffer plus about
+  // 28 KB in total (Gateway bench on Midea: 73.5 KB free, 45.5 KB minimum).
+  // During a LoRa turn the Adaptive stack leaves about 25 KB free and a 15 KB
+  // block; a handshake started there failed at the AP (reasons 8, 8, 23) and
+  // drove the heap to 384 bytes. Defer without contacting RADIUS instead, so
+  // a memory shortfall can never count as a rejected login.
+  if(activeNetwork.auth==NETWORK_PEAP){
+    const uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    const size_t freeBytes=heap_caps_get_free_size(caps),largest=heap_caps_get_largest_free_block(caps);
+    if(largest<PEAP_MIN_LARGEST_BLOCK||freeBytes<PEAP_MIN_FREE_HEAP){
+      networkAttempt.fail(millis(),"enterprise_heap_wait");
+      Serial.printf("[WiFi] attempt=%lu auth=peap result=enterprise_heap_wait free=%u largest=%u\n",
+                    (unsigned long)networkAttempt.id,unsigned(freeBytes),unsigned(largest));
+      return;
+    }
+  }
   uint32_t utc=0;bool clock=networkClock(utc);
   if(!clock&&activeNetwork.auth==NETWORK_PEAP&&raiseTlsClockFloor()){utc=BUILD_DATE_FLOOR_UTC;clock=true;}
   const PeerCertificate *peer=activeNetwork.pinServer?&activePeer.certificate:nullptr;
@@ -1990,16 +2008,67 @@ bool pollSerialEnterprise(){
   }
   return true;
 }
+// USB-console website endpoint: URL, then an optional private root PEM ending
+// with a line containing only "." (Enter alone keeps the public CA bundle).
+// The PEM buffer is borrowed from the heap only while the prompt is open.
+struct SerialSite {uint8_t step=0;uint32_t at=0;char url[256]={};char *pem=nullptr;size_t pemUsed=0;char line[256]={};size_t used=0;bool afterCR=false;};
+SerialSite serialSite;
+void finishSerialSite(const char *error){
+  if(error[0])Serial.printf("OUTPUT: website=rejected error=%s\n",error);
+  else Serial.printf("OUTPUT: website=saved trust=%s restart_required=1\n",serialSite.pemUsed?"private_ca":"public_bundle");
+  free(serialSite.pem);serialSite=SerialSite{};
+}
+void serialSiteLine(){
+  serialSite.line[serialSite.used]=0;serialSite.at=millis();
+  if(serialSite.step==1){
+    if(!serialSite.used){finishSerialSite("invalid_url");return;}
+    strlcpy(serialSite.url,serialSite.line,sizeof(serialSite.url));serialSite.step=2;
+    Serial.println("INPUT: Website CA PEM (paste, then a line with only .; Enter alone keeps the public CA bundle)");
+  }else if(!serialSite.pemUsed&&!serialSite.used){
+    finishSerialSite(iot::storeSiteOverride(serialSite.url,""));return;
+  }else if(!strcmp(serialSite.line,".")){
+    finishSerialSite(iot::storeSiteOverride(serialSite.url,serialSite.pem));return;
+  }else{
+    if(serialSite.pemUsed+serialSite.used+1>iot::SITE_CA_MAX){finishSerialSite("website_ca_too_long");return;}
+    memcpy(serialSite.pem+serialSite.pemUsed,serialSite.line,serialSite.used);
+    serialSite.pemUsed+=serialSite.used;serialSite.pem[serialSite.pemUsed++]='\n';serialSite.pem[serialSite.pemUsed]=0;
+  }
+  serialSite.used=0;
+}
+void startSerialSite(){
+  serialSite=SerialSite{};
+  serialSite.pem=static_cast<char*>(calloc(iot::SITE_CA_MAX+1,1));
+  if(!serialSite.pem){Serial.println("OUTPUT: website=rejected error=low_memory");return;}
+  serialSite.step=1;serialSite.at=millis();
+  Serial.println("INPUT: Website URL (https://host[:port]/api/iot-ingest)");
+}
+bool pollSerialSite(){
+  if(!serialSite.step)return false;
+  if(millis()-serialSite.at>SERIAL_EAP_TIMEOUT_MS){finishSerialSite("timeout");return true;}
+  for(unsigned i=0;i<128&&Serial.available()&&serialSite.step;++i){
+    const char ch=char(Serial.read());
+    const bool lf=ch=='\n',skip=lf&&serialSite.afterCR;serialSite.afterCR=ch=='\r';
+    if(skip)continue;
+    if(ch=='\r'||lf)serialSiteLine();
+    else if(serialSite.used<sizeof(serialSite.line)-1)serialSite.line[serialSite.used++]=ch;
+    else finishSerialSite("input_too_long");
+  }
+  return true;
+}
 char serialControl[24]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
-  if(pollSerialEnterprise())return;
+  if(pollSerialEnterprise()||pollSerialSite())return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
     if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
         Serial.println("Select Power meter before entering UART maintenance.");
       }else if(!strcmp(serialControl,"wifi-scan-midea"))wifiBenchRequested.store(true);
       else if(!strcmp(serialControl,"wifi-enterprise")){serialControlUsed=0;startSerialEnterprise();break;}
+      else if(!strcmp(serialControl,"website-endpoint")){serialControlUsed=0;startSerialSite();break;}
+      else if(!strcmp(serialControl,"website-probe")){iot::requestProbe();Serial.println("OUTPUT: website_probe=queued");}
+      else if(!strcmp(serialControl,"website-endpoint-clear"))
+        Serial.printf("OUTPUT: website=%s restart_required=1\n",iot::clearSiteOverride()?"cleared":"clear_failed");
       else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
     else if(serialControlUsed<sizeof(serialControl)-1)serialControl[serialControlUsed++]=ch;
   }

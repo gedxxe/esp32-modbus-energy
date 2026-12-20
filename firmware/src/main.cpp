@@ -82,6 +82,7 @@
 #include "crash_report.h"
 #include "json_text.h"
 #include "enterprise_wifi.h"
+#include "build_clock.h"
 #include "screen_saver.h"
 #include "buzzer.h"
 #include "oled_frames.h"
@@ -153,6 +154,17 @@ void startStation(){
     Serial.printf("[WiFi] attempt=%lu step=disconnect code=%ld\n",(unsigned long)networkAttempt.id,(long)code);
   }
 }
+// Without DS3231 or SNTP time, raise only the TLS system clock to the build
+// date so PEAP can check certificate dates. syncSystemClock() replaces it
+// with the real time once a trusted source exists; records never read it.
+bool raiseTlsClockFloor(){
+  if(time(nullptr)>=time_t(BUILD_DATE_FLOOR_UTC))return true;
+  timeval floor{time_t(BUILD_DATE_FLOOR_UTC),0};
+  if(settimeofday(&floor,nullptr)!=0)return false;
+  systemClockRevision=UINT32_MAX;
+  Serial.println("[WiFi] no trusted clock yet: PEAP certificate dates checked against the build date");
+  return true;
+}
 void beginStation(){
   networkAttempt.connecting(millis());
   if(activeNetwork.pinServer&&!activePeer.healthy){
@@ -165,6 +177,7 @@ void beginStation(){
   memset(stationCA,0,sizeof(stationCA));
   if(activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork)){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
   uint32_t utc=0;bool clock=networkClock(utc);
+  if(!clock&&activeNetwork.auth==NETWORK_PEAP&&raiseTlsClockFloor()){utc=BUILD_DATE_FLOOR_UTC;clock=true;}
   const PeerCertificate *peer=activeNetwork.pinServer?&activePeer.certificate:nullptr;
   bool started=stationDriver.begin(activeNetwork,certificate?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
   if(!started)networkAttempt.fail(millis(),stationDriver.error,0,stationDriver.apiCode);
@@ -1897,14 +1910,96 @@ void leaveDiagnostic(){
   haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
   diagnostic.logf("[RESUMED] Saved production settings restored. Test readings were never fed into interval records.\n");publishDiagnostic();publish();
 }
+// USB-console Enterprise provisioning. It stores the SSID, the PEAP login and
+// an operator-verified RADIUS leaf SHA-256 together, so the first PEAP attempt
+// is already pinned and no inner credential reaches an unverified server.
+// Runs in the acquisition task, which owns prefs and ownerNetwork. Input is
+// not echoed and the buffer is wiped after each answer and on timeout.
+struct SerialEnterprise {uint8_t step=0;uint32_t at=0;NetworkSettings net{};PeerCertificate pin{};char line[130]={};uint8_t used=0;bool afterCR=false;};
+SerialEnterprise serialEap;
+constexpr uint32_t SERIAL_EAP_TIMEOUT_MS=90000;
+const char *const SERIAL_EAP_PROMPTS[]={"SSID [Midea]","Username","Password","RADIUS leaf SHA-256 (64 hex)"};
+void wipeSerialEnterprise(){
+  volatile uint8_t *bytes=reinterpret_cast<volatile uint8_t *>(&serialEap);
+  for(size_t i=0;i<sizeof(serialEap);++i)bytes[i]=0;
+}
+const char *storeSerialEnterprise(const NetworkSettings &n,const PeerCertificate &pin){
+  if(!validNetwork(n))return "invalid_network";
+  if(!nvsOK)return "network_storage_failed";
+  if(!uxQueueSpacesAvailable(networkQueue))return "network_queue_busy";
+  char key[16];uint8_t peer[PEER_RECORD_SIZE],verify[PEER_RECORD_SIZE];
+  if(!enterprisePeerStorageKey(n.ssid,key))return "enterprise_peer_storage";
+  encodePeer(n.ssid,pin,peer);
+  if(!verifiedPut(prefs,key,peer,verify,sizeof(peer)))return "enterprise_peer_storage";
+  uint8_t bytes[NETWORK_RECORD_SIZE];encodeNetwork(n,bytes);
+  if(!networkSettingsBank.save(prefs,"wifi_a","wifi_b",bytes))return "network_storage_failed";
+  ownerNetwork=n;retainTransport(static_cast<adaptive::Transport>(transportMode));
+  NetworkUpdate update;update.settings=n;update.peer=loadPeer(n);update.stored=true;update.deferred=true;
+  if(!update.peer.healthy||!samePeer(update.peer.certificate,pin))return "enterprise_peer_storage";
+  return xQueueSend(networkQueue,&update,0)==pdTRUE?"":"network_queue_busy";
+}
+void finishSerialEnterprise(const char *error){
+  if(error[0])Serial.printf("OUTPUT: enterprise=rejected error=%s\n",error);
+  else{char hash[65];formatCAHash(serialEap.pin.hash,hash);
+    Serial.printf("OUTPUT: enterprise=saved ssid=%s username_length=%u pin_sha256=%s\n",serialEap.net.ssid,unsigned(strlen(serialEap.net.username)),hash);}
+  wipeSerialEnterprise();
+}
+void startSerialEnterprise(){
+  wipeSerialEnterprise();
+  serialEap.net=ownerNetwork;clearEnterprise(serialEap.net);
+  memset(serialEap.net.password,0,sizeof(serialEap.net.password));
+  if(serialEap.net.mode==NETWORK_AP)serialEap.net.mode=NETWORK_DUAL;
+  serialEap.net.auth=NETWORK_PEAP;serialEap.net.pinServer=true;
+  strlcpy(serialEap.pin.commonName,"operator-pinned",sizeof(serialEap.pin.commonName));
+  serialEap.step=1;serialEap.at=millis();
+  Serial.printf("INPUT: %s\n",SERIAL_EAP_PROMPTS[0]);
+}
+void serialEnterpriseLine(){
+  char *v=serialEap.line;const size_t n=serialEap.used;
+  const char *error="";
+  switch(serialEap.step){
+    case 1: if(n>32)error="invalid_ssid";else strlcpy(serialEap.net.ssid,n?v:"Midea",sizeof(serialEap.net.ssid));break;
+    case 2: if(!n||n>127)error="invalid_username";else strlcpy(serialEap.net.username,v,sizeof(serialEap.net.username));break;
+    case 3: if(!n||n>127)error="invalid_password";else strlcpy(serialEap.net.eapPassword,v,sizeof(serialEap.net.eapPassword));break;
+    case 4:{
+      if(n!=64){error="invalid_pin";break;}
+      auto hex=[](char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
+      for(unsigned i=0;i<32&&!error[0];++i){
+        const int hi=hex(v[2*i]),lo=hex(v[2*i+1]);
+        if(hi<0||lo<0)error="invalid_pin";else serialEap.pin.hash[i]=uint8_t(hi<<4|lo);
+      }
+      if(!error[0]&&!serialEap.pin.present())error="invalid_pin";
+      break;
+    }
+  }
+  memset(serialEap.line,0,sizeof(serialEap.line));serialEap.used=0;serialEap.at=millis();
+  if(error[0]){finishSerialEnterprise(error);return;}
+  if(serialEap.step==4){finishSerialEnterprise(storeSerialEnterprise(serialEap.net,serialEap.pin));return;}
+  Serial.printf("INPUT: %s\n",SERIAL_EAP_PROMPTS[serialEap.step++]);
+}
+bool pollSerialEnterprise(){
+  if(!serialEap.step)return false;
+  if(millis()-serialEap.at>SERIAL_EAP_TIMEOUT_MS){finishSerialEnterprise("timeout");return true;}
+  for(unsigned i=0;i<64&&Serial.available()&&serialEap.step;++i){
+    const char ch=char(Serial.read());
+    const bool lf=ch=='\n',skip=lf&&serialEap.afterCR;serialEap.afterCR=ch=='\r';
+    if(skip)continue;
+    if(ch=='\r'||lf)serialEnterpriseLine();
+    else if(serialEap.used<sizeof(serialEap.line)-1)serialEap.line[serialEap.used++]=ch;
+    else{finishSerialEnterprise("input_too_long");}
+  }
+  return true;
+}
 char serialControl[24]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
+  if(pollSerialEnterprise())return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
     if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
         Serial.println("Select Power meter before entering UART maintenance.");
       }else if(!strcmp(serialControl,"wifi-scan-midea"))wifiBenchRequested.store(true);
+      else if(!strcmp(serialControl,"wifi-enterprise")){serialControlUsed=0;startSerialEnterprise();break;}
       else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
     else if(serialControlUsed<sizeof(serialControl)-1)serialControl[serialControlUsed++]=ch;
   }

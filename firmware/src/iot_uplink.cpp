@@ -309,9 +309,12 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
 // mbedTLS here uses dynamic asymmetric buffers (16 KB in, 4 KB out): the
-// largest single allocation is about 16.7 KB, the handshake peak about 40 KB.
-// A Wi-Fi-turn boot on the bench had 77 KB free and a 34.8 KB largest block.
-constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=61440;
+// largest single allocation is about 16.7 KB. Measured session peaks: 37 KB on
+// the Client (72.7 KB free, 35.5 KB minimum) and 31 KB on the Gateway with the
+// same SDK. 52 KiB keeps 15 KB for other tasks after a 37 KB session. The
+// former 60 KiB gate left 1.6 KB of margin once 802.1X joined (63 KB free,
+// about 10 KB held by the supplicant), so one dashboard client blocked TLS.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=53248;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){

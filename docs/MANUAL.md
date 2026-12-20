@@ -1025,9 +1025,19 @@ and select **Approve replacement certificate**. The device verifies the saved fi
 before retrying. A certificate rotation or a different RADIUS leaf in a server pool also triggers this
 step.
 
-SNTP starts after the station obtains a lease. On a cold boot with a failed RTC and no prior sync, PEAP
-needs a working clock before it can associate. A Personal network or hotspot with internet access can
-supply the initial NTP sync before switching to Enterprise.
+To pin a known fingerprint before the first connection, use a USB serial terminal at 115200 baud
+with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (Enter keeps `Midea`),
+username, password and the RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
+device saves the PEAP profile with leaf pinning and the fingerprint together. The first attempt then
+accepts only that leaf, so the login never reaches another server. Take the fingerprint from a client
+that already trusts the network, or from the Gateway's `wifi-enterprise-learn` output, after
+comparing it with that client. The reply line
+`OUTPUT: enterprise=saved` repeats the SSID, username length and fingerprint. An AP or dual mode setting
+is kept; AP-only becomes dual so the recovery AP stays available.
+
+SNTP starts after the station obtains a lease. With a failed RTC and no prior sync, the TLS system
+clock is raised to one day before the firmware build date, so PEAP can check certificate dates. Records
+never use this floor. They wait for the DS3231 or SNTP, which replaces the floor once PEAP is up.
 
 The station verifies the first authenticated leaf in NVS before reporting the link online. A changed
 leaf is rejected before inner authentication.

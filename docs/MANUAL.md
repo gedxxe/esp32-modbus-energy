@@ -1026,8 +1026,9 @@ before retrying. A certificate rotation or a different RADIUS leaf in a server p
 step.
 
 To pin a known fingerprint before the first connection, use a USB serial terminal at 115200 baud
-with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (Enter keeps `Midea`),
-username, password and the RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
+with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (required, 1 to 32 bytes, 2.4 GHz only), outer
+identity (Enter uses the username; some networks expect `anonymous@realm`), username, password and the
+RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
 device saves the PEAP profile with leaf pinning and the fingerprint together. The first attempt then
 accepts only that leaf, so the login never reaches another server. Take the fingerprint from a client
 that already trusts the network, or from the Gateway's `wifi-enterprise-learn` output, after

@@ -349,7 +349,10 @@ struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
 WiFiScanView wifiScan;
 std::atomic<bool> wifiBenchRequested{false};
-WiFiBenchScan wifiBench("Midea");
+// Bench RF scan target: "Midea" for wifi-scan-midea, the saved SSID for wifi-scan-ssid.
+char wifiBenchSsid[33]="Midea";
+std::atomic<bool> wifiBenchSaved{false};
+WiFiBenchScan wifiBench(wifiBenchSsid);
 bool wifiBenchRunning=false; // Core 0, only for an explicit serial scan.
 struct WiFiScanDone {uint32_t status=0,atMs=0;};
 QueueHandle_t wifiScanDoneQueue;
@@ -377,7 +380,12 @@ bool startWiFiScan(){
 }
 void tickWiFiScan(){
   if(wifiBenchRequested.exchange(false)){
-    if(wifiScan.running||!startWiFiScan()||!wifiScan.running){
+    const bool saved=wifiBenchSaved.exchange(false);
+    // The promiscuous observer reads wifiBenchSsid: change it only while idle.
+    if(!wifiBenchRunning)strlcpy(wifiBenchSsid,saved?activeNetwork.ssid:"Midea",sizeof(wifiBenchSsid));
+    if(!wifiBenchSsid[0]||wifiBenchRunning){
+      Serial.println("[WiFi bench] result=unavailable");
+    }else if(wifiScan.running||!startWiFiScan()||!wifiScan.running){
       Serial.println("[WiFi bench] result=unavailable");
     }else{
       wifiBenchRunning=true;
@@ -1936,7 +1944,7 @@ void leaveDiagnostic(){
 struct SerialEnterprise {uint8_t step=0;uint32_t at=0;NetworkSettings net{};PeerCertificate pin{};char line[130]={};uint8_t used=0;bool afterCR=false;};
 SerialEnterprise serialEap;
 constexpr uint32_t SERIAL_EAP_TIMEOUT_MS=90000;
-const char *const SERIAL_EAP_PROMPTS[]={"SSID [Midea]","Username","Password","RADIUS leaf SHA-256 (64 hex)"};
+const char *const SERIAL_EAP_PROMPTS[]={"SSID","Outer identity (Enter = username)","Username","Password","RADIUS leaf SHA-256 (64 hex)"};
 void wipeSerialEnterprise(){
   volatile uint8_t *bytes=reinterpret_cast<volatile uint8_t *>(&serialEap);
   for(size_t i=0;i<sizeof(serialEap);++i)bytes[i]=0;
@@ -1976,10 +1984,11 @@ void serialEnterpriseLine(){
   char *v=serialEap.line;const size_t n=serialEap.used;
   const char *error="";
   switch(serialEap.step){
-    case 1: if(n>32)error="invalid_ssid";else strlcpy(serialEap.net.ssid,n?v:"Midea",sizeof(serialEap.net.ssid));break;
-    case 2: if(!n||n>127)error="invalid_username";else strlcpy(serialEap.net.username,v,sizeof(serialEap.net.username));break;
-    case 3: if(!n||n>127)error="invalid_password";else strlcpy(serialEap.net.eapPassword,v,sizeof(serialEap.net.eapPassword));break;
-    case 4:{
+    case 1: if(!n||n>32)error="invalid_ssid";else strlcpy(serialEap.net.ssid,v,sizeof(serialEap.net.ssid));break;
+    case 2: if(n>127)error="invalid_identity";else strlcpy(serialEap.net.identity,v,sizeof(serialEap.net.identity));break;
+    case 3: if(!n||n>127)error="invalid_username";else strlcpy(serialEap.net.username,v,sizeof(serialEap.net.username));break;
+    case 4: if(!n||n>127)error="invalid_password";else strlcpy(serialEap.net.eapPassword,v,sizeof(serialEap.net.eapPassword));break;
+    case 5:{
       if(n!=64){error="invalid_pin";break;}
       auto hex=[](char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
       for(unsigned i=0;i<32&&!error[0];++i){
@@ -1992,7 +2001,7 @@ void serialEnterpriseLine(){
   }
   memset(serialEap.line,0,sizeof(serialEap.line));serialEap.used=0;serialEap.at=millis();
   if(error[0]){finishSerialEnterprise(error);return;}
-  if(serialEap.step==4){finishSerialEnterprise(storeSerialEnterprise(serialEap.net,serialEap.pin));return;}
+  if(serialEap.step==5){finishSerialEnterprise(storeSerialEnterprise(serialEap.net,serialEap.pin));return;}
   Serial.printf("INPUT: %s\n",SERIAL_EAP_PROMPTS[serialEap.step++]);
 }
 bool pollSerialEnterprise(){
@@ -2064,6 +2073,7 @@ void pollDebugEntry(){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
         Serial.println("Select Power meter before entering UART maintenance.");
       }else if(!strcmp(serialControl,"wifi-scan-midea"))wifiBenchRequested.store(true);
+      else if(!strcmp(serialControl,"wifi-scan-ssid")){wifiBenchSaved.store(true);wifiBenchRequested.store(true);}
       else if(!strcmp(serialControl,"wifi-enterprise")){serialControlUsed=0;startSerialEnterprise();break;}
       else if(!strcmp(serialControl,"website-endpoint")){serialControlUsed=0;startSerialSite();break;}
       else if(!strcmp(serialControl,"website-probe")){iot::requestProbe();Serial.println("OUTPUT: website_probe=queued");}

@@ -2,6 +2,21 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-20 · Baseline pengujian Client LoraExperimental v0.3.0
+
+Client terpasang melaporkan heap bebas 72.692 hingga 72.708 byte di COM8 pada uptime 605 dan 665 detik.
+Heap bebas minimum 35.688 byte dan blok bebas terbesar 31.732 byte. Sisa stack minimum task loop dan
+akuisisi adalah 7.244 dan 5.076 byte. Task Adaptive tidak aktif. Stasiun melaporkan 11 heartbeat HTTPS
+diterima, tanpa kegagalan atau penundaan karena heap, serta blok internal terbesar 31.732 byte sebelum
+POST terakhir. Stasiun sedang menunggu bacaan meter. Angka ini mencakup kondisi idle dan heartbeat.
+Beban puncak selama PEAP, Modbus, dan radio masih perlu diukur.
+
+Suite native lulus. Pengujian host juga memeriksa pencocokan BSSID, flag PMF yang diumumkan, elemen
+RSN terpotong, dan penghentian observer. SDK yang dibangun ulang lulus verifikasi cache PlatformIO pada
+12:07 WIB. Keempat berkas SDK yang diverifikasi berubah pada 12:11 WIB saat Client sedang dibangun.
+Kompilasi aplikasi berhenti pada pemeriksaan dukungan masa berlaku sertifikat. Firmware pemindaian
+masih perlu dibangun, diverifikasi, dan diunggah untuk tiga pemindaian di COM8.
+
 ## 2026-12-16 · Audit ulang Client untuk produksi
 
 Suite native pengirim Adaptive-LoRa lulus 209 pemeriksaan, termasuk penambahan waktu tunggu setelah kedua jalur gagal, pemulihan pada salah satu jalur, dan perpindahan dari Wi-Fi saat rekaman belum diterima hingga batas waktunya meski heartbeat baru diterima. Suite native arsip lulus pemeriksaan berkas sementara, promosi arsip, dan operasi tulis yang terputus. Diagnostik tugas kini melaporkan nilai minimum sisa stack dari ESP-IDF dalam byte.

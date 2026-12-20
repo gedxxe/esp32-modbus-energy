@@ -968,6 +968,14 @@ scan generation and keeps the last list. Copy the scan reason and driver code to
 Select Enterprise for a PEAP network and use the station AP to add or change credentials. Follow the
 [Wi-Fi Enterprise setup](#enterprise-wifi) for server trust, authentication and DHCP.
 
+Before provisioning the Midea profile on the bench, open the **Arduino IDE Serial Monitor** at
+**115200 baud** with **New Line** selected. Enter `wifi-scan-midea` in the **INPUT** field and press
+**Enter/Send**. Repeat after each scan has completed, allowing at least two seconds between scans.
+Copy the resulting `[WiFi bench]` **OUTPUT** lines to the support chat. The report lists the radio's
+channel range and each matching BSSID with channel, RSSI, ESP-IDF authentication and pairwise cipher
+codes, and advertised PMF flags. A PMF flag of `-1` means the advertisement was unavailable. Hold
+Enterprise commissioning if the SSID is absent from three completed scans at the installation site.
+
 <a id="peap-connection-steps"></a>
 
 ### Connect with PEAP

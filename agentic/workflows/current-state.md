@@ -10,6 +10,13 @@ Last updated: 2026-12-07 by the rc.12 worker (store-and-forward branch `feat/rc1
 | rc.12 | PR from `feat/rc12-store-forward` (gas trend store-and-forward, 120 s window, Read now clock offset); not merged or flashed. Needs website 0.12.3-alpha (branch `codex/v0.12.3-alpha`) for 14-day late trend uploads and the 120 s window |
 | Open PRs | check `gh pr list -R gedxxe/esp32-modbus-energy --state open` |
 
+## 2026-12-20 Client bench note
+
+On `LoraExperimentalv0.3.0`, COM8 accepted HTTPS heartbeats on the installed firmware. The diagnostic
+scan build encountered a change to the shared SDK during compilation. The certificate-date guard
+stopped the build before upload. Reserve the shared PlatformIO core for the next build and confirm
+the SDK fingerprints before flashing. See the [baseline](../../docs/VALIDATION.md#2026-12-20--loraexperimental-v030-client-bench-baseline).
+
 ## What each recent release did
 
 - rc.7: TLS heap fixes so HTTPS heartbeats work (asymmetric and dynamic Mbed TLS buffers, linker wraps, Wi-Fi RX buffer cap).

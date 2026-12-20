@@ -983,6 +983,14 @@ Pilih Enterprise untuk jaringan PEAP dan gunakan AP perangkat untuk menambah ata
 Ikuti [panduan Wi-Fi Enterprise](#enterprise-wifi) untuk pengaturan kepercayaan server, autentikasi, dan
 DHCP.
 
+Sebelum menyiapkan profil Midea di meja pengujian, buka **Arduino IDE Serial Monitor** pada
+**115200 baud** dengan **New Line**. Ketik `wifi-scan-midea` di kolom **INPUT** lalu tekan
+**Enter/Send**. Ulangi setelah setiap pemindaian selesai dengan jeda minimal dua detik. Salin baris
+**OUTPUT** `[WiFi bench]` ke chat bantuan. Laporan mencantumkan rentang kanal radio serta setiap BSSID
+yang cocok dengan kanal, RSSI, kode autentikasi dan cipher pairwise ESP-IDF, dan flag PMF yang
+diumumkan AP. Nilai flag PMF `-1` berarti pengumumannya tidak tersedia. Tunda penyiapan Enterprise
+jika SSID tidak terlihat dalam tiga pemindaian yang selesai di lokasi pemasangan.
+
 <a id="peap-connection-steps"></a>
 
 ### Menyambung dengan PEAP

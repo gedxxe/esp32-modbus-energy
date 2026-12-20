@@ -78,6 +78,7 @@
 #include "network_settings.h"
 #include "network_attempt.h"
 #include "wifi_scan_radio.h"
+#include "wifi_bench_scan.h"
 #include "crash_report.h"
 #include "json_text.h"
 #include "enterprise_wifi.h"
@@ -316,11 +317,19 @@ void tickNetwork(){
 struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
 WiFiScanView wifiScan;
+std::atomic<bool> wifiBenchRequested{false};
+WiFiBenchScan wifiBench("Midea");
+bool wifiBenchRunning=false; // Core 0, only for an explicit serial scan.
 struct WiFiScanDone {uint32_t status=0,atMs=0;};
 QueueHandle_t wifiScanDoneQueue;
 bool wifiScanRunning(){return wifiScan.running;}
 bool supportedWiFiAuth(uint8_t auth){return auth==WIFI_AUTH_WPA2_ENTERPRISE||auth==WIFI_AUTH_WPA_PSK||auth==WIFI_AUTH_OPEN||auth==WIFI_AUTH_WPA2_PSK||auth==WIFI_AUTH_WPA_WPA2_PSK||auth==WIFI_AUTH_WPA3_PSK||auth==WIFI_AUTH_WPA2_WPA3_PSK;}
 void finishWiFiScan(bool ok,const char *error=""){
+  if(wifiBenchRunning){
+    wifiBench.stop();
+    Serial.printf("[WiFi bench] result=%s matches=%u\n",ok?"ready":error,wifiBench.matches());
+    wifiBenchRunning=false;
+  }
   wifiScan.finish(millis(),ok,error);
   if(activeNetwork.mode==NETWORK_AP)WiFi.enableSTA(false);
   Serial.printf("[WiFi scan] generation=%lu attempts=%u result=%s code=%ld networks=%u\n",(unsigned long)wifiScan.generation,wifiScan.attempts,ok?"ready":error,(long)wifiScan.driverCode,wifiScan.count);
@@ -336,6 +345,18 @@ bool startWiFiScan(){
   return true;
 }
 void tickWiFiScan(){
+  if(wifiBenchRequested.exchange(false)){
+    if(wifiScan.running||!startWiFiScan()||!wifiScan.running){
+      Serial.println("[WiFi bench] result=unavailable");
+    }else{
+      wifiBenchRunning=true;
+      wifi_country_t country{};
+      if(esp_wifi_get_country(&country)==ESP_OK)
+        Serial.printf("[WiFi bench] channels=%u-%u\n",country.schan,country.schan+country.nchan-1);
+      const auto code=wifiBench.start();
+      if(code!=ESP_OK)Serial.printf("[WiFi bench] observer=%s\n",esp_err_to_name(code));
+    }
+  }
   if(!wifiScan.running)return;uint32_t now=millis();WiFiScanDone completion;
   bool completed=wifiScan.radio&&xQueueReceive(wifiScanDoneQueue,&completion,0)==pdTRUE;
   // Judge completion by callback time, even when HTTP briefly delayed this loop.
@@ -354,6 +375,7 @@ void tickWiFiScan(){
   WiFiEntry rows[16]{};
   uint8_t count=0;
   wifiScan.driverCode=readWiFiScanRecords([&](const wifi_ap_record_t &record){
+    if(wifiBenchRunning)wifiBench.report(record);
     size_t length=strnlen(reinterpret_cast<const char*>(record.ssid),sizeof(record.ssid));
     if(!length||length>32)return;
     WiFiEntry entry;memcpy(entry.ssid,record.ssid,length);entry.rssi=record.rssi;entry.auth=record.authmode;entry.channel=record.primary;
@@ -1875,14 +1897,15 @@ void leaveDiagnostic(){
   haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
   diagnostic.logf("[RESUMED] Saved production settings restored. Test readings were never fed into interval records.\n");publishDiagnostic();publish();
 }
-char serialControl[16]={};uint8_t serialControlUsed=0;
+char serialControl[24]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
     if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
         Serial.println("Select Power meter before entering UART maintenance.");
-      }else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
+      }else if(!strcmp(serialControl,"wifi-scan-midea"))wifiBenchRequested.store(true);
+      else if(serialControlUsed)Serial.println("Main firmware: type debug + Enter to enter diagnostics. Web: Meter setup / Diagnostic console.");serialControlUsed=0;}
     else if(serialControlUsed<sizeof(serialControl)-1)serialControl[serialControlUsed++]=ch;
   }
 }

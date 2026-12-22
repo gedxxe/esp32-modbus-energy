@@ -77,6 +77,7 @@ void update(const CaptureDay &active,const CaptureDay &previous,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
             bool currentValid,double currentA,const FlowInput &flow);
 Status readStatus();
+TaskHandle_t uplinkTaskHandle(); // nullptr while no worker runs
 // Alternating transports: true while Adaptive-LoRa owns the RAM this boot.
 // The worker then starts no TLS at all and reports lora_transport_active.
 void setSuspended(bool loraTransport);

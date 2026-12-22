@@ -101,6 +101,7 @@ constexpr char meterProfile[]=IOT_DEV_METER_PROFILE;
 constexpr uint32_t MIN_SEND_PERIOD_MS=2100; // well below website's 120/min quota
 constexpr uint32_t BACKFILL_DAYS=30;
 constexpr size_t CURSOR_SIZE=20;
+TaskHandle_t uplinkTask=nullptr; // set once at boot
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
 constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
 std::atomic<bool> suspendedForLoRa{false};
@@ -1389,8 +1390,7 @@ bool start(SemaphoreHandle_t filesystemMutex,bool filesystemMounted){
     snprintf(status.archiveError,sizeof(status.archiveError),"%s","filesystem_unavailable");
     report("filesystem_unavailable_heartbeat_only",1);
   }else report("waiting_for_wifi_rtc",1);
-  TaskHandle_t handle=nullptr;
-  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",13312,nullptr,1,&handle,0)!=pdPASS){
+  if(xTaskCreatePinnedToCore(worker,"iot-https-uplink",13312,nullptr,1,&uplinkTask,0)!=pdPASS){
     status.enabled=false;report("task_allocation_failed",4);return false;
   }
   ready=true;return true;
@@ -1410,6 +1410,7 @@ void update(const CaptureDay &active,const CaptureDay &previous,
   input.flow=flow;
   xQueueOverwrite(incoming,&input);
 }
+TaskHandle_t uplinkTaskHandle(){return uplinkTask;}
 Status readStatus(){
   // The worker owns mutable state. Web/loop consumers read only the queued copy.
   Status out{};

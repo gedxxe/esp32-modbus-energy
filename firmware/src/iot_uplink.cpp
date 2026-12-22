@@ -201,12 +201,8 @@ bool saveCursor(uint32_t day,uint8_t index){
   const char *path=cursorPath(next.bank);
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   StationFiles files;
-  size_t size=0;
   Cursor parsed;
-  const bool ok=files.write(FilePath(path),bytes,sizeof(bytes))&&
-    files.state(FilePath(path),size)==FileState::Present&&size==CURSOR_SIZE&&
-    files.read(FilePath(path),verified,sizeof(verified))==ReadResult::Done&&
-    !memcmp(bytes,verified,sizeof(bytes))&&decodeCursor(verified,cursorSlots(),parsed);
+  const bool ok=writeChecked(files,FilePath(path),bytes,verified,sizeof(bytes))&&decodeCursor(verified,cursorSlots(),parsed);
   xSemaphoreGive(filesystem);
   if(!ok)return false;
   ack=next;status.cursorVerified=true;reportAck();return true;

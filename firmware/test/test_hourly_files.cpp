@@ -445,6 +445,25 @@ int main() {
             assert(disk.files[name + ".bad"] == kept);
         }
     }
+    { // A small file counts as written only if the flash returns the same bytes.
+        const uint8_t bytes[4] = {1, 2, 3, 4};
+        uint8_t verify[4];
+        Disk disk;
+        const FilePath path("/small");
+        assert(writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+        disk.writeFails = true;
+        assert(!writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+        disk.writeFails = false;
+        disk.shortRead = true;
+        assert(!writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+        disk.shortRead = false;
+        disk.wrongReads["/small"] = 1;
+        assert(!writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+        disk.stateFails = true;
+        assert(!writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+        disk.stateFails = false;
+        assert(writeChecked(disk, path, bytes, verify, sizeof(bytes)));
+    }
     // C34: one read with a wrong byte is not damage. Two in a row are.
     for (int wrong : {1, 2}) {
         Disk disk;

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #ifndef EBADMSG
 #define EBADMSG 77 // missing in MinGW; the value of newlib
@@ -115,6 +116,15 @@ FileRead readArchiveFile(FS &fs, const Path &path, uint8_t *bytes, SizeValid siz
         if (decode(bytes, size)) return FileRead::Valid;
     }
     return FileRead::Invalid;
+}
+
+// Write a small file and compare what the flash returns. The caller provides
+// the second buffer, so no frame grows by a file size.
+template<class FS, class Path>
+bool writeChecked(FS &fs, const Path &path, const uint8_t *bytes, uint8_t *verify, size_t size) {
+    size_t stored = 0;
+    return fs.write(path, bytes, size) && fs.state(path, stored) == FileState::Present && stored == size &&
+           fs.read(path, verify, size) == ReadResult::Done && !memcmp(bytes, verify, size);
 }
 
 // Both banks of a delivery cursor. False: a bank could not be read, ask again.

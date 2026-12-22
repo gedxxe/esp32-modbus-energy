@@ -1108,10 +1108,8 @@ bool writeCaptureFile(const CaptureDay &day){
   }
   auto &bytes=captureArchiveWriteBytes;
   encodeCaptureDay(day,bytes);
-  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";File f=LittleFS.open(temp,"w");bool ok=bool(f);
-  if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
-  if(ok){f=LittleFS.open(temp,"r");ok=f&&f.size()==sizeof(bytes)&&f.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(f)f.close();}
-  if(ok)ok=promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
+  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";
+  const bool ok=writeChecked(stationFiles,temp,bytes,verify,sizeof(bytes))&&promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));
@@ -1596,10 +1594,7 @@ bool saveAdaptiveCursor(uint8_t stream,uint32_t day,uint8_t index){
   uint8_t bytes[adaptive::CURSOR_SIZE],verify[adaptive::CURSOR_SIZE];
   if(!adaptive::encodeCursor(next,bytes)||!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   const char *path=adaptiveCursorPath(stream,bank);
-  size_t size=0;
-  const bool ok=stationFiles.write(FilePath(path),bytes,sizeof(bytes))&&
-    stationFiles.state(FilePath(path),size)==FileState::Present&&size==sizeof(verify)&&
-    stationFiles.read(FilePath(path),verify,sizeof(verify))==ReadResult::Done&&!memcmp(bytes,verify,sizeof(bytes));
+  const bool ok=writeChecked(stationFiles,FilePath(path),bytes,verify,sizeof(bytes));
   xSemaphoreGive(fsMutex);
   if(!ok)return false;
   adaptiveCursor=next;adaptiveCursorBank=bank;adaptiveCursorKnown=true;

@@ -143,9 +143,7 @@ private:
     __attribute__((noinline)) bool writeStage(const HourlyDay &day) {
         uint8_t bytes[HOURLY_DAY_BYTES], verify[HOURLY_DAY_BYTES];
         encodeHourlyDay(day, bytes);
-        return fs_.write(stage(), bytes, sizeof(bytes)) &&
-               fs_.read(stage(), verify, sizeof(verify)) == ReadResult::Done &&
-               !memcmp(bytes, verify, sizeof(bytes));
+        return writeChecked(fs_, stage(), bytes, verify, sizeof(bytes));
     }
 };
 

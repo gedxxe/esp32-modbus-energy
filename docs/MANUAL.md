@@ -832,12 +832,17 @@ for a slot is the first fresh, valid sample captured in the first 120 seconds of
 cumulative standard volume and standard flow rate. The station stores every point in a 14-day flash ring
 as soon as it is captured, so a Wi-Fi, TLS or website outage no longer leaves a gap in the chart. Points
 that the website has not acknowledged are resent later with the same body and `gast_` event ID, and the
-website deduplicates them. The worker gives due heartbeats priority, followed by the newest trend point,
-live samples, the stored trend backlog from oldest to newest and finally hourly backfill.
+website deduplicates them. The worker gives due heartbeats priority, followed by the newest trend point
+and live samples. Stored records come next. When a trend backlog and hourly records both wait, they take
+turns, so hourly records get at least every second turn. After three live samples in a row, one stored
+record goes first. Capturing a trend point does not depend on the upload state: a rejected heartbeat or a
+website outage delays delivery and leaves the five-minute series complete on the station.
 
 A stored point is retired only after the website accepts it, returns its duplicate receipt or rejects
 that point permanently (`EVENT_CONFLICT`, `TREND_EXPIRED` or an invalid event). Rate limits,
-authentication failures, redirects and a missing trend table keep every point for a later attempt. When
+authentication failures, redirects and a missing trend table keep every point for a later attempt. After
+five rejections in a row without an accepted point, the station keeps the remaining points and tries again
+every 15 minutes, because a series of rejections points to the website rather than to the records. When
 the ring is full, the first point of a new UTC day replaces the day stored 14 days earlier, and points
 older than 14 days are never resent. Captures and retire records are written outside the hourly boundary
 hold. The website holds 14 days of trend history with migration 014. The worker offers each live sample
@@ -1214,6 +1219,7 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `gas_website_setup_required` | The website lacks the gas tables or grants | Apply migration 013 and set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Certificate or clock problem | Check the clock first, then the domain certificate |
 | `heartbeat_tls_out_of_memory` | Not enough contiguous internal heap for TLS | Report the heap values in `iot` together with the active features |
+| `local_memory_wait` | An upload waits for free heap, or for a dashboard page or Wi-Fi scan to finish. Nothing was sent, and no retry delay grows | None if it clears within seconds. If it stays, copy the `[Heap]` and `[HeapUse]` lines |
 | `heartbeat_rate_limited`, `http_rate_limited` | More than 120 requests per minute for this source | Make sure only one station uses this `device_id` |
 | `checkpoint_window_hold` | Uploads pause around a power checkpoint | None. Uploads resume after the window |
 | `clock_ahead_of_website` (4.2.0-rc.2 and later) | The station clock is more than 240 seconds ahead of the website, so readings are held while heartbeats continue | Correct the station clock. Readings resume after the next accepted heartbeat |
@@ -1222,10 +1228,13 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `archive_window_exceeded` | The power cursor is older than the 30-day lookback, so uploads resume with retained checkpoints | Reconcile the older gap with the website operator |
 
 From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each boot and after each
-station clock change. A payload rejection (`review_binding_or_payload`, `event_id_conflict` and similar)
-sets `iot.readingsBlocked` and stops readings until reboot while heartbeats keep the card **Connected**,
-so the cause stays visible. A confirmed heartbeat payload rejection sets `iot.heartbeatBlocked` and
-stops HTTPS until reboot. For confirmed 401 or 403 responses, readings pause while the station
+station clock change. A rejected stored record (`review_binding_or_payload`, `event_id_conflict` and
+similar) sets `iot.readingsBlocked`. The station offers that record again every 15 minutes, while
+heartbeats keep the card **Connected** and the cause stays visible. Gas trends continue meanwhile. A
+rejected live sample is dropped and counted, and it does not hold stored records. A confirmed heartbeat
+payload rejection sets `iot.heartbeatBlocked` and pauses uploads, and the heartbeat is repeated every 15
+minutes. Both flags clear with the next accepted request, so a correction on the website takes effect
+without a visit or a restart. For confirmed 401 or 403 responses, readings pause while the station
 retries the authenticated heartbeat. They resume after the website accepts that heartbeat again.
 
 `iot.clockSkewSeconds` is the website time minus the station time, measured on each accepted heartbeat.
@@ -1272,8 +1281,25 @@ usable website time. Before the first accepted heartbeat, the uplink keeps the h
 After that, `clock_reference_unknown` means the reply provided no usable time or the station clock has
 changed since that reply. The uplink reports `clock_ahead_of_website` when the station clock is more
 than 240 seconds ahead. Heartbeats continue during either clock hold and after a confirmed reading
-payload rejection. A confirmed authorization or binding rejection on a reading, or a confirmed rejection
-of the heartbeat itself, stops both paths until reboot.
+payload rejection. After a confirmed authorization or binding rejection, readings wait for the next
+accepted heartbeat. After a confirmed payload rejection of the heartbeat itself, the station repeats the
+heartbeat every 15 minutes and resumes when the website accepts it.
+
+The station prints two delivery lines every minute. Read them in the **Arduino IDE Serial Monitor
+OUTPUT** at **115200 baud**. `[HTTPS]` shows the last status, the heartbeat counters and
+`accepted_without_trends`, which counts accepted readings other than trend points. `[Upload]` shows the
+state of each stream:
+
+| Part of `[Upload]` | Meaning |
+| --- | --- |
+| `trend sent`, `queued`, `oldest`, `dropped` | Trend points acknowledged since boot, still waiting, the oldest waiting slot in UTC seconds, and discarded |
+| `held=1` | Five trend rejections in a row. The remaining points are kept |
+| `http`, `transport`, `tls` | Result of the last trend request. HTTP zero with a transport code means that no answer arrived |
+| `ack day`, `slot`, `waiting` | Last acknowledged stored record, and whether another one waits |
+| `refused=1` | The website rejected the oldest stored record. It is offered again every 15 minutes |
+| `bad_days` | Archive days that could not be read. Their files stay in place and later days continue |
+| `live_refused` | Live samples rejected by the website |
+| `retry_s` | Seconds until the next attempt for heartbeat, readings, trends and all requests, zero when due |
 
 <a id="keep-the-key-private"></a>
 
@@ -1426,7 +1452,7 @@ most 32 bytes, the per-client ceiling of the upstream build.
 - **Power mode** sends every recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
 - **Live kWh** follows the active path in power mode. Durable checkpoints take priority. Each path keeps its own delivery cursor, so the website can receive a stored record through either one and deduplicate it.
-- **Alternating transports.** The Heltec V3 runs one path per boot when both are provisioned. On power-up it starts with Wi-Fi if the website header is compiled in and a station network is configured. Otherwise it starts with LoRa. On Wi-Fi, an accepted heartbeat counts as success while no durable record has waited more than 10 minutes for website acceptance. The station switches to LoRa when it has been up for the failure window and either no healthy heartbeat or the oldest unaccepted durable record reaches that window. An earlier heartbeat does not extend the record's deadline. On LoRa, a missing Gateway Beacon or a durable record still waiting for Gateway acceptance triggers a Wi-Fi turn at the failure window. The station also tries Wi-Fi after 60 minutes on LoRa. After a failed Wi-Fi turn followed by a failed LoRa turn, the failure window advances from 10 to 20, 40 and at most 60 minutes. A successful turn resets it to 10 minutes. Only a software restart reuses the retained mode and backoff. If Adaptive-LoRa fails to start, HTTPS resumes immediately. The station selects Wi-Fi for the next software restart only when a station network is configured. The serial log records the boot mode and switch reasons.
+- **Alternating transports.** The Heltec V3 runs one path per boot when both are provisioned. On power-up it starts with Wi-Fi if the website header is compiled in and a station network is configured. Otherwise it starts with LoRa. On Wi-Fi, an accepted heartbeat counts as success while no durable record has waited more than 10 minutes for website acceptance. The station switches to LoRa when it has been up for the failure window and either no healthy heartbeat or the oldest unaccepted durable record reaches that window. An earlier heartbeat does not extend the record's deadline, but an accepted durable record restarts it, so a backlog that is still draining does not cause a switch. On LoRa, a missing Gateway Beacon or a durable record still waiting for Gateway acceptance triggers a Wi-Fi turn at the failure window. The station also tries Wi-Fi after 60 minutes on LoRa. After a failed Wi-Fi turn followed by a failed LoRa turn, the failure window advances from 10 to 20, 40 and at most 60 minutes. A successful turn resets it to 10 minutes. Only a software restart reuses the retained mode and backoff. If Adaptive-LoRa fails to start, HTTPS resumes immediately. The station selects Wi-Fi for the next software restart only when a station network is configured. The serial log records the boot mode and switch reasons. A switch waits while a scheduled capture is less than a minute away or its window is open. In gas mode it also waits up to 10 minutes for an hourly record that is not yet in flash.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the
 station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result
@@ -1757,7 +1783,9 @@ cause of the stray sector is unknown, because the pinned LittleFS formatter does
 partition.
 
 When LittleFS is unavailable, power checkpoint writes to NVS can continue subject to the rollover limits
-above. Gas history cannot be saved to flash, and a pending hourly record held in RAM is lost on reboot.
+above. Gas history cannot be saved to flash. Up to six hourly records wait in RAM while a flash write
+fails, and they are lost on reboot. When a seventh arrives, the oldest is given up and the serial log
+names the hour.
 A configured HTTPS uploader can still report authenticated presence when connected, with archive
 delivery paused. Adaptive-LoRa pauses durable history and cursor updates while its configured live
 telemetry policy still applies.
@@ -2319,11 +2347,20 @@ with valid retained data, the Device tab shows the last sample and the station p
 without query parameters. A power-on reset discards the RTC sample, and a restart during startup or an
 interrupted sample write can leave this field absent.
 
-The station also prints `[Heap] free=... min=... largest=... ap_clients=... uptime=...` every 60
-seconds. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
+The station also prints `[Heap] free=... min=... largest=... main_free=... main_largest=... ap_clients=...
+uptime=...` every 60 seconds. The `main_` values cover main RAM only, while the first three also include
+the smaller separate areas. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
 the support chat along with any reset and watchdog lines. The last sample describes heap state before
 the restart. The largest block matters because an allocation can fail even when the total free space is
 larger than the requested block.
+
+After the first request of a kind, a `[HeapUse]` line follows for `https` and for `page`. It gives the
+number of requests, free heap and largest block before and after the last one, the least free heap during
+it (`min`) and the smallest value since boot (`least`). `min=0` means that another request was being
+measured at that moment. A `[HeapUse] refused` line counts uploads and pages that had to wait, by cause:
+`_low` for too little heap and `_busy` for another large user. `rescue` counts upload attempts with the
+smaller reserve. An upload during which free heap falls below 16 KB also prints one `[HeapTLS]` line.
+[Heap admission](REFERENCE.md#heap-admission) explains the limits.
 
 <a id="reading-the-crash-summary"></a>
 

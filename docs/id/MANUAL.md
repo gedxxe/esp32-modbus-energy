@@ -843,13 +843,18 @@ dan titik tersebut memerlukan volume standar kumulatif serta laju aliran standar
 setiap titik ke ring flash 14 hari begitu titik diambil, sehingga gangguan Wi-Fi, TLS, atau website tidak
 lagi meninggalkan celah pada grafik. Titik yang belum dikonfirmasi website dikirim ulang kemudian dengan
 isi dan event ID `gast_` yang sama, lalu website menghapus duplikatnya. Worker memprioritaskan heartbeat
-yang jatuh tempo, disusul titik tren terbaru, sampel live, antrean tren tersimpan dari yang terlama ke
-yang terbaru, lalu pengiriman arsip per jam.
+yang jatuh tempo, disusul titik tren terbaru dan sampel live. Setelah itu giliran rekaman tersimpan. Jika
+antrean tren dan rekaman per jam sama-sama menunggu, keduanya dikirim bergantian sehingga rekaman per jam
+mendapat paling sedikit setiap giliran kedua. Setelah tiga sampel live berturut-turut, satu rekaman
+tersimpan didahulukan. Pengambilan titik tren tidak bergantung pada status pengiriman: penolakan heartbeat
+atau gangguan website hanya menunda pengiriman, sedangkan deret lima menitan di stasiun tetap lengkap.
 
 Titik tersimpan baru dilepas setelah website menerimanya, mengembalikan tanda terima duplikat, atau
 menolak titik itu secara permanen (`EVENT_CONFLICT`, `TREND_EXPIRED`, atau event tidak valid). Batas
 laju, kegagalan autentikasi, redirect, dan tabel tren yang belum tersedia mempertahankan semua titik
-untuk percobaan berikutnya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
+untuk percobaan berikutnya. Setelah lima penolakan berturut-turut tanpa satu pun titik yang diterima,
+stasiun mempertahankan titik yang tersisa dan mencoba lagi setiap 15 menit, karena penolakan beruntun
+menunjuk ke masalah di website, bukan pada rekamannya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
 disimpan 14 hari sebelumnya, dan titik yang lebih tua dari 14 hari tidak pernah dikirim ulang. Penulisan
 capture dan record pelepasan dilakukan di luar jeda batas jam. Website menyimpan riwayat tren selama 14
 hari dengan migrasi 014. Worker menawarkan setiap sampel live sekali serta memeriksa batas umur lima
@@ -1221,6 +1226,7 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `gas_website_setup_required` | Website belum memiliki tabel atau grant gas | Terapkan migrasi 013 dan set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Masalah sertifikat atau jam | Periksa jam terlebih dahulu, lalu sertifikat domain |
 | `heartbeat_tls_out_of_memory` | Heap internal yang bersambung tidak cukup untuk TLS | Laporkan nilai heap di `iot` beserta fitur yang aktif |
+| `local_memory_wait` | Pengiriman menunggu heap bebas, atau menunggu halaman dashboard atau pemindaian Wi-Fi selesai. Belum ada data yang dikirim dan jeda percobaan tidak bertambah | Tidak ada jika hilang dalam beberapa detik. Jika menetap, salin baris `[Heap]` dan `[HeapUse]` |
 | `heartbeat_rate_limited`, `http_rate_limited` | Lebih dari 120 request per menit untuk sumber ini | Pastikan hanya satu stasiun yang memakai `device_id` ini |
 | `checkpoint_window_hold` | Unggahan berhenti sejenak di sekitar checkpoint power | Tidak ada. Unggahan berlanjut setelah jendela selesai |
 | `clock_ahead_of_website` (4.2.0-rc.2 ke atas) | Jam stasiun lebih cepat lebih dari 240 detik dibanding website, sehingga pembacaan ditahan sementara heartbeat tetap berjalan | Koreksi jam stasiun. Pembacaan berlanjut setelah heartbeat berikutnya diterima |
@@ -1229,11 +1235,14 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `archive_window_exceeded` | Kursor listrik lebih lama dari 30 hari sehingga pengiriman dilanjutkan dari checkpoint yang masih dalam jendela | Rekonsiliasi data lama dengan operator website |
 
 Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setelah setiap boot dan
-setelah setiap perubahan jam stasiun. Penolakan isi pembacaan (`review_binding_or_payload`,
-`event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked` dan menghentikan pembacaan sampai
-reboot, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap terlihat.
-Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan
-menghentikan HTTPS sampai reboot. Jika terjadi respons 401 atau 403 terkonfirmasi, pengiriman
+setelah setiap perubahan jam stasiun. Penolakan rekaman tersimpan (`review_binding_or_payload`,
+`event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked`. Stasiun menawarkan rekaman itu
+lagi setiap 15 menit, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap
+terlihat. Tren gas tetap berjalan. Sampel live yang ditolak dibuang dan dihitung tanpa menahan rekaman
+tersimpan. Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan menjeda
+pengiriman, lalu heartbeat diulang setiap 15 menit. Kedua tanda hilang saat permintaan berikutnya
+diterima, sehingga perbaikan di website berlaku tanpa kunjungan atau restart. Jika terjadi respons 401
+atau 403 terkonfirmasi, pengiriman
 pembacaan tertunda sementara stasiun mengulangi heartbeat terautentikasi. Pengiriman dilanjutkan
 setelah website menerima heartbeat kembali.
 
@@ -1284,9 +1293,25 @@ status heartbeat hingga situs menerima heartbeat pertama. Setelah itu, `clock_re
 respons heartbeat tidak memberikan acuan waktu yang dapat digunakan atau jam perangkat berubah sejak
 respons itu diterima. Status `clock_ahead_of_website` muncul jika jam perangkat mendahului jam situs
 lebih dari 240 detik. Heartbeat tetap dikirim selama penundaan akibat jam dan setelah penolakan payload
-pembacaan terkonfirmasi. Kedua jalur berhenti sampai perangkat dimulai ulang jika penolakan heartbeat
-terkonfirmasi atau jika pembacaan terkonfirmasi ditolak karena otorisasi atau ketidakcocokan
-konfigurasi.
+pembacaan terkonfirmasi. Setelah penolakan otorisasi atau ketidakcocokan konfigurasi yang terkonfirmasi,
+pembacaan menunggu heartbeat berikutnya yang diterima. Setelah penolakan payload heartbeat itu sendiri,
+stasiun mengulang heartbeat setiap 15 menit dan melanjutkan pengiriman begitu website menerimanya.
+
+Stasiun mencetak dua baris pengiriman setiap menit. Baca keduanya di **OUTPUT Arduino IDE Serial
+Monitor** pada **115200 baud**. `[HTTPS]` menampilkan status terakhir, penghitung heartbeat, dan
+`accepted_without_trends`, yaitu jumlah pembacaan diterima selain titik tren. `[Upload]` menampilkan
+keadaan setiap aliran:
+
+| Bagian `[Upload]` | Arti |
+| --- | --- |
+| `trend sent`, `queued`, `oldest`, `dropped` | Titik tren yang dikonfirmasi sejak boot, yang masih menunggu, slot tertua yang menunggu dalam detik UTC, dan yang dibuang |
+| `held=1` | Lima penolakan tren berturut-turut. Titik yang tersisa dipertahankan |
+| `http`, `transport`, `tls` | Hasil permintaan tren terakhir. HTTP nol dengan kode transport berarti tidak ada jawaban |
+| `ack day`, `slot`, `waiting` | Rekaman tersimpan terakhir yang dikonfirmasi, dan apakah masih ada yang menunggu |
+| `refused=1` | Website menolak rekaman tersimpan tertua. Rekaman itu ditawarkan lagi setiap 15 menit |
+| `bad_days` | Hari arsip yang tidak dapat dibaca. Filenya tetap di tempat dan hari berikutnya dilanjutkan |
+| `live_refused` | Sampel live yang ditolak website |
+| `retry_s` | Detik sampai percobaan berikutnya untuk heartbeat, pembacaan, tren, dan semua permintaan, nol jika sudah waktunya |
 
 <a id="keep-the-key-private"></a>
 
@@ -1441,7 +1466,7 @@ berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 - **Mode power** mengirim setiap checkpoint yang terekam setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
 - **kWh live** dalam mode power mengikuti jalur yang sedang aktif. Checkpoint yang tersimpan mendapat prioritas. Setiap jalur menyimpan posisi pengirimannya sendiri, sehingga website dapat menerima rekaman melalui salah satu jalur dan mengenali pengiriman ulang.
-- **Jalur bergantian.** Jika kedua jalur sudah disiapkan, Heltec V3 menjalankan satu jalur setiap kali boot. Saat dinyalakan, stasiun mulai dengan Wi-Fi jika firmware sudah memuat header website dan jaringan stasiun sudah dikonfigurasi. Jika salah satunya belum siap, stasiun mulai dengan LoRa. Pada giliran Wi-Fi, heartbeat yang diterima dihitung sebagai keberhasilan selama tidak ada rekaman tersimpan yang menunggu konfirmasi website lebih dari 10 menit. Setelah waktu minimum sejak boot terpenuhi, stasiun restart ke LoRa jika tidak ada heartbeat yang memenuhi syarat atau jika rekaman tertua belum diterima dalam batas waktu tunggu. Heartbeat sebelumnya tidak memperpanjang batas waktu rekaman. Pada giliran LoRa, stasiun restart ke Wi-Fi jika Beacon gateway tidak diterima atau rekaman masih menunggu konfirmasi gateway hingga batas waktu yang sama. Stasiun juga mencoba Wi-Fi setelah 60 menit di LoRa. Jika giliran Wi-Fi gagal dan giliran LoRa berikutnya juga gagal, batas waktu tunggu naik dari 10 ke 20, 40, lalu maksimal 60 menit. Keberhasilan pada salah satu jalur mengembalikan batas ke 10 menit. Mode dan batas waktu tunggu hanya dipakai kembali setelah restart lewat perangkat lunak. Jika Adaptive-LoRa gagal dimulai, stasiun segera melanjutkan HTTPS. Pemilihan Wi-Fi untuk restart berikutnya hanya berlaku jika jaringan stasiun sudah dikonfigurasi. Log serial mencatat mode saat boot dan alasan setiap perpindahan.
+- **Jalur bergantian.** Jika kedua jalur sudah disiapkan, Heltec V3 menjalankan satu jalur setiap kali boot. Saat dinyalakan, stasiun mulai dengan Wi-Fi jika firmware sudah memuat header website dan jaringan stasiun sudah dikonfigurasi. Jika salah satunya belum siap, stasiun mulai dengan LoRa. Pada giliran Wi-Fi, heartbeat yang diterima dihitung sebagai keberhasilan selama tidak ada rekaman tersimpan yang menunggu konfirmasi website lebih dari 10 menit. Setelah waktu minimum sejak boot terpenuhi, stasiun restart ke LoRa jika tidak ada heartbeat yang memenuhi syarat atau jika rekaman tertua belum diterima dalam batas waktu tunggu. Heartbeat sebelumnya tidak memperpanjang batas waktu rekaman, tetapi rekaman tersimpan yang diterima memulai ulang batas itu, sehingga antrean yang masih berkurang tidak memicu perpindahan. Pada giliran LoRa, stasiun restart ke Wi-Fi jika Beacon gateway tidak diterima atau rekaman masih menunggu konfirmasi gateway hingga batas waktu yang sama. Stasiun juga mencoba Wi-Fi setelah 60 menit di LoRa. Jika giliran Wi-Fi gagal dan giliran LoRa berikutnya juga gagal, batas waktu tunggu naik dari 10 ke 20, 40, lalu maksimal 60 menit. Keberhasilan pada salah satu jalur mengembalikan batas ke 10 menit. Mode dan batas waktu tunggu hanya dipakai kembali setelah restart lewat perangkat lunak. Jika Adaptive-LoRa gagal dimulai, stasiun segera melanjutkan HTTPS. Pemilihan Wi-Fi untuk restart berikutnya hanya berlaku jika jaringan stasiun sudah dikonfigurasi. Log serial mencatat mode saat boot dan alasan setiap perpindahan. Perpindahan ditunda jika pengambilan terjadwal kurang dari satu menit lagi atau jendelanya sedang terbuka. Pada mode gas, perpindahan juga menunggu paling lama 10 menit untuk rekaman per jam yang belum tersimpan di flash.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru
 setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi.
@@ -1777,8 +1802,9 @@ tidak ada yang diformat otomatis. Penyebab sektor liar tersebut belum diketahui,
 LittleFS yang dipakai tidak menghapus seluruh partisi.
 
 Ketika LittleFS tidak tersedia, firmware tetap dapat menyimpan checkpoint listrik ke NVS dalam batas
-pergantian hari di atas. Riwayat gas tidak bisa disimpan ke flash, dan catatan per jam yang tertunda di
-RAM hilang saat restart. Pengirim HTTPS yang sudah dikonfigurasi tetap dapat mengirim heartbeat
+pergantian hari di atas. Riwayat gas tidak bisa disimpan ke flash. Hingga enam catatan per
+jam menunggu di RAM selama penulisan flash gagal, dan catatan itu hilang saat restart. Saat catatan ketujuh
+tiba, yang tertua dilepas dan log serial menyebutkan jamnya. Pengirim HTTPS yang sudah dikonfigurasi tetap dapat mengirim heartbeat
 terautentikasi selama terhubung, tetapi pengiriman arsip dijeda. Adaptive-LoRa menjeda pengiriman
 riwayat dan pembaruan posisi pengiriman, sementara kebijakan telemetri langsung yang dikonfigurasi tetap
 berlaku.
@@ -2332,11 +2358,21 @@ dan sebagai `recovery.previousRun` di `/api/status`. Field `lastApiId` disertai 
 nama jalur tetap tanpa parameter kueri. Reset saat daya dinyalakan mengabaikan sampel RTC. Field ini
 juga dapat kosong jika restart terjadi saat startup atau ketika penulisan sampel terputus.
 
-Stasiun juga mencetak `[Heap] free=... min=... largest=... ap_clients=... uptime=...` setiap 60 detik.
-Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
+Stasiun juga mencetak `[Heap] free=... min=... largest=... main_free=... main_largest=... ap_clients=...
+uptime=...` setiap 60 detik. Nilai `main_` hanya mencakup RAM utama, sedangkan tiga nilai pertama juga
+mencakup area terpisah yang lebih kecil. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
 dukungan teknis bersama baris reset dan watchdog. Sampel terakhir menggambarkan kondisi heap sebelum
 restart. Ukuran blok terbesar penting karena alokasi dapat gagal meskipun total heap bebas lebih besar
 daripada ukuran blok yang diminta.
+
+Setelah permintaan pertama dari suatu jenis, baris `[HeapUse]` muncul untuk `https` dan `page`. Isinya
+jumlah permintaan, heap bebas dan blok terbesar sebelum dan sesudah permintaan terakhir, heap bebas
+terendah selama permintaan itu (`min`), serta nilai terendah sejak boot (`least`). `min=0` berarti
+permintaan lain sedang diukur pada saat itu. Baris `[HeapUse] refused` menghitung pengiriman dan halaman
+yang harus menunggu menurut penyebabnya: `_low` karena heap kurang dan `_busy` karena pengguna besar lain.
+`rescue` menghitung percobaan pengiriman dengan cadangan yang lebih kecil. Pengiriman yang membuat heap
+bebas turun di bawah 16 KB juga mencetak satu baris `[HeapTLS]`.
+[Pembagian heap](REFERENCE.md#heap-admission) menjelaskan batasnya.
 
 <a id="reading-the-crash-summary"></a>
 

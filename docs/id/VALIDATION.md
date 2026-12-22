@@ -2,6 +2,23 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-22 · Perbaikan pengiriman dan heap Client, hanya uji host
+
+Rangkaian uji native lulus di Windows dengan GCC, termasuk tiga uji baru untuk pembagian heap, penjadwalan
+pengiriman, dan rekaman per jam yang tertunda. Uji tersebut mencakup tepi setiap batas, 100 putaran
+permintaan bergantian antara pengiriman dan halaman, 20 percobaan tertunda tanpa perubahan jeda, antrean
+209 tren dan 17 rekaman per jam, website yang menolak 50 titik tren, penulisan flash yang gagal, serta
+permintaan restart menjelang pergantian jam. File sumber yang berubah juga lulus pemeriksaan sintaks
+dengan compiler Xtensa yang dipakai proyek, tanpa menghasilkan kode objek.
+
+Pengujian host atas sumber Mbed TLS yang dipakai proyek dengan buffer dinamis menghasilkan puncak
+handshake 14.308 byte untuk rantai RSA-2048 dan 21.948 byte untuk RSA-4096, tanpa konteks TLS, klien HTTP,
+dan socket. Penghematan memori di riwayat rilis dihitung dari ukuran objek.
+
+Tidak ada firmware yang ditautkan atau di-flash untuk catatan ini. Heap bebas setelah boot, heap terendah
+saat pengiriman dengan halaman terbuka, pengiriman antrean nyata, dan sisa stack task masih memerlukan
+build dan stasiun. Bandingkan baris `[Heap]`, `[HeapUse]`, dan `[Upload]` sebelum dan sesudah pembaruan.
+
 ## 2026-12-20 · Baseline pengujian Client LoraExperimental v0.3.0
 
 Client terpasang melaporkan heap bebas 72.692 hingga 72.708 byte di COM8 pada uptime 605 dan 665 detik.

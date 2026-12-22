@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- Admit HTTPS sessions, dashboard pages and Wi-Fi scans through one heap ledger with limits derived from named parts. Uploads and pages take turns when the heap does not cover both. An upload that waits for memory no longer counts as a network failure. [Heap admission](docs/REFERENCE.md#heap-admission)
+- Free about 38.9 KB of static and queue memory, calculated from object sizes: the diagnostic log is allocated by the first diagnostic command, Meter Lab keeps one copy of its report instead of three, and the station CA buffers exist only when they are used. The Energy Station v1 LoRa task and its queues start only when that protocol is enabled.
+- Retry after a rejected heartbeat or stored record every 15 minutes instead of stopping until reboot. A rejected live sample no longer stops stored records. Trend points are captured whatever the upload state, and hourly records take turns with a trend backlog.
+- Stop retiring trend points after five rejections in a row, and continue past an archive day that cannot be read while leaving its file in place.
+- Keep up to six hourly gas records in RAM while a flash write fails, refuse an hour that lies ahead of the clock, and delay a transport restart near a scheduled capture. A draining backlog no longer triggers a transport switch.
+- Print `[Upload]`, `[HeapUse]` and `[HeapTLS]` lines on the serial console and add main RAM values to `[Heap]`.
 - Document HTTPS delivery to any compatible website endpoint, including LAN servers with a private root CA, and Wi-Fi setup for any WPA2-Enterprise PEAP/MSCHAPv2 SSID. Use a provider-neutral URL in the example config.
 - Consolidate the operator and engineering guides into a bilingual manual and technical reference. Refresh the diagrams and landing pages, and update the link checks and the release package's flashing guide.
 - Remove the unused RGB driver and two obsolete tools. Share the board pin map and show the Rev.5 UART pins before the dashboard receives its first captured frame.

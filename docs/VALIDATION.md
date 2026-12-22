@@ -2,6 +2,23 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-22 · Client upload and heap rework, host checks only
+
+The native suites passed on Windows with GCC, including three new ones for heap admission, upload
+scheduling and pending hourly records. They cover the edge of each limit, 100 rounds of alternating
+demand between uploads and pages, 20 deferred attempts without a change in the retry delay, a queue of
+209 trends and 17 hourly records, a website that rejects 50 trend points, failed flash writes, and a
+restart request close to an hour boundary. The changed source files also passed a syntax check with the
+pinned Xtensa compiler, which produces no object code.
+
+A host run of the pinned Mbed TLS sources with dynamic buffers gave a handshake peak of 14,308 bytes for
+an RSA-2048 chain and 21,948 bytes for RSA-4096, without the TLS context, HTTP client and socket. The
+memory saving in the changelog is calculated from object sizes.
+
+No firmware was linked or flashed for this entry. Free heap after boot, the least free heap during an
+upload with a page open, delivery of a real backlog and the task stack margins still need a build and a
+station. Compare the `[Heap]`, `[HeapUse]` and `[Upload]` lines before and after the update.
+
 ## 2026-12-20 · LoraExperimental v0.3.0 Client bench baseline
 
 The installed Client reported 72,692 to 72,708 bytes of free heap on COM8 at 605 and 665 seconds of

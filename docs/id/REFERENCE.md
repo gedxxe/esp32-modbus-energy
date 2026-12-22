@@ -128,6 +128,24 @@ Discovery dapat mencoba enam baud rate untuk Fort dan lima untuk revisi ADL400 y
 
 HTTP 202 berarti perintah diterima antrean. Browser menunggu hasil ID yang tepat dari ring delapan completion, sementara Stop/Resume memiliki jalur prioritas. Skema payload melindungi tabel arsip/proses, trace dan event agar respons rusak tidak menjatuhkan halaman. Animasi hanya mengelompokkan event yang teramati dengan jeda polling/jaringan dan memutarnya pada linimasa presentasi terpisah, bukan mengukur waveform A/B. Persentase core mengambil sampel non-idle pada tick, sedangkan stack high-water merupakan minimum historis.
 
+<a id="heap-admission"></a>
+
+### Pembagian heap
+
+Sesi HTTPS, permintaan dashboard yang menyusun JSON atau memeriksa sertifikat, dan pemindaian Wi-Fi adalah pengguna sementara terbesar RAM internal. Masing-masing meminta izin ke `heap_gate.h` sebelum mulai, dan batasnya berupa konstanta di `heap_admission.h`. Sesi dengan CA root privat dapat memakai 27.648 byte, yaitu handshake RSA-4096 ditambah konteks TLS dan klien HTTP. Satu halaman dapat memakai 16.384 byte, dan angka ini masih perkiraan. Cadangan 23.296 byte tetap bebas untuk 12 buffer penerima Wi-Fi dinamis dan satu blok parsing server web, karena keduanya tidak dapat meminta izin lebih dulu.
+
+| Permintaan | Heap bebas yang diperlukan | Blok terbesar yang diperlukan |
+| --- | --- | --- |
+| HTTPS dengan CA root privat | 50.944 | 17.396 |
+| HTTPS dengan bundle publik | 53.248 | 28.672 |
+| Halaman dashboard saat tidak ada pengiriman | tanpa batas tersendiri | 12.276 |
+| Pengiriman CA privat bersama halaman | 67.328 | kedua blok di atas |
+| Percobaan darurat, hanya CA root privat | 40.960 | 12.276 |
+
+Jika heap tidak cukup untuk keduanya, pengiriman dan halaman bergantian, dan pihak yang menunggu mendapat giliran berikutnya. Pengiriman tidak dimulai selama pemindaian. Pemindaian menunggu paling lama tiga detik sampai pengiriman yang sedang berjalan selesai lalu dimulai, sehingga pengiriman yang lambat masih dapat bertumpuk sebentar dengan pemindaian. Pengiriman yang belum mendapat izin tidak mengirim apa pun, menunggu dua detik, dan tidak mengubah jeda percobaan jaringan. Setelah 10 menit ditolak, stasiun dengan CA privat mencoba sekali per menit dengan cadangan darurat yang lebih kecil, sehingga batas yang keliru tidak menghentikan pengiriman untuk seterusnya.
+
+Batas heap bebas melindungi task lain. Batas blok hanya mencegah percobaan yang akan berakhir dengan kegagalan alokasi. Allocator melaporkan blok terbesar yang dibulatkan ke bawah ke kelas ukurannya lalu dikurangi 12 byte, sehingga batas blok memakai angka yang tidak bulat. Login PEAP yang dimulai access point saat pengiriman berlangsung tidak dapat meminta izin dan dapat memakai heap pada waktu yang sama.
+
 <a id="standalone-arduino-diagnostic"></a>
 
 ### Diagnostik Arduino dari library bersama

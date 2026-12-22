@@ -20,6 +20,7 @@ both editions.
 | Understand the station and data flow | [System overview](#system-overview) |
 | Wire a board, meter or peripheral | [Hardware and wiring](#hardware-and-wiring) |
 | Build or update an image | [Building and flashing](#building-and-flashing) |
+| Update a station that is in service | [Update an installed station](#update-an-installed-station) |
 | Start a station and verify its readings | [First commissioning](#first-commissioning) |
 | Use the dashboard, OLED and kWh records | [Daily operation](#daily-operation) |
 | Configure gas readings, hourly records or alarms | [Gas turbine flow meter](#gas-flow-operation) |
@@ -274,6 +275,9 @@ partition table.
 
 #### Flash prebuilt components with esptool 5
 
+The command below writes four files and does not fit a station in service. For that case follow
+[Update an installed station](#update-an-installed-station).
+
 If PlatformIO Upload is unavailable, use the four component files from the same release. Close the
 serial monitor and open a **PowerShell computer terminal in the directory containing the `.bin` files**
 (`output/firmware` inside the extracted release ZIP). Replace `COM5` with the Heltec’s CP2102 port. The
@@ -315,6 +319,54 @@ empty partition until it was initialized. On the earlier 16 MB DevKit layout, Li
 `0xC90000`. Changing the partition table does not migrate those archives. The supported Heltec update
 path does not explain repeated mount failures on an existing volume. Collect the upload log and boot
 storage status and follow [storage recovery](#dashboard-storage-recovery) before formatting.
+
+<a id="update-an-installed-station"></a>
+
+### Update an installed station
+
+An installed station holds records, settings and the only wiring that fits it. Work in this order and stop
+at the first step that fails. Take esptool 5, the CP2102 driver, the new image, the old image, the
+endpoint URL and the root CA file with you, because the site may have no internet.
+
+Do not flash or restart around a full hour on a gas station, or around a scheduled checkpoint on a power
+station. A reading missed at that time cannot be taken later. Start soon after a record is saved.
+
+1. **Version and wires.** Read `[Boot] Energy Station ...` in the Arduino IDE Serial Monitor OUTPUT at 115200 baud. Then look at the RS485 wires. Since 4.2.0-rc.9 the station uses GPIO40 for RO, GPIO42 for DI and GPIO41 for DE and /RE, with a 10 kΩ pull-down on GPIO41. Before, it used GPIO48, GPIO47 and GPIO4. A board with the old wires loses the meter after the update. Rewire it to [Rev.5](#rev-5-wiring) in the same visit, or do not update it.
+2. **Status and CSV.** Join the station's own access point. Write down `iot.lastAckDay`, `iot.lastAckSlot` and, if present, `iot.trendQueued` from `/api/status`. Download the archive CSVs. Close the page.
+3. **Old image.** Close the Serial Monitor. Read the old content from the board with the first command below. It also holds the records and settings, and the station does not record while it runs. The file contains the device key and the Wi-Fi password, so keep it private.
+4. **New image.** Write only the application at `0x10000` with the second command.
+5. **Boot log.** Look for `[Storage] LittleFS mount=OK`. A station with a private endpoint must also show `[IoT] website endpoint set over USB, trust=private CA`.
+6. **Meter and clock.** The live value and the total on the OLED must be plausible, and the time must be right.
+7. **Wi-Fi.** The OLED network page must show an address of the site network. If PEAP reports a changed server certificate, [approve it](#trust-the-first-server-certificate) through the station's access point.
+8. **Endpoint, if needed.** Builds before 20 December 2026, including rc.7 and the released rc.12, cannot store an endpoint. After such a build, or if the line of step 5 is missing or says that the endpoint is invalid, enter it again as described in [Private website endpoint over USB](#private-website-endpoint). `website-probe` must report `http=405`.
+9. **First checks.** Run checks 1 to 7 of the [board checklist](../agentic/workflows/board-checklist.md). The right card on the website must become Connected.
+10. **One full hour.** Stay until the console shows `saved UTC hour` and the website card shows that hour. On a power station, wait for the next scheduled checkpoint.
+
+Run both commands in a **PowerShell computer terminal**. Replace `COM5` and the file names.
+
+```powershell
+$pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+```powershell
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-private-app.bin
+```
+
+**Use the private image of this station.** The device ID and key are compiled into it, so every station
+needs its own file. Label the files, because the console does not print the device ID. The released
+`energy-station-app.bin` has no private header, and a station that runs it stops uploading to the website.
+
+**Do not use the four-file command, the factory image or any erase option here.** The factory image and
+an erase destroy saved settings.
+
+**Do not press USER while the station starts.** If the OLED shows `Storage not ready` and
+`Hold USER for 5 sec`, do not hold the button and do not select Format in the dashboard. Both erase the
+stored records. Put the old image back and follow [storage recovery](#dashboard-storage-recovery).
+
+To go back, write the old application to `0x10000`. If you only have the full copy, read the application
+from the board before step 4 with `read-flash 0x10000 0x300000 old-app.bin`. Going back to a build before
+rc.9 also needs the old wires.
 
 <a id="rebuild-a-release"></a>
 

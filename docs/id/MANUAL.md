@@ -20,6 +20,7 @@ sama pada kedua edisi.
 | Memahami stasiun dan alur datanya | [Gambaran umum sistem](#system-overview) |
 | Memasang kabel board, meter, atau periferal | [Perangkat keras dan wiring](#hardware-and-wiring) |
 | Build atau memperbarui image | [Build dan flashing](#building-and-flashing) |
+| Memperbarui stasiun yang sedang beroperasi | [Memperbarui stasiun yang sudah terpasang](#update-an-installed-station) |
 | Menyalakan stasiun dan memeriksa hasil baca | [Commissioning awal](#first-commissioning) |
 | Menggunakan dashboard, OLED, dan rekaman kWh | [Pengoperasian harian](#daily-operation) |
 | Mengatur pembacaan, rekaman per jam, atau alarm gas | [Flow meter turbin gas](#gas-flow-operation) |
@@ -278,6 +279,9 @@ kredensial, dan checkpoint tersimpan. Jika menggunakan tabel partisi bawaan Ardu
 
 #### Flash komponen rilis siap pakai dengan esptool 5
 
+Perintah di bawah menulis empat file dan tidak cocok untuk stasiun yang sedang beroperasi. Untuk kasus itu,
+ikuti [Memperbarui stasiun yang sudah terpasang](#update-an-installed-station).
+
 Jika PlatformIO Upload tidak tersedia, gunakan empat file komponen dari satu paket rilis. Tutup monitor
 serial lalu buka **terminal PowerShell di komputer, di folder yang berisi file `.bin`**
 (`output/firmware` di dalam ZIP rilis yang sudah diekstrak). Ganti `COM5` dengan port CP2102 Heltec.
@@ -320,6 +324,57 @@ LittleFS dimulai di `0xC90000`. Mengganti tabel partisi tidak memindahkan arsip 
 pembaruan Heltec yang didukung tidak menjelaskan kegagalan mount berulang pada volume yang sudah ada.
 Simpan log upload dan status penyimpanan saat boot, lalu ikuti
 [pemulihan penyimpanan](#dashboard-storage-recovery) sebelum memformat.
+
+<a id="update-an-installed-station"></a>
+
+### Memperbarui stasiun yang sudah terpasang
+
+Stasiun yang terpasang menyimpan rekaman, pengaturan, dan wiring yang sesuai dengannya. Ikuti urutan ini
+dan berhenti pada langkah pertama yang gagal. Bawa esptool 5, driver CP2102, image baru, image lama, URL
+endpoint, dan file root CA, karena lokasi mungkin tidak memiliki internet.
+
+Jangan flash atau restart di sekitar jam penuh pada stasiun gas, atau di sekitar checkpoint terjadwal pada
+stasiun listrik. Pembacaan yang terlewat pada saat itu tidak dapat diambil kemudian. Mulailah segera
+setelah satu rekaman tersimpan.
+
+1. **Versi dan kabel.** Baca `[Boot] Energy Station ...` pada OUTPUT Arduino IDE Serial Monitor, 115200 baud. Lalu periksa kabel RS485. Sejak 4.2.0-rc.9 stasiun memakai GPIO40 untuk RO, GPIO42 untuk DI, dan GPIO41 untuk DE dan /RE, dengan pull-down 10 kΩ pada GPIO41. Sebelumnya stasiun memakai GPIO48, GPIO47, dan GPIO4. Papan dengan kabel lama kehilangan meter setelah pembaruan. Ubah kabelnya ke [Rev.5](#rev-5-wiring) pada kunjungan yang sama, atau jangan perbarui stasiun itu.
+2. **Status dan CSV.** Sambungkan ke access point stasiun. Catat `iot.lastAckDay`, `iot.lastAckSlot`, dan `iot.trendQueued` jika ada, dari `/api/status`. Unduh CSV arsip. Tutup halamannya.
+3. **Image lama.** Tutup Serial Monitor. Baca isi lama dari papan dengan perintah pertama di bawah. Salinan ini juga memuat rekaman dan pengaturan, dan stasiun tidak merekam selama perintah berjalan. File ini berisi kunci perangkat dan kata sandi Wi-Fi, jadi simpan secara privat.
+4. **Image baru.** Tulis hanya aplikasi pada `0x10000` dengan perintah kedua.
+5. **Log boot.** Cari `[Storage] LittleFS mount=OK`. Stasiun dengan endpoint privat juga harus menampilkan `[IoT] website endpoint set over USB, trust=private CA`.
+6. **Meter dan jam.** Nilai live dan total pada OLED harus masuk akal, dan waktunya harus benar.
+7. **Wi-Fi.** Halaman jaringan pada OLED harus menampilkan alamat dari jaringan lokasi. Jika PEAP melaporkan sertifikat server berubah, [setujui sertifikat itu](#trust-the-first-server-certificate) melalui access point stasiun.
+8. **Endpoint, jika perlu.** Build sebelum 20 Desember 2026, termasuk rc.7 dan rc.12 yang dirilis, tidak dapat menyimpan endpoint. Setelah build seperti itu, atau jika baris pada langkah 5 tidak ada atau menyatakan endpoint tidak valid, masukkan kembali endpoint sesuai [Endpoint website privat lewat USB](#private-website-endpoint). `website-probe` harus melaporkan `http=405`.
+9. **Pemeriksaan awal.** Jalankan pemeriksaan 1 sampai 7 dari [board checklist](../../agentic/workflows/board-checklist.md). Kartu yang benar di website harus menjadi Connected.
+10. **Satu jam penuh.** Tetap di lokasi sampai konsol menampilkan `saved UTC hour` dan kartu di website menampilkan jam itu. Pada stasiun listrik, tunggu checkpoint terjadwal berikutnya.
+
+Jalankan kedua perintah di **terminal PowerShell di komputer**. Ganti `COM5` dan nama file.
+
+```powershell
+$pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+```powershell
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-private-app.bin
+```
+
+**Gunakan image privat milik stasiun ini.** ID perangkat dan kuncinya dikompilasi ke dalam image, jadi
+setiap stasiun memerlukan file sendiri. Beri label pada file, karena konsol tidak menampilkan ID
+perangkat. File rilis `energy-station-app.bin` tidak memuat header privat, dan stasiun yang
+menjalankannya berhenti mengirim data ke website.
+
+**Jangan gunakan perintah empat file, image factory, atau opsi erase di sini.** Image factory dan
+penghapusan flash merusak pengaturan yang tersimpan.
+
+**Jangan tekan USER saat stasiun mulai menyala.** Jika OLED menampilkan `Storage not ready` dan
+`Hold USER for 5 sec`, jangan tahan tombol itu dan jangan pilih Format di dashboard. Keduanya menghapus
+rekaman yang tersimpan. Pasang kembali image lama dan ikuti
+[pemulihan penyimpanan](#dashboard-storage-recovery).
+
+Untuk kembali, tulis aplikasi lama ke `0x10000`. Jika Anda hanya memiliki salinan penuh, baca aplikasinya
+dari papan sebelum langkah 4 dengan `read-flash 0x10000 0x300000 old-app.bin`. Kembali ke build sebelum
+rc.9 juga memerlukan kabel lama.
 
 <a id="rebuild-a-release"></a>
 

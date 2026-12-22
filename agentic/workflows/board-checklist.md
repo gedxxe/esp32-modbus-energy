@@ -9,24 +9,44 @@ Where a number comes from: **source** is a limit in the code, **calculated** com
 ## Before the first flash
 
 - [ ] CI is green on the exact commit, including the stack and memory checks.
-- [ ] Update the application only. Do not erase the flash: the stored records must survive.
-- [ ] Try the image on a bench unit first, not on an installed one.
-- [ ] Write down from the old firmware, before the update: last acknowledged day and slot, queued trends, and the newest record on the website.
-- [ ] Keep the old image, so that you can go back.
+- [ ] Update the application only, at `0x10000`. No factory image, no erase option, no `uploadfs`: the stored records and settings must survive.
+- [ ] Try the image on a bench unit first, not on an installed one. If the owner updates an installed unit without that, say so in the report. Checks 1 to 7 on site and the old image at hand are then the minimum, not a replacement.
+- [ ] Write down from the old firmware, before the update: last acknowledged day and slot, queued trends, and the newest record on the website. Old builds print no `[Upload]` line, so read `iot.lastAckDay`, `iot.lastAckSlot` and `iot.trendQueued` in `/api/status`. rc.7 has no trends.
+- [ ] Keep the old image, so that you can go back. If you do not have the exact file, read it from the board. It contains keys: never in Git or chat.
+
+**An installed unit has more stop points.** The commands and the order are in [Update an installed station](../../docs/MANUAL.md#update-an-installed-station). Do not flash if one of these is not true.
+
+- [ ] The installed version is known. A build made on site can also print `4.2.0-rc.12`; it differs from the released one by the boot line `website endpoint set over USB`.
+- [ ] The RS485 wires fit the new image. They changed in rc.9 to GPIO40, GPIO42 and GPIO41.
+- [ ] The image was built with the private header of this unit. The file label says so, because no serial line prints the device ID.
+- [ ] The endpoint URL and the root CA file are on the laptop. rc.7 and the released rc.12 have no saved endpoint, so it must be entered after the update.
+- [ ] The archive CSVs are exported.
+- [ ] The next full hour or power checkpoint is far enough away.
+
+## Directly after the flash
+
+Do not press USER during the start. If the OLED asks to hold USER for 5 seconds, do not do it and do not choose Format: both erase the records.
+
+- [ ] `[Storage] LittleFS mount=OK`. If not, no new hour is saved: put the old image back.
+- [ ] The meter answers: live value and total on the OLED are plausible. If not, check the RS485 wires.
+- [ ] The clock is right.
+- [ ] The OLED network page shows an address of the site network.
+- [ ] `[IoT] website endpoint set over USB, trust=private CA`, on a unit with a private server. If not, enter the endpoint again; `website-probe` must report `http=405`.
+- [ ] The right card on the website becomes Connected.
 
 ## First 15 minutes, decides whether a unit may stay unattended
 
 | # | Check | Serial line | Pass | Fail |
 |---|---|---|---|---|
 | 1 | Stored data survived | `[Upload] ... ack day= slot=` | Same day and slot as before, or later | Earlier than before, or 0 |
-| 2 | Idle heap, 5 minutes after boot, no page open | `[Heap] free= largest=` | free at least 67,328 and largest at least 17,396 (source). Expected with enterprise Wi-Fi: 93,300 to 101,200 (calculated from the CI build of 4.2.0-rc.13) | free below 50,944 between sessions: **do not leave the unit alone** |
+| 2 | Idle heap, 5 minutes after boot. Close every dashboard page first | `[Heap] free= largest=` | free at least 67,328 and largest at least 17,396 (source). Expected with enterprise Wi-Fi: 93,300 to 101,200 (calculated from the CI build of 4.2.0-rc.13) | free below 50,944 between sessions: **do not leave the unit alone** |
 | 3 | Sessions start normally | `[HeapUse] refused ... rescue=` | `rescue=0` and `https_low` does not grow | `rescue` grows: the unit only works in the emergency mode |
 | 4 | Memory during a session | `[HeapUse] https ... least= main_least=` | `least` at least 23,296 (source: the reserve) | Below 13,312. Between the two: watch it for a day. `least` adds the lowest value of several areas, so compare `main_least` too |
 | 5 | No memory failure | `[HTTPS] ... memory_failures=` | 0 | Any growth |
 | 6 | Heartbeat | `[HTTPS] hb_ok= hb_fail=` | `hb_ok` grows, and `hb_fail` grows at most now and then | Only `hb_fail` grows |
-| 7 | Both streams move | `[Upload] trend sent= queued=` and `ack day= slot=` | Both advance within 10 minutes while a backlog exists | One of them stands still |
+| 7 | Both streams move | `[Upload] trend sent= queued=` and `ack day= slot=` | Both advance within 10 minutes while a backlog exists, the meter still answers and the storage is mounted. Then stay until one full hour is saved (`saved UTC hour`) and shown on the website card; on a power unit, the next checkpoint | One of them stands still, the meter is silent, the storage is not mounted, or the hour is missing |
 
-If check 2, 3 or 7 fails, put the old image back.
+If check 2, 3 or 7 fails, put the old image back: the same command, with the old application at `0x10000`. The saved endpoint stays, but builds that cannot store one ignore it. A build before rc.9 also needs the old wires.
 
 ## 24 hours
 

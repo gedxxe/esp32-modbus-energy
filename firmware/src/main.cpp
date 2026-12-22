@@ -466,7 +466,7 @@ struct Snapshot {
   flow_meter::HourlyHistory gasHistory{};
   uint32_t gasHistoryRevision=0;
   uint8_t gasAlarms=0;
-  bool gasArchiveOK=false;
+  bool gasArchiveOK=false,gasArchiveUsable=false; // usable: storage works, although a day may be damaged
   bool sourceReady=false,sourceDegraded=false;
   bool meterConfigured=false,meterSettingsDegraded=false,networkSettingsDegraded=false;uint32_t meterConfigGeneration=0,networkConfigGeneration=0;
   uint32_t modeRevision=0,completedCommand=0,rejectedCommand=0;
@@ -852,6 +852,8 @@ void serviceGasArchive(uint32_t utc){
       ++state.gasHistoryRevision;
     }
   }
+  // One damaged day makes the history incomplete. It must not stop uploads.
+  state.gasArchiveUsable=durable;
   state.gasArchiveOK=durable&&(!utc||flow_meter::loadHourlyHistory(fsMutex,end,state.source.rollover,state.gasHistory));
 }
 void restoreAfterScan() {
@@ -4194,7 +4196,7 @@ void loop() {
         flow.capturedUTC=s.gas.capturedUTC;
         if(s.utc&&uint32_t(now-s.utcSampleMs)<5000)flow.queuedUTC=s.utc+uint32_t(now-s.utcSampleMs)/1000;
       }
-      flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveOK;
+      flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveUsable;
       flow.alarms=s.gasAlarms;
     }
     uint32_t tlsUTC=0;

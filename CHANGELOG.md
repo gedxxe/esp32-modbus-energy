@@ -2,22 +2,23 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
-## Unreleased
+## 4.2.0-rc.13
+
+This version has not run on a board yet.
 
 - Admit HTTPS sessions, dashboard pages and Wi-Fi scans through one heap ledger with limits derived from named parts. Uploads and pages take turns when the heap does not cover both. An upload that waits for memory or runs out of it no longer counts as a network failure. A PEAP station serves no page during an upload. [Heap admission](docs/REFERENCE.md#heap-admission)
 - Free about 38.9 KB of static and queue memory, calculated from object sizes: the diagnostic log is allocated by the first diagnostic command, Meter Lab keeps one copy of its report instead of three, and the station CA buffers exist only when they are used. The Energy Station v1 LoRa task and its queues start only when that protocol is enabled.
 - Retry after a rejected heartbeat or stored record every 15 minutes instead of stopping until reboot. A rejected live sample no longer stops stored records. Trend points are captured whatever the upload state, and hourly records take turns with a trend backlog.
 - Stop retiring trend points after five rejections in a row, and continue past an archive day with damaged content, over HTTPS and LoRa, while leaving its file in place.
 - Keep up to six hourly gas records in RAM while a flash write fails, refuse an hour that lies ahead of the station clock or that the website confirms as a clock error, and delay a transport restart near a scheduled capture. A draining backlog no longer triggers a transport switch.
-- Treat an archive file that cannot be opened as a reason to try again. It no longer counts as absent or damaged, which could skip a day, lose an hour or start an empty checkpoint day while the heap was low. A file for which the flash reports a fault over at least one minute counts as damaged. A damaged file is kept under the first free name from `.bad` to `.bad9`, so the new day can be stored.
+- Treat an archive file that cannot be opened as a reason to try again. It no longer counts as absent or damaged, which could skip a day, lose an hour or start an empty checkpoint day while the heap was low. A file for which the flash reports a fault over at least one minute counts as damaged. A damaged file is kept under the first free name from `.bad` to `.bad9`, so the new day can be stored. Content counts as damaged only after two wrong reads in a row, also in the five-minute trend files.
 - Keep the HTTPS upload position after a new website registration. Before, a changed `device_id`, `meter_id` or profile stopped all stored records for good while heartbeats and live readings continued. Two damaged position files now restart the upload with the oldest stored record, and they no longer block setting the clock back.
 - Send five-minute gas trend points that still wait after a new website registration. Before, they were hidden, never sent and not counted.
 - Start LoRa delivery after the last record that the website confirmed over HTTPS. Before, a station that changed from Wi-Fi to LoRa could first repeat up to 300 checkpoints or 1,488 hourly gas records.
 - Load a delivery cursor again when it cannot be read, so that a short heap no longer causes old records to be sent again.
 - Print `[Upload]`, `[HeapUse]` and `[HeapTLS]` lines on the serial console and add main RAM values to `[Heap]`. `[HeapBoot]` lines show the heap used by each start stage. The `[Stack]` line and the process list include the HTTPS task.
 - Document HTTPS delivery to any compatible website endpoint, including LAN servers with a private root CA, and Wi-Fi setup for any WPA2-Enterprise PEAP/MSCHAPv2 SSID. Use a provider-neutral URL in the example config.
-- Consolidate the operator and engineering guides into a bilingual manual and technical reference. Refresh the diagrams and landing pages, and update the link checks and the release package's flashing guide.
-- Remove the unused RGB driver and two obsolete tools. Share the board pin map and show the Rev.5 UART pins before the dashboard receives its first captured frame.
+- Show the Rev.5 UART pins before the dashboard receives its first captured frame.
 
 ## 4.2.0-rc.12
 

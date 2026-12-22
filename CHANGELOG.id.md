@@ -2,22 +2,23 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
-## Unreleased
+## 4.2.0-rc.13
+
+Versi ini belum pernah berjalan di papan.
 
 - Atur sesi HTTPS, halaman dashboard, dan pemindaian Wi-Fi melalui satu pembagian heap dengan batas yang diturunkan dari komponen bernama. Pengiriman dan halaman bergantian jika heap tidak cukup untuk keduanya. Pengiriman yang menunggu atau kehabisan memori tidak lagi dihitung sebagai kegagalan jaringan. Stasiun PEAP tidak melayani halaman selama pengiriman. [Pembagian heap](docs/id/REFERENCE.md#heap-admission)
 - Bebaskan sekitar 38,9 KB memori statis dan antrean, dihitung dari ukuran objek: log diagnostik dialokasikan oleh perintah diagnostik pertama, Meter Lab menyimpan satu salinan laporan, bukan tiga, dan buffer CA stasiun hanya ada saat dipakai. Task LoRa Energy Station v1 beserta antreannya hanya berjalan jika protokol itu diaktifkan.
 - Coba lagi setiap 15 menit setelah heartbeat atau rekaman tersimpan ditolak, bukan berhenti sampai reboot. Sampel live yang ditolak tidak lagi menghentikan rekaman tersimpan. Titik tren tetap diambil apa pun status pengirimannya, dan rekaman per jam bergantian dengan antrean tren.
 - Hentikan pelepasan titik tren setelah lima penolakan berturut-turut, dan lanjutkan melewati hari arsip dengan isi yang rusak tanpa mengubah filenya, baik lewat HTTPS maupun LoRa.
 - Simpan hingga enam rekaman gas per jam di RAM saat penulisan flash gagal, tolak jam yang mendahului jam stasiun atau yang dipastikan website sebagai kesalahan jam, dan tunda restart transport menjelang pengambilan terjadwal. Antrean yang masih berkurang tidak lagi memicu perpindahan transport.
-- Coba lagi jika file arsip gagal dibuka. File itu tidak lagi dianggap tidak ada atau rusak, yang sebelumnya dapat melewati satu hari, menghilangkan satu jam, atau memulai hari checkpoint kosong saat heap sedikit. File yang dilaporkan bermasalah oleh flash selama sedikitnya satu menit dianggap rusak. File yang rusak disimpan dengan nama pertama yang tersedia dari `.bad` sampai `.bad9` sehingga hari baru tetap dapat disimpan.
+- Coba lagi jika file arsip gagal dibuka. File itu tidak lagi dianggap tidak ada atau rusak, yang sebelumnya dapat melewati satu hari, menghilangkan satu jam, atau memulai hari checkpoint kosong saat heap sedikit. File yang dilaporkan bermasalah oleh flash selama sedikitnya satu menit dianggap rusak. File yang rusak disimpan dengan nama pertama yang tersedia dari `.bad` sampai `.bad9` sehingga hari baru tetap dapat disimpan. Isi baru dianggap rusak setelah dua pembacaan salah berturut-turut, termasuk pada file tren lima menitan.
 - Mempertahankan posisi upload HTTPS setelah registrasi website baru. Sebelumnya, perubahan `device_id`, `meter_id`, atau profil menghentikan semua rekaman tersimpan untuk seterusnya, sementara heartbeat dan pembacaan live tetap berjalan. Dua file posisi yang rusak kini membuat upload dimulai lagi dari rekaman tersimpan tertua dan tidak lagi menghalangi pemunduran jam.
 - Kirim titik tren gas lima menitan yang masih menunggu setelah registrasi website baru. Sebelumnya, titik itu disembunyikan, tidak pernah dikirim, dan tidak dihitung.
 - Mulai pengiriman LoRa setelah rekaman terakhir yang dikonfirmasi website lewat HTTPS. Sebelumnya, stasiun yang berpindah dari Wi-Fi ke LoRa dapat lebih dulu mengulang hingga 300 checkpoint atau 1.488 rekaman gas per jam.
 - Muat ulang kursor pengiriman jika belum dapat dibaca, sehingga heap yang sedikit tidak lagi membuat rekaman lama dikirim ulang.
 - Cetak baris `[Upload]`, `[HeapUse]`, dan `[HeapTLS]` di konsol serial dan tambahkan nilai RAM utama pada `[Heap]`. Baris `[HeapBoot]` menunjukkan heap yang dipakai setiap tahap startup. Baris `[Stack]` dan daftar proses mencakup task HTTPS.
 - Dokumentasikan pengiriman ke endpoint website HTTPS yang kompatibel, termasuk server LAN dengan CA root privat, serta pengaturan Wi-Fi untuk SSID WPA2-Enterprise yang memakai PEAP/MSCHAPv2. Gunakan URL tanpa nama penyedia pada contoh konfigurasi.
-- Satukan panduan operator dan teknisi ke dalam manual dan referensi dwibahasa. Perbarui diagram, halaman awal, pemeriksaan tautan, dan panduan flashing yang disertakan dalam paket rilis.
-- Hapus driver RGB dan dua alat yang tidak lagi dipakai. Selaraskan peta pin bersama dan gunakan pin Rev.5 pada diagram UART sebelum frame pertama diterima.
+- Gunakan pin Rev.5 pada diagram UART sebelum frame pertama diterima.
 
 ## 4.2.0-rc.12
 

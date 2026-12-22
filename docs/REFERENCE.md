@@ -6,7 +6,7 @@
 
 ## How to read this reference
 
-This reference describes the Heltec station firmware **4.2.0-rc.12**. Start with the installed meter profile for register interpretation and with the selected radio protocol for gateway integration. Read the test evidence in each section as specific to its source and configuration. PDF page numbers count the cover as page 1. [Project overview](../README.md) · [Software and hardware validation](VALIDATION.md)
+This reference describes the Heltec station firmware **4.2.0-rc.13**. Start with the installed meter profile for register interpretation and with the selected radio protocol for gateway integration. Read the test evidence in each section as specific to its source and configuration. PDF page numbers count the cover as page 1. [Project overview](../README.md) · [Software and hardware validation](VALIDATION.md)
 
 [Design decisions and limitations](#design-decisions-and-limitations) · [Meter profiles](#meter-profiles) · [Gas flow meter register map](#gas-flow-meter-register-map) · [Record formats](#record-formats) · [LoRa wire protocol](#lora-wire-protocol) · [LoRa point to multipoint](#lora-point-to-multipoint) · [LoRa application payload](#lora-application-payload) · [Adaptive-LoRa protocol](#adaptive-lora-protocol) · [C3 gateway handoff](#c3-gateway-handoff)
 
@@ -14,7 +14,7 @@ This reference describes the Heltec station firmware **4.2.0-rc.12**. Start with
 
 ## Design decisions and limitations
 
-Firmware 4.2.0-rc.12 targets `heltec_v3` only: Heltec WiFi LoRa 32 V3.4, ESP32-S3FN8, 8 MB flash, internal RAM, onboard OLED and high-band SX1262. UART1 Rev.5 uses GPIO42 for DI, GPIO40 for RO and GPIO41 for tied DE and /RE. GPIO47 and GPIO48 remain unused. DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 starts HIGH and uses inverted LEDC for the active-low buzzer. Boot does not wait for USB Serial and acquisition starts without an OLED. [Board pins](../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Signal netlist](wiring-netlist.csv)
+Firmware 4.2.0-rc.13 targets `heltec_v3` only: Heltec WiFi LoRa 32 V3.4, ESP32-S3FN8, 8 MB flash, internal RAM, onboard OLED and high-band SX1262. UART1 Rev.5 uses GPIO42 for DI, GPIO40 for RO and GPIO41 for tied DE and /RE. GPIO47 and GPIO48 remain unused. DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 starts HIGH and uses inverted LEDC for the active-low buzzer. Boot does not wait for USB Serial and acquisition starts without an OLED. [Board pins](../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Signal netlist](wiring-netlist.csv)
 
 The Heltec reads one configured RS485 source. Core 1 owns UART, acquisition and storage, while core 0 serves the dashboard and owns the OLED, buzzer and Wi-Fi and LoRa drivers. The cores exchange snapshots and commands through queues. Power and gas use separate storage and upload records. [Meter profiles](#meter-profiles) · [Flow meter](#gas-flow-meter-register-map)
 

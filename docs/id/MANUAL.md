@@ -6,7 +6,7 @@
 
 ## 0. Cara menggunakan manual ini
 
-<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.12." width="182"></p>
+<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.13." width="182"></p>
 <p align="center"><sub><b>Gambar 0.1</b> Lencana ini menunjukkan versi firmware saat ini.</sub></p>
 
 
@@ -40,7 +40,7 @@ sama pada kedua edisi.
 <p align="center"><sub><b>Gambar 1.2</b> Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS.</sub></p>
 
 
-Firmware **4.2.0-rc.12** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
+Firmware **4.2.0-rc.13** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
 internal, OLED bawaan, dan SX1262 high-band. Stasiun menjadi satu-satunya master Modbus RTU pada bus
 RS485 dan mengoperasikan satu meter sesuai konfigurasi. Profil listrik mencakup Fort, Acrel ADL400,
 Habuer, Acrel ACR10R-DxxTE, Acrel APM800/801/810, dan Schneider PM5100. Mode gas membaca meter turbin
@@ -177,7 +177,7 @@ pada model lain.
 
 ### Target dan migrasi yang didukung
 
-Firmware **4.2.0-rc.12** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
+Firmware **4.2.0-rc.13** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
 PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari
 board lama sebelum mencabutnya. Lakukan [konfigurasi awal](#first-startup) pada Heltec. MAC pabrik
 menentukan SSID AP dan hostname baru.
@@ -1868,7 +1868,7 @@ Untuk scan read-only yang lebih luas atau menyimpan nama instalasi, buka
 [Pencarian meter](#meter-discovery). Contoh di bawah memakai register Fort.
 [Profil meter](REFERENCE.md#meter-profiles) · [Peta Habuer](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.12 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
+Firmware 4.2.0-rc.13 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
 scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan
 default manual pada TX GPIO42, RX GPIO40, dan arah GPIO41, timeout 2000 ms, settling driver/receiver 100
 µs dan jarak request 200 ms.
@@ -1883,7 +1883,7 @@ Lihat [peta API](#integration-map) dan [langkah koneksi](#reach-the-application)
 
 Masukkan setiap contoh melalui **Input perintah + Jalankan perintah** di web, satu perintah per pengiriman.
 
-1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.12. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
+1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.13. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
 2. Buka **Diagnostic console**, ketik `status` pada **Command input web**, lalu pilih **Run command**. Periksa ID, format, direction serta timing yang tercetak sebelum memulai tes. Baris ini merupakan input perangkat, bukan pesan ke chat dukungan.
 3. Ketik `intermediate` sebagai perintah baru dan pilih Run command untuk mengirim contoh arus fasa A pada `0x0058`, dua register. Pada ID 1, TX harus `01 03 00 58 00 02 45 D8`. Output memuat RX mentah dan status ModbusMaster.
 4. Masukkan `diagnose` secara terpisah jika memerlukan catatan lebih luas. Tes mengamati RX pasif tiga detik, mencoba probe dan melanjutkan plan register mentah, termasuk energi/rasio ketika decode aktif. Alamat pertama yang diam tidak menghentikan seluruh plan.
@@ -2205,7 +2205,7 @@ sesuai. Default universal delapan query mempertahankan signature tiga profil seb
 
 ### Memasang dan menjalankan FortSerialDebug
 
-Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.12.zip** melalui
+Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.13.zip** melalui
 **Sketch → Include Library → Add .ZIP Library**, kemudian buka `FortSerialDebug.ino`. ZIP menyertakan
 ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster stok saja belum menyediakan
 hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke

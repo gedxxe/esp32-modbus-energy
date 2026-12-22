@@ -63,6 +63,23 @@ int main() {
             assert(tls >= 40 && web >= 40);
         }
     }
+    { // A session that waits only for a scan leaves the pages free.
+        Ledger l;
+        assert(l.beginWeb(tight) == Admission::Go);
+        assert(l.beginTls(tight, true, false) == Admission::Wait); // claims the next turn
+        l.endWeb();
+        for (unsigned i = 0; i < 10; ++i) {
+            assert(l.beginTls(tight, true, true) == Admission::Wait);
+            assert(l.beginWeb(tight) == Admission::Go);
+            l.endWeb();
+        }
+        // After the scan the session waits for a page again and is next.
+        assert(l.beginWeb(tight) == Admission::Go);
+        assert(l.beginTls(tight, true, false) == Admission::Wait);
+        l.endWeb();
+        assert(l.beginWeb(tight) == Admission::Wait);
+        assert(l.beginTls(tight, true, false) == Admission::Go);
+    }
     { // A waiter that gives up releases the other side.
         Ledger l;
         assert(l.beginWeb(tight) == Admission::Go);

@@ -56,7 +56,11 @@ public:
     Admission beginTls(Room room, bool privateCa, bool scanning, bool rescue = false) {
         if (tls_) return Admission::Wait;
         const bool together = !rescue && bothFit(room.free, privateCa);
-        if (scanning || (!together && (web_ || (webWaiting_ && !webLast_)))) {
+        if (scanning) { // no session can start, so it must not hold back a page
+            tlsWaiting_ = false;
+            return Admission::Wait;
+        }
+        if (!together && (web_ || (webWaiting_ && !webLast_))) {
             tlsWaiting_ = true;
             return Admission::Wait;
         }

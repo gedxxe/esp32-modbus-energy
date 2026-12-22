@@ -507,6 +507,9 @@ void serialInput(){
     out[count]=0;
   }
   void clearLog(){logStart=logUsed=0;logDiscarded=serialOffset=0;}
+  // Give an engine constructed without storage its log. The owner of the
+  // engine calls this from the task that runs it; the storage must outlive it.
+  void attachLog(char *storage,size_t capacity){clearLog();logStorage=storage;logCapacity=storage?capacity:0;}
   void drainSerial(){
     if(!serialOutput||!Serial||!logStorage)return;
     if(serialOffset<logDiscarded)serialOffset=logDiscarded;

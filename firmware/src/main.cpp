@@ -122,6 +122,13 @@ bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
+// The mailbox carries an owning pointer, so its 4 KB exist only while a
+// certificate is being provisioned.
+std::unique_ptr<NetworkCAInput> takeNetworkCA(){
+  NetworkCAInput *staged=nullptr;
+  if(xQueueReceive(networkCAQueue,&staged,0)!=pdTRUE)staged=nullptr;
+  return std::unique_ptr<NetworkCAInput>(staged);
+}
 struct NetworkEvent {WiFiEvent_t type;uint32_t at=0;uint16_t reason=0;char ssid[33]={};};
 std::atomic<uint32_t> networkEventDrops{0};
 uint32_t networkEventOverflowCount=0; // Core-0 aggregate of callback queue overflow.
@@ -433,6 +440,7 @@ void tickWiFiScan(){
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
 struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive::PROFILE_SIZE]={};uint8_t adaptiveRecord[adaptive::BOUND_SIZE]={};uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
+constexpr uint8_t COMMAND_QUEUE_DEPTH=4; // one Command is 1.3 KB; a full queue answers queue_busy
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
@@ -487,13 +495,22 @@ void setBuzzerTone(uint16_t hz){
 }
 void serviceHTTP(){esp_task_wdt_reset();vTaskDelay(1);}
 constexpr size_t DIAGNOSTIC_LOG_SIZE=8192;
-char diagnosticLog[DIAGNOSTIC_LOG_SIZE]{};
-DiagnosticEngine normalReader(bus),diagnostic(bus,diagnosticLog,sizeof(diagnosticLog));
+DiagnosticEngine normalReader(bus),diagnostic(bus);
 MeterRegistryStore meterRegistry;
-MeterLabSnapshot labOwnerView{},labWebView{};QueueHandle_t meterLabQueue;
+// One shared view. Core 1 replaces it under the lock and never waits. Core 0
+// holds the lock only while it copies fields out, never while it sends.
+MeterLabSnapshot meterLabView{};SemaphoreHandle_t meterLabMutex;
+char meterLabError[sizeof(MeterLabSnapshot::error)]={}; // Core 1 only.
 bool meterLabActive=false;uint16_t selectedMeterId=0;std::atomic<uint32_t> meterLabStopRun{0};
-void publishMeterLab(){labOwnerView.discovery=normalReader.discovery;labOwnerView.registry=meterRegistry.registry;labOwnerView.activeId=selectedMeterId;labOwnerView.storageOK=meterRegistry.healthy;labOwnerView.ready=true;xQueueOverwrite(meterLabQueue,&labOwnerView);}
-const MeterLabSnapshot &readMeterLab(){xQueuePeek(meterLabQueue,&labWebView,0);return labWebView;}
+void publishMeterLab(){
+  if(xSemaphoreTake(meterLabMutex,0)!=pdTRUE)return; // publish() runs at least every 50 ms
+  meterLabView.discovery=normalReader.discovery;meterLabView.registry=meterRegistry.registry;
+  meterLabView.activeId=selectedMeterId;meterLabView.storageOK=meterRegistry.healthy;meterLabView.ready=true;
+  memcpy(meterLabView.error,meterLabError,sizeof(meterLabView.error));
+  xSemaphoreGive(meterLabMutex);
+}
+const MeterLabSnapshot &lockMeterLab(){xSemaphoreTake(meterLabMutex,portMAX_DELAY);return meterLabView;}
+void unlockMeterLab(){xSemaphoreGive(meterLabMutex);}
 
 struct DiagnosticInput { uint32_t generation=0;char line[96]={}; };
 struct DiagnosticStop { uint32_t generation=0;uint8_t action=0; };
@@ -510,7 +527,28 @@ DiagnosticView diagnosticView{}; // Core 1 writer; core 0 reads queue copies onl
 // Core 1 writes it with the queue update under diagnosticViewMutex and never
 // waits; core 0 holds the lock only while ArduinoJson copies the text.
 SemaphoreHandle_t diagnosticViewMutex;
-char diagnosticLogView[DIAGNOSTIC_LOG_SIZE+1]={};
+// The engine log and its copy are allocated by the first diagnostic command
+// and then kept until reboot, so a station that never opens diagnostics has
+// this 16 KB as heap. Either core may reserve; only core 1 attaches.
+char *diagnosticLog=nullptr,*diagnosticLogView=nullptr;
+bool reserveDiagnosticLog(){
+  if(xSemaphoreTake(diagnosticViewMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
+  if(!diagnosticLogView){
+    char *log=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE,1));
+    char *copy=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE+1,1));
+    if(log&&copy){diagnosticLog=log;diagnosticLogView=copy;}else{free(log);free(copy);}
+  }
+  const bool reserved=diagnosticLogView!=nullptr;
+  xSemaphoreGive(diagnosticViewMutex);
+  return reserved;
+}
+// Core 1 only.
+bool attachDiagnosticLog(){
+  if(diagnostic.logStorage)return true;
+  if(!reserveDiagnosticLog())return false;
+  diagnostic.attachLog(diagnosticLog,DIAGNOSTIC_LOG_SIZE);
+  return true;
+}
 bool diagnosticPublishDue=false; // Core 1 only: a publish skipped while core 0 held the lock.
 bool diagnosticActive=false,resumeRequested=false,entryRequested=false;
 uint32_t lastDiagnosticPublish=0,lastFlowPublish=0;
@@ -1891,7 +1929,7 @@ void publishDiagnostic(){
   diagnosticPublishDue=false;
   diagnosticView.active=diagnosticActive;diagnosticView.busy=diagnostic.busy();diagnosticView.evidence=diagnostic.evidence;
   diagnosticView.link=diagnosticActive?diagnostic.current:diagnosticLink(state.config);diagnosticView.options=diagnosticActive?diagnostic.options:normalReader.options;diagnosticView.status=diagnosticActive?diagnostic.lastStatus:normalReader.lastStatus;
-  diagnosticView.discarded=diagnostic.logDiscarded;diagnostic.copyLog(diagnosticLogView,sizeof(diagnosticLogView));
+  diagnosticView.discarded=diagnostic.logDiscarded;if(diagnosticLogView&&diagnostic.logStorage)diagnostic.copyLog(diagnosticLogView,DIAGNOSTIC_LOG_SIZE+1);
   xQueueOverwrite(diagnosticViewQueue,&diagnosticView);xSemaphoreGive(diagnosticViewMutex);lastDiagnosticPublish=millis();
 }
 void serviceDiagnosticStop(){
@@ -1915,6 +1953,7 @@ void serviceDiagnostic(){
 }
 void enterDiagnostic(){
   if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
+  if(!attachDiagnosticLog()){entryRequested=false;Serial.println("[Diagnostic] not enough memory for the log. Close dashboard tabs and retry.");return;}
   ++state.modeRevision;diagnosticActive=true;state.diagnosticActive=true;publish();
   interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
@@ -2087,7 +2126,7 @@ void pollDebugEntry(){
 // Runs only at core-1 transaction boundaries, never from the UART service hook.
 // 202 acknowledges admission; each completion/rejection is visible in status.
 void completeCommand(const Command &cmd,const char *error=""){
-  if(cmd.type==SET_NETWORK&&cmd.caToken)xQueueReset(networkCAQueue);
+  if(cmd.type==SET_NETWORK&&cmd.caToken)takeNetworkCA(); // drop an unused certificate
   if(!cmd.id)return; // Physical buttons do not have an HTTP acknowledgement.
   state.completedCommand=cmd.id;
   if(*error){state.rejectedCommand=cmd.id;strlcpy(state.commandError,error,sizeof(state.commandError));}
@@ -2164,7 +2203,7 @@ const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
     DiscoveryConfig config=request.config;config.preferred.baud=state.config.baud;config.preferred.parity=state.config.parity;config.preferred.slave=state.config.slave;config.direction=state.config.direction;
     if(!discovery.begin(config,commandId,millis(),state.flow.boot))return "Invalid discovery plan";
     ++state.modeRevision;meterLabActive=true;interruptRecording();saveCheckpoint(true);resetMeterMeasurements();normalReader.abortRequested=false;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
-    strlcpy(labOwnerView.error,"",sizeof(labOwnerView.error));setError("Generic discovery running. Recording paused","discovery_running");return "";
+    meterLabError[0]=0;setError("Generic discovery running. Recording paused","discovery_running");return "";
   }
   if(request.operation==LAB_SELECT){
     const auto *saved=registry.find(request.meterId);Settings settings;
@@ -2273,7 +2312,7 @@ void processCommands(){
   // Only the acquisition task consumes the queue. Command is several KB, so it
   // lives here instead of on that task's 12 KB stack.
   static Command cmd;
-  for(uint8_t handled=0;handled<6&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
+  for(uint8_t handled=0;handled<COMMAND_QUEUE_DEPTH&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
     esp_task_wdt_reset();
     if(needsPowerReader(cmd.type)&&!powerReader(state)){completeCommand(cmd,"power_reader_required");continue;}
     if(!commandContextValid(cmd.type,cmd.modeRevision,state.modeRevision,cmd.queuedAt,millis(),diagnosticActive,scanner.running()||meterLabActive,scanner.progress.phase==SCAN_FOUND)){
@@ -2284,7 +2323,7 @@ void processCommands(){
       case SET_METER_SOURCE:
         if(!saveMeterSource(cmd.source))error="meter_source_storage_failed";
         break;
-      case METER_LAB:error=processMeterLab(cmd.lab,cmd.id);strlcpy(labOwnerView.error,error,sizeof(labOwnerView.error));break;
+      case METER_LAB:error=processMeterLab(cmd.lab,cmd.id);strlcpy(meterLabError,error,sizeof(meterLabError));break;
       case RETRY_STORAGE:{
         // Probe on the core-1 owner only. Never format or mutate an archive.
         // On success, release the mount and require a normal reboot, so startup
@@ -2387,13 +2426,17 @@ void processCommands(){
         publishAdaptiveStatus();break;
       }
       case SET_NETWORK:{
-        // 4 KB certificate buffer, borrowed from the heap only for this rare command.
-        std::unique_ptr<NetworkCAInput> caHolder(new (std::nothrow) NetworkCAInput());
-        if(!caHolder){if(cmd.caToken)xQueueReset(networkCAQueue);error="low_memory";break;}
-        NetworkCAInput &caInput=*caHolder;
-        if(cmd.caToken&&(xQueueReceive(networkCAQueue,&caInput,0)!=pdTRUE||caInput.token!=cmd.caToken)){error="enterprise_ca_queue_failed";break;}
+        std::unique_ptr<NetworkCAInput> caHolder;
+        if(cmd.caToken){
+          caHolder=takeNetworkCA();
+          if(!caHolder||caHolder->token!=cmd.caToken){error="enterprise_ca_queue_failed";break;}
+        }
         if(!validNetwork(cmd.network)){error="invalid_network";break;}
         if(cmd.network.mode!=NETWORK_AP&&cmd.network.auth==NETWORK_PEAP&&hasCustomNetworkCA(cmd.network)){
+          // 4 KB certificate buffer, borrowed from the heap only for this rare command.
+          if(!caHolder)caHolder.reset(new (std::nothrow) NetworkCAInput());
+          if(!caHolder){error="low_memory";break;}
+          NetworkCAInput &caInput=*caHolder;
           bool ready=false;
           if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))==pdTRUE){
             if(cmd.caToken)ready=fsOK&&storeNetworkCA(LittleFS,caInput.pem,cmd.network.caHash);
@@ -2579,6 +2622,7 @@ void acquisition(void *) {
         if(next.generation!=diagnosticActiveGeneration)continue;
         bool passive=!strcmp(next.line,"report")||!strcmp(next.line,"status")||!strcmp(next.line,"help")||!strcmp(next.line,"compare")||!strcmp(next.line,"plan show")||!strcmp(next.line,"discoveryreport");
         if(passive){
+          if(!attachDiagnosticLog())continue; // the HTTP handler reserves before it queues
           if(!diagnosticView.generation){diagnostic.selectProfile(state.config.profile);diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;diagnostic.current=diagnosticLink(state.config);diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;}
           diagnostic.logf("[PRODUCTION_SETTINGS] ID=%u baud=%lu 8%c1 RX=%d TX=%d. Test settings below are RAM only\n",state.config.slave,(unsigned long)state.config.baud,state.config.parity,PIN_RX,PIN_TX);
           if(!strcmp(next.line,"discoveryreport"))diagnostic.showDiscovery(&normalReader.discovery);else diagnostic.command(next.line);publishDiagnostic();
@@ -3065,9 +3109,10 @@ void webSetup() {
     setupAdaptiveLoRaWeb(server,hooks);
   }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
-  MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.read=readMeterLab;
+  MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.lock=lockMeterLab;labHooks.unlock=unlockMeterLab;
+  labHooks.admit=webMemoryReady;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
-  labHooks.stop=[](uint32_t run){const auto &view=readMeterLab();if(view.discovery.run!=run){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
+  labHooks.stop=[](uint32_t run){const bool current=lockMeterLab().discovery.run==run;unlockMeterLab();if(!current){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
   registerMeterLabWeb(server,labHooks);
   server.on("/",HTTP_GET,[]{
     if(!fsOK){
@@ -3295,9 +3340,10 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     DiagnosticView view;JsonDocument d;
-    xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // const char* values are copied into d.
-    if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView);else{view.active=false;view.busy=false;d["log"]="";}
+    xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // jsonText values are copied into d.
+    if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView?diagnosticLogView:"");else{view.active=false;view.busy=false;d["log"]="";}
     xSemaphoreGive(diagnosticViewMutex);
     d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;
     Snapshot &production=webRequestSnapshot;readSnapshot(production);
@@ -3431,6 +3477,7 @@ void webSetup() {
       DiagnosticStop stop;stop.action=line=="resume"?2:1;stop.generation=++diagnosticInputGeneration;xQueueOverwrite(diagnosticStopQueue,&stop);jsonReply(202,"Stop/resume queued","accepted");return;
     }
     if((s.scan.phase==SCAN_RUNNING||s.discoveryRunning)&&line!="status"&&line!="report"&&line!="help"&&line!="discoveryreport"&&line!="plan show"&&line!="compare"){jsonReply(409,"Cancel active discovery or scan first","scan_busy");return;}
+    if(!reserveDiagnosticLog()){jsonReply(503,"Not enough memory for the diagnostic log. Close other dashboard tabs and retry.","low_memory");return;}
     DiagnosticInput input;input.generation=diagnosticInputGeneration;strlcpy(input.line,line.c_str(),sizeof(input.line));
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
@@ -3489,9 +3536,7 @@ void webSetup() {
     if(mode!="ap"&&mode!="client"&&mode!="dual"){jsonReply(400,"Choose an available Wi-Fi mode","invalid_network");return;}
     Command c{};c.type=SET_NETWORK;c.network=activeNetwork;
     String ap=server.arg("apIP");if(ap.length()&&(strlen(ap.c_str())!=ap.length()||!parseAPAddress(ap.c_str(),c.network.apIP))){jsonReply(400,"Choose a private IPv4 host address for the AP","invalid_ap_ip");return;}c.network.mode=mode=="ap"?NETWORK_AP:mode=="client"?NETWORK_CLIENT:NETWORK_DUAL;
-    std::unique_ptr<NetworkCAInput> caStageHolder(new (std::nothrow) NetworkCAInput());
-    if(!caStageHolder){jsonReply(503,"Not enough memory. Close other dashboard tabs and retry.","low_memory");return;}
-    NetworkCAInput &caStage=*caStageHolder;
+    std::unique_ptr<NetworkCAInput> caStage; // allocated only for an uploaded certificate
     if(c.network.mode!=NETWORK_AP){
       if(ssid.length()>32||strlen(ssid.c_str())!=ssid.length()||password.length()>64||strlen(password.c_str())!=password.length()){jsonReply(400,"SSID or password length is invalid","invalid_network");return;}
       String auth=server.arg("auth");if(!auth.length())auth=server.arg("open")=="1"?"open":"personal";
@@ -3521,7 +3566,9 @@ void webSetup() {
         }
         if(ca.length()){
           if(ca.length()>NETWORK_CA_MAX||strlen(ca.c_str())!=ca.length()||!validateEnterpriseCA(ca.c_str(),c.network.caHash)){jsonReply(400,"Upload a valid PEM CA certificate or chain up to 4096 bytes","invalid_enterprise_ca");return;}
-          ++networkCAToken;if(!networkCAToken)++networkCAToken;c.caToken=networkCAToken;caStage.token=c.caToken;memcpy(caStage.pem,ca.c_str(),ca.length()+1);
+          caStage.reset(new (std::nothrow) NetworkCAInput());
+          if(!caStage){jsonReply(503,"Not enough memory. Close other dashboard tabs and retry.","low_memory");return;}
+          ++networkCAToken;if(!networkCAToken)++networkCAToken;c.caToken=networkCAToken;caStage->token=c.caToken;memcpy(caStage->pem,ca.c_str(),ca.length()+1);
         }else if(server.arg("keepCA")=="1"){
           if(activeNetwork.auth!=NETWORK_PEAP||ssid!=activeNetwork.ssid||!hasCustomNetworkCA(activeNetwork)){jsonReply(400,"There is no saved CA for this SSID","invalid_enterprise_ca");return;}
         }else memset(c.network.caHash,0,sizeof(c.network.caHash)); // SDK public CA bundle.
@@ -3544,11 +3591,14 @@ void webSetup() {
       return;
     }
     if(!validNetwork(c.network)){jsonReply(400,"Check the selected network authentication fields","invalid_network");return;}
-    if(c.caToken&&xQueueSend(networkCAQueue,&caStage,0)!=pdTRUE){memset(&caStage,0,sizeof(caStage));jsonReply(409,"Certificate provisioning is still pending","network_pending");return;}
-    memset(&caStage,0,sizeof(caStage));
+    if(c.caToken){
+      NetworkCAInput *staged=caStage.get();
+      if(xQueueSend(networkCAQueue,&staged,0)!=pdTRUE){jsonReply(409,"Certificate provisioning is still pending","network_pending");return;}
+      caStage.release(); // the mailbox owns it now
+    }
     uint32_t previous=acceptedCommand;enqueueCommand(c);
     if(acceptedCommand!=previous){networkAwaitingSave=true;networkCommand=acceptedCommand;}
-    else if(c.caToken){xQueueReceive(networkCAQueue,&caStage,0);memset(&caStage,0,sizeof(caStage));}
+    else if(c.caToken)takeNetworkCA();
   });
   server.on("/api/network/approve-peer",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3925,11 +3975,11 @@ void setup() {
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();diagnosticViewMutex=xSemaphoreCreateMutex();
-  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
+  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(COMMAND_QUEUE_DEPTH,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput*));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
-  diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
+  diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabMutex=xSemaphoreCreateMutex();
   state.flow.boot=esp_random();
-  if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabMutex){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   holdBootArtwork(artworkStarted);bootAnimation();
   // Arduino starts loopTask unsubscribed. Both boot format paths run before
   // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.

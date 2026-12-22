@@ -23,8 +23,8 @@ Ukuran di gambar memakai notasi ilmiah, 1.23 × 10<sup>4</sup> B = 12 300 byte. 
 | Area | Byte | Catatan |
 | --- | ---: | --- |
 | Kode program di RAM | 73 984 | kode yang harus tetap jalan saat flash sibuk |
-| Data statis | 116 514 | `.data` dan `.bss` |
-| Area heap 1, RAM utama | 225 000 | area terbesar |
+| Data statis | 113 046 | `.data` dan `.bss` |
+| Area heap 1, RAM utama | 228 468 | area terbesar |
 | Area heap 2, bekas area boot ROM | 26 864 |  |
 | Area heap 3, SRAM terpisah | 32 768 |  |
 | Area heap 4, RAM cepat RTC | 8 152 | tanpa DMA |
@@ -52,15 +52,15 @@ Objek ini ada sejak boot sampai restart. Data statis yang tidak tercantum adalah
 | Meter readers, two | 11 712 | 1 | Status Modbus untuk polling biasa dan konsol diagnostik | firmware hasil link |
 | Meter registry | 8 448 | 1 | Meter tersimpan beserta alamat, profil, dan rasio | firmware hasil link |
 | Meter discovery view | 5 856 | 0 dan 1 | Hasil pencarian meter, ditulis core 1 dan dibaca dashboard dengan lock | firmware hasil link |
-| Live station state | 5 664 | 1 | Bacaan, catatan harian, dan status penyimpanan | firmware hasil link |
-| State copy for the page | 5 664 | 0 | Satu salinan konsisten untuk layar dan dashboard | firmware hasil link |
+| Live station state | 3 280 | 1 | Bacaan, catatan harian, dan status penyimpanan | firmware hasil link |
+| State copy for the page | 3 280 | 0 | Satu salinan konsisten untuk layar dan dashboard | firmware hasil link |
 | Command copies, two | 2 680 | 0 dan 1 | Perintah yang dikerjakan core 1 dan pemeriksaan kredensial di core 0 | firmware hasil link |
 | Web server | 2 508 | 0 | Parser permintaan dan buffer kirim | firmware hasil link |
+| UART history | 2 388 | 0 dan 1 | Frame meter terakhir dan satu rekaman mentah, ditulis core 1 dan disalin per entri untuk halaman | firmware hasil link |
 | Network settings | 2 388 | 1 | Dua catatan Wi-Fi tersimpan | firmware hasil link |
 | Website certificate | 2 049 | 0 | Root CA privat website | firmware hasil link |
 | USB Wi-Fi login entry | 1 140 | 0 | Login enterprise yang diketik lewat USB | firmware hasil link |
 | Meter bus | 1 140 | 1 | Transport RS485 | firmware hasil link |
-| Upload input copy | 1 088 | 0 | Bacaan untuk task upload | firmware hasil link |
 
 <!-- /memory -->
 
@@ -68,7 +68,7 @@ Objek ini ada sejak boot sampai restart. Data statis yang tidak tercantum adalah
 
 <p align="center"><img src="../assets/memory-cores.svg" alt="Task core 0 dan core 1 dengan prioritas dan ukuran stack, serta antrean dan blok bersama di antaranya." width="920"></p>
 
-Core 1 memegang bus meter dan semua penulisan catatan. Core 0 memegang jaringan, dashboard, dan layar. Upload atau halaman yang lambat jadi tidak bisa menunda pembacaan meter. Kedua core tidak pernah berbagi pointer ke data yang berubah. Keduanya bertukar salinan lewat antrean, atau memakai lock untuk hasil pencarian meter.
+Core 1 memegang bus meter dan semua penulisan catatan. Core 0 memegang jaringan, dashboard, dan layar. Upload atau halaman yang lambat jadi tidak bisa menunda pembacaan meter. Kedua core tidak pernah berbagi pointer ke data yang berubah. Keduanya bertukar salinan lewat antrean, atau memakai lock untuk hasil pencarian meter dan riwayat UART.
 
 ### Stack task
 
@@ -100,10 +100,10 @@ Audit stack (`tools/check_stack.py`) berjalan pada setiap build firmware dan gag
 
 | Blok | Byte | Core | Dipakai untuk | Asal angka |
 | --- | ---: | --- | --- | --- |
-| State snapshot | 5 664 | 0 dan 1 | Status stasiun terbaru, core 1 ke core 0 | firmware hasil link |
 | Commands to the meter | 5 360 | 0 dan 1 | Empat perintah, core 0 ke core 1 | firmware hasil link |
+| State snapshot | 3 280 | 0 dan 1 | Status stasiun terbaru, core 1 ke core 0 | firmware hasil link |
 | Diagnostic input | 1 600 | 0 dan 1 | Langkah konsol, core 0 ke core 1 | kode sumber |
-| Upload records | 1 088 | 0 | Bacaan untuk task upload | firmware hasil link |
+| Upload records | 1 088 | 0 | Bacaan untuk task upload | kode sumber |
 | Network settings update | 1 004 | 0 dan 1 | Perubahan setelan Wi-Fi, core 0 ke core 1 | firmware hasil link |
 | Network events, 16 slots | 704 | 0 | Driver Wi-Fi ke task dashboard | firmware hasil link |
 | Upload status | 592 | 0 | Status upload untuk dashboard | firmware hasil link |

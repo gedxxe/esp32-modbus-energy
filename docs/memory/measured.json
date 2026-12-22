@@ -2,12 +2,12 @@
  "code": 73984,
  "codeInDram": 57600,
  "data": 62258,
- "bss": 54256,
+ "bss": 50788,
  "dataStart": 1070162176,
  "bssStart": 1070224440,
- "heapStart": 1070278696,
+ "heapStart": 1070275228,
  "heap": [
-  225000,
+  228468,
   26864,
   32768,
   8152
@@ -17,7 +17,6 @@
  "symbols": {
   "_ZN4fort3iot12_GLOBAL__N_16siteCaE": 2049,
   "_ZZ15processCommandsvE3cmd": 1340,
-  "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input": 1088,
   "_ZZZ8webSetupvENKUlRKN4fort8adaptive10CredentialEE_clES3_E1c": 1340,
   "bus": 1140,
   "diagnostic": 5856,
@@ -27,11 +26,12 @@
   "normalReader": 5856,
   "serialEap": 1140,
   "server": 2508,
-  "state": 5664,
-  "webRequestSnapshot": 5664
+  "state": 3280,
+  "uartHistory": 2388,
+  "webRequestSnapshot": 3280
  },
  "staticByOwner": {
-  "Application": 68473,
+  "Application": 65005,
   "Other libraries": 19712,
   "Wi-Fi": 18552,
   "Scheduler": 5324,

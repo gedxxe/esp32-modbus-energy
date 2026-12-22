@@ -23,8 +23,8 @@ Sizes in the figures use scientific notation, 1.23 × 10<sup>4</sup> B = 12 300 
 | Area | Bytes | Notes |
 | --- | ---: | --- |
 | Program code in RAM | 73 984 | code that must run while flash is busy |
-| Static data | 116 514 | `.data` and `.bss` |
-| Heap area 1, main RAM | 225 000 | largest area |
+| Static data | 113 046 | `.data` and `.bss` |
+| Heap area 1, main RAM | 228 468 | largest area |
 | Heap area 2, reused boot ROM area | 26 864 |  |
 | Heap area 3, separate SRAM | 32 768 |  |
 | Heap area 4, RTC fast RAM | 8 152 | no DMA |
@@ -52,15 +52,15 @@ These objects exist from start to restart. Static data that is not listed belong
 | Meter readers, two | 11 712 | 1 | Modbus state of normal polling and of the diagnostic console | linked firmware |
 | Meter registry | 8 448 | 1 | Saved meters with address, profile and ratios | linked firmware |
 | Meter discovery view | 5 856 | 0 and 1 | Result of a meter search, written by core 1 and read by the dashboard under a lock | linked firmware |
-| Live station state | 5 664 | 1 | Readings, day record and storage state | linked firmware |
-| State copy for the page | 5 664 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
+| Live station state | 3 280 | 1 | Readings, day record and storage state | linked firmware |
+| State copy for the page | 3 280 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
 | Command copies, two | 2 680 | 0 and 1 | Command in work on core 1 and credential check on core 0 | linked firmware |
 | Web server | 2 508 | 0 | Request parser and send buffer | linked firmware |
+| UART history | 2 388 | 0 and 1 | Last meter frames and one raw capture, written by core 1 and copied entry by entry for a page | linked firmware |
 | Network settings | 2 388 | 1 | Two saved Wi-Fi records | linked firmware |
 | Website certificate | 2 049 | 0 | Private root CA of the website | linked firmware |
 | USB Wi-Fi login entry | 1 140 | 0 | Enterprise login typed over USB | linked firmware |
 | Meter bus | 1 140 | 1 | RS485 transport | linked firmware |
-| Upload input copy | 1 088 | 0 | Readings handed to the upload task | linked firmware |
 
 <!-- /memory -->
 
@@ -68,7 +68,7 @@ These objects exist from start to restart. Static data that is not listed belong
 
 <p align="center"><img src="assets/memory-cores.svg" alt="Tasks of core 0 and core 1 with priority and stack size, and the queues and shared blocks between them." width="920"></p>
 
-Core 1 owns the meter bus and all writes of records. Core 0 owns the network, the dashboard and the screen. A slow upload or page therefore cannot delay a meter reading. The cores never share a pointer to changing data. They exchange copies through queues, or use a lock for the meter discovery view.
+Core 1 owns the meter bus and all writes of records. Core 0 owns the network, the dashboard and the screen. A slow upload or page therefore cannot delay a meter reading. The cores never share a pointer to changing data. They exchange copies through queues, or use a lock for the meter discovery view and the UART history.
 
 ### Task stacks
 
@@ -100,10 +100,10 @@ The stack audit (`tools/check_stack.py`) runs on every firmware build and fails 
 
 | Block | Bytes | Core | Used for | Source of the number |
 | --- | ---: | --- | --- | --- |
-| State snapshot | 5 664 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
 | Commands to the meter | 5 360 | 0 and 1 | Four commands, core 0 to core 1 | linked firmware |
+| State snapshot | 3 280 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
 | Diagnostic input | 1 600 | 0 and 1 | Console steps, core 0 to core 1 | source code |
-| Upload records | 1 088 | 0 | Readings for the upload task | linked firmware |
+| Upload records | 1 088 | 0 | Readings for the upload task | source code |
 | Network settings update | 1 004 | 0 and 1 | Changed Wi-Fi settings, core 0 to core 1 | linked firmware |
 | Network events, 16 slots | 704 | 0 | Wi-Fi driver to the dashboard task | linked firmware |
 | Upload status | 592 | 0 | Upload state for the dashboard | linked firmware |

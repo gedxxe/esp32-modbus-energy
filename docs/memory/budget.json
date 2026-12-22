@@ -16,8 +16,8 @@
   "id": "bertahan saat restart: jalur kirim dan data boot sebelumnya"
  },
  "idle": {
-  "low": 87500,
-  "high": 95400,
+  "low": 93300,
+  "high": 101200,
   "class": "calculated"
  },
  "fieldPeak": {
@@ -85,6 +85,22 @@
     "en": "Readings, day record and storage state",
     "id": "Bacaan, catatan harian, dan status penyimpanan"
    }
+  },
+  {
+   "name": "UART history",
+   "symbols": [
+    "uartHistory"
+   ],
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Last meter frames and one raw capture, written by core 1 and copied entry by entry for a page",
+    "id": "Frame meter terakhir dan satu rekaman mentah, ditulis core 1 dan disalin per entri untuk halaman"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "UartHistory<UartHistoryLock> uartHistory;"
+   ]
   },
   {
    "name": "State copy for the page",
@@ -157,18 +173,6 @@
    "use": {
     "en": "Enterprise login typed over USB",
     "id": "Login enterprise yang diketik lewat USB"
-   }
-  },
-  {
-   "name": "Upload input copy",
-   "symbols": [
-    "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input"
-   ],
-   "group": "core0",
-   "evidence": "elf",
-   "use": {
-    "en": "Readings handed to the upload task",
-    "id": "Bacaan untuk task upload"
    }
   },
   {
@@ -406,11 +410,9 @@
   },
   {
    "name": "Upload records",
-   "symbols": [
-    "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input"
-   ],
+   "bytes": 1088,
    "group": "core0",
-   "evidence": "elf",
+   "evidence": "source",
    "use": {
     "en": "Readings for the upload task",
     "id": "Bacaan untuk task upload"
@@ -567,6 +569,13 @@
    "name": "Meter discovery view",
    "symbols": [
     "meterLabView"
+   ],
+   "flow": "1>0"
+  },
+  {
+   "name": "UART history",
+   "symbols": [
+    "uartHistory"
    ],
    "flow": "1>0"
   },

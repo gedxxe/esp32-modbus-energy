@@ -33,12 +33,12 @@ OPAQUE = (
     # newlib stdio (512), VFS dispatch (256), and LittleFS path/metadata
     # traversal plus flash callbacks (1536). Also covers indirect FileImpl
     # dispatch, which GCC cannot resolve from the base class.
-    (r"^(?:_?fopen|(?:stat|lstat|opendir|readdir|mkdir|rmdir|rename|unlink)(?:_|$)|esp_(?:vfs_)?littlefs_)|"
+    (r"^(?:open$|_?fopen|(?:stat|lstat|opendir|readdir|mkdir|rmdir|rename|unlink)(?:_|$)|esp_(?:vfs_)?littlefs_)|"
      r"\b(?:FS|VFSImpl)::open\(",
      2304, "LittleFS/VFS path operation"),
     # Operations on an open file retain VFS and flash I/O frames but skip
     # the open path's pathname and metadata lookup.
-    (r"^(?:_?f(?:close|read|write|seek|tell|stat)|closedir)|\bfs::File::",
+    (r"^(?:(?:read|close)$|_?f(?:close|read|write|seek|tell|stat)|closedir)|\bfs::File::",
      1024, "LittleFS/VFS open-file operation"),
     # newlib formatting plus nested numeric conversion, including floats.
     (r"printf|dtoa|^esp_log_write", 1280, "newlib formatting"),

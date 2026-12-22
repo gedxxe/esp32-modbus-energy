@@ -15,6 +15,7 @@ struct Disk {
     bool openFails = false, stateFails = false, shortRead = false, writeFails = false, renameFails = false;
     std::map<std::string, int> errors; // errno of every read of this file
     std::map<std::string, int> stateErrors;
+    std::map<std::string, int> wrongReads; // the next reads of this file return one wrong byte
     FaultLog faults;
     uint32_t now = 0;
     bool faultConfirmed(const FilePath &path) { return faults.confirmed(path.c_str(), now); }
@@ -38,6 +39,7 @@ struct Disk {
         if (openFails || it == files.end()) return readResult(-1, size, ENOMEM);
         if (shortRead || it->second.size() < size) return readResult(long(size) - 1, size, 0);
         std::copy(it->second.begin(), it->second.begin() + size, bytes);
+        if (wrongReads[path.c_str()] > 0) --wrongReads[path.c_str()], bytes[size / 2] ^= 1;
         return readResult(long(size), size, 0);
     }
     template<class Path> bool write(const Path &path, const uint8_t *bytes, size_t size) {
@@ -442,6 +444,24 @@ int main() {
             assert(saved == 95 && !pending.lost() && pending.empty());
             assert(disk.files[name + ".bad"] == kept);
         }
+    }
+    // C34: one read with a wrong byte is not damage. Two in a row are.
+    for (int wrong : {1, 2}) {
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        for (unsigned h = 0; h < 3; ++h) files.save(hourOf(BASE_DAY, h), reading(hourOf(BASE_DAY, h), h));
+        const auto before = disk.files;
+        HourlyDay day;
+        disk.wrongReads[place(BASE_DAY)] = wrong;
+        assert(files.day(BASE_DAY, day) == (wrong == 1 ? HourlyRead::Ready : HourlyRead::Corrupt));
+        if (wrong == 1) assert(day.records[2].sample.total == 2);
+        assert(disk.files == before);
+        if (wrong == 2) continue;
+        // The day stays in its place, and the next hour joins the earlier ones.
+        disk.wrongReads[place(BASE_DAY)] = wrong;
+        assert(files.save(hourOf(BASE_DAY, 3), reading(hourOf(BASE_DAY, 3), 3)) == HourlySave::Saved);
+        assert(!disk.files.count(place(BASE_DAY) + ".bad"));
+        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[0].captured && day.records[3].captured);
     }
     { // C30: a day that is only read is skipped after the usual four scans.
         Disk disk;

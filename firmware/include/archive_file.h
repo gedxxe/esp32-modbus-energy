@@ -12,7 +12,7 @@
 // Reading an archive file has four results. Opening a file allocates memory, so
 // it can fail while the file is perfectly good. Only `Invalid` may ever lead to
 // a skipped day, a lost hour or a quarantined file. It means that the content
-// was read completely and is wrong, or that the flash fails to return this file
+// was read completely and is wrong twice in a row, or that the flash fails to return this file
 // again and again (FaultLog). `Unreadable` means: try again later.
 namespace fort {
 
@@ -105,12 +105,16 @@ FileRead readArchiveFile(FS &fs, const Path &path, uint8_t *bytes, SizeValid siz
         default: break;
     }
     if (!sizeValid(size)) return FileRead::Invalid;
-    switch (fs.read(path, bytes, size)) {
-        case ReadResult::Retry: return FileRead::Unreadable;
-        case ReadResult::Fault: return fs.faultConfirmed(path) ? FileRead::Invalid : FileRead::Unreadable;
-        default: fs.faultCleared(path);
+    // The filesystem does not check the content, so one read can return wrong bytes.
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        switch (fs.read(path, bytes, size)) {
+            case ReadResult::Retry: return FileRead::Unreadable;
+            case ReadResult::Fault: return fs.faultConfirmed(path) ? FileRead::Invalid : FileRead::Unreadable;
+            default: fs.faultCleared(path);
+        }
+        if (decode(bytes, size)) return FileRead::Valid;
     }
-    return decode(bytes, size) ? FileRead::Valid : FileRead::Invalid;
+    return FileRead::Invalid;
 }
 
 // Both banks of a delivery cursor. False: a bank could not be read, ask again.

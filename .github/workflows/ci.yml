@@ -149,6 +149,7 @@ jobs:
             firmware/.pio/build/heltec_v3/bootloader.bin
             firmware/.pio/build/heltec_v3/partitions.bin
       - name: Build and audit opt-in HTTPS with synthetic credentials (never distributed)
+        id: https-build
         if: ${{ !cancelled() && steps.firmware-build.outcome == 'success' }}
         env:
           MIDEA_STACK_AUDIT: '1'
@@ -178,6 +179,8 @@ jobs:
           python ../tools/check_stack.py heltec_v3 --require-https
           python ../tools/memory_docs.py check .pio/build/heltec_v3/firmware.elf .pio/build/heltec_v3/firmware.map
       - name: Keep the memory map of the HTTPS build
+        # Also after a failed comparison, because the new sizes are read from it.
+        if: ${{ !cancelled() && steps.https-build.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: https-memory-map
@@ -189,7 +192,7 @@ jobs:
 
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40 # the browser download alone took 13 minutes once
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

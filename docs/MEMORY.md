@@ -23,8 +23,8 @@ Sizes in the figures use scientific notation, 1.23 × 10<sup>4</sup> B = 12 300 
 | Area | Bytes | Notes |
 | --- | ---: | --- |
 | Program code in RAM | 73 984 | code that must run while flash is busy |
-| Static data | 113 046 | `.data` and `.bss` |
-| Heap area 1, main RAM | 228 468 | largest area |
+| Static data | 113 210 | `.data` and `.bss` |
+| Heap area 1, main RAM | 228 304 | largest area |
 | Heap area 2, reused boot ROM area | 26 864 |  |
 | Heap area 3, separate SRAM | 32 768 |  |
 | Heap area 4, RTC fast RAM | 8 152 | no DMA |

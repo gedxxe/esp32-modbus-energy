@@ -23,8 +23,8 @@ Ukuran di gambar memakai notasi ilmiah, 1.23 × 10<sup>4</sup> B = 12 300 byte. 
 | Area | Byte | Catatan |
 | --- | ---: | --- |
 | Kode program di RAM | 73 984 | kode yang harus tetap jalan saat flash sibuk |
-| Data statis | 113 046 | `.data` dan `.bss` |
-| Area heap 1, RAM utama | 228 468 | area terbesar |
+| Data statis | 113 210 | `.data` dan `.bss` |
+| Area heap 1, RAM utama | 228 304 | area terbesar |
 | Area heap 2, bekas area boot ROM | 26 864 |  |
 | Area heap 3, SRAM terpisah | 32 768 |  |
 | Area heap 4, RAM cepat RTC | 8 152 | tanpa DMA |

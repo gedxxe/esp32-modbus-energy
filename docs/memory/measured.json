@@ -1,13 +1,13 @@
 {
  "code": 73984,
  "codeInDram": 57600,
- "data": 62258,
- "bss": 50788,
+ "data": 56418,
+ "bss": 56792,
  "dataStart": 1070162176,
- "bssStart": 1070224440,
- "heapStart": 1070275228,
+ "bssStart": 1070218600,
+ "heapStart": 1070275392,
  "heap": [
-  228468,
+  228304,
   26864,
   32768,
   8152
@@ -31,7 +31,7 @@
   "webRequestSnapshot": 3280
  },
  "staticByOwner": {
-  "Application": 65005,
+  "Application": 65169,
   "Other libraries": 19712,
   "Wi-Fi": 18552,
   "Scheduler": 5324,

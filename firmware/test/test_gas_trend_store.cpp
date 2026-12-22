@@ -270,11 +270,48 @@ void testDamageAndPowerLoss() {
     assert(hidden.recover() && hidden.counters().queued == 0);
     assert(hidden.capture(point(s3 + 300)) == TrendStore::Stored);
     assert(fs.exists(TREND_QUARANTINE) && hidden.counters().queued == 1);
-    // Another binding's file is never sent.
-    TrendRing<MemFS> foreign(fs, PRINT + 1);
-    assert(foreign.recover() && foreign.counters().queued == 0);
+    // A point that waits under an earlier registration goes to the current card.
+    TrendRing<MemFS> rebound(fs, PRINT + 1);
+    assert(rebound.recover() && rebound.counters().queued == 1);
     TrendPoint out;
-    assert(foreign.next(s3 + 1200, s3 + 1200, out) == TrendNext::Empty);
+    assert(rebound.next(s3 + 1200, s3 + 1200, out) == TrendNext::Found && out.slot == s3 + 300);
+}
+
+// C36: three days of points, the first ones answered under the old card. After a
+// new registration every waiting point is sent once and no answered one again.
+void testNewRegistration() {
+    for (unsigned answered : {0u, 1u, 100u, 288u, 400u, 814u}) {
+        MemFS fs;
+        const unsigned total = 3 * TREND_SLOTS_PER_DAY - 50;
+        const uint32_t first = DAY0 * 86400UL;
+        TrendRing<MemFS> old(fs, PRINT);
+        assert(old.recover());
+        for (unsigned n = 0; n < total; ++n) {
+            assert(old.capture(point(first + n * 300)) == TrendStore::Stored);
+            if (n < answered) assert(old.retire(first + n * 300, n % 2 == 0) == TrendStore::Stored);
+        }
+        const auto before = fs.files;
+        TrendRing<MemFS> now(fs, PRINT + 1);
+        assert(now.recover() && now.counters().queued == total - answered && !now.counters().dropped);
+        assert(fs.files == before);
+        // The next capture joins the file of the current day.
+        assert(now.capture(point(first + total * 300)) == TrendStore::Stored);
+        assert(!fs.exists(TREND_QUARANTINE) && fs.files.size() == 3);
+        TrendPoint out;
+        const uint32_t end = first + (total + 3) * 300;
+        for (unsigned n = answered; n <= total; ++n) {
+            assert(now.next(end, end, out) == TrendNext::Found && out.slot == first + n * 300);
+            if (n == answered + 5) { // a restart in between
+                now = TrendRing<MemFS>(fs, PRINT + 1);
+                assert(now.recover() && now.next(end, end, out) == TrendNext::Found && out.slot == first + n * 300);
+            }
+            assert(now.retire(out.slot, true) == TrendStore::Stored);
+            now.answered(out.slot);
+        }
+        assert(now.next(end, end, out) == TrendNext::Empty && !now.counters().queued && !now.counters().dropped);
+        TrendRing<MemFS> again(fs, PRINT + 1);
+        assert(again.recover() && !again.counters().queued);
+    }
 }
 
 void testFourteenDayCutoff() {
@@ -363,6 +400,7 @@ int main() {
     testRetireAfterAck();
     testWraparound();
     testDamageAndPowerLoss();
+    testNewRegistration();
     testFourteenDayCutoff();
     testStorageBudget();
     std::cout << "PASS: gas trend ring wraparound, CRC rejection, power-loss tail, retire after ACK, duplicate retire, 14-day cut-off, 0/120/121 s window and LittleFS budget\n";

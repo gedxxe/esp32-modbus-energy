@@ -97,6 +97,8 @@ inline bool decodeTrendRecord(const uint8_t *in, uint32_t day, TrendKind &kind, 
     return true;
 }
 
+// The fingerprint names the registration that started the file. Every point has
+// its own mark for an answer, so a later registration sends the ones that still wait.
 // Header: 0 "GTR1", 4 u32 UTC day, 8 u32 binding fingerprint, 12 u16 zero, 14 u16 CRC.
 inline void encodeTrendHeader(uint32_t day, uint32_t fingerprint, uint8_t (&out)[TREND_HEADER_BYTES]) {
     using flow_meter::putNumber;
@@ -137,7 +139,7 @@ struct TrendCounters {
 };
 
 struct TrendDayView {
-    enum State : uint8_t { Absent, Ready, Corrupt, Foreign } state = Absent;
+    enum State : uint8_t { Absent, Ready, Corrupt } state = Absent;
     uint32_t day = 0;
     size_t size = 0, records = 0, tail = 0;
     uint8_t captured[TREND_BITMAP_BYTES]{}, retired[TREND_BITMAP_BYTES]{};
@@ -328,7 +330,6 @@ public:
             return true;
         }
         view.day = day;
-        if (fingerprint != fingerprint_) { view.state = TrendDayView::Foreign; return true; }
         view.records = (view.size - TREND_HEADER_BYTES) / TREND_RECORD_BYTES;
         view.tail = (view.size - TREND_HEADER_BYTES) % TREND_RECORD_BYTES;
         uint8_t chunk[TREND_SCAN_RECORDS * TREND_RECORD_BYTES];
@@ -356,7 +357,7 @@ private:
     TrendCounters counters_{};
     uint32_t searchFrom_ = 0;
 
-    // 1 when the header is valid and ours, 0 when absent or unusable, -1 on I/O failure.
+    // 1 when the header is valid, 0 when absent or unusable, -1 on I/O failure.
     int readHeader(unsigned index, uint32_t &day) {
         char path[16];
         trendPath(index, path);
@@ -367,7 +368,7 @@ private:
         uint8_t header[TREND_HEADER_BYTES];
         uint32_t fingerprint = 0;
         if (file.read(header, sizeof(header)) != sizeof(header)) return -1;
-        return decodeTrendHeader(header, day, fingerprint) && fingerprint == fingerprint_ &&
+        return decodeTrendHeader(header, day, fingerprint) &&
                day % TREND_RING_DAYS == index ? 1 : 0;
     }
 

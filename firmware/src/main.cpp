@@ -2263,9 +2263,9 @@ void logStackMargins(uint32_t now){
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
   Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted_without_trends=%lu "
-                "largest_before_post=%lu tls_heap_skips=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
+                "largest_before_post=%lu tls_heap_skips=%lu memory_failures=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
                 (unsigned long)u.heartbeatAccepted,(unsigned long)u.heartbeatFailures,u.heartbeatError,
-                (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost,(unsigned long)u.tlsHeapSkips);
+                (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost,(unsigned long)u.tlsHeapSkips,(unsigned long)u.memoryFailures);
   // Delivery state per stream. Retry times are seconds from now, 0 when due.
   const uint64_t uptime=uint64_t(esp_timer_get_time()/1000);
   const auto wait=[uptime](uint64_t at){return (unsigned long)(at>uptime?(at-uptime+999)/1000:0);};

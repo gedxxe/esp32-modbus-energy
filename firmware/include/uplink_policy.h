@@ -10,6 +10,9 @@ namespace fort { namespace iot {
 // An attempt that never reached the network waits this long. It says nothing
 // about the server, so no failure count or backoff changes.
 constexpr uint32_t LOCAL_DEFER_MS = 2000;
+// Memory ran out while a session was open. The server is not at fault, so the
+// wait is constant and no failure count changes.
+constexpr uint32_t MEMORY_RETRY_MS = 30000;
 // A confirmed refusal needs a correction on the server or in the binding.
 // Ask again slowly, so that the correction works without a visit.
 constexpr uint32_t REFUSED_RETRY_MS = 15UL * 60000UL;
@@ -22,6 +25,17 @@ inline uint32_t retryDelayMs(unsigned failures, uint32_t retrySeconds) {
     delay = std::min<uint32_t>(delay, 300000UL);
     if (retrySeconds) delay = std::max<uint32_t>(delay, std::min<uint32_t>(retrySeconds, 900) * 1000UL);
     return delay;
+}
+
+// Who caused a request without an HTTP status.
+enum class NoReply : uint8_t { Deferred, Memory, Network };
+inline NoReply noReplyCause(bool deferred, bool certificateRefused, bool tlsMemory, bool clientMemory) {
+    if (deferred) return NoReply::Deferred;
+    return !certificateRefused && (tlsMemory || clientMemory) ? NoReply::Memory : NoReply::Network;
+}
+// Wait of all requests after a local cause; 0 for the network, whose stream backs off.
+constexpr uint32_t localWaitMs(NoReply cause) {
+    return cause == NoReply::Deferred ? LOCAL_DEFER_MS : cause == NoReply::Memory ? MEMORY_RETRY_MS : 0;
 }
 
 // Failure count and next attempt of one stream.

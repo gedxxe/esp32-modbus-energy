@@ -127,6 +127,7 @@ struct PostResult {
   int http=0;
   int32_t transportError=0,socketErrno=0,tlsError=0,tlsFlags=0;
   bool deferred=false; // not started for a local reason; nothing was sent
+  bool memory=false;   // started, and memory ran out before an answer
 };
 QueueHandle_t incoming=nullptr,statusQ=nullptr;
 SemaphoreHandle_t filesystem=nullptr;
@@ -302,6 +303,10 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
 bool lastDeferred=false; // the last request started no session
+bool outOfMemory(const PostResult &r){
+  return !r.http&&noReplyCause(r.deferred,r.tlsFlags!=0,tlsAllocationFailure(r.tlsError),
+                               r.transportError==ESP_ERR_NO_MEM)==NoReply::Memory;
+}
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   lastDeferred=false;
@@ -339,7 +344,7 @@ PostResult request(const Event *event,Response &response){
     if(prepared==ESP_OK)prepared=esp_http_client_set_header(client,"X-Device-ID",binding.device);
     if(prepared==ESP_OK)prepared=esp_http_client_set_post_field(client,event->json,int(event->size));
     if(prepared!=ESP_OK){
-      result.transportError=prepared;
+      result.transportError=prepared;result.memory=outOfMemory(result);
       esp_http_client_cleanup(client);
       memset(auth,0,sizeof(auth));
       return result;
@@ -354,6 +359,7 @@ PostResult request(const Event *event,Response &response){
     esp_http_client_get_and_clear_last_tls_error(client,&tlsError,&tlsFlags);
     result.tlsError=tlsError;
     result.tlsFlags=tlsFlags;
+    result.memory=outOfMemory(result);
   }
   response.httpStatus=transport==ESP_OK?result.http:esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
@@ -367,8 +373,14 @@ uint64_t backoffUntil(unsigned failures,uint32_t retrySeconds=0){
 // Hold all requests for a moment after a local refusal. No failure count,
 // backoff or contact state changes.
 void deferLocally(){
-  localRetryAt=uptimeMs()+LOCAL_DEFER_MS;
+  localRetryAt=uptimeMs()+localWaitMs(NoReply::Deferred);
   report("local_memory_wait",3);
+}
+// Memory ran out during a session. The records stay queued, all requests wait
+// a constant time, and the counts of real failures stay as they are.
+void waitForMemory(){
+  ++status.memoryFailures;
+  localRetryAt=uptimeMs()+localWaitMs(NoReply::Memory);
 }
 void backoff(const char *reason,uint32_t retrySeconds=0){
   ++status.failures;
@@ -534,6 +546,11 @@ bool transmitHeartbeat(uint32_t utc){
       result.tlsError?"heartbeat_tls_handshake_failed":
       result.transportError==ESP_ERR_NO_MEM?"heartbeat_http_no_memory": // during the request
       result.transportError?"heartbeat_transport_failed":"heartbeat_no_response";
+    if(result.memory){
+      snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
+      waitForMemory();report(reason,3);
+      return false;
+    }
     heartbeatBackoff(reason);
     return false;
   }
@@ -583,6 +600,11 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     Serial.printf("[IoT] live sample refused http=%d and dropped\n",code);
     report("live_sample_refused",3,code);
     return Sent::Refused;
+  }
+  if(result.memory){
+    waitForMemory();
+    report(tlsAllocationFailure(result.tlsError)?"tls_out_of_memory":"http_no_memory",3);
+    return Sent::Failed;
   }
   status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
@@ -635,9 +657,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   }
   if(!code){
     const char *cause=result.tlsFlags?"tls_certificate_rejected":
-      tlsAllocationFailure(result.tlsError)?"tls_out_of_memory":
       result.tlsError?"tls_handshake_failed":
-      result.transportError==ESP_ERR_NO_MEM?"http_no_memory":
       result.transportError?"http_transport_failed":"http_no_response";
     backoff(cause);return Sent::Failed;
   }
@@ -656,6 +676,7 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   lastSend=millis();
   lastTrendPost=post(outstandingLive,response);
   if(lastTrendPost.deferred){deferLocally();return TrendReply::Retry;}
+  if(lastTrendPost.memory)waitForMemory();
   const int completedHttp=lastTrendPost.http;
   // Even a truncated error response or an authentication challenge can
   // complete its headers. Honor 4xx and Retry-After without claiming an ACK.
@@ -835,7 +856,7 @@ void worker(void *){
     }
     if(reply==TrendReply::Retry){
       if(lastTrendPost.deferred)return false; // nothing was sent
-      trendRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
+      if(!lastTrendPost.memory)trendRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
       Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s transport=0x%lx errno=%ld tls=%ld failures=%u\n",
                     (unsigned long)slot,lastTrendHttp,lastTrendError,(unsigned long)lastTrendPost.transportError,
                     (long)lastTrendPost.socketErrno,(long)lastTrendPost.tlsError,unsigned(trendRetry.failures));

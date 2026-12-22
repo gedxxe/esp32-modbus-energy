@@ -30,6 +30,25 @@ int main() {
         stream.accepted();
         assert(stream.failures == 0 && stream.at == 0);
     }
+    { // C2b: memory runs out in 20 sessions, then one real failure.
+        const NoReply lost = noReplyCause(false, false, true, false);
+        assert(lost == NoReply::Memory && noReplyCause(false, false, false, true) == NoReply::Memory);
+        assert(noReplyCause(true, false, true, true) == NoReply::Deferred);
+        assert(noReplyCause(false, true, true, false) == NoReply::Network); // a refused certificate
+        assert(noReplyCause(false, false, false, false) == NoReply::Network);
+        RetryState stream;
+        uint64_t now = 1000;
+        for (unsigned i = 0; i < 20; ++i) {
+            const uint32_t wait = localWaitMs(lost);
+            if (!wait) stream.failed(now, 0, 0);
+            assert(wait == 30000);
+            now += wait;
+        }
+        assert(!stream.failures && localWaitMs(NoReply::Deferred) == LOCAL_DEFER_MS);
+        assert(!localWaitMs(NoReply::Network));
+        stream.failed(now, 0, 0);
+        assert(stream.at == now + 5000);
+    }
     { // C5: every confirmed refusal has a next attempt and ends on acceptance.
         for (int http : {400, 409, 413, 415}) {
             assert(heartbeatSurvivesReadingRejection(http));

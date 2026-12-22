@@ -167,5 +167,10 @@ int main() {
     assert(f.count == 1 && f.before.free == 50000 && f.after.largest == 29000 && f.least == 20000);
     f.add({50000, 30000}, {49000, 29000}, 0); // not observed
     assert(f.count == 2 && !f.lowest && f.least == 20000);
+    f = Footprint{}; // main RAM may reach 0 while other areas are free
+    f.add({50000, 30000}, {49000, 29000}, 0);
+    f.add({50000, 30000}, {49000, 29000}, 20000, 0);
+    f.add({50000, 30000}, {49000, 29000}, 21000, 2000);
+    assert(f.least == 20000 && f.mainLowest == 2000 && f.mainLeast == 0);
     puts("heap admission: ok");
 }

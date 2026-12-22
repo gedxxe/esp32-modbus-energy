@@ -26,10 +26,14 @@ void setPeap(bool active); // no page during a session
 bool tlsActive();
 // Least free heap during one operation. The SDK has a single monitor, so only
 // one operation is observed at a time; begin returns false for a second one.
+// The SDK adds the lowest value of each heap area, and the areas reach theirs at
+// different times. `all` is therefore a lower bound; `main` is one area group.
+struct Minimum { uint32_t all, main; };
 bool beginMinimum();
-uint32_t endMinimum();
-void noteWebMinimum(uint32_t minimum); // HTTP task, before leaveWeb()
+Minimum endMinimum();
+void noteWebMinimum(Minimum minimum); // HTTP task, before leaveWeb()
 uint32_t lifetimeMinimum(); // stays correct while an operation is observed
+uint32_t lifetimeMainMinimum();
 Counters counters();
 
 }} // namespace fort::heap

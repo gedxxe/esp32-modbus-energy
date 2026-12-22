@@ -123,13 +123,18 @@ private:
 // be observed; `least` is the smallest observed value since boot.
 struct Footprint {
     uint32_t count = 0, lowest = 0, least = 0;
+    uint32_t mainLowest = 0, mainLeast = 0; // main RAM alone
     Room before{0, 0}, after{0, 0};
-    void add(Room start, Room end, uint32_t minimum) {
+    bool mainSeen = false;
+    void add(Room start, Room end, uint32_t minimum, uint32_t mainMinimum = 0) {
         ++count;
         before = start;
         after = end;
         lowest = minimum;
         if (minimum && (!least || minimum < least)) least = minimum;
+        mainLowest = mainMinimum;
+        if (minimum && (!mainSeen || mainMinimum < mainLeast)) mainLeast = mainMinimum;
+        mainSeen = mainSeen || minimum != 0;
     }
 };
 

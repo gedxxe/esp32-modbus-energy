@@ -108,8 +108,9 @@ void BoundedWebServer::handleClient(){
     const bool monitored=heap::beginMinimum();
     _handleRequest();
     if(monitored){
-      const size_t localMin=heap::endMinimum();
-      heap::noteWebMinimum(uint32_t(localMin));
+      const heap::Minimum lowest=heap::endMinimum();
+      const size_t localMin=lowest.all;
+      heap::noteWebMinimum(lowest);
       if(localMin<HEAP_REQ_LOG_BELOW)Serial.printf("[HeapReq] %s before=%u min=%u ms=%lu\n",path,
         unsigned(freeBefore),unsigned(localMin),(unsigned long)(millis()-requestStarted_));
     }

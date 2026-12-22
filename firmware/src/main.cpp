@@ -547,7 +547,10 @@ bool reserveDiagnosticLog(){
   if(!diagnosticLogView){
     char *log=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE,1));
     char *copy=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE+1,1));
-    if(log&&copy){diagnosticLog=log;diagnosticLogView=copy;}else{free(log);free(copy);}
+    if(log&&copy){
+      diagnosticLog=log;diagnosticLogView=copy;
+      Serial.printf("[Heap] diagnostic log allocated, %u bytes until the next restart\n",unsigned(2*DIAGNOSTIC_LOG_SIZE+1));
+    }else{free(log);free(copy);}
   }
   const bool reserved=diagnosticLogView!=nullptr;
   xSemaphoreGive(diagnosticViewMutex);
@@ -3912,16 +3915,17 @@ static void sampleRunHeap(){
     lastLog=now;
     const heap::Room main=heap::mainRam();
     const heap::Counters heavy=heap::counters();
-    Serial.printf("[Heap] free=%lu min=%lu largest=%lu main_free=%lu main_largest=%lu ap_clients=%u uptime=%lu\n",
+    Serial.printf("[Heap] free=%lu min=%lu largest=%lu main_free=%lu main_min=%lu main_largest=%lu ap_clients=%u uptime=%lu\n",
                   (unsigned long)run.heapFree,(unsigned long)run.heapMin,(unsigned long)run.heapLargest,
-                  (unsigned long)main.free,(unsigned long)main.largest,
+                  (unsigned long)main.free,(unsigned long)heap::lifetimeMainMinimum(),(unsigned long)main.largest,
                   unsigned(run.apClients),(unsigned long)run.uptime);
     // Free heap and largest block around the last request of each class. min=0
     // means that another request was being observed at the time.
     const auto footprint=[](const char *name,const heap::Footprint &f){
-      if(f.count)Serial.printf("[HeapUse] %s count=%lu free=%lu->%lu largest=%lu->%lu min=%lu least=%lu\n",name,
+      if(f.count)Serial.printf("[HeapUse] %s count=%lu free=%lu->%lu largest=%lu->%lu min=%lu least=%lu main_min=%lu main_least=%lu\n",name,
         (unsigned long)f.count,(unsigned long)f.before.free,(unsigned long)f.after.free,
-        (unsigned long)f.before.largest,(unsigned long)f.after.largest,(unsigned long)f.lowest,(unsigned long)f.least);
+        (unsigned long)f.before.largest,(unsigned long)f.after.largest,(unsigned long)f.lowest,(unsigned long)f.least,
+        (unsigned long)f.mainLowest,(unsigned long)f.mainLeast);
     };
     footprint("https",heavy.tls);footprint("page",heavy.web);
     if(heavy.tlsLowHeap||heavy.tlsBusy||heavy.tlsRescue||heavy.webLowHeap||heavy.webBusy)

@@ -9,7 +9,7 @@
 
 namespace fort { namespace heap {
 namespace {
-constexpr uint32_t INTERNAL = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+constexpr uint32_t INTERNAL = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT, MAIN = INTERNAL | MALLOC_CAP_RETENTION;
 constexpr uint32_t STEP_MS = 20, TLS_WAIT_MS = 3000, WEB_WAIT_MS = 2500;
 portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 Ledger ledger;       // guarded by mux
@@ -18,11 +18,15 @@ Rescue rescue;       // HTTPS worker only
 Room tlsBefore{0, 0}; // HTTPS worker only
 bool tlsObserved = false; // HTTPS worker only
 Room webBefore{0, 0}; // HTTP task only
-uint32_t webMinimum = 0; // HTTP task only
+Minimum webMinimum{0, 0}; // HTTP task only
 constexpr uint32_t LOG_BELOW = 16384; // same threshold as [HeapReq]
 std::atomic<bool> observing{false};
-std::atomic<uint32_t> earlierMinimum{UINT32_MAX};
+std::atomic<uint32_t> earlierMinimum{UINT32_MAX}, earlierMain{UINT32_MAX};
 std::atomic<bool> scanning{false}, peap{false};
+uint32_t minimumOf(uint32_t caps, const std::atomic<uint32_t> &saved) {
+    const uint32_t current = uint32_t(heap_caps_get_minimum_free_size(caps)), earlier = saved.load();
+    return current < earlier ? current : earlier;
+}
 uint64_t nowMs() { return uint64_t(esp_timer_get_time() / 1000); }
 Room read(uint32_t caps) {
     return {uint32_t(heap_caps_get_free_size(caps)), uint32_t(heap_caps_get_largest_free_block(caps))};
@@ -30,7 +34,7 @@ Room read(uint32_t caps) {
 } // namespace
 
 Room room() { return read(INTERNAL); }
-Room mainRam() { return read(INTERNAL | MALLOC_CAP_RETENTION); }
+Room mainRam() { return read(MAIN); }
 
 bool enterTls(bool privateCa) {
     const bool rescuing = privateCa && rescue.due(nowMs());
@@ -61,15 +65,16 @@ bool rescueMode(bool privateCa) {
     return privateCa && rescue.active(nowMs()) && !tlsFits(room(), privateCa);
 }
 void leaveTls() {
-    const uint32_t lowest = tlsObserved ? endMinimum() : 0;
+    const Minimum lowest = tlsObserved ? endMinimum() : Minimum{0, 0};
     const Room now = room();
     portENTER_CRITICAL(&mux);
     ledger.endTls();
-    totals.tls.add(tlsBefore, now, lowest);
+    totals.tls.add(tlsBefore, now, lowest.all, lowest.main);
     portEXIT_CRITICAL(&mux);
-    if (lowest && lowest < LOG_BELOW)
-        Serial.printf("[HeapTLS] before=%lu min=%lu after=%lu largest=%lu->%lu\n", (unsigned long)tlsBefore.free,
-                      (unsigned long)lowest, (unsigned long)now.free, (unsigned long)tlsBefore.largest,
+    if (lowest.all && lowest.all < LOG_BELOW)
+        Serial.printf("[HeapTLS] before=%lu min=%lu main_min=%lu after=%lu largest=%lu->%lu\n",
+                      (unsigned long)tlsBefore.free, (unsigned long)lowest.all, (unsigned long)lowest.main,
+                      (unsigned long)now.free, (unsigned long)tlsBefore.largest,
                       (unsigned long)now.largest);
 }
 bool enterWeb(void (*pump)()) {
@@ -95,13 +100,13 @@ void leaveWeb() {
     portENTER_CRITICAL(&mux);
     const bool held = ledger.webActive();
     portEXIT_CRITICAL(&mux);
-    if (!held) { webMinimum = 0; return; }
+    if (!held) { webMinimum = Minimum{0, 0}; return; }
     const Room now = room(); // after the request and its document were released
     portENTER_CRITICAL(&mux);
     ledger.endWeb();
-    totals.web.add(webBefore, now, webMinimum);
+    totals.web.add(webBefore, now, webMinimum.all, webMinimum.main);
     portEXIT_CRITICAL(&mux);
-    webMinimum = 0;
+    webMinimum = Minimum{0, 0};
 }
 void setScanning(bool running) { scanning.store(running, std::memory_order_relaxed); }
 void setPeap(bool active) { peap.store(active, std::memory_order_relaxed); }
@@ -114,21 +119,21 @@ bool tlsActive() {
 bool beginMinimum() {
     if (observing.exchange(true)) return false;
     earlierMinimum.store(lifetimeMinimum());
+    earlierMain.store(lifetimeMainMinimum());
     if (heap_caps_monitor_local_minimum_free_size_start() == ESP_OK) return true;
     observing.store(false);
     return false;
 }
-uint32_t endMinimum() {
-    const uint32_t lowest = uint32_t(heap_caps_get_minimum_free_size(INTERNAL));
+Minimum endMinimum() {
+    const Minimum lowest{uint32_t(heap_caps_get_minimum_free_size(INTERNAL)),
+                         uint32_t(heap_caps_get_minimum_free_size(MAIN))};
     heap_caps_monitor_local_minimum_free_size_stop();
     observing.store(false);
     return lowest;
 }
-void noteWebMinimum(uint32_t minimum) { webMinimum = minimum; }
-uint32_t lifetimeMinimum() {
-    const uint32_t current = uint32_t(heap_caps_get_minimum_free_size(INTERNAL)), earlier = earlierMinimum.load();
-    return current < earlier ? current : earlier;
-}
+void noteWebMinimum(Minimum minimum) { webMinimum = minimum; }
+uint32_t lifetimeMinimum() { return minimumOf(INTERNAL, earlierMinimum); }
+uint32_t lifetimeMainMinimum() { return minimumOf(MAIN, earlierMain); }
 Counters counters() {
     portENTER_CRITICAL(&mux);
     const Counters copy = totals;

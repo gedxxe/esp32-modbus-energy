@@ -2545,8 +2545,8 @@ void processCommands(){
           }
           const iot::Status cloud=iot::readStatus();
           if(!iot::rtcRepairAckSafe(cloud.enabled,cloud.cursorVerified)){
-            // Never treat an unverified or corrupt persisted cloud ACK as
-            // day zero. The operator can retry after boot cursor recovery.
+            // The last confirmed day is unknown while a position file cannot
+            // be read. The operator can retry when the search has an answer.
             error="rtc_recovery_ack_cursor_unverified";break;
           }
           if(!clockRecoveryAllowed(cmd.epoch,LOCAL_OFFSET,tracker.day,

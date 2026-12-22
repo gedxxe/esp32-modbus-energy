@@ -64,6 +64,11 @@ CursorOrigin findCursor(FS &fs, const char *const (&paths)[2], unsigned slots, u
     out.bank = bank;
     return out.registration == registration ? CursorOrigin::Own : CursorOrigin::OtherRegistration;
 }
+// The search has an answer. A lost position counts as well: the upload starts at
+// the oldest record then, so setting the clock back cannot hide a record that
+// was never sent. Without this, a clock ahead of the website stays wrong for
+// good, because the receipt that would verify the position never comes.
+inline bool settled(CursorOrigin origin) { return origin != CursorOrigin::Busy; }
 // The next save goes to the other file and names the current registration.
 inline Cursor nextCursor(const Cursor &from, uint32_t day, uint8_t index, uint32_t registration) {
     Cursor next = from;

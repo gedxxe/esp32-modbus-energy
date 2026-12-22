@@ -1767,11 +1767,11 @@ Pengujian software tidak melakukan pemutusan daya fisik, endurance, transien reg
 #### Cursor ACK HTTPS dan perbaikan RTC mundur
 
 Jika uplink HTTPS langsung aktif, perbaikan RTC menuju hari yang lebih awal hanya diizinkan ketika
-`iot.cursorVerified=true`: cursor ACK tersimpan sudah lulus validasi, atau kedua file ACK telah
-dipastikan tidak ada oleh pemindaian boot normal. Cursor yang ditulis dengan registrasi website
-sebelumnya juga dianggap sah. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan
+`iot.cursorVerified=true`: pencarian cursor ACK tersimpan setelah boot sudah memberi jawaban.
+Cursor yang ditulis dengan registrasi website sebelumnya juga dianggap sah, begitu pula jika kedua file
+memang tidak ada. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan
 bukti cursor ACK sehat. Jika kedua file cursor rusak, upload dimulai lagi dari rekaman tersimpan tertua,
-dan `cursorVerified` tetap `false` sampai bukti terima pertama tersimpan. Sampai saat itu, atau selama
+sehingga tidak ada rekaman belum terkirim yang tersembunyi dan perbaikan diizinkan. Selama
 file belum dapat dibaca, perbaikan diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah
 DS3231 maupun arsip. Sinkronisasi
 hari yang sama atau berikutnya tetap berjalan dengan skema flash dan LoRa yang sama.

@@ -230,6 +230,28 @@ void storedBytes() {
     c.sequence = UINT32_MAX;
     assert(nextCursor(c, c.day, 8, OLD).sequence == 1);
 }
+// C37: a clock two days ahead, which an operator sets every hour. Readings go
+// out again whatever the position files hold, unless one cannot be read yet.
+void clockRepairAfterLostPosition() {
+    for (int files = 0; files < 4; ++files) { // bit 0 and 1: the first and second file are damaged
+        for (bool blocked : {false, true}) {
+            Flash flash;
+            write(flash, 0, 4, OLD, FIRST_DAY, 1);
+            write(flash, 1, 5, OLD, FIRST_DAY, 2);
+            for (int bank = 0; bank < 2; ++bank) if (files >> bank & 1) flash.files[PATHS[bank]][6] ^= 1;
+            if (blocked) flash.errors[PATHS[0]] = ENOMEM;
+            Cursor c;
+            const CursorOrigin origin = findCursor(flash, PATHS, SLOTS, OLD, c);
+            assert(origin == (blocked ? CursorOrigin::Busy : files == 3 ? CursorOrigin::Lost : CursorOrigin::Own));
+            int skew = -2 * 86400;
+            unsigned hour = 0;
+            for (; hour < 24 * 365 && !readingClockSafe(true, true, skew); ++hour)
+                if (rtcRepairAckSafe(true, settled(origin))) skew = 0;
+            assert(blocked ? hour == 24 * 365 : hour == 1);
+            if (files == 3 && !blocked) assert(!c.day); // no record counts as sent
+        }
+    }
+}
 // C35: the first record that LoRa offers, for one position of each path.
 void loraStartsAfterHttps() {
     for (bool gas : {false, true}) {
@@ -279,6 +301,7 @@ int main() {
     damagedAndFaultyBanks();
     passingErrorsNeverEnd();
     storedBytes();
+    clockRepairAfterLostPosition();
     loraStartsAfterHttps();
     puts("Upload position tests passed");
 }

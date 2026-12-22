@@ -186,12 +186,12 @@ __attribute__((noinline)) bool loadCursor(){
   const char *const paths[2]={cursorPath(false),cursorPath(true)};
   const CursorOrigin origin=findCursor(files,paths,cursorSlots(),fingerprint,ack);
   xSemaphoreGive(filesystem);
-  if(origin==CursorOrigin::Busy)return false;
+  if(!settled(origin))return false;
   if(origin==CursorOrigin::OtherRegistration)
     Serial.printf("[IoT] upload position kept from another registration: day=%lu slot=%u\n",(unsigned long)ack.day,unsigned(ack.index));
   if(origin==CursorOrigin::Lost)
     Serial.println("[IoT] no usable upload position; starting with the oldest stored record");
-  status.cursorVerified=origin!=CursorOrigin::Lost;
+  status.cursorVerified=true;
   reportAck();return true;
 }
 bool saveCursor(uint32_t day,uint8_t index){

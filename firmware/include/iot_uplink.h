@@ -9,7 +9,7 @@
 namespace fort { namespace iot {
 struct Status {
   bool configured=false,enabled=false,archiveReady=false,localHeaderPresent=false;
-  bool cursorVerified=false; // HTTPS position read, proven absent, or saved on this boot
+  bool cursorVerified=false; // the search for the HTTPS position has an answer
   uint32_t workerPulseMs=0; // monotonic loop liveness, copied via the one-slot status queue
   uint8_t clientRevision=4;
   uint8_t phase=0; // 0 disabled, 1 idle, 2 uploading, 3 retry, 4 blocked

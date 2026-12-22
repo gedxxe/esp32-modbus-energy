@@ -167,15 +167,11 @@ inline bool heartbeat(const Binding &binding,Event &out){
   out.size=size_t(n);return true;
 }
 // Before intentionally moving the RTC backward, any enabled cloud uploader
-// must first verify its persisted ACK cursor. An unreadable old ACK must not
-// become an implicit "never uploaded" cursor at day zero.
+// must have searched its position files. While a file cannot be read, the last
+// confirmed day is unknown and the repair waits. Files without any usable
+// position are an answer: the upload then starts at the oldest record.
 inline bool rtcRepairAckSafe(bool uplinkEnabled,bool cursorVerified){
   return !uplinkEnabled||cursorVerified;
-}
-// Missing cursor files are normal for a fresh device. Existing corrupt
-// cursor files are NOT the same thing: do not silently restart history at zero.
-inline bool cursorHistoryUnverifiable(bool existsA,bool existsB,bool validA,bool validB){
-  return (existsA||existsB)&&!validA&&!validB;
 }
 // Backfill never moves a verified ACK cursor forward just to catch up.
 // A historic gap may block archive delivery, but not fresh telemetry/presence.

@@ -1749,14 +1749,14 @@ No physical power-cut, endurance, regulator-transient or RF test was performed b
 #### Cloud ACK cursor and RTC backward-day repair
 
 When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the uploader to report
-`iot.cursorVerified=true`: the existing persisted ACK cursor must validate, or the normal boot scan must
-prove both ACK files absent. A cursor written under an earlier website registration validates as well.
+`iot.cursorVerified=true`: the search for the persisted ACK cursor after boot must have an answer.
+A cursor written under an earlier website registration counts as well, and so do two absent files.
 `archiveReady=true` alone only means LittleFS mounted, not that the ACK was verified. If both cursor
-files are damaged, uploads start again with the oldest stored record, and `cursorVerified` stays `false`
-until the first receipt has been saved. Until then, or while a file cannot be read, the repair fails with
+files are damaged, uploads start again with the oldest stored record, so no unsent record can be hidden
+and the repair is allowed. While a file cannot be read, the repair fails with
 `rtc_recovery_ack_cursor_unverified`, preserving RTC and archives. Normal forward or same-day sync
 and data acquisition are unaffected. The guard prevents an unverified cloud ACK from being interpreted
-as day zero. It does not change any on-flash schema or radio protocol.
+as day zero while the real one may still be readable. It does not change any on-flash schema or radio protocol.
 
 <a id="dashboard-storage-recovery"></a>
 

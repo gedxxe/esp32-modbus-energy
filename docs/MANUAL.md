@@ -1097,10 +1097,13 @@ an event by `device_id` plus `event_id`, so a reused ID can collide with old imm
 `EVENT_CONFLICT`.
 
 A station that already holds records can be registered again, for example after a change of profile key.
-It keeps its upload position. Records delivered under the old card stay there and are not sent again,
-and stored records after that position go to the new card. If the station moves to another meter, wait
-until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest record before you flash
-the new header. Otherwise the few records that are still waiting appear under the new card.
+It keeps its upload position. Records delivered over HTTPS under the old card stay there and are not sent
+again, and stored records after that position go to the new card. Before you flash the new header, wait
+until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest record. This matters in two
+cases. If the profile key changes, records of the old profile that are still waiting cannot go to the new
+card and stay on the station. If the station moves to another meter, waiting records of the old meter
+appear under the new card. A card that replaces a deleted one, or a card on another website, does not
+receive the older records again.
 
 The profile key must match the meter mode saved on the station. The firmware recognizes these keys for
 new sources.

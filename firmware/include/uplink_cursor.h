@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Position of the HTTPS upload in the stored records, kept in two files that
-// are written in turn. A record belongs to exactly one website card: records up
-// to the position were delivered and are never sent again, whatever the
-// registration is now, and the records after it go to the current card.
+// are written in turn. Records up to the position were delivered over HTTPS and
+// are not sent again, whatever the registration is now. The records after it go
+// to the current card. The position does not know what went over LoRa, so a new
+// card can receive those records as well.
 #pragma once
 #include "archive_file.h"
 #include "checkpoint_log.h"

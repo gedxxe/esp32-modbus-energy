@@ -57,11 +57,13 @@ struct Station {
         return flash.now - from;
     }
     // Sends the oldest records after the position and stores each receipt.
-    void send(unsigned count, std::multimap<unsigned, uint32_t> &website) {
+    void send(unsigned count, std::multimap<unsigned, uint32_t> &website, const std::vector<CaptureDay> *stored = nullptr,
+              const char *profile = nullptr) {
         for (unsigned n = 0; n < RECORDS && count; ++n) {
             const uint32_t day = FIRST_DAY + n / SLOTS;
             const uint8_t slot = uint8_t(n % SLOTS);
             if (!later(day, slot, ack.day, ack.index)) continue;
+            if (stored && checkpointUpload((*stored)[n / SLOTS], slot, profile) != CheckpointUpload::Ready) continue;
             website.insert({n, card});
             const Cursor next = nextCursor(ack, day, slot, card);
             uint8_t bytes[CURSOR_SIZE];
@@ -92,7 +94,6 @@ void newRegistration() {
         {"node-01", "meter-01", "profile-a", CursorOrigin::Own},
         {"node-02", "meter-01", "profile-a", CursorOrigin::OtherRegistration},
         {"node-01", "meter-02", "profile-a", CursorOrigin::OtherRegistration},
-        {"node-01", "meter-01", "profile-b", CursorOrigin::OtherRegistration},
     };
     for (const auto &c : cases) for (unsigned before = 1; before <= RECORDS; ++before) {
         Flash flash;
@@ -111,6 +112,38 @@ void newRegistration() {
         assert(again.origin == (before < RECORDS ? CursorOrigin::Own : c.origin));
         again.send(RECORDS, website);
         complete(website, true);
+    }
+}
+// Records carry the profile they were measured with, and a card takes only its
+// own. Those of the old profile that were still waiting cannot go to the new card.
+void newProfile() {
+    const char *const before = profiles::get(profiles::SCHNEIDER_PM5100).key;
+    const char *const after = profiles::get(profiles::SCHNEIDER_PM5100_DR).key;
+    for (unsigned changed = 1; changed < RECORDS; changed += 3) for (unsigned sent = 1; sent <= changed; ++sent) {
+        std::vector<CaptureDay> stored(DAYS);
+        for (unsigned n = 0; n < RECORDS; ++n) {
+            CaptureDay &day = stored[n / SLOTS];
+            day.number = FIRST_DAY + n / SLOTS;
+            MeterCapture &p = day.points[n % SLOTS];
+            p.status = CAPTURE_RECORDED;
+            p.startedUTC = p.capturedUTC = captureTarget(day.number, n % SLOTS);
+            p.energy = 1000 + n;
+            p.source.baud = 9600; p.source.parity = 'N'; p.source.slave = 1;
+            p.source.ptNum = p.source.ptDen = p.source.ct = 1;
+            p.source.profile = n < changed ? profiles::SCHNEIDER_PM5100 : profiles::SCHNEIDER_PM5100_DR;
+        }
+        Flash flash;
+        std::multimap<unsigned, uint32_t> website;
+        Station old(flash, registration("node-01", "meter-01", before));
+        old.start();
+        old.send(sent, website, &stored, before);
+        Station next(flash, registration("node-02", "meter-01", after));
+        assert(!next.start() && next.origin == CursorOrigin::OtherRegistration && next.ack.sequence == sent);
+        next.send(RECORDS, website, &stored, after);
+        for (unsigned n = 0; n < RECORDS; ++n) {
+            assert(website.count(n) == (n < sent || n >= changed ? 1u : 0u));
+            if (website.count(n)) assert(website.find(n)->second == (n < sent ? old.card : next.card));
+        }
     }
 }
 void write(Flash &flash, unsigned bank, uint32_t sequence, uint32_t card, uint32_t day, uint8_t slot) {
@@ -199,6 +232,7 @@ void storedBytes() {
 }
 int main() {
     newRegistration();
+    newProfile();
     mixedBanks();
     damagedAndFaultyBanks();
     passingErrorsNeverEnd();

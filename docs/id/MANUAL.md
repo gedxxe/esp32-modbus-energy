@@ -1101,11 +1101,13 @@ Website mengenali sebuah event dari `device_id` ditambah `event_id`, sehingga ID
 dapat bertabrakan dengan event lama yang tidak dapat diubah dan menghasilkan `EVENT_CONFLICT`.
 
 Stasiun yang sudah menyimpan rekaman dapat didaftarkan ulang, misalnya setelah kunci profil berubah.
-Posisi upload tetap dipakai. Rekaman yang sudah terkirim ke kartu lama tetap berada di sana dan tidak
-dikirim lagi, sedangkan rekaman tersimpan setelah posisi tersebut masuk ke kartu baru. Jika stasiun
-dipindahkan ke meter lain, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` di `/api/status`
-menunjukkan rekaman terbaru sebelum Anda mem-flash header baru. Jika tidak, beberapa rekaman yang masih
-menunggu akan muncul di kartu baru.
+Posisi upload tetap dipakai. Rekaman yang sudah terkirim lewat HTTPS ke kartu lama tetap berada di sana
+dan tidak dikirim lagi, sedangkan rekaman tersimpan setelah posisi tersebut masuk ke kartu baru. Sebelum
+mem-flash header baru, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` di `/api/status` menunjukkan
+rekaman terbaru. Hal ini penting dalam dua keadaan. Jika kunci profil berubah, rekaman profil lama yang
+masih menunggu tidak dapat masuk ke kartu baru dan tetap tersimpan di stasiun. Jika stasiun dipindahkan
+ke meter lain, rekaman meter lama yang masih menunggu akan muncul di kartu baru. Kartu yang menggantikan
+kartu yang sudah dihapus, atau kartu di website lain, tidak menerima kembali rekaman yang lebih lama.
 
 Kunci profil harus sama dengan mode meter yang tersimpan di stasiun. Firmware mengenali kunci berikut
 untuk sumber baru.

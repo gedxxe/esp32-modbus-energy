@@ -41,10 +41,26 @@ int main() {
         assert(q.result(HourlySave::Failed)); // nothing queued
     }
     // Future hours.
-    assert(!hourAhead(base, base + 1, 0) && !hourAhead(base, 0, 0));
-    assert(hourAhead(base, base - 6, 0) && !hourAhead(base, base - 5, 0));
-    assert(!hourAhead(base, base + 1, base - 1800)); // RTC drift
-    assert(hourAhead(base, base + 1, base - 86400)); // wrong date
+    const uint32_t now = base + 1, dayBehind = base - 86400;
+    assert(!hourAhead(base, now, 0, false, 0) && !hourAhead(base, 0, 0, false, 0));
+    assert(hourAhead(base, base - 6, 0, false, 0) && !hourAhead(base, base - 5, 0, false, 0));
+    assert(!hourAhead(base, now, dayBehind, false, 0));      // C26: a wrong time server alone
+    assert(!hourAhead(base, now, dayBehind, true, 0));       // the website agrees with the RTC
+    assert(hourAhead(base, now, dayBehind, true, -86400));   // the website confirms the wrong date
+    assert(hourAhead(base, now, 0, true, -86400));           // no network time, for example an intranet
+    assert(hourAhead(base, now, 0, true, -40 * 86400));      // a month ahead
+    assert(!hourAhead(base, now, now, true, -86400));        // network time supports the RTC
+    assert(!hourAhead(base, now, 0, true, -1800) && !hourAhead(base, now, 0, true, 86400)); // drift, clock behind
+    { // A refused hour is counted, a stored one is not.
+        PendingHours q;
+        q.push(base, record);
+        assert(!q.result(hourAhead(base, now, dayBehind, true, -86400) ? HourlySave::Refused : HourlySave::Saved));
+        assert(q.lost() == 1);
+        q.push(base + HOUR_SECONDS, record);
+        assert(q.result(hourAhead(base + HOUR_SECONDS, now + HOUR_SECONDS, dayBehind, false, 0)
+                            ? HourlySave::Refused : HourlySave::Saved));
+        assert(q.empty() && q.lost() == 1);
+    }
 
     // A restart asked for at hh:59:58 waits until the hour is stored.
     assert(restartHeld(true, base - 2, false, 0));

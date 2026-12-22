@@ -143,6 +143,7 @@ uint64_t serverRateLimitUntil=0,localRetryAt=0;
 uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0,refusedManualUTC=0;
 uint64_t outstandingCreatedAt=0;
 uint32_t lastHeartbeatAttempt=0;
+uint32_t observedClockRevision=0; // station clock changes seen by the worker
 uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
 uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
 Event outstandingLive{};
@@ -458,6 +459,7 @@ bool transmitHeartbeat(uint32_t utc){
       rawSkewKnown=rawClockSkew(utc,timing["server_time"] | "",value);
       rawSkew=value;
       heartbeatAcceptedThisBoot=true;
+      status.rawClockSkewKnown=rawSkewKnown;status.clockSkewRevision=observedClockRevision;
       status.rawClockSkewSeconds=int32_t(std::max<int64_t>(INT32_MIN,std::min<int64_t>(INT32_MAX,rawSkew)));
     }
     // Optional command is carried by the existing authenticated heartbeat ACK.
@@ -790,7 +792,6 @@ void worker(void *){
   uint8_t liveInARow=0;
   bool lastWasHeartbeat=false; // the last session that was started
   uint32_t lastPulse=0;
-  uint32_t observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
   bool gasLiveSampleAttempted=false;
   // Five-minute trend: the newest point is held in RAM and stored in the

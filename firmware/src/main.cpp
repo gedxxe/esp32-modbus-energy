@@ -807,6 +807,15 @@ void pollFlowMeter(uint32_t utc){
   }
 }
 
+// Its own frame: the status copy must not add to the stack of the flash write.
+// The website offset counts only for the clock setting it was measured with.
+__attribute__((noinline)) bool gasHourAhead(uint32_t hour,uint32_t utc){
+  uint32_t networkUTC=0;
+  if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
+  const auto cloud=iot::readStatus();
+  return flow_meter::hourAhead(hour,utc,networkUTC,
+    cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,cloud.rawClockSkewSeconds);
+}
 void serviceGasArchive(uint32_t utc){
   if(!fsOK)return;
   const uint32_t end=flow_meter::wholeHour(utc);
@@ -819,14 +828,19 @@ void serviceGasArchive(uint32_t utc){
     gasArchiveIndexed=flow_meter::recoverHourlyArchive(fsMutex,&gasLatestCapturedHour);
     if(!gasArchiveIndexed)return;
   }
+  static bool newestChecked=false;
+  if(utc&&!newestChecked){
+    newestChecked=true;
+    if(gasLatestCapturedHour>utc+flow_meter::CAPTURE_WINDOW_SECONDS)
+      Serial.printf("[Gas history] newest stored hour %lu is ahead of the clock %lu; no hour is captured until then\n",
+                    (unsigned long)gasLatestCapturedHour,(unsigned long)utc);
+  }
   gasHours.skipArchived(gasLatestCapturedHour);
   bool durable;
   if(gasHours.empty())durable=flow_meter::recoverHourlyArchive(fsMutex);
   else{
     const uint32_t hour=gasHours.hour();
-    uint32_t networkUTC=0;
-    if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
-    const auto saved=flow_meter::hourAhead(hour,utc,networkUTC)?flow_meter::HourlySave::Refused:
+    const auto saved=gasHourAhead(hour,utc)?flow_meter::HourlySave::Refused:
       flow_meter::saveHourlyRecord(fsMutex,hour,gasHours.record());
     durable=saved==flow_meter::HourlySave::Saved;
     if(!gasHours.result(saved))

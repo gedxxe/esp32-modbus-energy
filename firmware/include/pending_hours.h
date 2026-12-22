@@ -55,11 +55,16 @@ private:
 };
 
 // An hour in the future would stop every capture until that time is reached.
-// The active clock may be off by the capture window. Network time only catches
-// a wrong date, so that ordinary RTC drift never costs an hour.
-inline bool hourAhead(uint32_t hour, uint32_t activeUTC, uint32_t networkUTC) {
-    return (activeUTC && hour > activeUTC + CAPTURE_WINDOW_SECONDS) ||
-           (networkUTC && hour > networkUTC + HOUR_SECONDS);
+// The active clock may be off by the capture window. A second source is needed
+// to call the active clock itself wrong: the website must place the hour more
+// than an hour ahead. Network time never refuses an hour, but it can support
+// the active clock against the website. In doubt the hour is stored.
+inline bool hourAhead(uint32_t hour, uint32_t activeUTC, uint32_t networkUTC, bool websiteKnown,
+                      int32_t websiteSkew) {
+    if (!activeUTC) return false;
+    if (hour > activeUTC + CAPTURE_WINDOW_SECONDS) return true;
+    if (!websiteKnown || int64_t(hour) <= int64_t(activeUTC) + websiteSkew + HOUR_SECONDS) return false;
+    return !networkUTC || hour > networkUTC + HOUR_SECONDS;
 }
 
 // A controlled restart waits while the next capture is close or an hour exists

@@ -61,6 +61,8 @@ struct Status {
   bool clockSkewKnown=false;
   bool readingsBlocked=false,heartbeatBlocked=false,readingClockSafe=false;
   int32_t rawClockSkewSeconds=0;
+  bool rawClockSkewKnown=false; // measured under the clock revision below
+  uint32_t clockSkewRevision=0;
 };
 struct FlowInput {
   flow_meter::Sample sample{};

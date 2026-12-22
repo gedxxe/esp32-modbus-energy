@@ -77,4 +77,36 @@ FileRead readCaptureArchive(FS &fs,uint32_t day,uint8_t (&bytes)[CAPTURE_RECORD_
   }
   return found?FileRead::Valid:damaged?FileRead::Invalid:FileRead::Absent;
 }
+// The same, including a staging file that a power cut left behind.
+template<class FS>
+FileRead readCaptureCopies(FS &fs,uint32_t day,uint8_t (&bytes)[CAPTURE_RECORD_SIZE],CaptureDay &staged,CaptureDay &out){
+  const FileRead archived=readCaptureArchive(fs,day,bytes,out);
+  if(archived==FileRead::Unreadable)return archived;
+  const FileRead pending=readArchiveFile(fs,FilePath("/capture.pending"),bytes,[](size_t size){return captureRecordSize(size);},
+    [&](const uint8_t *data,size_t size){return decodeCaptureDay(data,size,staged);});
+  if(pending==FileRead::Unreadable)return pending;
+  if(pending!=FileRead::Valid||staged.number!=day||(archived==FileRead::Valid&&!newerCaptureDay(staged,out)))return archived;
+  out=staged;return FileRead::Valid;
+}
+// Newest archived day at boot, `days` sorted newest first. An unreadable day
+// ends the search, so that an older one cannot take its place.
+template<class Read>
+FileRead latestCaptureDay(const uint32_t *days,unsigned count,Read read,CaptureDay &out,uint32_t &day){
+  for(unsigned i=0;i<count;++i){
+    day=days[i];
+    const FileRead result=read(day,out);
+    if(result==FileRead::Valid||result==FileRead::Unreadable)return result;
+  }
+  day=0;return FileRead::Absent;
+}
+// Continue `number` from its archived copy, or start it empty. False: the copy
+// could not be read and nothing was changed. An empty day in its place could
+// never replace the file, and would later block the change of day.
+inline bool openCaptureDay(CaptureTracker &log,uint32_t number,FileRead read,const CaptureDay &saved){
+  if(read==FileRead::Unreadable)return false;
+  if(log.day.number!=number){
+    if(read==FileRead::Valid)log.restore(saved);else log.newDay(number);
+  }else if(read==FileRead::Valid&&newerCaptureDay(saved,log.day)&&captureExtends(saved,log.day))log.restore(saved);
+  return true;
+}
 } // namespace fort

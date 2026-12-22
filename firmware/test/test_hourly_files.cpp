@@ -244,6 +244,70 @@ int main() {
         disk.files[path + ".bak"] = {1, 2, 3};
         assert(readCaptureArchive(disk, BASE_DAY, bytes, out) == FileRead::Valid);
     }
+    { // C28: a failed read of today's checkpoint file never starts an empty day.
+        CaptureDay today, older, out, staged;
+        today.number = BASE_DAY;
+        today.revision = 4;
+        today.points[0].status = CAPTURE_MISSED;
+        older.number = BASE_DAY - 1;
+        uint8_t bytes[CAPTURE_RECORD_SIZE];
+        const auto put = [&](Disk &disk, const std::string &path, const CaptureDay &day) {
+            encodeCaptureDay(day, bytes);
+            disk.files[path].assign(bytes, bytes + sizeof(bytes));
+        };
+        const auto pathOf = [](uint32_t day) { return "/c" + std::to_string(day) + ".bin"; };
+        for (bool staging : {false, true}) {
+            Disk disk;
+            put(disk, staging ? "/capture.pending" : pathOf(BASE_DAY), today);
+            put(disk, pathOf(BASE_DAY - 1), older);
+            const auto before = disk.files;
+            for (uint32_t start : {0u, BASE_DAY - 1}) {
+                CaptureTracker log;
+                if (start) log.newDay(start);
+                for (int kind = 0; kind < 3; ++kind) {
+                    (kind == 0 ? disk.openFails : kind == 1 ? disk.stateFails : disk.shortRead) = true;
+                    for (unsigned i = 0; i < 100; ++i) {
+                        const FileRead result = readCaptureCopies(disk, BASE_DAY, bytes, staged, out);
+                        assert(!openCaptureDay(log, BASE_DAY, result, out) && log.day.number == start);
+                    }
+                    disk.openFails = disk.stateFails = disk.shortRead = false;
+                }
+                const FileRead result = readCaptureCopies(disk, BASE_DAY, bytes, staged, out);
+                assert(openCaptureDay(log, BASE_DAY, result, out) && log.day.number == BASE_DAY);
+                assert(log.day.revision == 4 && log.day.points[0].status == CAPTURE_MISSED);
+            }
+            assert(disk.files == before);
+        }
+        Disk disk;
+        CaptureTracker log; // no file, then damaged content: the day starts empty
+        FileRead result = readCaptureCopies(disk, BASE_DAY, bytes, staged, out);
+        assert(openCaptureDay(log, BASE_DAY, result, out) && log.day.number == BASE_DAY && !log.day.revision);
+        disk.files[pathOf(BASE_DAY)] = {1, 2, 3};
+        log.newDay(BASE_DAY - 1);
+        result = readCaptureCopies(disk, BASE_DAY, bytes, staged, out);
+        assert(openCaptureDay(log, BASE_DAY, result, out) && log.day.number == BASE_DAY && !log.day.revision);
+        // An older copy of the same day takes the fuller file, never a conflicting one.
+        assert(openCaptureDay(log, BASE_DAY, FileRead::Valid, today) && log.day.revision == 4);
+        CaptureDay conflict = today;
+        conflict.revision = 9;
+        conflict.points[0].status = CAPTURE_WAITING;
+        assert(openCaptureDay(log, BASE_DAY, FileRead::Valid, conflict) && log.day.revision == 4);
+        // Boot: the newest day is unreadable, so the older one must not win.
+        put(disk, pathOf(BASE_DAY), today);
+        put(disk, pathOf(BASE_DAY - 1), older);
+        const uint32_t days[] = {BASE_DAY, BASE_DAY - 1};
+        uint32_t day = 0;
+        bool newestFails = true;
+        const auto read = [&](uint32_t number, CaptureDay &found) {
+            disk.openFails = newestFails && number == BASE_DAY;
+            return readCaptureArchive(disk, number, bytes, found);
+        };
+        assert(latestCaptureDay(days, 2, read, out, day) == FileRead::Unreadable && day == BASE_DAY);
+        newestFails = false;
+        assert(latestCaptureDay(days, 2, read, out, day) == FileRead::Valid && out.number == BASE_DAY);
+        disk.files[pathOf(BASE_DAY)] = {1, 2, 3};
+        assert(latestCaptureDay(days, 2, read, out, day) == FileRead::Valid && out.number == BASE_DAY - 1);
+    }
     { // A failed open during the promotion moves no good file aside.
         struct Late : Disk {
             unsigned reads = 0;

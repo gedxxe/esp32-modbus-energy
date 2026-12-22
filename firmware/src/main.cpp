@@ -585,6 +585,7 @@ bool legacySourceDegraded=false,gasArchiveIndexed=false;
 bool captureNVSOK=false,captureFSOK=false,captureBacklog=false;
 const char *captureRecoverySource="none";
 uint32_t lastCaptureSave=0,lastCaptureAdvanceTry=0,blockedCaptureDay=0;
+uint32_t captureUnreadDay=0; // its file exists but could not be read yet
 uint32_t captureNVSDate=0,captureNVSRevision=0,captureNVSGeneration=0;
 uint32_t captureFSDate=0,captureFSRevision=0,captureFSGeneration=0;
 void interruptRecording(){tracker.interrupt();captureLog.interrupt();gasHourGate.interrupt();state.gas.capturedUTC=0;}
@@ -1065,6 +1066,17 @@ FileRead readCapturePathLocked(const String &path,CaptureDay &day){
   return readArchiveFile(stationFiles,path,captureArchiveReadBytes,[](size_t size){return captureRecordSize(size);},
     [&](const uint8_t *bytes,size_t size){return decodeCaptureDay(bytes,size,day);});
 }
+// Acquisition only. Unreadable, also while the lock is busy: ask again.
+FileRead readCaptureDay(uint32_t day,CaptureDay &out){
+  if(!fsOK)return FileRead::Absent; // the day is then kept in NVS
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE)return FileRead::Unreadable;
+  const FileRead result=readCaptureCopies(stationFiles,day,captureArchiveReadBytes,captureArchiveStaged,out);
+  xSemaphoreGive(fsMutex);return result;
+}
+void noteUnreadCapture(uint32_t day){
+  if(captureUnreadDay!=day)Serial.printf("[Capture] file of day %lu cannot be read now, trying again\n",(unsigned long)day);
+  captureUnreadDay=day;
+}
 bool writeCaptureFile(const CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
@@ -1153,15 +1165,12 @@ void loadCaptures(){
       setError("Archive directory scan incomplete. Preserve flash and inspect files",
                "capture_recovery_scan_limit");
     }
-    for(unsigned i=0;i<index.count;++i){
-      CaptureDay archived;
-      if(readCaptureFile(index.days[i],archived)){
-        if(!found||newerCaptureDay(archived,saved)){
-          saved=archived;found=true;captureRecoverySource="filesystem";
-        }
-        break;
-      }
+    CaptureDay archived;uint32_t archivedDay=0;
+    const FileRead latest=latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+    if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
+      saved=archived;found=true;captureRecoverySource="filesystem";
     }
+    if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
    }else{
      captureRecoveryScanComplete=false;
      setError("Capture recovery scan cannot acquire filesystem lock",
@@ -1170,10 +1179,11 @@ void loadCaptures(){
   }
   // A flushed temporary record can survive power loss before its final rename.
   if(fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){
-    uint8_t bytes[CAPTURE_RECORD_SIZE];CaptureDay pendingFile;File f=LittleFS.open("/capture.pending","r");
-    size_t size=f?f.size():0;bool recovered=f&&captureRecordSize(size)&&f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,pendingFile);if(f)f.close();
+    auto &pendingFile=captureArchiveStaged;
+    const FileRead staging=readCapturePathLocked("/capture.pending",pendingFile);
     xSemaphoreGive(fsMutex);
-    if(recovered&&(!found||newerCaptureDay(pendingFile,saved))){saved=pendingFile;found=true;captureRecoverySource="staging";}
+    if(staging==FileRead::Unreadable&&found&&!captureUnreadDay)noteUnreadCapture(saved.number); // it may hold more of this day
+    if(staging==FileRead::Valid&&(!found||newerCaptureDay(pendingFile,saved))){saved=pendingFile;found=true;captureRecoverySource="staging";}
   }
   bool hasPending=readCaptureNVS("capture_prev",capturePending);
   if(hasPending&&(!found||newerCaptureDay(capturePending,saved))){saved=capturePending;found=true;captureRecoverySource="previous-day";}
@@ -1289,15 +1299,10 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
 // A valid already-recorded target day must survive clock recovery; invalid
 // existing target archives fail closed rather than being overwritten.
 const char *readClockRecoveryTarget(uint32_t wantedDay,CaptureDay &existing,bool &hasExisting){
-  hasExisting=false;
-  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE)return "rtc_recovery_fs_busy";
-  const String base=capturePath(wantedDay);
-  const bool present=LittleFS.exists(base)||LittleFS.exists(base+".bak");
-  xSemaphoreGive(fsMutex);
-  if(!present)return nullptr;
-  if(!readCaptureFile(wantedDay,existing))
-    return "rtc_recovery_target_archive_invalid";
-  hasExisting=true;return nullptr;
+  const FileRead result=readCaptureDay(wantedDay,existing);
+  hasExisting=result==FileRead::Valid;
+  return result==FileRead::Unreadable?"rtc_recovery_fs_busy":
+    result==FileRead::Invalid?"rtc_recovery_target_archive_invalid":nullptr;
 }
 // The old current-day CSV can have legitimate historical intervals. Preserve
 // both copies before writing a replacement; never delete or truncate them.
@@ -1328,7 +1333,13 @@ const char *quarantineTargetLegacyDay(uint32_t wantedDay){
 
 bool advanceCaptureDay(uint32_t number){
   if(!captureRecoveryScanComplete)return false;
-  if(captureLog.day.number==number)return true;
+  if(captureLog.day.number==number){
+    if(captureUnreadDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)>=1000){
+      lastCaptureAdvanceTry=millis();CaptureDay saved;
+      if(openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved))captureUnreadDay=0;
+    }
+    return true;
+  }
   if(captureLog.day.number>number||!validCaptureDayNumber(number))return false;
   if(blockedCaptureDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)<5000)return false;
   blockedCaptureDay=number;lastCaptureAdvanceTry=millis();
@@ -1343,8 +1354,8 @@ bool advanceCaptureDay(uint32_t number){
     }
   }
   CaptureDay saved;
-  if(readCaptureFile(number,saved))captureLog.restore(saved);else captureLog.newDay(number);
-  saveCaptures();blockedCaptureDay=0;return true;
+  if(!openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved)){noteUnreadCapture(number);return false;}
+  captureUnreadDay=0;saveCaptures();blockedCaptureDay=0;return true;
 }
 void addCaptureJSON(JsonObject d,const CaptureDay &day,bool durable,bool archived,bool backlog){
   d["day"]=day.number;d["date"]=day.number?dateForDay(day.number):"";d["windowSeconds"]=CAPTURE_WINDOW;
@@ -2770,7 +2781,8 @@ void acquisition(void *) {
           setError("Checkpoint storage is full. Earlier records protected",
                    "capture_storage_blocked");
       }
-      if(captureLog.tick(utc))saveCaptures();
+      // No point is declared missed while a fuller copy of the day may exist.
+      if(captureUnreadDay!=captureLog.day.number&&captureLog.tick(utc))saveCaptures();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
     if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))

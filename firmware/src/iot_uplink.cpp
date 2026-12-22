@@ -357,6 +357,70 @@ __attribute__((noinline)) void readAnswerError(const Response &response){
   readErrorText(response.body,response.used,response.overflow,answerError);
 }
 bool serverError(const char *code){return !strcmp(answerError,code);}
+// What an answer that was not accepted means. The callers decide what follows.
+enum class AnswerClass:uint8_t {
+  Invalid,Conflict,ContentType,         // the website refused this event for good
+  Unauthorized,Mismatch,                // the website refused this station
+  NoReceipt,Unverified,Protected401,Protected403,Redirect,NotFound,
+  Disabled,GasNotReady,RateLimited,ServerError,Unexpected,
+  Certificate,TlsMemory,TlsFailed,NoMemory,Transport,Silent, // no answer
+  Count
+};
+// A 4xx is a refusal only with the website's own error text. A portal or proxy
+// can send the same codes, and also a 200 without the receipt.
+// An answer whose transfer failed after its headers counts as no answer here.
+// Only trends use its code, so Retry-After of such a 429 is known to be lost for
+// heartbeats and readings; their normal backoff waits instead.
+AnswerClass classifyAnswer(const PostResult &r,const char *error,bool heartbeat,bool gas){
+  using C=AnswerClass;
+  if(!r.http)return r.tlsFlags?C::Certificate:tlsAllocationFailure(r.tlsError)?C::TlsMemory:
+    r.tlsError?C::TlsFailed:r.transportError==ESP_ERR_NO_MEM?C::NoMemory:r.transportError?C::Transport:C::Silent;
+  const bool confirmed=confirmedIngestRejection(r.http,error);
+  switch(r.http){
+    case 200:return C::NoReceipt;
+    case 201:return heartbeat?C::Unexpected:C::NoReceipt;
+    case 400:case 413:return confirmed?C::Invalid:C::Unverified;
+    case 409:return confirmed?C::Conflict:C::Unverified;
+    case 415:return confirmed?C::ContentType:C::Unverified;
+    case 401:return confirmed?C::Unauthorized:C::Protected401;
+    case 403:return confirmed?C::Mismatch:C::Protected403;
+    // Never followed: a redirect could send the device bearer to another host.
+    case 301:case 302:case 303:case 307:case 308:return C::Redirect;
+    case 404:return C::NotFound;
+    case 429:return C::RateLimited;
+    case 503:
+      if(!strcmp(error,"IOT_NOT_CONFIGURED"))return C::Disabled;
+      if(gas&&!strcmp(error,"IOT_GAS_NOT_READY"))return C::GasNotReady;
+  }
+  return r.http>=500?C::ServerError:C::Unexpected;
+}
+bool eventRefused(AnswerClass c){return c<=AnswerClass::ContentType;}
+bool stationRefused(AnswerClass c){return c==AnswerClass::Unauthorized||c==AnswerClass::Mismatch;}
+constexpr struct {const char *heartbeat,*reading;} ANSWER_TEXT[]={ // in the order of AnswerClass
+  {"heartbeat_binding_or_payload_invalid","review_binding_or_payload"},
+  {"heartbeat_binding_or_payload_invalid","event_id_conflict"},
+  {"heartbeat_content_type_invalid","invalid_content_type"},
+  {"heartbeat_device_unauthorized","cloud_device_unauthorized"},
+  {"heartbeat_binding_mismatch","cloud_binding_mismatch"},
+  {"heartbeat_ack_mismatch","receipt_id_mismatch"},
+  {"heartbeat_unverified_http_error","unverified_http_error"},
+  {"heartbeat_401_upstream_protection","http_401_upstream_protection"},
+  {"heartbeat_403_upstream_protection","http_403_upstream_protection"},
+  {"heartbeat_redirect_blocked","endpoint_redirect_blocked"},
+  {"heartbeat_endpoint_not_found","endpoint_not_found"},
+  {"heartbeat_cloud_disabled","cloud_iot_disabled"},
+  {"gas_website_setup_required","gas_website_setup_required"},
+  {"heartbeat_rate_limited","http_rate_limited"},
+  {"heartbeat_http_server_error","http_server_error"},
+  {"heartbeat_unexpected_http_status","http_unexpected_status"},
+  {"heartbeat_tls_certificate_rejected","tls_certificate_rejected"},
+  {"heartbeat_tls_out_of_memory","tls_out_of_memory"},
+  {"heartbeat_tls_handshake_failed","tls_handshake_failed"},
+  {"heartbeat_http_no_memory","http_no_memory"},
+  {"heartbeat_transport_failed","http_transport_failed"},
+  {"heartbeat_no_response","http_no_response"},
+};
+static_assert(sizeof(ANSWER_TEXT)/sizeof(ANSWER_TEXT[0])==size_t(AnswerClass::Count),"one line per answer class");
 // Independent heartbeat retry state: failed contact must never postpone a
 // freshly captured reading or mutate the durable checkpoint cursor.
 void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
@@ -452,66 +516,24 @@ bool transmitHeartbeat(uint32_t utc){
     return true;
   }
   readAnswerError(response);
-  // A 200 without the exact heartbeat and registered device ID is NOT contact.
-  if(code==200){
-    // A portal/proxy may return HTTP 200 without the authenticated heartbeat
-    // identity. Never accept it, but do not permanently freeze the uploader.
-    heartbeatBackoff("heartbeat_ack_mismatch");
+  const AnswerClass answer=classifyAnswer(result,answerError,true,gas);
+  const char *reason=ANSWER_TEXT[size_t(answer)].heartbeat;
+  if(result.memory){
+    snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
+    waitForMemory();report(reason,3);
     return false;
   }
-  if(code==400||code==401||code==403||code==409||code==413||code==415){
-    const bool confirmed=confirmedIngestRejection(code,answerError);
-    const char *reason=confirmed?"heartbeat_binding_or_payload_invalid":
-      "heartbeat_unverified_http_error";
-    if(code==401)reason=confirmed?"heartbeat_device_unauthorized":"heartbeat_401_upstream_protection";
-    else if(code==403)reason=confirmed?"heartbeat_binding_mismatch":"heartbeat_403_upstream_protection";
-    else if(code==415&&confirmed)reason="heartbeat_content_type_invalid";
-    if(confirmed&&code!=401&&code!=403){
-      status.contactFailed=true;
-      ++status.heartbeatFailures;
-      snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
-      heartbeatRefusal.refused(uptimeMs());status.heartbeatBlocked=true;
-      report(reason,4,code);
-    }else{
-      if(confirmed)readingAuthPaused=true; // 401/403, retry the authenticated heartbeat
-      heartbeatBackoff(reason);
-    }
+  if(eventRefused(answer)){
+    status.contactFailed=true;
+    ++status.heartbeatFailures;
+    snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
+    heartbeatRefusal.refused(uptimeMs());status.heartbeatBlocked=true;
+    report(reason,4,code);
     return false;
   }
-  if(code==301||code==302||code==303||code==307||code==308||code==404){
-    // Never follow redirects (bearer security); retry after a deployment or
-    // intermediary recovers instead of requiring a firmware reboot.
-    heartbeatBackoff(code==404?"heartbeat_endpoint_not_found":"heartbeat_redirect_blocked");
-    return false;
-  }
-  if(code==503&&serverError("IOT_NOT_CONFIGURED")){
-    heartbeatBackoff("heartbeat_cloud_disabled");
-    return false;
-  }
-  if(gas&&code==503&&serverError("IOT_GAS_NOT_READY")){
-    heartbeatBackoff("gas_website_setup_required");
-    return false;
-  }
-  if(code==429){
-    if(gasBinding(binding))gasLiveUntil=0;
-    heartbeatBackoff("heartbeat_rate_limited",response.retrySeconds);
-    return false;
-  }
-  if(!code){
-    const char *reason=result.tlsFlags?"heartbeat_tls_certificate_rejected":
-      tlsAllocationFailure(result.tlsError)?"heartbeat_tls_out_of_memory":
-      result.tlsError?"heartbeat_tls_handshake_failed":
-      result.transportError==ESP_ERR_NO_MEM?"heartbeat_http_no_memory": // during the request
-      result.transportError?"heartbeat_transport_failed":"heartbeat_no_response";
-    if(result.memory){
-      snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
-      waitForMemory();report(reason,3);
-      return false;
-    }
-    heartbeatBackoff(reason);
-    return false;
-  }
-  heartbeatBackoff(code>=500?"heartbeat_http_server_error":"heartbeat_unexpected_http_status");
+  if(stationRefused(answer))readingAuthPaused=true; // until the next accepted heartbeat
+  if(gas&&answer==AnswerClass::RateLimited)gasLiveUntil=0;
+  heartbeatBackoff(reason,answer==AnswerClass::RateLimited?response.retrySeconds:0);
   return false;
 }
 Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
@@ -551,7 +573,10 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     report("accepted",1,code);return Sent::Accepted;
   }
   readAnswerError(response);
-  if(!checkpointEvent&&confirmedIngestRejection(code,answerError)&&heartbeatSurvivesReadingRejection(code)){
+  const bool gas=gasBinding(binding);
+  const AnswerClass answer=classifyAnswer(result,answerError,false,gas);
+  const char *reason=answer==AnswerClass::NoReceipt&&watchedGas?"gas_live_ack_mismatch":ANSWER_TEXT[size_t(answer)].reading;
+  if(!checkpointEvent&&eventRefused(answer)){
     // A live sample exists nowhere else and the next one replaces it. Drop
     // this one; stored readings keep their turn.
     ++status.liveRejected;
@@ -561,65 +586,29 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   }
   if(result.memory){
     waitForMemory();
-    report(tlsAllocationFailure(result.tlsError)?"tls_out_of_memory":"http_no_memory",3);
+    // Unlike the heartbeat, this names the memory also after another TLS error.
+    report(answer==AnswerClass::TlsMemory?reason:"http_no_memory",3);
     return Sent::Failed;
   }
   status.readingFailed=true;
-  if(code==400||code==401||code==403||code==409||code==413||code==415){
-    const char *reason="review_binding_or_payload";
-    const bool confirmed=confirmedIngestRejection(code,answerError);
-    if(code==401)reason=confirmed?"cloud_device_unauthorized":"http_401_upstream_protection";
-    else if(code==403)reason=confirmed?"cloud_binding_mismatch":"http_403_upstream_protection";
-    else if(code==409&&confirmed)reason="event_id_conflict";
-    else if(code==415&&confirmed)reason="invalid_content_type";
-    else if(!confirmed)reason="unverified_http_error";
-    // A confirmed payload rejection needs review. Retry transient failures
-    // without discarding the immutable event or advancing its cursor.
-    if(confirmed&&(code==401||code==403)){
-      // A card can become active again without changing the compiled identity.
-      // Resume readings only after the next authenticated heartbeat.
-      readingAuthPaused=true;
-      lastHeartbeatAttempt=0;
-      heartbeatRetry.at=backoffUntil(1);
-      backoff(reason);
-    }else if(confirmed){
-      // The record stays first in its stream and is offered again slowly, so
-      // a correction on the server works without a visit.
-      durableRefusal.refused(uptimeMs());status.readingsBlocked=true;
-      Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min\n",code,reason,event.id,
-                    (unsigned long)(REFUSED_RETRY_MS/60000UL));
-      report(reason,4,code);
-    }
-    else backoff(reason);
+  if(eventRefused(answer)){
+    // The record stays first in its stream and is offered again slowly, so
+    // a correction on the server works without a visit.
+    durableRefusal.refused(uptimeMs());status.readingsBlocked=true;
+    Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min\n",code,reason,event.id,
+                  (unsigned long)(REFUSED_RETRY_MS/60000UL));
+    report(reason,4,code);
     return Sent::Failed;
   }
-  if(code==200||code==201){
-    backoff(watchedGas?"gas_live_ack_mismatch":"receipt_id_mismatch");return Sent::Failed;
+  if(stationRefused(answer)){
+    // A card can become active again without changing the compiled identity.
+    // Resume readings only after the next authenticated heartbeat.
+    readingAuthPaused=true;
+    lastHeartbeatAttempt=0;
+    heartbeatRetry.at=backoffUntil(1);
   }
-  // Never follow a redirect: doing so risks sending the device bearer
-  // to a different host. A 404 usually means an invalid deployment/path.
-  if(code==301||code==302||code==303||code==307||code==308||code==404){
-    backoff(code==404?"endpoint_not_found":"endpoint_redirect_blocked");
-    return Sent::Failed;
-  }
-  if(code==503&&serverError("IOT_NOT_CONFIGURED")){
-    backoff("cloud_iot_disabled");
-    return Sent::Failed;
-  }
-  if(gasBinding(binding)&&code==503&&serverError("IOT_GAS_NOT_READY")){
-    backoff("gas_website_setup_required");return Sent::Failed;
-  }
-  if(code==429){
-    if(gasBinding(binding))gasLiveUntil=0;
-    backoff("http_rate_limited",response.retrySeconds);return Sent::Failed;
-  }
-  if(!code){
-    const char *cause=result.tlsFlags?"tls_certificate_rejected":
-      result.tlsError?"tls_handshake_failed":
-      result.transportError?"http_transport_failed":"http_no_response";
-    backoff(cause);return Sent::Failed;
-  }
-  backoff(code>=500?"http_server_error":"http_unexpected_status");
+  if(gas&&answer==AnswerClass::RateLimited)gasLiveUntil=0;
+  backoff(reason,answer==AnswerClass::RateLimited?response.retrySeconds:0);
   return Sent::Failed;
 }
 // One trend POST. The body is rebuilt from the stored binary point, so a

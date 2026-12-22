@@ -321,7 +321,21 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 // same SDK. 52 KiB keeps 15 KB for other tasks after a 37 KB session. The
 // former 60 KiB gate left 1.6 KB of margin once 802.1X joined (63 KB free,
 // about 10 KB held by the supplicant), so one dashboard client blocked TLS.
-constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=53248;
+// A private-CA site (USB override, intranet server with a short chain) was
+// measured on the field flow station on 2026-12-22: four heartbeats took the
+// heap from 55.0 KB to a 35.1 KB minimum, about 20 KB per session. Idle free
+// heap there settles at 51-53 KB, just under 52 KiB, which blocked every
+// upload. 40 KiB keeps about 20 KB after such a session; the public bundle
+// (larger third-party chains) keeps the 52 KiB gate. The same station then
+// fragmented to a 28,660-byte largest block, 12 bytes under 28 KiB, and one
+// 23 KB local status page left it at 17,396 bytes until reboot. Dynamic
+// buffers allocate each record at its real size; the intranet site sends a
+// short chain and sub-kilobyte JSON, far below one 16 KB record. 12 KiB is
+// required for it. A larger record that still fails to allocate ends the
+// handshake as tls_out_of_memory and is retried; the free-heap gate above is
+// what prevents the starvation seen on the bench.
+constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=53248,
+                   TLS_MIN_LARGEST_BLOCK_PRIVATE_CA=12288,TLS_MIN_FREE_HEAP_PRIVATE_CA=40960;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){
@@ -339,8 +353,8 @@ PostResult request(const Event *event,Response &response){
   // "Connecting"). Field rc.6 already failed at a 31.7 KB largest block.
   {
     constexpr uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
-    if(heap_caps_get_largest_free_block(internal)<TLS_MIN_LARGEST_BLOCK||
-       heap_caps_get_free_size(internal)<TLS_MIN_FREE_HEAP){
+    if(heap_caps_get_largest_free_block(internal)<(siteCa[0]?TLS_MIN_LARGEST_BLOCK_PRIVATE_CA:TLS_MIN_LARGEST_BLOCK)||
+       heap_caps_get_free_size(internal)<(siteCa[0]?TLS_MIN_FREE_HEAP_PRIVATE_CA:TLS_MIN_FREE_HEAP)){
       ++status.tlsHeapSkips;
       result.transportError=ESP_ERR_NO_MEM;
       return result;
@@ -651,8 +665,9 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
 // One trend POST. The body is rebuilt from the stored binary point, so a
 // resend is byte-identical and keeps its gast_ event ID for deduplication.
 // Gas and power are provisioned exclusively: reuse the power live buffer.
+int lastTrendHttp=0;char lastTrendError[40]={};
 TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
-  retrySeconds=0;
+  retrySeconds=0;lastTrendHttp=-1;lastTrendError[0]=0;
   if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
   lastSend=millis();
@@ -678,6 +693,7 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   }
   // A missing trend table keeps every record; ask again after a minute.
   if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
+  lastTrendHttp=code;snprintf(lastTrendError,sizeof(lastTrendError),"%s",error);
   return classifyTrendReply(code,matches,error[0]?error:nullptr);
 }
 void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
@@ -803,8 +819,18 @@ void worker(void *){
   const auto finishTrend=[&](uint32_t slot,TrendReply reply,uint32_t retrySeconds,bool backlog,uint32_t utc){
     if(reply==TrendReply::Retry){
       if(trendFailures<7)++trendFailures;
-      trendRetryAt=backoffUntil(trendFailures,retrySeconds);
+      // Field 2026-12-22: sporadic TCP connect timeouts to the intranet site
+      // while heartbeats kept succeeding pushed the trend backlog to 300 s
+      // waits. Without an HTTP status, a private-CA site retries within about
+      // 20 s; any HTTP answer and Retry-After keep the full backoff.
+      const unsigned level=(lastTrendHttp==0&&siteCa[0]&&trendFailures>3)?3U:trendFailures;
+      trendRetryAt=backoffUntil(level,retrySeconds);
+      Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s failures=%u level=%u\n",
+                    (unsigned long)slot,lastTrendHttp,lastTrendError,trendFailures,level);
     }else{
+      if(reply!=TrendReply::Accepted)
+        Serial.printf("[Gas trend] rejected slot=%lu http=%d error=%s\n",
+                      (unsigned long)slot,lastTrendHttp,lastTrendError);
       trendFailures=0;trendRetryAt=0;
       if(reply==TrendReply::Accepted){
         ++status.trendSent;

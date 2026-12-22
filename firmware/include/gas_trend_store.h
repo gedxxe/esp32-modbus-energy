@@ -326,8 +326,10 @@ public:
         if (view.size < TREND_HEADER_BYTES) { view.state = TrendDayView::Corrupt; return true; }
         if (file.read(header, sizeof(header)) != sizeof(header)) return false;
         if (!decodeTrendHeader(header, day, fingerprint) || day % TREND_RING_DAYS != index) {
-            view.state = TrendDayView::Corrupt;
-            return true;
+            // One read can return wrong bytes. Only a second wrong header is damage.
+            const int again = readHeader(index, day);
+            if (again < 0) return false;
+            if (!again) { view.state = TrendDayView::Corrupt; return true; }
         }
         view.day = day;
         view.records = (view.size - TREND_HEADER_BYTES) / TREND_RECORD_BYTES;

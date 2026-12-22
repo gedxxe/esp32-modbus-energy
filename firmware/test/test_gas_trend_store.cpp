@@ -23,6 +23,8 @@ struct MemFS {
     std::map<std::string, std::string> files;
     long appendKeep = -1;
     unsigned appends = 0, creates = 0;
+    unsigned wrongHeaders = 0; // the next opened files return one wrong header byte
+    std::string wrongCopy;
     struct Reader {
         const std::string *data = nullptr;
         size_t pos = 0;
@@ -67,6 +69,12 @@ struct MemFS {
         Reader r;
         auto it = files.find(p);
         if (it != files.end()) r.data = &it->second;
+        if (r.data && wrongHeaders && r.data->size() > 6) {
+            --wrongHeaders;
+            wrongCopy = *r.data;
+            wrongCopy[6] = char(wrongCopy[6] ^ 1);
+            r.data = &wrongCopy;
+        }
         return r;
     }
 };
@@ -279,6 +287,30 @@ void testDamageAndPowerLoss() {
 
 // C36: three days of points, the first ones answered under the old card. After a
 // new registration every waiting point is sent once and no answered one again.
+// C38: one wrong read of a good header sets no file aside.
+void testWrongHeaderRead() {
+    for (unsigned wrong : {0u, 1u, 2u}) {
+        MemFS fs;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(ring.recover());
+        for (unsigned n = 0; n < 200; ++n) assert(ring.capture(point(BASE + n * GAS_TREND_SECONDS)) == TrendStore::Stored);
+        fs.wrongHeaders = wrong;
+        assert(ring.capture(point(BASE + 200 * GAS_TREND_SECONDS)) == TrendStore::Stored);
+        assert(!fs.wrongHeaders);
+        assert(fs.exists(TREND_QUARANTINE) == (wrong == 2)); // wrong twice in a row is damage
+        assert(ring.recover());
+        const uint32_t end = BASE + 300 * GAS_TREND_SECONDS;
+        unsigned sent = 0;
+        TrendPoint out;
+        while (ring.next(end, end, out) == TrendNext::Found) {
+            ++sent;
+            assert(ring.retire(out.slot, true) == TrendStore::Stored);
+            ring.answered(out.slot);
+        }
+        assert(sent == (wrong == 2 ? 1u : 201u));
+    }
+}
+
 void testNewRegistration() {
     for (unsigned answered : {0u, 1u, 100u, 288u, 400u, 814u}) {
         MemFS fs;
@@ -400,6 +432,7 @@ int main() {
     testRetireAfterAck();
     testWraparound();
     testDamageAndPowerLoss();
+    testWrongHeaderRead();
     testNewRegistration();
     testFourteenDayCutoff();
     testStorageBudget();

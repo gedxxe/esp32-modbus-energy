@@ -56,6 +56,7 @@
 #include "meter_lab_web.h"
 #include "led.h"
 #include "heap_gate.h"
+#include "uplink_policy.h"
 #include "trace.h"
 #include "flow.h"
 #include "flow_meter.h"
@@ -572,8 +573,8 @@ CaptureTracker captureLog;
 CaptureDay capturePending{};
 flow_meter::HourGate gasHourGate;
 flow_meter::Alarms gasAlarmTracker;
-flow_meter::HourlyRecord gasPending;
-uint32_t gasPendingHour=0,lastGasStorageTry=0,gasLatestCapturedHour=0;
+flow_meter::PendingHours gasHours; // read from the meter, not yet in flash
+uint32_t lastGasStorageTry=0,gasLatestCapturedHour=0;
 bool legacySourceDegraded=false,gasArchiveIndexed=false;
 bool captureNVSOK=false,captureFSOK=false,captureBacklog=false;
 const char *captureRecoverySource="none";
@@ -795,18 +796,20 @@ void pollFlowMeter(uint32_t utc){
   state.gas.accept(sample,received,startedMs,captured);
   updateGasAlarms(&sample,false);
   setError("Reading valid","acquisition_ok");
-  if(hour>gasLatestCapturedHour&&!gasPendingHour&&flow_meter::admitted(hour,started,captured)&&
+  if(hour>gasLatestCapturedHour&&flow_meter::admitted(hour,started,captured)&&
       uint32_t(received-startedMs)<=flow_meter::REQUEST_WINDOW_SECONDS*1000){
-    gasPendingHour=hour;
-    gasPending.started=started;gasPending.captured=captured;gasPending.sample=sample;
-    lastGasStorageTry=0;
+    flow_meter::HourlyRecord record;
+    record.started=started;record.captured=captured;record.sample=sample;
+    const uint32_t lost=gasHours.lost();
+    if(gasHours.push(hour,record))lastGasStorageTry=0;
+    if(gasHours.lost()!=lost)Serial.printf("[Gas history] flash still fails; the oldest unsaved hour is lost, total=%lu\n",(unsigned long)gasHours.lost());
   }
 }
 
 void serviceGasArchive(uint32_t utc){
   if(!fsOK)return;
   const uint32_t end=flow_meter::wholeHour(utc);
-  if(!gasPendingHour&&state.gasArchiveOK&&(!utc||state.gasHistory.end==end))return;
+  if(gasHours.empty()&&state.gasArchiveOK&&(!utc||state.gasHistory.end==end))return;
   constexpr uint32_t retryMs=2000;
   const uint32_t now=millis();
   if(lastGasStorageTry&&uint32_t(now-lastGasStorageTry)<retryMs)return;
@@ -815,15 +818,24 @@ void serviceGasArchive(uint32_t utc){
     gasArchiveIndexed=flow_meter::recoverHourlyArchive(fsMutex,&gasLatestCapturedHour);
     if(!gasArchiveIndexed)return;
   }
-  if(gasPendingHour&&gasPendingHour<=gasLatestCapturedHour)gasPendingHour=0;
-  const bool durable=gasPendingHour?flow_meter::saveHourlyRecord(fsMutex,gasPendingHour,gasPending):
-                                      flow_meter::recoverHourlyArchive(fsMutex);
-  const bool recorded=durable&&gasPendingHour;
-  if(recorded){
-    Serial.printf("[Gas history] saved UTC hour %lu\n",(unsigned long)gasPendingHour);
-    gasLatestCapturedHour=gasPendingHour;
-    gasPendingHour=0;
-    ++state.gasHistoryRevision;
+  gasHours.skipArchived(gasLatestCapturedHour);
+  bool durable;
+  if(gasHours.empty())durable=flow_meter::recoverHourlyArchive(fsMutex);
+  else{
+    const uint32_t hour=gasHours.hour();
+    uint32_t networkUTC=0;
+    if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
+    const auto saved=flow_meter::hourAhead(hour,utc,networkUTC)?flow_meter::HourlySave::Refused:
+      flow_meter::saveHourlyRecord(fsMutex,hour,gasHours.record());
+    durable=saved==flow_meter::HourlySave::Saved;
+    if(!gasHours.result(saved))
+      Serial.printf("[Gas history] UTC hour %lu cannot be stored (%s), lost=%lu\n",(unsigned long)hour,
+        saved==flow_meter::HourlySave::Unreadable?"day file unreadable":"clock or archive conflict",(unsigned long)gasHours.lost());
+    if(durable){
+      Serial.printf("[Gas history] saved UTC hour %lu\n",(unsigned long)hour);
+      gasLatestCapturedHour=hour;
+      ++state.gasHistoryRevision;
+    }
   }
   state.gasArchiveOK=durable&&(!utc||flow_meter::loadHourlyHistory(fsMutex,end,state.source.rollover,state.gasHistory));
 }
@@ -1587,6 +1599,7 @@ struct AdaptiveDurable {
   uint8_t bytes[lora_app::MAX_BYTES]={};
 } adaptiveDurable;
 uint64_t monotonicMs(){return uint64_t(esp_timer_get_time()/1000);}
+uint64_t adaptiveProgressMs=0; // last durable record accepted over LoRa on this boot
 constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
 constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
 // Find the oldest durable record even while a status offer is awaiting a Grant.
@@ -1623,7 +1636,7 @@ void selectAdaptiveDurable(){
         const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
         recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
-        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,p.capturedUTC);
+        recordOffer.sinceMs=iot::durableWaitStart(adaptive::durableWaitSince(monotonicMs(),state.utc,p.capturedUTC),adaptiveProgressMs);
         adaptiveDeliveryError=windowError;return;
       }
     }
@@ -1655,7 +1668,7 @@ void selectAdaptiveDurable(){
         const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
         recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
-        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,h.captured);
+        recordOffer.sinceMs=iot::durableWaitStart(adaptive::durableWaitSince(monotonicMs(),state.utc,h.captured),adaptiveProgressMs);
         adaptiveDeliveryError="";return;
       }
     }
@@ -1791,7 +1804,7 @@ void serviceAdaptiveLoRa(){
   }
   if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
-    if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
+    if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();adaptiveProgressMs=monotonicMs();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
     else{adaptiveSender.cursorSaveFailed(now);++state.adaptive.cursorWriteFailures;}
   }
   // Follow the active meter mode. An unaccepted record is abandoned, not lost:
@@ -2298,6 +2311,19 @@ void serviceTransport(){
      a.bootStack!=adaptive::STACK_ADAPTIVE||a.storedStack!=adaptive::STACK_ADAPTIVE)return;
   using adaptive::Transport;
   using adaptive::TransportSwitch;
+  // The restart that changes the path waits for a close capture and for hours
+  // that exist only in RAM. The decision is made again every five seconds.
+  static uint64_t heldSince=0,lastRequest=0;
+  const auto change=[now](Transport turn,Transport next,const char *reason){
+    if(!heldSince||now-lastRequest>15000){
+      heldSince=now; // a new request, not the continuation of an old one
+      Serial.printf("[Transport] change requested: %s\n",reason);
+    }
+    lastRequest=now;
+    if(flow_meter::restartHeld(flowReader(state),state.utc,!gasHours.empty(),now-heldSince))return;
+    heldSince=0;
+    switchTransport(turn,next,reason);
+  };
   const auto recordSuccess=[](){
     transportSucceeded=true;
     transportBackoff={};
@@ -2313,9 +2339,9 @@ void serviceTransport(){
     const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,waiting,since,
                                           transportWifiCapable(),adaptive::transportFailureWindow(transportBackoff));
     switch(action){
-      case TransportSwitch::BeaconMissing: switchTransport(Transport::LoRa,Transport::Https,"no Gateway Beacon within the failure window");break;
-      case TransportSwitch::DurableWaiting: switchTransport(Transport::LoRa,Transport::Https,"durable record waiting for Gateway acceptance");break;
-      case TransportSwitch::WifiTrial: switchTransport(Transport::LoRa,Transport::Https,"60 min LoRa turn complete");break;
+      case TransportSwitch::BeaconMissing: change(Transport::LoRa,Transport::Https,"no Gateway Beacon within the failure window");break;
+      case TransportSwitch::DurableWaiting: change(Transport::LoRa,Transport::Https,"durable record waiting for Gateway acceptance");break;
+      case TransportSwitch::WifiTrial: change(Transport::LoRa,Transport::Https,"60 min LoRa turn complete");break;
       default: break;
     }
   }else if(a.wifiTurn||transportStartupFallback){
@@ -2325,9 +2351,9 @@ void serviceTransport(){
     const auto action=adaptive::leaveWifi(now,u.lastTransportSuccessMs,true,u.durableWaiting,
                                           u.durableSinceMs,adaptive::transportFailureWindow(transportBackoff));
     if(action==TransportSwitch::WifiUnhealthy)
-      switchTransport(Transport::Https,Transport::LoRa,"no healthy website heartbeat within the failure window");
+      change(Transport::Https,Transport::LoRa,"no healthy website heartbeat within the failure window");
     else if(action==TransportSwitch::DurableWaiting)
-      switchTransport(Transport::Https,Transport::LoRa,"durable record waiting for website acceptance");
+      change(Transport::Https,Transport::LoRa,"durable record waiting for website acceptance");
   }
 }
 void processCommands(){
@@ -2727,7 +2753,7 @@ void acquisition(void *) {
       if(captureLog.tick(utc))saveCaptures();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
-    if(flow_meter::retryPendingHourOutsideFlow(gasPendingHour,flowReader(state),iot::checkpointWindowProtected(state.utc)))
+    if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))
       serviceGasArchive(state.utc);
     if(diagnosticActive){if(resumeRequested)leaveDiagnostic();else{readingNormally=false;diagnostic.tick();publishDiagnostic();publish();vTaskDelay(pdMS_TO_TICKS(5));continue;}}
     if(meterLabActive){

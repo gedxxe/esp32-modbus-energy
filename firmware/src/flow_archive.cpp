@@ -98,36 +98,37 @@ bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour) {
     return true;
 }
 
-bool saveHourlyRecord(SemaphoreHandle_t lock, uint32_t hour, const HourlyRecord &record) {
-    if (!admitted(hour, record.started, record.captured)) return false;
+HourlySave saveHourlyRecord(SemaphoreHandle_t lock, uint32_t hour, const HourlyRecord &record) {
+    if (!admitted(hour, record.started, record.captured)) return HourlySave::Refused;
     Lock guard(lock);
-    if (!guard || !promoteStage()) return false;
+    if (!guard || !promoteStage()) return HourlySave::Failed;
     const uint32_t number = hour / (HOUR_SECONDS * HOURS_PER_DAY);
     const unsigned slot = (hour / HOUR_SECONDS) % HOURS_PER_DAY;
     HourlyDay day;
     const auto result = readSlot(number, day);
-    if (result == HourlyRead::Corrupt || day.number > number) return false;
+    if (result == HourlyRead::Corrupt) return HourlySave::Unreadable;
+    if (day.number > number) return HourlySave::Refused;
     if (day.number != number) {
         day = HourlyDay{};
         day.number = number;
     }
-    if (day.records[slot].captured) return true; // An earlier verified capture wins.
+    if (day.records[slot].captured) return HourlySave::Saved; // An earlier verified capture wins.
     for (unsigned i = slot + 1; i < HOURS_PER_DAY; ++i)
-        if (day.records[i].captured) return false; // A clock rollback must leave old gaps alone.
+        if (day.records[i].captured) return HourlySave::Refused; // A clock rollback must leave old gaps alone.
     day.records[slot] = record;
     uint8_t bytes[HOURLY_DAY_BYTES], verify[HOURLY_DAY_BYTES];
     encodeHourlyDay(day, bytes);
     File f = LittleFS.open(stage, "w");
-    if (!f) return false;
+    if (!f) return HourlySave::Failed;
     const bool written = f.write(bytes, sizeof(bytes)) == sizeof(bytes);
     f.close();
-    if (!written) return false;
+    if (!written) return HourlySave::Failed;
     f = LittleFS.open(stage, "r");
     const bool verified = f && f.size() == sizeof(bytes) &&
                           f.read(verify, sizeof(verify)) == sizeof(verify) &&
                           !memcmp(bytes, verify, sizeof(bytes));
     f.close();
-    return verified && promoteStage();
+    return verified && promoteStage() ? HourlySave::Saved : HourlySave::Failed;
 }
 
 bool loadHourlyHistory(SemaphoreHandle_t lock, uint32_t end, double modulus, HourlyHistory &out) {

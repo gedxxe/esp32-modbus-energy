@@ -1,14 +1,22 @@
 # Current state (firmware)
 
-Last updated: 2026-12-07 by the rc.12 worker (store-and-forward branch `feat/rc12-store-forward`).
+Last updated: 2026-12-23, upload and heap rework.
 
 | Item | State |
 | --- | --- |
-| `main` | `4.2.0-rc.11` (release merge `a5e37a0`, documentation consolidation `dc9bf23`, this `agentic/` folder merged in #59 as `57e939f`; check `git log -1 origin/main` for newer) |
-| Installed station (panel box) | `4.2.0-rc.10`, Rev.5 wiring, reading the gas flow meter, heartbeats HTTP 200 |
-| rc.11 hardware check | PENDING: needs USB access to flash and a 5-minute live-path observation |
-| rc.12 | PR from `feat/rc12-store-forward` (gas trend store-and-forward, 120 s window, Read now clock offset); not merged or flashed. Needs website 0.12.3-alpha (branch `codex/v0.12.3-alpha`) for 14-day late trend uploads and the 120 s window |
+| `main` | `4.2.0-rc.12` plus unreleased changes, last merge #63 (LoraExperimental v0.3.0) |
+| Rework branch `gedxxe/fw-client-rework` | Upload recovery, heap admission, archive reading and the [memory map](../../docs/MEMORY.md). Host tests and CI builds only. Not tested on a board |
+| Installed gas station `flow-02` | A build made on site on 2026-12-22, before the rework. Heartbeats and records were accepted when it was left. Its low heap limit is not proven safe |
+| Installed gas station `flow-01` | Not updated on 2026-12-22. Read its version on the serial console before the next step. Do not flash it with the build of `flow-02` |
 | Open PRs | check `gh pr list -R gedxxe/esp32-modbus-energy --state open` |
+
+## Next steps, in this order
+
+1. Merge the rework after the audit has passed and CI is green on the exact commit.
+2. Build one image and test it on a bench unit. The first 15 checks decide whether a unit may run unattended: stored data still present, idle heap, session memory, backlog, stacks.
+3. Update `flow-02`, watch it for a day, then update `flow-01`.
+
+The reasons are in [lessons from the field](../policies/lessons.md).
 
 ## 2026-12-20 Client bench note
 
@@ -32,17 +40,13 @@ Details and the observation plan: [iot-gas-live.md](iot-gas-live.md).
 
 The website shows live samples only some of the time. Website side was verified correct (lease renewal, numeric `live_until_utc`, operator access). Firmware drops samples older than 3.5 s and opens a new TLS connection per POST. Next step: flash rc.11, open the website gas page, record the rc.11 live counters for 5 minutes, then choose the fix (connection reuse, sample-age budget or lease timing) from evidence. The website now holds the last value (greyed) meanwhile.
 
-## Next hardware step for rc.12
-
-Flash a provisioned rc.12 build, then disconnect the site Wi-Fi (or block the website) for 20 to 30 minutes. Expect `iot.trendQueued` to grow by one every five minutes while `trendDropped` stays put, and after reconnecting expect `trendResent` to rise until `trendQueued` returns to 0 or 1 and the website chart shows no gap. HTTP keep-alive (reusing one TLS connection) was deliberately left out of rc.12: it needs a heap measurement on the station first.
-
 ## Earlier panic
 
 The station restarted once with `resetReason=panic` around uptime 125 s on rc.10; the stored core dump belonged to an older build, so the cause is unknown. It did not recur in a later 13-minute capture. rc.11 labels stale dumps; capture serial if it happens again.
 
 ## Field facts (2026-12-04)
 
-- Station `flow-01` (Heltec V3.4, factory MAC ending `6f:00:e0`) joins the site Wi-Fi in dual mode (its own AP `192.168.4.1` stays up); it had station IP `192.168.110.167`. A laptop on another network cannot reach that IP; use serial or join the same network.
+- Station `flow-01` joins the site Wi-Fi in dual mode, so its own access point stays up. A laptop on another network cannot reach the station address. Use serial or join the same network.
 - Gas flow meter: Modbus RTU slave 1, 9600 8N1, FC03 register 0, 12 words, poll 1000 ms. Rev.5 soldered wiring reads correctly.
 - Owner checkout `D:/2026 - Midea Internship/Project Modbus Smart Meter Data Acquisition` is on `main` (run `git pull --ff-only` before work; it was at `dc9bf23` before #59); it holds the private `firmware/include/iot_credentials.local.h` and an untracked register-list workbook (`.xls`). Keep both.
 - Firmware backups with keys: `D:/2026 - Midea Internship/firmware-backups/` (`rc6-field-20261203/`, `rc7-final-ready/`, outdated). Never share.

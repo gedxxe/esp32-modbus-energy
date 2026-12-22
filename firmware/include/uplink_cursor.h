@@ -87,9 +87,10 @@ struct Position {
     uint8_t index = 0;
     bool known = false, gas = false;
 };
-// Where a LoRa scan starts: after the later of the two positions, because the
-// website has confirmed every record up to the HTTPS position. An HTTPS position
-// that is not known, or that counts the other kind of record, changes nothing.
+// Where a LoRa scan starts: after the later of the two positions, because HTTPS
+// has finished with every record up to its position: confirmed, or passed for good
+// because it was damaged or cannot be sent. An HTTPS position that is not known, or
+// that counts the other kind of record, changes nothing.
 // Never use this for HTTPS: a record that LoRa delivered may have reached only
 // the Gateway.
 inline Position loraStart(const Position &lora, const Position &https) {

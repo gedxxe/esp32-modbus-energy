@@ -1103,7 +1103,8 @@ until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest re
 cases. If the profile key changes, records of the old profile that are still waiting cannot go to the new
 card and stay on the station. If the station moves to another meter, waiting records of the old meter
 appear under the new card. A card that replaces a deleted one, or a card on another website, does not
-receive the older records again.
+receive the older records again. This also applies when the station changes to LoRa and its Gateway
+uploads to another website.
 
 The profile key must match the meter mode saved on the station. The firmware recognizes these keys for
 new sources.

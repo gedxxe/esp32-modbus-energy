@@ -1108,6 +1108,7 @@ rekaman terbaru. Hal ini penting dalam dua keadaan. Jika kunci profil berubah, r
 masih menunggu tidak dapat masuk ke kartu baru dan tetap tersimpan di stasiun. Jika stasiun dipindahkan
 ke meter lain, rekaman meter lama yang masih menunggu akan muncul di kartu baru. Kartu yang menggantikan
 kartu yang sudah dihapus, atau kartu di website lain, tidak menerima kembali rekaman yang lebih lama.
+Hal ini juga berlaku jika stasiun beralih ke LoRa dan Gateway-nya mengunggah ke website lain.
 
 Kunci profil harus sama dengan mode meter yang tersimpan di stasiun. Firmware mengenali kunci berikut
 untuk sumber baru.

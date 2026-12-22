@@ -285,8 +285,6 @@ void testDamageAndPowerLoss() {
     assert(rebound.next(s3 + 1200, s3 + 1200, out) == TrendNext::Found && out.slot == s3 + 300);
 }
 
-// C36: three days of points, the first ones answered under the old card. After a
-// new registration every waiting point is sent once and no answered one again.
 // C38: one wrong read of a good header sets no file aside.
 void testWrongHeaderRead() {
     for (unsigned wrong : {0u, 1u, 2u}) {
@@ -311,6 +309,8 @@ void testWrongHeaderRead() {
     }
 }
 
+// C36: three days of points, the first ones answered under the old card. After a
+// new registration every waiting point is sent once and no answered one again.
 void testNewRegistration() {
     for (unsigned answered : {0u, 1u, 100u, 288u, 400u, 814u}) {
         MemFS fs;

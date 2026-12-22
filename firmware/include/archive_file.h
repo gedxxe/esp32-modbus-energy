@@ -113,6 +113,19 @@ FileRead readArchiveFile(FS &fs, const Path &path, uint8_t *bytes, SizeValid siz
     return decode(bytes, size) ? FileRead::Valid : FileRead::Invalid;
 }
 
+// Both banks of a delivery cursor. False: a bank could not be read, ask again.
+// Otherwise result[] is Absent, Valid or Invalid for each bank.
+template<size_t SIZE, class FS, class Cursor, class Decode>
+bool readCursorBanks(FS &fs, const char *const (&paths)[2], Decode decode, Cursor (&out)[2], FileRead (&result)[2]) {
+    for (unsigned bank = 0; bank < 2; ++bank) {
+        uint8_t bytes[SIZE];
+        result[bank] = readArchiveFile(fs, FilePath(paths[bank]), bytes, [](size_t size) { return size == SIZE; },
+                                       [&](const uint8_t *data, size_t) { return decode(data, out[bank]); });
+        if (result[bank] == FileRead::Unreadable) return false;
+    }
+    return true;
+}
+
 // State of a name for file systems without state(), for example in host tests.
 template<class FS, class Path>
 auto nameState(FS &fs, const Path &path, int) -> decltype(fs.state(path, *static_cast<size_t *>(nullptr))) {

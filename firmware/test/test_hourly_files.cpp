@@ -497,5 +497,37 @@ int main() {
         assert(preserveCorruptCaptureStaging(disk, FilePath("/capture.pending")));
         assert(disk.files.count("/capture.pending.bad") && !disk.files.count("/capture.pending"));
     }
+    { // C31: a cursor bank that cannot be read is neither missing nor damaged.
+        Disk disk;
+        const char *const paths[2] = {"/iot_gas_ack_a.bin", "/iot_gas_ack_b.bin"};
+        const auto decode = [](const uint8_t *data, uint32_t &value) { value = data[1]; return data[0] == 7; };
+        const auto load = [&](uint32_t (&out)[2], FileRead (&result)[2]) {
+            return readCursorBanks<2>(disk, paths, decode, out, result);
+        };
+        uint32_t out[2] = {};
+        FileRead result[2];
+        assert(load(out, result) && result[0] == FileRead::Absent && result[1] == FileRead::Absent);
+        disk.files[paths[0]] = {7, 41};
+        disk.files[paths[1]] = {7, 42};
+        for (const char *path : paths) {
+            for (int error : {ENOMEM, EINVAL}) {
+                disk.errors[path] = error;
+                for (unsigned i = 0; i < 100; ++i, disk.now += 2000) assert(!load(out, result));
+                disk.errors.clear();
+            }
+        }
+        disk.stateFails = true;
+        for (unsigned i = 0; i < 100; ++i, disk.now += 2000) assert(!load(out, result));
+        disk.stateFails = false;
+        assert(load(out, result) && out[0] == 41 && out[1] == 42);
+        assert(result[0] == FileRead::Valid && result[1] == FileRead::Valid);
+        disk.files[paths[1]] = {7}; // wrong size, and a bank the flash never returns
+        assert(load(out, result) && result[0] == FileRead::Valid && result[1] == FileRead::Invalid);
+        disk.files[paths[1]] = {7, 42};
+        disk.errors[paths[1]] = EIO;
+        unsigned busy = 0;
+        for (; !load(out, result) && busy < 100; ++busy) disk.now += 15000;
+        assert(busy == 4 && result[0] == FileRead::Valid && result[1] == FileRead::Invalid);
+    }
     puts("hourly files: ok");
 }

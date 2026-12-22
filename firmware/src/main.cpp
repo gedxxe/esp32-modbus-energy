@@ -1398,6 +1398,7 @@ adaptive::Cursor adaptiveCursor;
 bool adaptiveCursorKnown=false;
 uint8_t adaptiveCursorBank=0,adaptiveStream=0;
 bool adaptiveCursorLoaded=false;
+uint32_t adaptiveCursorTry=0; // last attempt to load it, 0 to try at once
 uint32_t adaptiveScanDay=0;
 uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0;
 uint32_t adaptiveLastTelemetry=0;bool adaptiveTelemetryEver=false;
@@ -1564,22 +1565,20 @@ const char *adaptiveCursorPath(uint8_t stream,uint8_t bank){
   if(stream==adaptive::STREAM_GAS)return bank?"/alora_ack_gas_b.bin":"/alora_ack_gas_a.bin";
   return bank?"/alora_ack_power_b.bin":"/alora_ack_power_a.bin";
 }
-bool readAdaptiveCursorFile(const char *path,uint8_t stream,adaptive::Cursor &out){
-  File f=LittleFS.open(path,"r");if(!f)return false;
-  uint8_t bytes[adaptive::CURSOR_SIZE];
-  const bool ok=f.size()==sizeof(bytes)&&f.read(bytes,sizeof(bytes))==sizeof(bytes);f.close();
-  return ok&&adaptive::decodeCursor(bytes,sizeof(bytes),stream,adaptiveBootIdentity,out);
-}
-// A cursor for another credential, or an unreadable one, means "nothing
-// confirmed yet": durable records are offered again and the website keeps
-// one copy per event ID.
+// A cursor for another credential, or a damaged one, means "nothing confirmed
+// yet": durable records are offered again and the website keeps one copy per
+// event ID. False: a file cannot be read now, ask again.
 bool loadAdaptiveCursor(uint8_t stream){
   adaptiveCursorKnown=false;adaptiveCursor=adaptive::Cursor{};adaptiveCursorBank=0;
   if(!fsOK||xSemaphoreTake(fsMutex,0)!=pdTRUE)return false;
-  adaptive::Cursor a,b;
-  const bool hasA=readAdaptiveCursorFile(adaptiveCursorPath(stream,0),stream,a);
-  const bool hasB=readAdaptiveCursorFile(adaptiveCursorPath(stream,1),stream,b);
+  const char *const paths[2]={adaptiveCursorPath(stream,0),adaptiveCursorPath(stream,1)};
+  adaptive::Cursor banks[2];FileRead result[2];
+  const bool readable=readCursorBanks<adaptive::CURSOR_SIZE>(stationFiles,paths,[stream](const uint8_t *bytes,adaptive::Cursor &out){
+    return adaptive::decodeCursor(bytes,adaptive::CURSOR_SIZE,stream,adaptiveBootIdentity,out);},banks,result);
   xSemaphoreGive(fsMutex);
+  if(!readable)return false;
+  const adaptive::Cursor &a=banks[0],&b=banks[1];
+  const bool hasA=result[0]==FileRead::Valid,hasB=result[1]==FileRead::Valid;
   if(hasA&&(!hasB||int32_t(a.sequence-b.sequence)>=0)){adaptiveCursor=a;adaptiveCursorBank=0;adaptiveCursorKnown=true;}
   else if(hasB){adaptiveCursor=b;adaptiveCursorBank=1;adaptiveCursorKnown=true;}
   return true;
@@ -1591,9 +1590,10 @@ bool saveAdaptiveCursor(uint8_t stream,uint32_t day,uint8_t index){
   uint8_t bytes[adaptive::CURSOR_SIZE],verify[adaptive::CURSOR_SIZE];
   if(!adaptive::encodeCursor(next,bytes)||!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   const char *path=adaptiveCursorPath(stream,bank);
-  File f=LittleFS.open(path,"w");bool ok=bool(f);
-  if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
-  if(ok){File r=LittleFS.open(path,"r");ok=r&&r.size()==sizeof(verify)&&r.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(r)r.close();}
+  size_t size=0;
+  const bool ok=stationFiles.write(FilePath(path),bytes,sizeof(bytes))&&
+    stationFiles.state(FilePath(path),size)==FileState::Present&&size==sizeof(verify)&&
+    stationFiles.read(FilePath(path),verify,sizeof(verify))==ReadResult::Done&&!memcmp(bytes,verify,sizeof(bytes));
   xSemaphoreGive(fsMutex);
   if(!ok)return false;
   adaptiveCursor=next;adaptiveCursorBank=bank;adaptiveCursorKnown=true;
@@ -1845,7 +1845,7 @@ void serviceAdaptiveLoRa(){
     if(!adaptiveSender.idle())return;
     adaptiveStream=stream;
     adaptiveDurable.length=0;
-    adaptiveCursorLoaded=false;adaptiveCursorKnown=false;
+    adaptiveCursorLoaded=false;adaptiveCursorKnown=false;adaptiveCursorTry=0;
     adaptiveLastScan=adaptiveScanDay=0;
     adaptiveDeliveryError="";
   }
@@ -1861,7 +1861,8 @@ void serviceAdaptiveLoRa(){
   }
   // Keep archive reads away from the capture windows, as the HTTPS uploader does.
   if(preferred==adaptive::Transport::Https)adaptiveLastScan=adaptiveScanDay=0;
-  if(!window&&fsOK&&!adaptiveCursorLoaded){
+  if(!window&&fsOK&&!adaptiveCursorLoaded&&(!adaptiveCursorTry||uint32_t(now-adaptiveCursorTry)>=1000)){
+    adaptiveCursorTry=now?now:1;
     adaptiveCursorLoaded=loadAdaptiveCursor(adaptiveStream);
     adaptiveDeliveryError=adaptiveCursorLoaded?"":"cursor_read_retry";
   }

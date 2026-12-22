@@ -200,21 +200,18 @@ const char *cursorPath(bool bank){
   if(gasBinding(binding))return bank?GAS_ACK_B:GAS_ACK_A;
   return bank?ACK_B:ACK_A;
 }
-bool readCursorFile(const char *path,Cursor &candidate){
-  File f=LittleFS.open(path,"r");
-  if(!f)return false;
-  uint8_t bytes[CURSOR_SIZE];
-  bool ok=f.size()==CURSOR_SIZE&&f.read(bytes,sizeof(bytes))==sizeof(bytes);
-  f.close();return ok&&decodeCursor(bytes,candidate);
-}
 enum class CursorLoad : uint8_t { Ready, Busy, Corrupt };
 CursorLoad loadCursor(){
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return CursorLoad::Busy;
-  const bool existsA=LittleFS.exists(cursorPath(false)),existsB=LittleFS.exists(cursorPath(true));
-  Cursor a{},b{};
-  const bool first=readCursorFile(cursorPath(false),a),second=readCursorFile(cursorPath(true),b);
+  StationFiles files;
+  const char *const paths[2]={cursorPath(false),cursorPath(true)};
+  Cursor banks[2];FileRead result[2];
+  const bool readable=readCursorBanks<CURSOR_SIZE>(files,paths,decodeCursor,banks,result);
   xSemaphoreGive(filesystem);
-  if(cursorHistoryUnverifiable(existsA,existsB,first,second))
+  if(!readable)return CursorLoad::Busy; // An older cursor would send records again.
+  const Cursor &a=banks[0],&b=banks[1];
+  const bool first=result[0]==FileRead::Valid,second=result[1]==FileRead::Valid;
+  if(cursorHistoryUnverifiable(result[0]!=FileRead::Absent,result[1]!=FileRead::Absent,first,second))
     return CursorLoad::Corrupt; // Keep both files for controlled recovery.
   ack=Cursor{};
   if(first&&(!second||a.sequence>=b.sequence)){ack=a;ack.bank=0;}
@@ -229,16 +226,13 @@ bool saveCursor(uint32_t day,uint8_t index){
   cursorBytes(next,bytes);
   const char *path=cursorPath(next.bank);
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
-  File file=LittleFS.open(path,"w");
-  bool ok=bool(file);
-  if(ok){ok=file.write(bytes,sizeof(bytes))==sizeof(bytes);file.flush();file.close();}
-  if(ok){
-    File readback=LittleFS.open(path,"r");
-    ok=readback&&readback.size()==CURSOR_SIZE&&readback.read(verified,sizeof(verified))==sizeof(verified);
-    if(readback)readback.close();
-    Cursor parsed;
-    ok=ok&&!memcmp(bytes,verified,sizeof(bytes))&&decodeCursor(verified,parsed);
-  }
+  StationFiles files;
+  size_t size=0;
+  Cursor parsed;
+  const bool ok=files.write(FilePath(path),bytes,sizeof(bytes))&&
+    files.state(FilePath(path),size)==FileState::Present&&size==CURSOR_SIZE&&
+    files.read(FilePath(path),verified,sizeof(verified))==ReadResult::Done&&
+    !memcmp(bytes,verified,sizeof(bytes))&&decodeCursor(verified,parsed);
   xSemaphoreGive(filesystem);
   if(!ok)return false;
   ack=next;reportAck();return true;

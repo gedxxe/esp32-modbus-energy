@@ -52,12 +52,13 @@ enum class Admission : uint8_t { Go, Wait, LowHeap };
 
 // Not thread safe: the caller holds a critical section. Two users overlap only
 // when the heap covers both peaks and the reserve. When both wait, the side
-// that was not served last goes first.
+// that was not served last goes first. `alone` never lets them overlap: with
+// PEAP the access point can start a login of about 28 KB at any time.
 class Ledger {
 public:
-    Admission beginTls(Room room, bool privateCa, bool scanning, bool rescue = false) {
+    Admission beginTls(Room room, bool privateCa, bool scanning, bool rescue = false, bool alone = false) {
         if (tls_) return Admission::Wait;
-        const bool together = !rescue && bothFit(room.free, privateCa);
+        const bool together = !rescue && !alone && bothFit(room.free, privateCa);
         if (scanning) { // no session can start, so it must not hold back a page
             tlsWaiting_ = false;
             return Admission::Wait;

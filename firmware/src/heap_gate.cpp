@@ -22,7 +22,7 @@ uint32_t webMinimum = 0; // HTTP task only
 constexpr uint32_t LOG_BELOW = 16384; // same threshold as [HeapReq]
 std::atomic<bool> observing{false};
 std::atomic<uint32_t> earlierMinimum{UINT32_MAX};
-std::atomic<bool> scanning{false};
+std::atomic<bool> scanning{false}, peap{false};
 uint64_t nowMs() { return uint64_t(esp_timer_get_time() / 1000); }
 Room read(uint32_t caps) {
     return {uint32_t(heap_caps_get_free_size(caps)), uint32_t(heap_caps_get_largest_free_block(caps))};
@@ -40,7 +40,7 @@ bool enterTls(bool privateCa) {
         const bool expired = waited >= TLS_WAIT_MS;
         const bool smallReserve = rescuing && !tlsFits(now, privateCa);
         portENTER_CRITICAL(&mux);
-        const Admission result = ledger.beginTls(now, privateCa, scan, smallReserve);
+        const Admission result = ledger.beginTls(now, privateCa, scan, smallReserve, peap.load(std::memory_order_relaxed));
         if (result == Admission::LowHeap) ++totals.tlsLowHeap;
         else if (result == Admission::Go && smallReserve) ++totals.tlsRescue;
         else if (result == Admission::Wait && expired) { ++totals.tlsBusy; ledger.cancelTls(); }
@@ -104,6 +104,7 @@ void leaveWeb() {
     webMinimum = 0;
 }
 void setScanning(bool running) { scanning.store(running, std::memory_order_relaxed); }
+void setPeap(bool active) { peap.store(active, std::memory_order_relaxed); }
 bool tlsActive() {
     portENTER_CRITICAL(&mux);
     const bool active = ledger.tlsActive();

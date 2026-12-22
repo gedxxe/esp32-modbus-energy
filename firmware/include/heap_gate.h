@@ -22,6 +22,7 @@ void leaveTls();
 bool enterWeb(void (*pump)());
 void leaveWeb(); // harmless when no page was admitted
 void setScanning(bool running);
+void setPeap(bool active); // no page during a session
 bool tlsActive();
 // Least free heap during one operation. The SDK has a single monitor, so only
 // one operation is observed at a time; begin returns false for a second one.

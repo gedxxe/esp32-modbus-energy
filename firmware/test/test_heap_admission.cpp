@@ -68,6 +68,22 @@ int main() {
             assert(tls >= 40 && web >= 40);
         }
     }
+    { // PEAP: no page during a session, whatever the heap, and fair turns.
+        const Room wide{200000, 100000};
+        for (bool privateCa : {false, true}) {
+            Ledger l;
+            assert(l.beginTls(wide, privateCa, false, false, true) == Admission::Go);
+            assert(l.beginWeb(wide) == Admission::Wait);
+            l.endTls();
+            assert(l.beginTls(wide, privateCa, false, false, true) == Admission::Wait);
+            assert(l.beginWeb(wide) == Admission::Go);
+            assert(l.beginTls(wide, privateCa, false, false, true) == Admission::Wait);
+            l.endWeb();
+            assert(l.beginTls(wide, privateCa, false, false, true) == Admission::Go);
+        }
+        Ledger l; // without PEAP the same heap serves both
+        assert(l.beginTls(wide, true, false) == Admission::Go && l.beginWeb(wide) == Admission::Go);
+    }
     { // A session that waits only for a scan leaves the pages free.
         Ledger l;
         assert(l.beginWeb(tight) == Admission::Go);

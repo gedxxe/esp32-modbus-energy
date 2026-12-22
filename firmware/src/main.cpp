@@ -4173,7 +4173,7 @@ void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   Snapshot &s=webRequestSnapshot;
   sampleRunHeap();
-  esp_task_wdt_reset();server.handleClient();heap::leaveWeb();readSnapshot(s);tickNetwork();heap::setScanning(wifiScan.running);uint32_t now=millis();
+  esp_task_wdt_reset();server.handleClient();heap::leaveWeb();readSnapshot(s);tickNetwork();heap::setScanning(wifiScan.running);heap::setPeap(activeNetwork.mode!=NETWORK_AP&&activeNetwork.auth==NETWORK_PEAP);uint32_t now=millis();
   logStackMargins(now);
   if(transportRestartPending.load(std::memory_order_acquire)&&!restartRequested){
     restartRequestedAt=millis();restartRequested=true;

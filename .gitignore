@@ -13,6 +13,8 @@ Thumbs.db
 managed_components/
 .dummy/
 sdkconfig.*
+# Hand-written stub of the host test, not a generated file.
+!firmware/test/uplink_stub/sdkconfig.h
 *.orig
 
 # Custom SDK entry points and lock copies are regenerated from the pinned source lock.

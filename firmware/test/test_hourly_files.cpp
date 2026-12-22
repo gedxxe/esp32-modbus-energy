@@ -398,7 +398,7 @@ int main() {
     }
     // C30: errors that a short heap can cause never end, whatever the time.
     for (int error : {ENOMEM, EINVAL}) {
-        for (const std::string name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
+        for (const std::string &name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
             Disk disk;
             HourlyFiles<Disk> files(disk);
             files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
@@ -420,7 +420,7 @@ int main() {
     }
     // C30: a file that the flash never returns is set aside, and later hours are saved.
     for (int error : {EIO, EBADMSG}) {
-        for (const std::string name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
+        for (const std::string &name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
             Disk disk;
             HourlyFiles<Disk> files(disk);
             files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));

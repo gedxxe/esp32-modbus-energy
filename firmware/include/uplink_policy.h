@@ -91,6 +91,10 @@ struct UnreadableDays {
     }
 };
 
+// Next archive day of a scan that reads one day per call. 0: the scan ends here
+// and starts again later at the oldest open day.
+inline uint32_t nextScanDay(uint32_t day, uint32_t latest) { return day < latest ? day + 1 : 0; }
+
 // A refusal retires one trend record. Many refusals in a row point at the
 // server, so further records are kept until any trend record is accepted.
 struct RefusalStreak {

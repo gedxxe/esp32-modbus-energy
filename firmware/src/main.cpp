@@ -1607,6 +1607,15 @@ uint64_t monotonicMs(){return uint64_t(esp_timer_get_time()/1000);}
 uint64_t adaptiveProgressMs=0; // last durable record accepted over LoRa on this boot
 constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
 constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
+iot::UnreadableDays adaptiveUnreadable;
+// After repeated scans the file stays in place and later days continue.
+void skipAdaptiveDay(uint32_t day,uint32_t latest){
+  bool first=false;
+  if(!adaptiveUnreadable.skip(day,first))return;
+  if(first)Serial.printf("[Adaptive] archive day %lu is damaged; kept for review, later days continue, total=%lu\n",
+                         (unsigned long)day,(unsigned long)adaptiveUnreadable.count);
+  adaptiveScanDay=iot::nextScanDay(day,latest);
+}
 // Find the oldest durable record even while a status offer is awaiting a Grant.
 // Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
@@ -1625,11 +1634,11 @@ void selectAdaptiveDurable(){
       const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
       if(read==AdaptiveArchive::Absent){
         adaptiveDeliveryError=windowError;
-        if(day<latest)adaptiveScanDay=day+1;
+        adaptiveScanDay=iot::nextScanDay(day,latest);
         return;
       }
       if(read==AdaptiveArchive::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
+      if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";skipAdaptiveDay(day,latest);return;}
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto candidate=iot::checkpointUpload(record,i,boundProfile);
@@ -1645,7 +1654,7 @@ void selectAdaptiveDurable(){
         adaptiveDeliveryError=windowError;return;
       }
     }
-    if(day<latest)adaptiveScanDay=day+1;
+    adaptiveScanDay=iot::nextScanDay(day,latest);
     adaptiveDeliveryError=windowError;
     return;
   }else if(adaptiveStream==adaptive::STREAM_GAS){
@@ -1659,11 +1668,11 @@ void selectAdaptiveDurable(){
       const auto read=flow_meter::readHourlyDay(fsMutex,day,record);
       if(read==flow_meter::HourlyRead::Absent){
         adaptiveDeliveryError="";
-        if(day<latest)adaptiveScanDay=day+1;
+        adaptiveScanDay=iot::nextScanDay(day,latest);
         return;
       }
       if(read==flow_meter::HourlyRead::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";return;}
+      if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";skipAdaptiveDay(day,latest);return;}
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto &h=record.records[i];
@@ -1677,7 +1686,7 @@ void selectAdaptiveDurable(){
         adaptiveDeliveryError="";return;
       }
     }
-    if(day<latest)adaptiveScanDay=day+1;
+    adaptiveScanDay=iot::nextScanDay(day,latest);
   }
   adaptiveDeliveryError="";
 }

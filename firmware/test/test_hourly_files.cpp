@@ -132,6 +132,38 @@ int main() {
         disk.files[place(BASE_DAY)].resize(10);
         assert(files.day(BASE_DAY, day) == HourlyRead::Corrupt);
     }
+    { // C27: the LoRa scan reads one day per call, with one damaged day.
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        const uint32_t latest = BASE_DAY + 4;
+        for (uint32_t d : {BASE_DAY + 1, BASE_DAY + 3})
+            files.save(hourOf(d, 0), reading(hourOf(d, 0), d));
+        disk.files[place(BASE_DAY + 1)][20] ^= 1;
+        const auto before = disk.files;
+        iot::UnreadableDays days;
+        uint32_t scan = 0;
+        const auto step = [&]() { // the selection in selectAdaptiveDurable()
+            const uint32_t day = scan ? scan : BASE_DAY;
+            HourlyDay out;
+            bool first = false;
+            scan = 0;
+            const HourlyRead result = files.day(day, out);
+            if (result == HourlyRead::Ready) return day;
+            if (result == HourlyRead::Busy) return 0u;
+            if (result == HourlyRead::Corrupt && !days.skip(day, first)) return 0u;
+            scan = iot::nextScanDay(day, latest);
+            return 0u;
+        };
+        disk.openFails = true;
+        for (unsigned i = 0; i < 100; ++i) assert(!step());
+        assert(!days.count);
+        disk.openFails = false;
+        uint32_t found = 0;
+        for (unsigned i = 0; i < 20 && !found; ++i) found = step();
+        assert(found == BASE_DAY + 3 && days.count == 1 && days.skipped == BASE_DAY + 1);
+        assert(disk.files == before);
+        assert(iot::nextScanDay(latest, latest) == 0);
+    }
     { // C23: a damaged file in the place of today, whose content is 62 days old.
         Disk disk;
         HourlyFiles<Disk> files(disk);

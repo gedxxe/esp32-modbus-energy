@@ -50,6 +50,7 @@ The build pins pioarduino platform 55.03.311, pioarduino Core 6.1.19, Arduino ES
 | --- | --- |
 | Operator and engineering manual | Installation, configuration, operation and troubleshooting. [English](docs/MANUAL.md) · [Indonesia](docs/id/MANUAL.md) |
 | Technical reference | Register maps, record formats, radio protocols and design decisions. [English](docs/REFERENCE.md) · [Indonesia](docs/id/REFERENCE.md) |
+| Memory map | Use of the internal RAM by block, task and core. [English](docs/MEMORY.md) · [Indonesia](docs/id/MEMORY.md) |
 | Validation log | Dated software checks and physical evidence. [English](docs/VALIDATION.md) · [Indonesia](docs/id/VALIDATION.md) |
 | Standalone FortSerialDebug | Arduino installation, Serial Monitor and field recipes. [English](examples/FortSerialDebug/README.md) · [Indonesia](examples/FortSerialDebug/README.id.md) |
 | Development and releases | [Agent instructions](AGENTS.md) · Contribution guide [EN](CONTRIBUTING.md) / [ID](CONTRIBUTING.id.md) · Changelog [EN](CHANGELOG.md) / [ID](CHANGELOG.id.md) |

@@ -142,6 +142,8 @@ The communication view groups observed events with polling/network delay and rep
 
 ### Heap admission
 
+The [memory map](MEMORY.md) shows every block of the internal RAM and what remains for these requests.
+
 An HTTPS session, a dashboard request that builds JSON or parses a certificate, and a Wi-Fi scan are the large temporary users of internal RAM. Each asks `heap_gate.h` before it starts, and the limits are constants in `heap_admission.h`. A session with a private root CA may take 27,648 bytes, which is an RSA-4096 handshake plus the TLS context and HTTP client. A page may take 16,384 bytes, which is an estimate. A reserve of 23,296 bytes stays free for 12 dynamic Wi-Fi receive buffers and one web server parse block, because those cannot ask first.
 
 | Request | Free heap needed | Largest block needed |

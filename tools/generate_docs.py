@@ -766,4 +766,7 @@ strip(s,600,'Interpret serial silence carefully',[
     'UART silence does not prove the transceiver is absent, unpowered or damaged.'],WARNING)
 s.save('troubleshooting-tree.svg')
 
+import memory_docs
+memory_docs.main()
+
 print(f'Generated {len(list(ASSETS.rglob("*.svg")))} SVG assets for firmware {version}')

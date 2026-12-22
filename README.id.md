@@ -50,6 +50,7 @@ Build memakai platform pioarduino 55.03.311, pioarduino Core 6.1.19, Arduino ESP
 | --- | --- |
 | Manual operator dan teknisi | Pemasangan, konfigurasi, pengoperasian, dan pemecahan masalah. [English](docs/MANUAL.md) · [Indonesia](docs/id/MANUAL.md) |
 | Referensi teknis | Peta register, format rekaman, protokol radio, dan keputusan desain. [English](docs/REFERENCE.md) · [Indonesia](docs/id/REFERENCE.md) |
+| Peta memori | Pemakaian RAM internal per blok, task, dan core. [English](docs/MEMORY.md) · [Indonesia](docs/id/MEMORY.md) |
 | Catatan validasi | Pemeriksaan software dan bukti pengujian perangkat yang dicatat menurut tanggal. [English](docs/VALIDATION.md) · [Indonesia](docs/id/VALIDATION.md) |
 | FortSerialDebug mandiri | Pemasangan Arduino, Serial Monitor, dan resep uji lapangan. [English](examples/FortSerialDebug/README.md) · [Indonesia](examples/FortSerialDebug/README.id.md) |
 | Pengembangan dan rilis | [Instruksi agen](AGENTS.md) · Panduan kontribusi [EN](CONTRIBUTING.md) / [ID](CONTRIBUTING.id.md) · Riwayat rilis [EN](CHANGELOG.md) / [ID](CHANGELOG.id.md) |

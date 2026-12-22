@@ -84,7 +84,7 @@ jobs:
         run: |
           python tools/generate_docs.py
           python tools/check_docs.py
-          git diff --exit-code -- docs/assets docs/wiring-netlist.csv
+          git diff --exit-code -- docs/assets docs/wiring-netlist.csv docs/MEMORY.md docs/id/MEMORY.md
 
   firmware:
     runs-on: ubuntu-24.04
@@ -165,6 +165,7 @@ jobs:
           pio run --target clean
           pio run
           python ../tools/check_stack.py heltec_v3 --require-https
+          python ../tools/memory_docs.py check .pio/build/heltec_v3/firmware.elf .pio/build/heltec_v3/firmware.map
       - name: Keep the memory map of the HTTPS build
         uses: actions/upload-artifact@v7
         with:

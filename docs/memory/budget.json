@@ -1,0 +1,675 @@
+{
+ "name": "Client",
+ "role": "client",
+ "core0": "Core 0: network, web and screen",
+ "core1": "Core 1: meter and storage",
+ "captions": {
+  "map": "Fig. 1. Address map of the internal RAM of the ESP32-S3 with the Client firmware, to scale. SRAM1 is one memory with two addresses, so program code placed in IRAM reduces the data RAM. One allocation cannot span two heap areas.",
+  "blocks": "Fig. 2. Use of the 512 KiB SRAM and the RTC fast heap, grouped by the core that uses each block. Static sizes come from the linked firmware, stacks and queues from the source. The free heap is calculated from the field value of the previous firmware and still needs a board measurement.",
+  "cores": "Fig. 3. Tasks of the two cores with their stacks, and the memory through which the cores exchange data. Arrows show the direction of the data. Every stack is allocated once at start.",
+  "overlap": "Fig. 4. Temporary heap users on top of the idle level. A bar that reaches the grey band can exhaust the heap. On enterprise Wi-Fi a station serves no page during an upload.",
+  "tls": "Fig. 5. Heap held by the TLS part of one HTTPS session with one POST request. Measured on a computer with the pinned SDK sources, its heap allocator and the board configuration. The horizontal axis counts allocator calls, not time."
+ },
+ "rtcSlow": {
+  "label": "RTC slow: kept over a restart",
+  "en": "kept over a restart: transport and last run",
+  "id": "bertahan saat restart: jalur kirim dan data boot sebelumnya"
+ },
+ "idle": {
+  "low": 87500,
+  "high": 95400,
+  "class": "calculated"
+ },
+ "fieldPeak": {
+  "bytes": 46328,
+  "label": "Field, highest use, upper bound"
+ },
+ "static": [
+  {
+   "name": "Meter registry",
+   "symbols": [
+    "meterRegistry"
+   ],
+   "group": "core1",
+   "evidence": "elf",
+   "use": {
+    "en": "Saved meters with address, profile and ratios",
+    "id": "Meter tersimpan beserta alamat, profil, dan rasio"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "MeterRegistryStore meterRegistry;"
+   ]
+  },
+  {
+   "name": "Meter readers, two",
+   "symbols": [
+    "normalReader",
+    "diagnostic"
+   ],
+   "group": "core1",
+   "evidence": "elf",
+   "use": {
+    "en": "Modbus state of normal polling and of the diagnostic console",
+    "id": "Status Modbus untuk polling biasa dan konsol diagnostik"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "DiagnosticEngine normalReader(bus),diagnostic(bus);"
+   ]
+  },
+  {
+   "name": "Meter discovery view",
+   "symbols": [
+    "meterLabView"
+   ],
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Result of a meter search, written by core 1 and read by the dashboard under a lock",
+    "id": "Hasil pencarian meter, ditulis core 1 dan dibaca dashboard dengan lock"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "MeterLabSnapshot meterLabView{};"
+   ]
+  },
+  {
+   "name": "Live station state",
+   "symbols": [
+    "state"
+   ],
+   "group": "core1",
+   "evidence": "elf",
+   "use": {
+    "en": "Readings, day record and storage state",
+    "id": "Bacaan, catatan harian, dan status penyimpanan"
+   }
+  },
+  {
+   "name": "State copy for the page",
+   "symbols": [
+    "webRequestSnapshot"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "One consistent copy for the screen and the dashboard",
+    "id": "Satu salinan konsisten untuk layar dan dashboard"
+   }
+  },
+  {
+   "name": "Web server",
+   "symbols": [
+    "server"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Request parser and send buffer",
+    "id": "Parser permintaan dan buffer kirim"
+   }
+  },
+  {
+   "name": "Network settings",
+   "symbols": [
+    "networkSettingsBank"
+   ],
+   "group": "core1",
+   "evidence": "elf",
+   "use": {
+    "en": "Two saved Wi-Fi records",
+    "id": "Dua catatan Wi-Fi tersimpan"
+   }
+  },
+  {
+   "name": "Website certificate",
+   "symbols": [
+    "_ZN4fort3iot12_GLOBAL__N_16siteCaE"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Private root CA of the website",
+    "id": "Root CA privat website"
+   }
+  },
+  {
+   "name": "Command copies, two",
+   "symbols": [
+    "_ZZ15processCommandsvE3cmd",
+    "_ZZZ8webSetupvENKUlRKN4fort8adaptive10CredentialEE_clES3_E1c"
+   ],
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Command in work on core 1 and credential check on core 0",
+    "id": "Perintah yang dikerjakan core 1 dan pemeriksaan kredensial di core 0"
+   }
+  },
+  {
+   "name": "USB Wi-Fi login entry",
+   "symbols": [
+    "serialEap"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Enterprise login typed over USB",
+    "id": "Login enterprise yang diketik lewat USB"
+   }
+  },
+  {
+   "name": "Upload input copy",
+   "symbols": [
+    "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Readings handed to the upload task",
+    "id": "Bacaan untuk task upload"
+   }
+  },
+  {
+   "name": "Meter bus",
+   "symbols": [
+    "bus"
+   ],
+   "group": "core1",
+   "evidence": "elf",
+   "use": {
+    "en": "RS485 transport",
+    "id": "Transport RS485"
+   }
+  }
+ ],
+ "tasks": [
+  {
+   "name": "meter-acquisition",
+   "stack": 13312,
+   "priority": 2,
+   "core": "1",
+   "group": "core1",
+   "evidence": "source",
+   "use": {
+    "en": "Reads the meter, writes records to flash",
+    "id": "Membaca meter, menulis catatan ke flash"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "ACQUISITION_STACK=13312"
+   ],
+   "used": 8512
+  },
+  {
+   "name": "loopTask",
+   "stack": 16384,
+   "priority": 1,
+   "core": "0",
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "Dashboard, screen, Wi-Fi control",
+    "id": "Dashboard, layar, kontrol Wi-Fi"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "SET_LOOP_TASK_STACK_SIZE(16384)"
+   ],
+   "used": 9868
+  },
+  {
+   "name": "iot-https-uplink",
+   "stack": 13312,
+   "priority": 1,
+   "core": "0",
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "HTTPS uploads and their retries",
+    "id": "Upload HTTPS dan pengulangannya"
+   },
+   "check": [
+    "firmware/src/iot_uplink.cpp",
+    "\"iot-https-uplink\",13312"
+   ]
+  },
+  {
+   "name": "wifi",
+   "stack": 6656,
+   "priority": 23,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Wi-Fi driver",
+    "id": "Driver Wi-Fi"
+   }
+  },
+  {
+   "name": "esp_timer",
+   "stack": 8704,
+   "priority": 22,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Timer callbacks",
+    "id": "Callback timer"
+   }
+  },
+  {
+   "name": "sys_evt",
+   "stack": 4608,
+   "priority": 20,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Wi-Fi and IP events",
+    "id": "Event Wi-Fi dan IP"
+   }
+  },
+  {
+   "name": "arduino_events",
+   "stack": 4096,
+   "priority": 19,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Event handlers of the framework",
+    "id": "Penangan event framework"
+   }
+  },
+  {
+   "name": "tcpip",
+   "stack": 4608,
+   "priority": 18,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "TCP/IP stack",
+    "id": "Stack TCP/IP"
+   }
+  },
+  {
+   "name": "ipc0",
+   "stack": 2048,
+   "priority": 24,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Calls from core 1 to core 0",
+    "id": "Panggilan core 1 ke core 0"
+   }
+  },
+  {
+   "name": "idle0",
+   "stack": 1024,
+   "priority": 0,
+   "core": "0",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Idle task and watchdog",
+    "id": "Task idle dan watchdog"
+   }
+  },
+  {
+   "name": "ipc1",
+   "stack": 2048,
+   "priority": 24,
+   "core": "1",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Calls from core 0 to core 1",
+    "id": "Panggilan core 0 ke core 1"
+   }
+  },
+  {
+   "name": "idle1",
+   "stack": 1024,
+   "priority": 0,
+   "core": "1",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Idle task",
+    "id": "Task idle"
+   }
+  },
+  {
+   "name": "Tmr Svc",
+   "stack": 3120,
+   "priority": 1,
+   "core": "any",
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "Software timers of FreeRTOS",
+    "id": "Timer perangkat lunak FreeRTOS"
+   }
+  }
+ ],
+ "queues": [
+  {
+   "name": "State snapshot",
+   "symbols": [
+    "state"
+   ],
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Latest station state, core 1 to core 0",
+    "id": "Status stasiun terbaru, core 1 ke core 0"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "snapshotQueue=xQueueCreate(1,sizeof(Snapshot))"
+   ]
+  },
+  {
+   "name": "Commands to the meter",
+   "symbols": [
+    "_ZZ15processCommandsvE3cmd"
+   ],
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Four commands, core 0 to core 1",
+    "id": "Empat perintah, core 0 ke core 1"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "xQueueCreate(COMMAND_QUEUE_DEPTH,sizeof(Command))"
+   ],
+   "slots": 4
+  },
+  {
+   "name": "Diagnostic input",
+   "bytes": 1600,
+   "group": "both",
+   "evidence": "source",
+   "use": {
+    "en": "Console steps, core 0 to core 1",
+    "id": "Langkah konsol, core 0 ke core 1"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "diagnosticInputQueue=xQueueCreate(16,"
+   ]
+  },
+  {
+   "name": "Upload records",
+   "symbols": [
+    "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input"
+   ],
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Readings for the upload task",
+    "id": "Bacaan untuk task upload"
+   },
+   "check": [
+    "firmware/src/iot_uplink.cpp",
+    "incoming=xQueueCreate(1,sizeof(Input))"
+   ]
+  },
+  {
+   "name": "Network settings update",
+   "bytes": 1004,
+   "group": "both",
+   "evidence": "elf",
+   "use": {
+    "en": "Changed Wi-Fi settings, core 0 to core 1",
+    "id": "Perubahan setelan Wi-Fi, core 0 ke core 1"
+   }
+  },
+  {
+   "name": "Network events, 16 slots",
+   "bytes": 704,
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Wi-Fi driver to the dashboard task",
+    "id": "Driver Wi-Fi ke task dashboard"
+   }
+  },
+  {
+   "name": "Upload status",
+   "bytes": 592,
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Upload state for the dashboard",
+    "id": "Status upload untuk dashboard"
+   }
+  }
+ ],
+ "heap": [
+  {
+   "name": "Wi-Fi buffers, fixed",
+   "bytes": 25600,
+   "group": "sdk",
+   "evidence": "source",
+   "use": {
+    "en": "8 receive and 8 transmit buffers of the driver",
+    "id": "8 buffer terima dan 8 buffer kirim milik driver"
+   }
+  },
+  {
+   "name": "Screen buffer",
+   "bytes": 1024,
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "128 x 64 pixels",
+    "id": "128 x 64 piksel"
+   }
+  }
+ ],
+ "optional": [
+  {
+   "name": "Diagnostic log and its copy",
+   "bytes": 16385,
+   "group": "both",
+   "evidence": "source",
+   "use": {
+    "en": "First diagnostic command until the next restart",
+    "id": "Perintah diagnostik pertama sampai restart berikutnya"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "DIAGNOSTIC_LOG_SIZE=8192"
+   ]
+  },
+  {
+   "name": "Enterprise Wi-Fi login state",
+   "bytes": 10000,
+   "group": "core0",
+   "evidence": "bench",
+   "use": {
+    "en": "While enterprise Wi-Fi is in use, includes the task wpa2T",
+    "id": "Selama Wi-Fi enterprise dipakai, termasuk task wpa2T"
+   }
+  },
+  {
+   "name": "Wi-Fi login certificate",
+   "bytes": 4097,
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "First login with an uploaded CA until the next restart",
+    "id": "Login pertama dengan CA yang diunggah sampai restart berikutnya"
+   },
+   "check": [
+    "firmware/src/main.cpp",
+    "stationCA=static_cast<char*>(malloc(NETWORK_CA_MAX+1))"
+   ]
+  },
+  {
+   "name": "Adaptive-LoRa runtime",
+   "bytes": 32368,
+   "group": "core0",
+   "evidence": "elf",
+   "use": {
+    "en": "Only during a LoRa turn. Uploads over Wi-Fi are paused then",
+    "id": "Hanya selama giliran LoRa. Upload lewat Wi-Fi berhenti sementara"
+   }
+  },
+  {
+   "name": "Adaptive-LoRa stack",
+   "bytes": 12288,
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "Only during a LoRa turn",
+    "id": "Hanya selama giliran LoRa"
+   },
+   "check": [
+    "firmware/src/adaptive_lora_link.cpp",
+    "TASK_STACK=12288"
+   ]
+  },
+  {
+   "name": "LoRa v1 stack",
+   "bytes": 8192,
+   "group": "core0",
+   "evidence": "source",
+   "use": {
+    "en": "Only when wire v1 is selected and enabled",
+    "id": "Hanya jika wire v1 dipilih dan aktif"
+   }
+  }
+ ],
+ "shared": [
+  {
+   "name": "State snapshot, 1 slot",
+   "symbols": [
+    "state"
+   ],
+   "flow": "1>0"
+  },
+  {
+   "name": "Commands, 4 slots",
+   "symbols": [
+    "_ZZ15processCommandsvE3cmd"
+   ],
+   "slots": 4,
+   "flow": "0>1"
+  },
+  {
+   "name": "Meter discovery view",
+   "symbols": [
+    "meterLabView"
+   ],
+   "flow": "1>0"
+  },
+  {
+   "name": "Diagnostic input, 16 slots",
+   "bytes": 1600,
+   "flow": "0>1"
+  },
+  {
+   "name": "Network settings, 1 slot",
+   "bytes": 1004,
+   "flow": "0>1"
+  }
+ ],
+ "overlap": {
+  "axis": 110000,
+  "users": {
+   "tls": {
+    "key": "T",
+    "label": "admission limit of a private-CA session",
+    "bytes": 27648,
+    "group": "core0",
+    "class": "source",
+    "check": [
+     "firmware/include/heap_admission.h",
+     "PRIVATE_CA_SESSION = 27 * 1024"
+    ]
+   },
+   "page": {
+    "key": "W",
+    "label": "one dashboard page",
+    "bytes": 16384,
+    "group": "core0",
+    "class": "estimate",
+    "check": [
+     "firmware/include/heap_admission.h",
+     "WEB_PEAK = 16 * 1024"
+    ]
+   },
+   "rx": {
+    "key": "R",
+    "label": "reserve for 12 Wi-Fi receive buffers and one request parser",
+    "bytes": 23296,
+    "group": "sdk",
+    "class": "source",
+    "hatch": "h135",
+    "check": [
+     "firmware/include/heap_admission.h",
+     "WIFI_RX_BURST = 12 * 1600, WEB_PARSE_BLOCK = 4096"
+    ]
+   },
+   "file": {
+    "key": "F",
+    "label": "one open file",
+    "bytes": 4700,
+    "group": "both",
+    "class": "source"
+   },
+   "eap": {
+    "key": "E",
+    "label": "enterprise Wi-Fi login, counted from the level before the first login",
+    "bytes": 28000,
+    "group": "sdk",
+    "class": "bench",
+    "hatch": "h45"
+   }
+  },
+  "cases": [
+   {
+    "name": "Upload",
+    "users": [
+     "tls",
+     "rx"
+    ],
+    "note": "admitted at 50 944 B free"
+   },
+   {
+    "name": "Dashboard page",
+    "users": [
+     "page",
+     "rx"
+    ],
+    "note": "no separate free-heap limit"
+   },
+   {
+    "name": "Upload and page",
+    "users": [
+     "tls",
+     "page",
+     "rx"
+    ],
+    "note": "together at 67 328 B free, else in turns"
+   },
+   {
+    "name": "Upload during a new enterprise Wi-Fi login",
+    "users": [
+     "tls",
+     "file",
+     "rx",
+     "eap"
+    ],
+    "note": "the login cannot ask first"
+   }
+  ]
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "code": 73984,
+ "codeInDram": 57600,
+ "data": 62258,
+ "bss": 54256,
+ "dataStart": 1070162176,
+ "bssStart": 1070224440,
+ "heapStart": 1070278696,
+ "heap": [
+  225000,
+  26864,
+  32768,
+  8152
+ ],
+ "rtcFastStatic": 0,
+ "rtcSlowStatic": 68,
+ "symbols": {
+  "_ZN4fort3iot12_GLOBAL__N_16siteCaE": 2049,
+  "_ZZ15processCommandsvE3cmd": 1340,
+  "_ZZN4fort3iot6updateERKNS_10CaptureDayES3_bbbmmbdhbdRKNS0_9FlowInputEE5input": 1088,
+  "_ZZZ8webSetupvENKUlRKN4fort8adaptive10CredentialEE_clES3_E1c": 1340,
+  "bus": 1140,
+  "diagnostic": 5856,
+  "meterLabView": 5856,
+  "meterRegistry": 8448,
+  "networkSettingsBank": 2388,
+  "normalReader": 5856,
+  "serialEap": 1140,
+  "server": 2508,
+  "state": 5664,
+  "webRequestSnapshot": 5664
+ },
+ "staticByOwner": {
+  "Application": 68473,
+  "Other libraries": 19712,
+  "Wi-Fi": 18552,
+  "Scheduler": 5324,
+  "TCP/IP": 4453
+ }
+}

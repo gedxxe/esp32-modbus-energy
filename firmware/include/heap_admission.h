@@ -30,7 +30,9 @@ constexpr uint32_t PUBLIC_CA_BLOCK = 28672, PUBLIC_CA_FREE = 53248;
 constexpr uint32_t WEB_PEAK = 16 * 1024, WEB_BLOCK = 24 * 512 - 12;
 // Last resort of a private-CA station that was refused for a long time: one
 // attempt per interval with a smaller reserve, never next to a page or a scan.
-constexpr uint32_t RESCUE_FREE = 40960, RESCUE_BLOCK = 24 * 512 - 12;
+// A session with a short answer needs at most 4,770 bytes in one piece, and a
+// failed attempt is harmless while the free limit holds.
+constexpr uint32_t RESCUE_FREE = 40960, RESCUE_BLOCK = 20 * 256 - 12;
 constexpr uint32_t RESCUE_AFTER_MS = 10UL * 60000UL, RESCUE_INTERVAL_MS = 60000UL;
 
 struct Room { uint32_t free, largest; };

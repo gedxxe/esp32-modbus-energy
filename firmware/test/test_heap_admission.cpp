@@ -9,7 +9,7 @@ int main() {
     // The limits are sums of the inventory, not free-standing numbers.
     static_assert(PRIVATE_CA_FREE == PRIVATE_CA_SESSION + RESERVE, "derived");
     static_assert(PRIVATE_CA_BLOCK == 17396 && PRIVATE_CA_BLOCK > 16458, "takes one full record");
-    static_assert(RESCUE_BLOCK == 12276 && WEB_BLOCK == 12276, "reading of a 12,288-byte block");
+    static_assert(RESCUE_BLOCK == 5108 && WEB_BLOCK == 12276, "readings of 5,120 and 12,288-byte blocks");
     static_assert(PUBLIC_CA_FREE == 53248 && PUBLIC_CA_BLOCK == 28672, "public path unchanged");
     static_assert(RESCUE_FREE > PRIVATE_CA_SESSION + 12 * 1024, "rescue keeps part of the reserve");
 
@@ -46,6 +46,11 @@ int main() {
         assert(l.beginTls(tight, true, false) == Admission::Go);
         l.endTls();
         assert(l.beginWeb(tight) == Admission::Go);
+    }
+    { // A rescue session starts in a fragmented heap, but not below its free limit.
+        assert(tlsFits({40960, 5108}, true, true) && !tlsFits({40960, 5107}, true, true));
+        assert(!tlsFits({40959, 20000}, true, true));
+        assert(!tlsFits({60000, 5108}, true) && !tlsFits({60000, 5108}, false, true));
     }
     { // Alternating demand over 100 rounds: neither side starves.
         for (bool tlsFirst : {false, true}) {

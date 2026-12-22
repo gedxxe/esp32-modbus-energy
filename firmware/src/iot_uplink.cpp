@@ -138,7 +138,7 @@ uint32_t bootId=0,liveSequence=0,lastSend=0,lastLive=0;
 // offline outage. The selected UTC source supplies capture and TLS time.
 RetryState readingRetry,heartbeatRetry;
 uint64_t serverRateLimitUntil=0,localRetryAt=0;
-uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0;
+uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0,refusedManualUTC=0;
 uint64_t outstandingCreatedAt=0;
 uint32_t lastHeartbeatAttempt=0;
 uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
@@ -1252,7 +1252,8 @@ void worker(void *){
                                          status.clockSkewKnown?status.clockSkewSeconds:0);
     const bool periodic=!lastLive||uint32_t(now-lastLive)>=TELEMETRY_PERIOD_MS;
     const bool liveDue=!readingPaused&&mounted&&input.live&&profiles::valid(input.profile)&&
-      !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
+      !strcmp(profiles::get(input.profile).key,binding.profile)&&
+      powerLiveDue(periodic,requested,pendingManualUTC,refusedManualUTC);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatRetry.at);
     const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused&&!durableRefusal.waiting(monotonic);
@@ -1285,6 +1286,8 @@ void worker(void *){
           status.lastManualServedUTC=servedManualUTC;
           if(pendingManualUTC==servedManualUTC)pendingManualUTC=0;
         }
+        // Not reported as served: the website still waits for a reading.
+        if(outstandingManualUTC&&sent==Sent::Refused)refusedManualUTC=outstandingManualUTC;
         outstandingManualUTC=0;
       }
       continue;

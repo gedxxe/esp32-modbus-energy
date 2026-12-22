@@ -80,6 +80,15 @@ int main() {
         assert(stored == 25);
         assert(liveMayGo(200, false));
     }
+    { // A refused "Read now" sample is not repeated at the request spacing.
+        const uint32_t request = 1793840400UL;
+        assert(powerLiveDue(false, true, request, 0));
+        assert(!powerLiveDue(false, true, request, request));
+        assert(powerLiveDue(true, true, request, request)); // the normal interval still sends
+        assert(powerLiveDue(true, false, 0, request));
+        assert(!powerLiveDue(false, false, 0, 0));
+        assert(powerLiveDue(false, true, request + 30, request)); // a newer request works
+    }
     { // C12: one damaged day delays later days for a few scans, not for good.
         UnreadableDays days;
         bool first = false;

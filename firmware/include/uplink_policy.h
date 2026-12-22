@@ -60,6 +60,12 @@ inline bool liveMayGo(uint8_t liveInARow, bool storedDue) {
     return !storedDue || liveInARow < LIVE_BURST_LIMIT;
 }
 
+// A "Read now" request sends a power sample at once. After a refusal the same
+// request waits for the normal interval; a newer request is sent at once again.
+inline bool powerLiveDue(bool periodic, bool requested, uint32_t request, uint32_t refused) {
+    return periodic || (requested && request != refused);
+}
+
 // An archive day that cannot be read is skipped only after several scans in a
 // row, because a delivery cursor that has passed it does not return.
 struct UnreadableDays {

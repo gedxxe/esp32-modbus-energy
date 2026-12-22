@@ -113,6 +113,35 @@ FileRead readArchiveFile(FS &fs, const Path &path, uint8_t *bytes, SizeValid siz
     return decode(bytes, size) ? FileRead::Valid : FileRead::Invalid;
 }
 
+// State of a name for file systems without state(), for example in host tests.
+template<class FS, class Path>
+auto nameState(FS &fs, const Path &path, int) -> decltype(fs.state(path, *static_cast<size_t *>(nullptr))) {
+    size_t size = 0;
+    return fs.state(path, size);
+}
+template<class FS, class Path>
+FileState nameState(FS &fs, const Path &path, long) {
+    return fs.exists(path) ? FileState::Present : FileState::Absent;
+}
+
+// Rename a damaged file to the first free name from .bad to .bad9, so that its
+// bytes stay available for inspection. Full: all names are taken. Failed: the
+// file system did not answer or did not rename, try again. Neither changes a file.
+enum class Aside : uint8_t { Done, Full, Failed };
+template<class FS, class Path>
+__attribute__((noinline)) Aside setAside(FS &fs, const Path &path) {
+    for (char n = '1'; n <= '9'; ++n) {
+        const char suffix[] = {'.', 'b', 'a', 'd', n > '1' ? n : '\0', '\0'};
+        const Path name = path + suffix;
+        switch (nameState(fs, name, 0)) {
+            case FileState::Absent: return fs.rename(path, name) ? Aside::Done : Aside::Failed;
+            case FileState::Unknown: return Aside::Failed;
+            default: break;
+        }
+    }
+    return Aside::Full;
+}
+
 // The promotion templates accept validators of both kinds. A plain bool cannot
 // tell a failed open from damage.
 inline bool fileValid(bool valid) { return valid; }

@@ -113,7 +113,6 @@ public:
 
 private:
     static constexpr uint32_t ANY_PLACE = UINT32_MAX;
-    enum class Aside : uint8_t { Done, Full, Failed };
     FS &fs_;
     uint32_t moved_ = 0;
 
@@ -126,8 +125,7 @@ private:
                    (day == ANY_PLACE || out.number % RETENTION_DAYS == day % RETENTION_DAYS);
         });
     }
-    // Rename damaged files of one ring place to .bad ... .bad9. Every byte is
-    // kept for inspection, and a file that cannot be read now is not touched.
+    // Damaged files of one ring place. A file that cannot be read now stays.
     Aside setDamagedAside(uint32_t day) {
         const FilePath path = dayPath(day);
         for (const FilePath &name : {path, path + ".bak"}) {
@@ -135,17 +133,8 @@ private:
             const FileRead result = readDay(name, day, ignored);
             if (result == FileRead::Unreadable) return Aside::Failed;
             if (result != FileRead::Invalid) continue;
-            FilePath free;
-            for (unsigned n = 1; n <= 9 && !free.text[0]; ++n) {
-                char suffix[8];
-                snprintf(suffix, sizeof(suffix), n > 1 ? ".bad%u" : ".bad", n);
-                size_t size = 0;
-                const FileState state = fs_.state(name + suffix, size);
-                if (state == FileState::Unknown) return Aside::Failed;
-                if (state == FileState::Absent) free = name + suffix;
-            }
-            if (!free.text[0]) return Aside::Full;
-            if (!fs_.rename(name, free)) return Aside::Failed;
+            const Aside moved = setAside(fs_, name);
+            if (moved != Aside::Done) return moved;
             ++moved_;
         }
         return Aside::Done;

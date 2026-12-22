@@ -228,6 +228,34 @@ int main() {
         assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
         assert(day.records[0].sample.total == 10 && day.records[1].sample.total == 11);
     }
+    // C29: a damaged file next to a valid backup, with and without older .bad files.
+    for (unsigned older = 0; older <= 9; ++older) {
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
+        const std::string path = place(BASE_DAY);
+        disk.files[path + ".bak"] = disk.files[path];
+        disk.files[path][20] ^= 1;
+        const auto damaged = disk.files[path];
+        const auto name = [&](unsigned n) { return path + ".bad" + (n > 1 ? std::to_string(n) : ""); };
+        for (unsigned n = 1; n <= older; ++n) disk.files[name(n)] = {uint8_t(n)};
+        unsigned saved = 0;
+        for (unsigned h = 1; h < 240; ++h)
+            saved += files.save(hourOf(BASE_DAY, 0) + h * 3600, reading(hourOf(BASE_DAY, 0) + h * 3600, h)) == HourlySave::Saved;
+        assert(saved == (older < 9 ? 239u : 0u));
+        for (unsigned n = 1; n <= older; ++n) assert(disk.files[name(n)] == std::vector<uint8_t>{uint8_t(n)});
+        if (older < 9) assert(disk.files[name(older + 1)] == damaged);
+        else assert(disk.files[path] == damaged); // nothing is overwritten
+    }
+    { // A name whose state is unknown is not free, and the move is tried again.
+        Disk disk;
+        disk.files["/x"] = {1};
+        disk.stateFails = true;
+        assert(setAside(disk, FilePath("/x")) == Aside::Failed && disk.files.size() == 1);
+        disk.stateFails = false;
+        disk.stateErrors["/x.bad"] = EIO; // damaged metadata: the next name is used
+        assert(setAside(disk, FilePath("/x")) == Aside::Done && disk.files.count("/x.bad2"));
+    }
     { // An hour staged before a power cut is finished in a damaged place too.
         Disk disk;
         HourlyFiles<Disk> files(disk);

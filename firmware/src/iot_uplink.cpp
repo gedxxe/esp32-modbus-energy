@@ -4,6 +4,7 @@
 #include <atomic>
 #include "iot_uplink.h"
 #include "heap_gate.h"
+#include "server_answer.h"
 #include "uplink_cursor.h"
 #include "uplink_policy.h"
 #include "capture_archive.h"
@@ -356,19 +357,12 @@ void backoff(const char *reason,uint32_t retrySeconds=0){
     serverRateLimitUntil=readingRetry.at;
   report(reason,3,status.httpStatus);
 }
-bool serverError(const Response &response,const char *code){
-  if(response.overflow||!response.used)return false;
-  JsonDocument doc;
-  if(deserializeJson(doc,response.body,response.used)||!doc.is<JsonObject>())return false;
-  const char *error=doc["error"] | "";
-  return strcmp(error,code)==0;
+// Error text of the latest answer that was not accepted. Read once per POST.
+char answerError[40]={};
+__attribute__((noinline)) void readAnswerError(const Response &response){
+  readErrorText(response.body,response.used,response.overflow,answerError);
 }
-bool confirmedServerRejection(const Response &response,int http){
-  if(response.overflow||!response.used)return false;
-  JsonDocument doc;
-  if(deserializeJson(doc,response.body,response.used)||!doc.is<JsonObject>())return false;
-  return confirmedIngestRejection(http,doc["error"] | "");
-}
+bool serverError(const char *code){return !strcmp(answerError,code);}
 // Independent heartbeat retry state: failed contact must never postpone a
 // freshly captured reading or mutate the durable checkpoint cursor.
 void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
@@ -379,6 +373,35 @@ void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
     serverRateLimitUntil=heartbeatRetry.at;
   snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
   report(reason,3,status.heartbeatHttp);
+}
+// Clock and "Read now" fields of an accepted heartbeat. Kept out of
+// transmitHeartbeat(), whose frame lies below the TLS call.
+__attribute__((noinline)) void readHeartbeatAnswer(const Response &response,uint32_t utc,bool manualReading){
+  // Compare the DS3231 with the website clock; never written to the RTC.
+  JsonDocument reply;
+  int32_t skew=0;
+  const bool readable=!deserializeJson(reply,response.body,response.used);
+  const bool known=readable&&clockSkew(utc,reply["server_time"] | "",skew);
+  status.clockSkewKnown=known;
+  status.clockSkewSeconds=known?skew:0;
+  int64_t value=0;
+  rawSkewKnown=rawClockSkew(utc,reply["server_time"] | "",value);
+  rawSkew=value;
+  heartbeatAcceptedThisBoot=true;
+  status.rawClockSkewKnown=rawSkewKnown;status.clockSkewRevision=observedClockRevision;
+  status.rawClockSkewSeconds=int32_t(std::max<int64_t>(INT32_MIN,std::min<int64_t>(INT32_MAX,rawSkew)));
+  // Optional command is carried by the existing authenticated heartbeat ACK.
+  // Older website versions omit it; never trust unmatched/overflowed replies.
+  if(manualReading&&readable){
+    const uint32_t requested=reply["refresh_after_utc"] | 0UL;
+    // The request time is on the website clock: compare it with the
+    // device clock corrected by the offset this heartbeat just measured.
+    if(manualRequestFresh(requested,servedManualUTC,utc,
+                          status.clockSkewKnown?status.clockSkewSeconds:0)){
+      pendingManualUTC=requested;
+      status.lastManualRequestedUTC=requested;
+    }
+  }
 }
 bool transmitHeartbeat(uint32_t utc){
   Event contact{};
@@ -426,42 +449,15 @@ bool transmitHeartbeat(uint32_t utc){
     status.lastHeartbeatUTC=utc;
     heartbeatRetry.accepted();
     status.heartbeatError[0]=0;
-    {
-      // Compare the DS3231 with the website clock; never written to the RTC.
-      JsonDocument timing;
-      int32_t skew=0;
-      const bool known=!deserializeJson(timing,response.body,response.used)&&
-                       clockSkew(utc,timing["server_time"] | "",skew);
-      status.clockSkewKnown=known;
-      status.clockSkewSeconds=known?skew:0;
-      int64_t value=0;
-      rawSkewKnown=rawClockSkew(utc,timing["server_time"] | "",value);
-      rawSkew=value;
-      heartbeatAcceptedThisBoot=true;
-      status.rawClockSkewKnown=rawSkewKnown;status.clockSkewRevision=observedClockRevision;
-      status.rawClockSkewSeconds=int32_t(std::max<int64_t>(INT32_MIN,std::min<int64_t>(INT32_MAX,rawSkew)));
-    }
-    // Optional command is carried by the existing authenticated heartbeat ACK.
-    // Older website versions omit it; never trust unmatched/overflowed replies.
+    readHeartbeatAnswer(response,utc,!gas);
     if(gas){
       gasHeartbeatSeconds=gasReply.heartbeat;
       applyGasWatch(gasReply,utc+uint32_t(millis()-lastHeartbeatAttempt)/1000);
-    }else{
-      JsonDocument reply;
-      if(!deserializeJson(reply,response.body,response.used)){
-        const uint32_t requested=reply["refresh_after_utc"] | 0UL;
-        // The request time is on the website clock: compare it with the
-        // device clock corrected by the offset this heartbeat just measured.
-        if(manualRequestFresh(requested,servedManualUTC,utc,
-                              status.clockSkewKnown?status.clockSkewSeconds:0)){
-          pendingManualUTC=requested;
-          status.lastManualRequestedUTC=requested;
-        }
-      }
     }
     report(mounted?"heartbeat_accepted":"heartbeat_accepted_storage_unavailable",1,200);
     return true;
   }
+  readAnswerError(response);
   // A 200 without the exact heartbeat and registered device ID is NOT contact.
   if(code==200){
     // A portal/proxy may return HTTP 200 without the authenticated heartbeat
@@ -470,7 +466,7 @@ bool transmitHeartbeat(uint32_t utc){
     return false;
   }
   if(code==400||code==401||code==403||code==409||code==413||code==415){
-    const bool confirmed=confirmedServerRejection(response,code);
+    const bool confirmed=confirmedIngestRejection(code,answerError);
     const char *reason=confirmed?"heartbeat_binding_or_payload_invalid":
       "heartbeat_unverified_http_error";
     if(code==401)reason=confirmed?"heartbeat_device_unauthorized":"heartbeat_401_upstream_protection";
@@ -494,11 +490,11 @@ bool transmitHeartbeat(uint32_t utc){
     heartbeatBackoff(code==404?"heartbeat_endpoint_not_found":"heartbeat_redirect_blocked");
     return false;
   }
-  if(code==503&&serverError(response,"IOT_NOT_CONFIGURED")){
+  if(code==503&&serverError("IOT_NOT_CONFIGURED")){
     heartbeatBackoff("heartbeat_cloud_disabled");
     return false;
   }
-  if(gas&&code==503&&serverError(response,"IOT_GAS_NOT_READY")){
+  if(gas&&code==503&&serverError("IOT_GAS_NOT_READY")){
     heartbeatBackoff("gas_website_setup_required");
     return false;
   }
@@ -560,7 +556,8 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     readingRetry.accepted();
     report("accepted",1,code);return Sent::Accepted;
   }
-  if(!checkpointEvent&&confirmedServerRejection(response,code)&&heartbeatSurvivesReadingRejection(code)){
+  readAnswerError(response);
+  if(!checkpointEvent&&confirmedIngestRejection(code,answerError)&&heartbeatSurvivesReadingRejection(code)){
     // A live sample exists nowhere else and the next one replaces it. Drop
     // this one; stored readings keep their turn.
     ++status.liveRejected;
@@ -576,7 +573,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
     const char *reason="review_binding_or_payload";
-    const bool confirmed=confirmedServerRejection(response,code);
+    const bool confirmed=confirmedIngestRejection(code,answerError);
     if(code==401)reason=confirmed?"cloud_device_unauthorized":"http_401_upstream_protection";
     else if(code==403)reason=confirmed?"cloud_binding_mismatch":"http_403_upstream_protection";
     else if(code==409&&confirmed)reason="event_id_conflict";
@@ -611,11 +608,11 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     backoff(code==404?"endpoint_not_found":"endpoint_redirect_blocked");
     return Sent::Failed;
   }
-  if(code==503&&serverError(response,"IOT_NOT_CONFIGURED")){
+  if(code==503&&serverError("IOT_NOT_CONFIGURED")){
     backoff("cloud_iot_disabled");
     return Sent::Failed;
   }
-  if(gasBinding(binding)&&code==503&&serverError(response,"IOT_GAS_NOT_READY")){
+  if(gasBinding(binding)&&code==503&&serverError("IOT_GAS_NOT_READY")){
     backoff("gas_website_setup_required");return Sent::Failed;
   }
   if(code==429){
@@ -634,10 +631,10 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
 // One trend POST. The body is rebuilt from the stored binary point, so a
 // resend is byte-identical and keeps its gast_ event ID for deduplication.
 // Gas and power are provisioned exclusively: reuse the power live buffer.
-int lastTrendHttp=0;char lastTrendError[40]={};
+int lastTrendHttp=0;
 PostResult lastTrendPost{};
 TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
-  retrySeconds=0;lastTrendHttp=-1;lastTrendError[0]=0;lastTrendPost=PostResult{};
+  retrySeconds=0;lastTrendHttp=-1;answerError[0]=0;lastTrendPost=PostResult{};
   if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
   lastSend=millis();
@@ -658,17 +655,12 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
     status.contactFailed=false;
     if(statusQ)xQueueOverwrite(statusQ,&status);
   }
-  char error[40]={};
-  if(!matches&&!response.overflow&&response.used){
-    JsonDocument doc;
-    if(!deserializeJson(doc,response.body,response.used)&&doc.is<JsonObject>())
-      snprintf(error,sizeof(error),"%s",doc["error"] | "");
-  }
+  if(!matches)readAnswerError(response);
   // A missing trend table keeps every record; ask again after a minute.
-  if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
+  if(code==503&&serverError("IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
   status.trendHttp=code;status.trendTransportError=lastTrendPost.transportError;status.trendTlsError=lastTrendPost.tlsError;
-  lastTrendHttp=code;snprintf(lastTrendError,sizeof(lastTrendError),"%s",error);
-  return classifyTrendReply(code,matches,error[0]?error:nullptr);
+  lastTrendHttp=code;
+  return classifyTrendReply(code,matches,answerError[0]?answerError:nullptr);
 }
 UnreadableDays unreadable;
 bool skipUnreadableDay(uint32_t day){
@@ -825,12 +817,12 @@ void worker(void *){
       if(lastTrendPost.deferred)return false; // nothing was sent
       if(!lastTrendPost.memory)trendRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
       Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s transport=0x%lx errno=%ld tls=%ld failures=%u\n",
-                    (unsigned long)slot,lastTrendHttp,lastTrendError,(unsigned long)lastTrendPost.transportError,
+                    (unsigned long)slot,lastTrendHttp,answerError,(unsigned long)lastTrendPost.transportError,
                     (long)lastTrendPost.socketErrno,(long)lastTrendPost.tlsError,unsigned(trendRetry.failures));
     }else{
       if(reply!=TrendReply::Accepted)
         Serial.printf("[Gas trend] rejected slot=%lu http=%d error=%s\n",
-                      (unsigned long)slot,lastTrendHttp,lastTrendError);
+                      (unsigned long)slot,lastTrendHttp,answerError);
       trendRetry.accepted();
       if(reply==TrendReply::Accepted){
         trendRefusals.accepted();status.trendHeld=false;

@@ -35,5 +35,8 @@ void noteWebMinimum(Minimum minimum); // HTTP task, before leaveWeb()
 uint32_t lifetimeMinimum(); // stays correct while an operation is observed
 uint32_t lifetimeMainMinimum();
 Counters counters();
+// One serial line per start stage: free heap and the bytes used since the
+// previous stage. Stages on both cores share one sequence.
+void bootStage(const char *stage);
 
 }} // namespace fort::heap

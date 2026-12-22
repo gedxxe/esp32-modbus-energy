@@ -76,6 +76,8 @@ void leaveTls() {
                       (unsigned long)tlsBefore.free, (unsigned long)lowest.all, (unsigned long)lowest.main,
                       (unsigned long)now.free, (unsigned long)tlsBefore.largest,
                       (unsigned long)now.largest);
+    static bool first = true;
+    if (first) { first = false; bootStage("first HTTPS session"); }
 }
 bool enterWeb(void (*pump)()) {
     for (uint32_t waited = 0;; waited += STEP_MS) {
@@ -134,6 +136,11 @@ Minimum endMinimum() {
 void noteWebMinimum(Minimum minimum) { webMinimum = minimum; }
 uint32_t lifetimeMinimum() { return minimumOf(INTERNAL, earlierMinimum); }
 uint32_t lifetimeMainMinimum() { return minimumOf(MAIN, earlierMain); }
+void bootStage(const char *stage) {
+    static std::atomic<uint32_t> previous{0};
+    const uint32_t now = room().free, before = previous.exchange(now);
+    Serial.printf("[HeapBoot] %s free=%lu used=%ld\n", stage, (unsigned long)now, before ? long(before) - long(now) : 0L);
+}
 Counters counters() {
     portENTER_CRITICAL(&mux);
     const Counters copy = totals;

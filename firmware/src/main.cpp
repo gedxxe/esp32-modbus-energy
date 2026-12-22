@@ -251,6 +251,8 @@ bool wifiScanRunning();
 bool resumeStationAfterScan=false;
 void confirmStationOnline(){
   networkAttempt.online();stationDriver.online();
+  static bool first=true;
+  if(first){first=false;heap::bootStage("station connected");}
   Serial.printf("[WiFi] attempt=%lu result=online ip=%s\n",(unsigned long)networkAttempt.id,WiFi.localIP().toString().c_str());
 }
 void failStationPeer(const char *error){
@@ -2672,6 +2674,7 @@ void acquisition(void *) {
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
+  heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;
   while(true) {
     LoRaArchiveQuery query;
@@ -4017,6 +4020,7 @@ void setup() {
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
   Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
+  heap::bootStage("setup entry");
   bootResetReason=uint8_t(esp_reset_reason());
   previousRunPresent=crash::decodeRun(retainedRun,bootResetReason==ESP_RST_POWERON,previousRun);
   retainedRun.bytes[0]=0; // Do not attribute this sample to another boot if setup fails.
@@ -4056,12 +4060,14 @@ void setup() {
   }
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
+  heap::bootStage("display");
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();diagnosticViewMutex=xSemaphoreCreateMutex();
   snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(COMMAND_QUEUE_DEPTH,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput*));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabMutex=xSemaphoreCreateMutex();
   state.flow.boot=esp_random();
   if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabMutex){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  heap::bootStage("queues");
   holdBootArtwork(artworkStarted);bootAnimation();
   // Arduino starts loopTask unsubscribed. Both boot format paths run before
   // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.
@@ -4129,6 +4135,7 @@ void setup() {
     }else Serial.println("[Storage] Erase cancelled: no archive was formatted.");
   }
   if(!fsOK)Serial.println("[Storage] LittleFS history and delivery cursors unavailable. Headless recovery page remains available.");
+  heap::bootStage("storage mounted");
   wifiScanDoneQueue=xQueueCreate(1,sizeof(WiFiScanDone));
   if(!wifiScanDoneQueue){Serial.println("FATAL: cannot allocate Wi-Fi scan mailbox");delay(1000);ESP.restart();}
   WiFi.onEvent([](WiFiEvent_t type,WiFiEventInfo_t info){
@@ -4159,9 +4166,11 @@ void setup() {
   WiFi.persistent(false);
   if(!WiFi.setHostname(unitIdentity.hostname))Serial.println("[WiFi] Could not set station hostname");
   applyNetwork(NetworkSettings{});
+  heap::bootStage("access point");
   char token[33];snprintf(token,sizeof(token),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());apiToken=token;
   state.led=defaultLed();state.power=NAN;xQueueOverwrite(snapshotQueue,&state);
   initProcessMonitor();webSetup();
+  heap::bootStage("web routes");
 #if defined(STATION_STRESS)
   startStressHarness();
 #endif
@@ -4170,7 +4179,9 @@ void setup() {
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   iot::setSuspended(iot::websiteHeaderPresent()); // acquisition selects the boot path
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
+  heap::bootStage("uplink task");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",ACQUISITION_STACK,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
+  heap::bootStage("acquisition task");
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
 }
 void loop() {

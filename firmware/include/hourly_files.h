@@ -17,6 +17,7 @@ template<class FS>
 class HourlyFiles {
 public:
     explicit HourlyFiles(FS &fs) : fs_(fs) {}
+    uint32_t moved() const { return moved_; } // damaged files set aside since boot
 
     static FilePath stage() { return FilePath("/gas-hour.pending"); }
     static FilePath dayPath(uint32_t day) {
@@ -63,9 +64,12 @@ public:
             default: break;
         }
         HourlyDay existing;
-        const HourlyRead result = place(staged.number, existing);
-        if (result == HourlyRead::Busy) return false;
-        if (result == HourlyRead::Corrupt && existing.number) return false;
+        HourlyRead result = place(staged.number, existing);
+        if (result == HourlyRead::Corrupt) {
+            if (setDamagedAside(staged.number) != Aside::Done) return false;
+            result = place(staged.number, existing);
+        }
+        if (result == HourlyRead::Busy || result == HourlyRead::Corrupt) return false;
         if (result == HourlyRead::Ready) {
             if (existing.number > staged.number) return false;
             if (hourlyExtends(existing, staged)) return fs_.remove(stage());
@@ -84,9 +88,17 @@ public:
         const uint32_t number = hour / (HOUR_SECONDS * HOURS_PER_DAY);
         const unsigned slot = (hour / HOUR_SECONDS) % HOURS_PER_DAY;
         HourlyDay day;
-        const HourlyRead result = place(number, day);
+        HourlyRead result = place(number, day);
+        if (result == HourlyRead::Corrupt) {
+            // A damaged file, often 62 days old, must not cost the new day.
+            switch (setDamagedAside(number)) {
+                case Aside::Failed: return HourlySave::Failed;
+                case Aside::Full: return HourlySave::Unreadable;
+                default: result = place(number, day);
+            }
+        }
         if (result == HourlyRead::Busy) return HourlySave::Failed;
-        if (result == HourlyRead::Corrupt) return HourlySave::Unreadable;
+        if (result == HourlyRead::Corrupt) return HourlySave::Unreadable; // two valid copies disagree
         if (day.number > number) return HourlySave::Refused;
         if (day.number != number) {
             day = HourlyDay{};
@@ -101,7 +113,9 @@ public:
 
 private:
     static constexpr uint32_t ANY_PLACE = UINT32_MAX;
+    enum class Aside : uint8_t { Done, Full, Failed };
     FS &fs_;
+    uint32_t moved_ = 0;
 
     // A valid file of another ring place is damage as well.
     FileRead readDay(const FilePath &name, uint32_t day, HourlyDay &out) {
@@ -111,6 +125,30 @@ private:
             return decodeHourlyDay(bytes, out) &&
                    (day == ANY_PLACE || out.number % RETENTION_DAYS == day % RETENTION_DAYS);
         });
+    }
+    // Rename damaged files of one ring place to .bad ... .bad9. Every byte is
+    // kept for inspection, and a file that cannot be read now is not touched.
+    Aside setDamagedAside(uint32_t day) {
+        const FilePath path = dayPath(day);
+        for (const FilePath &name : {path, path + ".bak"}) {
+            HourlyDay ignored;
+            const FileRead result = readDay(name, day, ignored);
+            if (result == FileRead::Unreadable) return Aside::Failed;
+            if (result != FileRead::Invalid) continue;
+            FilePath free;
+            for (unsigned n = 1; n <= 9 && !free.text[0]; ++n) {
+                char suffix[8];
+                snprintf(suffix, sizeof(suffix), n > 1 ? ".bad%u" : ".bad", n);
+                size_t size = 0;
+                const FileState state = fs_.state(name + suffix, size);
+                if (state == FileState::Unknown) return Aside::Failed;
+                if (state == FileState::Absent) free = name + suffix;
+            }
+            if (!free.text[0]) return Aside::Full;
+            if (!fs_.rename(name, free)) return Aside::Failed;
+            ++moved_;
+        }
+        return Aside::Done;
     }
     // Kept out of save(), so its buffers are gone before the promotion starts.
     __attribute__((noinline)) bool writeStage(const HourlyDay &day) {

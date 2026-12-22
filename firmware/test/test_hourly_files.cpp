@@ -132,6 +132,64 @@ int main() {
         disk.files[place(BASE_DAY)].resize(10);
         assert(files.day(BASE_DAY, day) == HourlyRead::Corrupt);
     }
+    { // C23: a damaged file in the place of today, whose content is 62 days old.
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        const uint32_t today = BASE_DAY + RETENTION_DAYS;
+        files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
+        disk.files[place(today)][20] ^= 1;
+        const auto damaged = disk.files[place(today)];
+        PendingHours pending;
+        pending.push(hourOf(today, 3), reading(hourOf(today, 3), 3));
+        // Neither a failed open nor a failed rename gives the hour up.
+        disk.openFails = true;
+        for (unsigned i = 0; i < 100; ++i) assert(pending.result(files.save(pending.hour(), pending.record())));
+        disk.openFails = false;
+        disk.renameFails = true;
+        for (unsigned i = 0; i < 100; ++i) assert(pending.result(files.save(pending.hour(), pending.record())));
+        disk.renameFails = false;
+        assert(disk.files.size() == 1 && disk.files[place(today)] == damaged && pending.size() == 1);
+        assert(files.save(pending.hour(), pending.record()) == HourlySave::Saved);
+        HourlyDay day;
+        assert(files.day(today, day) == HourlyRead::Ready && day.records[3].sample.total == 3);
+        assert(disk.files[place(today) + ".bad"] == damaged && disk.files.size() == 2);
+        assert(files.save(hourOf(today, 4), reading(hourOf(today, 4), 4)) == HourlySave::Saved);
+        // Further damage takes the next names and never replaces earlier bytes.
+        for (unsigned n = 2; n <= 9; ++n) {
+            disk.files[place(today)] = {uint8_t(n)};
+            assert(files.save(hourOf(today, 4 + n), reading(hourOf(today, 4 + n), n)) == HourlySave::Saved);
+            assert(disk.files[place(today) + ".bad" + std::to_string(n)] == std::vector<uint8_t>{uint8_t(n)});
+        }
+        assert(disk.files[place(today) + ".bad"] == damaged);
+        // All nine names taken: the hour is reported as before, nothing is overwritten.
+        disk.files[place(today)] = {77};
+        const auto before = disk.files;
+        assert(files.save(hourOf(today, 20), reading(hourOf(today, 20), 1)) == HourlySave::Unreadable);
+        assert(disk.files == before);
+    }
+    { // A damaged file next to a valid copy: the valid one is used.
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 10));
+        disk.files[place(BASE_DAY) + ".bak"] = disk.files[place(BASE_DAY)];
+        disk.files[place(BASE_DAY)] = {1, 2, 3};
+        assert(files.save(hourOf(BASE_DAY, 1), reading(hourOf(BASE_DAY, 1), 11)) == HourlySave::Saved);
+        HourlyDay day;
+        assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+        assert(day.records[0].sample.total == 10 && day.records[1].sample.total == 11);
+    }
+    { // An hour staged before a power cut is finished in a damaged place too.
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        disk.renameFails = true;
+        assert(files.save(hourOf(BASE_DAY, 1), reading(hourOf(BASE_DAY, 1), 1)) == HourlySave::Failed);
+        disk.renameFails = false;
+        disk.files[place(BASE_DAY)] = {1, 2, 3};
+        assert(files.promote());
+        HourlyDay day;
+        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[1].sample.total == 1);
+        assert(disk.files[place(BASE_DAY) + ".bad"] == (std::vector<uint8_t>{1, 2, 3}));
+    }
     { // The same four results for the power archive.
         Disk disk;
         CaptureDay saved, out;

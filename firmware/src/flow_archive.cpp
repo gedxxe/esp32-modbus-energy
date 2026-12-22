@@ -19,6 +19,11 @@ public:
 StationFiles station;
 HourlyFiles<StationFiles> files(station);
 
+void reportMoved(uint32_t before) {
+    if (files.moved() != before)
+        Serial.printf("[Gas history] damaged day file kept under a .bad name, total=%lu\n", (unsigned long)files.moved());
+}
+
 } // namespace
 
 HourlyRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out) {
@@ -28,7 +33,11 @@ HourlyRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out) {
 
 bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour) {
     Lock guard(lock);
-    if (!guard || !files.promote()) return false;
+    if (!guard) return false;
+    const uint32_t moved = files.moved();
+    const bool promoted = files.promote();
+    reportMoved(moved);
+    if (!promoted) return false;
     if (!latestHour) return true;
     uint32_t newest = 0;
     HourlyDay day;
@@ -49,7 +58,11 @@ bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour) {
 
 HourlySave saveHourlyRecord(SemaphoreHandle_t lock, uint32_t hour, const HourlyRecord &record) {
     Lock guard(lock);
-    return guard ? files.save(hour, record) : HourlySave::Failed;
+    if (!guard) return HourlySave::Failed;
+    const uint32_t moved = files.moved();
+    const HourlySave result = files.save(hour, record);
+    reportMoved(moved);
+    return result;
 }
 
 bool loadHourlyHistory(SemaphoreHandle_t lock, uint32_t end, double modulus, HourlyHistory &out) {

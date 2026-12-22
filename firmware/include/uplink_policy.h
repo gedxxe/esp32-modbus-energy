@@ -14,7 +14,8 @@ constexpr uint32_t LOCAL_DEFER_MS = 2000;
 // Ask again slowly, so that the correction works without a visit.
 constexpr uint32_t REFUSED_RETRY_MS = 15UL * 60000UL;
 
-enum class Sent : uint8_t { Accepted, Failed, Deferred };
+// Refused: a disposable live sample that the server rejected for good.
+enum class Sent : uint8_t { Accepted, Failed, Deferred, Refused };
 
 inline uint32_t retryDelayMs(unsigned failures, uint32_t retrySeconds) {
     uint32_t delay = 5000UL << std::min(failures ? failures - 1 : 0U, 6U);
@@ -51,6 +52,31 @@ inline Durable nextDurable(bool trendDue, bool hourlyDue, Durable last) {
     if (trendDue && hourlyDue) return last == Durable::Hourly ? Durable::Trend : Durable::Hourly;
     return hourlyDue ? Durable::Hourly : trendDue ? Durable::Trend : Durable::None;
 }
+
+// A watched station sends live samples first. When each one takes longer than
+// the live interval, stored records would never get a turn without this limit.
+constexpr uint8_t LIVE_BURST_LIMIT = 3;
+inline bool liveMayGo(uint8_t liveInARow, bool storedDue) {
+    return !storedDue || liveInARow < LIVE_BURST_LIMIT;
+}
+
+// An archive day that cannot be read is skipped only after several scans in a
+// row, because a delivery cursor that has passed it does not return.
+struct UnreadableDays {
+    static constexpr uint8_t SCANS = 4;
+    uint32_t candidate = 0, skipped = 0, count = 0;
+    uint8_t scans = 0;
+    // True: go on to the next day. `first` is set once per skipped day.
+    bool skip(uint32_t day, bool &first) {
+        first = false;
+        if (day <= skipped) return true;
+        if (day != candidate) { candidate = day; scans = 0; }
+        if (++scans < SCANS) return false;
+        skipped = day;
+        ++count;
+        return first = true;
+    }
+};
 
 // A refusal retires one trend record. Many refusals in a row point at the
 // server, so further records are kept until any trend record is accepted.

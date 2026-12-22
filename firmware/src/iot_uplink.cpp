@@ -145,17 +145,16 @@ uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAU
 uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
-bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false,readingsBlocked=false;
-bool heartbeatBlocked=false;
+bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false;
+// A confirmed refusal holds only its own stream and is retried slowly.
+// status.readingsBlocked and status.heartbeatBlocked mirror `held`.
+Refusal durableRefusal,heartbeatRefusal;
 bool readingAuthPaused=false;
 int64_t rawSkew=0;
 
 void report(const char *reason,uint8_t phase,int http=0){
-  // Keep publishing heartbeat details while phase and the reading fault stay latched.
-  if(!readingsBlocked||heartbeatBlocked||phase==4){
-    status.phase=phase;status.httpStatus=http;
-    snprintf(status.error,sizeof(status.error),"%s",reason?reason:"");
-  }
+  status.phase=phase;status.httpStatus=http;
+  snprintf(status.error,sizeof(status.error),"%s",reason?reason:"");
   if(statusQ)xQueueOverwrite(statusQ,&status);
 }
 void reportClockHold(){
@@ -420,7 +419,7 @@ bool transmitHeartbeat(uint32_t utc){
   Event contact{};
   if(!heartbeat(binding,contact)){
     snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s","heartbeat_payload_invalid");
-    heartbeatBlocked=status.heartbeatBlocked=true;
+    heartbeatRefusal.refused(uptimeMs());status.heartbeatBlocked=true;
     report("heartbeat_payload_invalid",4);
     return false;
   }
@@ -438,7 +437,7 @@ bool transmitHeartbeat(uint32_t utc){
     deferLocally();return false;
   }
   const int code=result.http;
-  if(!readingsBlocked)status.httpStatus=code;
+  status.httpStatus=code;
   status.transportError=result.transportError;
   status.socketErrno=result.socketErrno;
   status.tlsError=result.tlsError;
@@ -457,6 +456,7 @@ bool transmitHeartbeat(uint32_t utc){
       status.lastTransportSuccessMs=status.lastSuccessMs;
     status.contactFailed=false;
     readingAuthPaused=false;
+    heartbeatRefusal.accepted();status.heartbeatBlocked=false;
     ++status.heartbeatAccepted;
     status.lastHeartbeatUTC=utc;
     heartbeatRetry.accepted();
@@ -514,7 +514,7 @@ bool transmitHeartbeat(uint32_t utc){
       status.contactFailed=true;
       ++status.heartbeatFailures;
       snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
-      heartbeatBlocked=status.heartbeatBlocked=true;
+      heartbeatRefusal.refused(uptimeMs());status.heartbeatBlocked=true;
       report(reason,4,code);
     }else{
       if(confirmed)readingAuthPaused=true; // 401/403, retry the authenticated heartbeat
@@ -571,7 +571,11 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   if(accepted){
     status.lastSuccessMs=uptimeMs();
     status.contactFailed=status.readingFailed=false;
-    if(checkpointEvent)status.durableWaiting=false;
+    if(checkpointEvent){
+      status.durableWaiting=false;
+      status.lastDurableMs=status.lastSuccessMs;
+      durableRefusal.accepted();status.readingsBlocked=false;
+    }
     if(checkpointEvent&&!saveCursor(event.day,event.index)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
@@ -584,6 +588,14 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     status.lastAcceptedUTC=uint32_t(time(nullptr));
     readingRetry.accepted();
     report("accepted",1,code);return Sent::Accepted;
+  }
+  if(!checkpointEvent&&confirmedServerRejection(response,code)&&heartbeatSurvivesReadingRejection(code)){
+    // A live sample exists nowhere else and the next one replaces it. Drop
+    // this one; stored readings keep their turn.
+    ++status.liveRejected;
+    Serial.printf("[IoT] live sample refused http=%d and dropped\n",code);
+    report("live_sample_refused",3,code);
+    return Sent::Refused;
   }
   status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
@@ -604,7 +616,11 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       heartbeatRetry.at=backoffUntil(1);
       backoff(reason);
     }else if(confirmed){
-      if(heartbeatSurvivesReadingRejection(code))readingsBlocked=status.readingsBlocked=true;
+      // The record stays first in its stream and is offered again slowly, so
+      // a correction on the server works without a visit.
+      durableRefusal.refused(uptimeMs());status.readingsBlocked=true;
+      Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min\n",code,reason,event.id,
+                    (unsigned long)(REFUSED_RETRY_MS/60000UL));
       report(reason,4,code);
     }
     else backoff(reason);
@@ -675,8 +691,19 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   }
   // A missing trend table keeps every record; ask again after a minute.
   if(code==503&&!strcmp(error,"IOT_GAS_TREND_NOT_READY"))retrySeconds=60;
+  status.trendHttp=code;status.trendTransportError=lastTrendPost.transportError;status.trendTlsError=lastTrendPost.tlsError;
   lastTrendHttp=code;snprintf(lastTrendError,sizeof(lastTrendError),"%s",error);
   return classifyTrendReply(code,matches,error[0]?error:nullptr);
+}
+UnreadableDays unreadable;
+bool skipUnreadableDay(uint32_t day){
+  bool first=false;
+  const bool skip=unreadable.skip(day,first);
+  if(first){
+    status.unreadableDay=day;status.unreadableDays=unreadable.count;
+    Serial.printf("[IoT] archive day %lu is unreadable; kept for review, later days continue\n",(unsigned long)day);
+  }
+  return skip;
 }
 void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
   if(!input.active.number||!input.durable)return;
@@ -699,8 +726,9 @@ void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
       }
       if(result==ARCHIVE_INVALID){
         snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_corrupt_needs_review");
+        if(skipUnreadableDay(day))continue; // its bytes stay in place
         report("archive_corrupt_needs_review",3);
-        return; // Preserve cursor and require review.
+        return;
       }
       found=result==ARCHIVE_OK;
     }
@@ -729,12 +757,19 @@ void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
   const bool windowExceeded=gasBackfillWindowExceeded(latest,ack.day);
   const uint32_t retained=latest-RETENTION_DAYS+1;
   const uint32_t earliest=ack.day>retained?ack.day:retained;
+  const char *reason=windowExceeded?"gas_archive_window_exceeded":"";
   for(uint32_t day=earliest;day<=latest;++day){
     HourlyDay record;
     const auto result=readHourlyDay(filesystem,day,record);
     if(result==HourlyRead::Absent)continue;
+    if(result==HourlyRead::Busy){
+      snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_read_retry");
+      report("archive_read_retry",3);
+      return;
+    }
     if(result!=HourlyRead::Ready){
-      const char *reason=result==HourlyRead::Busy?"archive_read_retry":"gas_archive_corrupt_needs_review";
+      reason="gas_archive_corrupt_needs_review";
+      if(skipUnreadableDay(day))continue; // its bytes stay in place
       snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
       report(reason,3);
       return;
@@ -742,15 +777,17 @@ void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
     for(unsigned i=0;i<HOURS_PER_DAY;++i){
       if(!later(day,i,ack.day,ack.index)||!record.records[i].captured)continue;
       if(!gasCheckpoint(hourAt(day,i),record.records[i],binding,event)){
-        report("gas_hourly_payload_invalid",4);
-        return;
+        // One hour that cannot be expressed as an event must not stop the
+        // others. It stays in the archive and is reported.
+        reason="gas_hourly_payload_invalid";
+        continue;
       }
       captured=record.records[i].captured;
+      snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
       return;
     }
   }
-  if(windowExceeded)snprintf(status.archiveError,sizeof(status.archiveError),"%s","gas_archive_window_exceeded");
-  else status.archiveError[0]=0;
+  snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
 }
 
 void worker(void *){
@@ -764,6 +801,8 @@ void worker(void *){
   Event durableEvent{};
   uint32_t observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
+  Durable lastDurable=Durable::None;
+  uint8_t liveInARow=0;
   uint32_t lastPulse=0;
   uint32_t observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
@@ -776,6 +815,7 @@ void worker(void *){
   uint32_t trendRetireSlot=0,observedTrendSlot=0; // deferred retire record
   bool trendRetireAccepted=false;
   RetryState trendRetry;
+  RefusalStreak trendRefusals;
   uint64_t trendStoreRetryAt=0,trendArchiveRetryAt=0,backlogCheckAt=0;
   const bool gas=gasBinding(binding);
   auto &live=status.gasLive;
@@ -798,9 +838,16 @@ void worker(void *){
       trendStoreRetryAt=uptimeMs()+(result==TrendIo::Busy?1000ULL:5000ULL);
     else trendRetireSlot=0; // written, already retired or no longer stored
   };
+  // Returns false while the record must stay queued.
   const auto finishTrend=[&](uint32_t slot,TrendReply reply,uint32_t retrySeconds,bool backlog,uint32_t utc){
+    if(reply==TrendReply::Rejected&&!trendRefusals.mayRetire()){
+      if(!status.trendHeld)Serial.printf("[Gas trend] %u refusals in a row; keeping further records until one is accepted\n",
+                                         unsigned(RefusalStreak::LIMIT));
+      status.trendHeld=true;
+      reply=TrendReply::Retry;
+    }
     if(reply==TrendReply::Retry){
-      if(lastTrendPost.deferred)return; // nothing was sent
+      if(lastTrendPost.deferred)return false; // nothing was sent
       trendRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
       Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s transport=0x%lx errno=%ld tls=%ld failures=%u\n",
                     (unsigned long)slot,lastTrendHttp,lastTrendError,(unsigned long)lastTrendPost.transportError,
@@ -811,6 +858,7 @@ void worker(void *){
                       (unsigned long)slot,lastTrendHttp,lastTrendError);
       trendRetry.accepted();
       if(reply==TrendReply::Accepted){
+        trendRefusals.accepted();status.trendHeld=false;
         ++status.trendSent;
         if(backlog)++status.trendResent;
         if(slot>status.lastTrendUTC)status.lastTrendUTC=slot;
@@ -821,6 +869,7 @@ void worker(void *){
       if(backlog||trendCurrentStored)retireTrend(slot,reply==TrendReply::Accepted,utc);
     }
     if(statusQ)xQueueOverwrite(statusQ,&status);
+    return reply!=TrendReply::Retry;
   };
   LiveDecisionObservation liveDecision;
   uint64_t lastDecisionLog[static_cast<unsigned>(LiveDecision::Count)]={};
@@ -847,6 +896,10 @@ void worker(void *){
     if(!lastPulse||uint32_t(pulse-lastPulse)>=5000){
       lastPulse=pulse;
       status.workerPulseMs=pulse;
+      status.heartbeatRetryAtMs=std::max(heartbeatRetry.at,heartbeatRefusal.at);
+      status.readingRetryAtMs=std::max(readingRetry.at,durableRefusal.at);
+      status.trendRetryAtMs=trendRetry.at;
+      status.localRetryAtMs=std::max(localRetryAt,serverRateLimitUntil);
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
     Input next{};
@@ -903,7 +956,6 @@ void worker(void *){
     status.backfillRemainingDays=archiveHealth.remainingDays;
     status.backfillNearLimit=archiveHealth.nearLimit;
     status.backfillWindowExceeded=archiveHealth.windowExceeded;
-    if(heartbeatBlocked)continue;
     // Discard only an old transient live retry, not an immutable checkpoint.
     // After a long outage, the next accepted sample gets a fresh event ID.
     if(hasOutstandingLive&&liveRetryExpired(uptimeMs(),outstandingCreatedAt,
@@ -1015,7 +1067,9 @@ void worker(void *){
       status.readingClockSafe=clockSafe;
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
-    const bool readingsAllowed=!readingsBlocked&&!readingAuthPaused&&clockSafe;
+    // Everything above records locally and runs in every upload state.
+    if(heartbeatRefusal.waiting(uptimeMs()))continue;
+    const bool readingsAllowed=!readingAuthPaused&&!heartbeatRefusal.held&&clockSafe;
     if(suspendedForLoRa.load(std::memory_order_relaxed)){
       if(status.phase!=1||strcmp(status.error,"lora_transport_active"))report("lora_transport_active",1);
       continue;
@@ -1038,7 +1092,7 @@ void worker(void *){
       }else selectNextCheckpoint(input,durableEvent,captured);
       if(captured){
         status.durableWaiting=true;
-        status.durableSinceMs=adaptive::durableWaitSince(scanTime,input.utc,captured);
+        status.durableSinceMs=durableWaitStart(adaptive::durableWaitSince(scanTime,input.utc,captured),status.lastDurableMs);
         if(statusQ)xQueueOverwrite(statusQ,&status);
       }else{
         durableEvent.size=0;
@@ -1050,10 +1104,6 @@ void worker(void *){
       if(status.phase!=4)report("waiting_for_wifi_rtc",1);
       continue;
     }
-    if(status.phase==4&&!readingsBlocked){
-      if(gas)observeLive(LiveDecision::Blocked,0,uptimeMs());
-      continue;
-    }
     const uint64_t monotonic=uptimeMs();
     const uint32_t now=uint32_t(monotonic);
     if(retryDelayPending(monotonic,serverRateLimitUntil)||retryDelayPending(monotonic,localRetryAt)||
@@ -1061,7 +1111,7 @@ void worker(void *){
     const bool readingPaused=retryDelayPending(monotonic,readingRetry.at);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
     if(!gas&&checkpointWindowProtected(input.utc)){
-      if(!readingsBlocked&&(status.phase!=1||strcmp(status.error,"checkpoint_window_hold")))
+      if(status.phase!=1||strcmp(status.error,"checkpoint_window_hold"))
         report("checkpoint_window_hold",1);
       continue;
     }
@@ -1081,11 +1131,12 @@ void worker(void *){
       // Newest point first. Once its slot has passed, a stored point is left
       // to the backlog; an unstored one stays here until acknowledged.
       if(trendCurrentOpen&&trendCurrentStored&&trendSlot(utc)!=trendCurrent.slot)trendCurrentOpen=false;
-      if(trendCurrentOpen&&readingsAllowed&&!readingPaused&&!retryDelayPending(monotonic,trendRetry.at)){
+      // Trends have their own backoff. A failing live or hourly request does
+      // not stop them, and a failing trend does not stop hourly records.
+      if(trendCurrentOpen&&readingsAllowed&&!retryDelayPending(monotonic,trendRetry.at)){
         uint32_t retrySeconds=0;
         const TrendReply reply=transmitTrend(trendCurrent,retrySeconds);
-        if(reply!=TrendReply::Retry)trendCurrentOpen=false;
-        finishTrend(trendCurrent.slot,reply,retrySeconds,false,utc);
+        if(finishTrend(trendCurrent.slot,reply,retrySeconds,false,utc))trendCurrentOpen=false;
         continue;
       }
       const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
@@ -1094,7 +1145,17 @@ void worker(void *){
       const bool intervalDue=!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds;
       const bool gasLiveDue=!readingPaused&&leaseActive&&input.flow.capturedUTC&&
         sampleAge<flow_meter::FRESH_MS&&!sameSample&&intervalDue;
-      if(readingsAllowed&&gasLiveDue){
+      // Stored records: trend backlog and hourly archive. Each answer writes to
+      // flash, so both keep off the hourly hold.
+      if(trendSlot(utc)!=observedTrendSlot){observedTrendSlot=trendSlot(utc);backlogCheckAt=0;}
+      const bool hourOpen=flow_meter::hourWindowProtected(utc);
+      const bool backlogDue=trendArchiveReady&&status.trendQueued&&!hourOpen&&
+        !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt);
+      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&!hourOpen&&
+        !durableRefusal.waiting(monotonic);
+      const Durable turn=readingsAllowed?nextDurable(backlogDue,archiveDue,lastDurable):Durable::None;
+      if(readingsAllowed&&gasLiveDue&&liveMayGo(liveInARow,turn!=Durable::None)){
+        ++liveInARow;
         live.lastLiveCapturedUTC=input.flow.capturedUTC;
         live.lastLiveSampleAgeMs=sampleAge;
         Event event;
@@ -1153,19 +1214,16 @@ void worker(void *){
         continue;
       }
       LiveDecision reason=LiveDecision::Interval;
-      if(!readingsAllowed)reason=(readingsBlocked||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
+      if(!readingsAllowed)reason=(heartbeatRefusal.held||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
       else if(readingPaused)reason=LiveDecision::Backoff;
       else if(!leaseActive)reason=LiveDecision::NoLease;
       else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
       else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
       else if(intervalDue&&sameSample)reason=LiveDecision::SameSample;
       observeLive(reason,input.flow.samplePresent?input.flow.receivedAtMs:0,monotonic);
+      liveInARow=0;
       // Trend backlog, oldest first, one record streamed from flash per POST.
-      // Each answer appends a retire record, so keep off the hourly hold.
-      if(trendSlot(utc)!=observedTrendSlot){observedTrendSlot=trendSlot(utc);backlogCheckAt=0;}
-      if(trendArchiveReady&&status.trendQueued&&readingsAllowed&&!readingPaused&&
-         !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt)&&
-         !flow_meter::hourWindowProtected(utc)){
+      if(turn==Durable::Trend){
         TrendPoint point;
         const TrendIo found=trendArchiveNext(utc,trendSlot(utc),point);
         publishTrend();
@@ -1173,14 +1231,17 @@ void worker(void *){
           uint32_t retrySeconds=0;
           const TrendReply reply=transmitTrend(point,retrySeconds);
           finishTrend(point.slot,reply,retrySeconds,true,utc);
+          if(!lastTrendPost.deferred)lastDurable=Durable::Trend;
           continue;
         }
         backlogCheckAt=monotonic+(found==TrendIo::Empty?60000ULL:found==TrendIo::Busy?2000ULL:30000ULL);
       }
-      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&
-        !flow_meter::hourWindowProtected(utc);
-      if(readingsAllowed&&archiveDue&&transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
-      if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
+      if(turn==Durable::Hourly){
+        const Sent sent=transmit(durableEvent,true);
+        if(sent!=Sent::Deferred)lastDurable=Durable::Hourly;
+        if(sent==Sent::Accepted)durableEvent.size=0;
+      }
+      if(heartbeatAcceptedThisBoot&&!clockSafe&&(gasLiveDue||archiveDue))
         reportClockHold();
       continue;
     }
@@ -1194,14 +1255,13 @@ void worker(void *){
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatRetry.at);
-    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
+    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused&&!durableRefusal.waiting(monotonic);
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
       if(transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
       if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
       continue;
     }
-    if(status.phase==4&&!readingsBlocked)continue;
     // Presence uses the same authenticated HTTPS route as readings.
     if(readingsAllowed&&!hasOutstandingLive&&liveDue){
       ++liveSequence;
@@ -1217,9 +1277,10 @@ void worker(void *){
     // Both use the same request spacing, verified TLS and quiet-window guard.
     if(readingsAllowed&&hasOutstandingLive&&!readingPaused){
       backfillBurst=0;
-      if(transmit(outstandingLive,false)==Sent::Accepted){
+      const Sent sent=transmit(outstandingLive,false);
+      if(sent==Sent::Accepted||sent==Sent::Refused){
         hasOutstandingLive=false;lastLive=millis();
-        if(outstandingManualUTC){
+        if(outstandingManualUTC&&sent==Sent::Accepted){
           servedManualUTC=outstandingManualUTC;
           status.lastManualServedUTC=servedManualUTC;
           if(pendingManualUTC==servedManualUTC)pendingManualUTC=0;
@@ -1233,7 +1294,7 @@ void worker(void *){
       transmitHeartbeat(input.utc);
       continue;
     }
-    if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&
+    if(heartbeatAcceptedThisBoot&&!clockSafe&&
        ((archiveDue&&input.active.number&&input.durable)||liveDue||(hasOutstandingLive&&!readingPaused)))
       reportClockHold();
     if(status.phase==1){

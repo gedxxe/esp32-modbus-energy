@@ -70,6 +70,27 @@ int main() {
         // Single bad records between good ones never reach the limit.
         for (unsigned i = 0; i < 50; ++i) { streak.accepted(); assert(streak.mayRetire()); }
     }
+    { // A slow live stream leaves turns for stored records.
+        unsigned stored = 0;
+        uint8_t row = 0;
+        for (unsigned i = 0; i < 100; ++i) {
+            if (liveMayGo(row, true)) ++row;
+            else { ++stored; row = 0; }
+        }
+        assert(stored == 25);
+        assert(liveMayGo(200, false));
+    }
+    { // C12: one damaged day delays later days for a few scans, not for good.
+        UnreadableDays days;
+        bool first = false;
+        for (unsigned i = 1; i < UnreadableDays::SCANS; ++i) assert(!days.skip(100, first) && !first);
+        assert(days.skip(100, first) && first);
+        assert(days.skip(100, first) && !first && days.count == 1);
+        assert(!days.skip(105, first)); // a second damaged day is confirmed on its own
+        assert(days.skip(100, first));
+        for (unsigned i = 2; i < UnreadableDays::SCANS; ++i) assert(!days.skip(105, first));
+        assert(days.skip(105, first) && first && days.count == 2);
+    }
     { // C13: a three-day backlog, one record accepted per minute.
         const uint64_t minute = 60000, start = 5 * minute;
         const uint32_t boot = 1000000;

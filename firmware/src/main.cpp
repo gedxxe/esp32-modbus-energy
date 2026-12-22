@@ -2235,10 +2235,23 @@ void logStackMargins(uint32_t now){
   // Website (HTTPS) path in the same minute: phase, last error and heartbeat
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
-  Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted=%lu "
+  Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted_without_trends=%lu "
                 "largest_before_post=%lu tls_heap_skips=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
                 (unsigned long)u.heartbeatAccepted,(unsigned long)u.heartbeatFailures,u.heartbeatError,
                 (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost,(unsigned long)u.tlsHeapSkips);
+  // Delivery state per stream. Retry times are seconds from now, 0 when due.
+  const uint64_t uptime=uint64_t(esp_timer_get_time()/1000);
+  const auto wait=[uptime](uint64_t at){return (unsigned long)(at>uptime?(at-uptime+999)/1000:0);};
+  Serial.printf("[Upload] trend sent=%lu queued=%lu oldest=%lu dropped=%lu held=%d http=%ld transport=0x%lx tls=%ld | "
+                "ack day=%lu slot=%u waiting=%d refused=%d bad_days=%lu live_refused=%lu | "
+                "retry_s heartbeat=%lu readings=%lu trend=%lu all=%lu | rssi=%d\n",
+                (unsigned long)u.trendSent,(unsigned long)u.trendQueued,(unsigned long)u.trendBacklogOldestUTC,
+                (unsigned long)(u.trendDropped+u.trendBacklogDropped),int(u.trendHeld),(long)u.trendHttp,
+                (unsigned long)u.trendTransportError,(long)u.trendTlsError,
+                (unsigned long)u.lastAckDay,unsigned(u.lastAckSlot),int(u.durableWaiting),int(u.readingsBlocked),
+                (unsigned long)u.unreadableDays,(unsigned long)u.liveRejected,
+                wait(u.heartbeatRetryAtMs),wait(u.readingRetryAtMs),wait(u.trendRetryAtMs),wait(u.localRetryAtMs),
+                stationReady()?int(WiFi.RSSI()):0);
 }
 // Boot-only: decode the stored Wi-Fi record and hand it to core 0. A separate
 // non-inlined function, so its 2-3 KB of settings, peer data and temporaries

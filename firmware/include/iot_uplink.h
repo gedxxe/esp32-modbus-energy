@@ -16,9 +16,16 @@ struct Status {
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint64_t lastSuccessMs=0; // Authenticated website heartbeat or reading receipt
   uint64_t lastTransportSuccessMs=0,durableSinceMs=0;
+  uint64_t lastDurableMs=0; // last stored reading accepted on this boot
   bool durableWaiting=false;
   bool contactFailed=false,readingFailed=false;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL
+  uint32_t liveRejected=0; // live samples the website refused; dropped
+  uint32_t unreadableDays=0,unreadableDay=0; // archive days skipped on this boot, bytes kept
+  // Monotonic times of the next attempt, 0 or past when due; sampled every 5 s.
+  uint64_t heartbeatRetryAtMs=0,readingRetryAtMs=0,trendRetryAtMs=0,localRetryAtMs=0;
+  int32_t trendHttp=0,trendTransportError=0,trendTlsError=0;
+  bool trendHeld=false; // many refusals in a row: trend records are kept, not retired
   uint32_t trendSent=0,trendDropped=0,lastTrendUTC=0; // Gas trend slots since boot
   // Store-and-forward ring: unacknowledged records in flash, the oldest one
   // still to be sent, records lost to overwrite or the 14-day limit since

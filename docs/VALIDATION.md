@@ -21,6 +21,11 @@ damaged content. One hundred failures of each kind skipped no day, lost no hour,
 checkpoint day and changed no stored byte. The rules that decide about
 records, retries and admission were also replaced by the old ones, and the matching tests then failed.
 
+A third pass simulated flash faults. With `EIO` or `EBADMSG` on a staging or day file, that file was set
+aside after one minute and all 95 later hours were saved, while `ENOMEM` and `EINVAL` skipped nothing in
+100 attempts over 25 minutes. A damaged day file next to a valid backup kept 239 of 239 hours with up to
+eight older `.bad` files present.
+
 No firmware was linked or flashed for this entry. Free heap after boot, the least free heap during an
 upload with a page open, delivery of a real backlog and the task stack margins still need a build and a
 station. Compare the `[Heap]`, `[HeapUse]` and `[Upload]` lines before and after the update.

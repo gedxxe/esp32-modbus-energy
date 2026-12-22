@@ -1299,13 +1299,14 @@ each stream:
 | `http`, `transport`, `tls` | Result of the last trend request. HTTP zero with a transport code means that no answer arrived |
 | `ack day`, `slot`, `waiting` | Last acknowledged stored record, and whether another one waits |
 | `refused=1` | The website rejected the oldest stored record. It is offered again every 15 minutes |
-| `bad_days` | Archive days with damaged content. Their files stay in place and later days continue. A file that cannot be opened is not counted, because the station tries it again |
+| `bad_days` | Archive days whose file is damaged. The files stay in place and later days continue. A file that cannot be opened for a passing reason is not counted, because the station tries it again |
 | `live_refused` | Live samples rejected by the website |
 | `retry_s` | Seconds until the next attempt for heartbeat, readings, trends and all requests, zero when due |
 
 The station treats a file that cannot be opened differently from a damaged one. Opening a file needs
 memory, so it can fail while the file is intact, and the station then tries again without giving up the
-day or the hour. Only content that was read completely and fails its check counts as damaged. These
+day or the hour. A file counts as damaged when its content was read completely and fails its check, or when
+the flash reports a fault for it in at least five attempts over at least one minute. These
 lines in the same **OUTPUT** report such cases:
 
 | Line | Meaning |
@@ -1314,6 +1315,7 @@ lines in the same **OUTPUT** report such cases:
 | `[Gas history] newest stored hour ... is ahead of the clock ...` | An earlier clock error stored a future hour. Capture resumes when the clock reaches it |
 | `[Gas history] UTC hour ... cannot be stored (...)` | The hour was given up for the reason in brackets. An hour that seems to lie in the future is refused only when it is ahead of the station clock, or when the website confirms that the station clock is wrong |
 | `[Adaptive] archive day ... is damaged` | The LoRa delivery passed this day after four attempts. The file stays in place |
+| `[Stack] min free bytes: ... uplink=...` | Lowest free stack of each task since boot, printed every minute. `uplink` is the HTTPS task and is 0 when it does not run |
 | `[Capture] file of day ... cannot be read now, trying again` | The checkpoint file of that day could not be opened. The station does not start an empty day in its place |
 
 <a id="keep-the-key-private"></a>

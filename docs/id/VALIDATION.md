@@ -22,6 +22,12 @@ melewati satu hari pun, tidak menghilangkan rekaman jam, tidak memulai hari chec
 mengubah byte yang tersimpan. Aturan yang menentukan rekaman, percobaan ulang, dan izin memori juga
 diganti dengan aturan lama, dan uji terkait kemudian gagal.
 
+Putaran ketiga menyimulasikan gangguan flash. Dengan `EIO` atau `EBADMSG` pada file staging atau file
+harian, file itu dipindahkan setelah satu menit dan seluruh 95 rekaman jam berikutnya tersimpan,
+sedangkan `ENOMEM` dan `EINVAL` tidak melewati apa pun dalam 100 percobaan selama 25 menit. File harian
+yang rusak dengan backup valid tetap menyimpan 239 dari 239 rekaman jam meskipun sudah ada hingga delapan
+file `.bad` lama.
+
 Tidak ada firmware yang ditautkan atau di-flash untuk catatan ini. Heap bebas setelah boot, heap terendah
 saat pengiriman dengan halaman terbuka, pengiriman antrean nyata, dan sisa stack task masih memerlukan
 build dan stasiun. Bandingkan baris `[Heap]`, `[HeapUse]`, dan `[Upload]` sebelum dan sesudah pembaruan.

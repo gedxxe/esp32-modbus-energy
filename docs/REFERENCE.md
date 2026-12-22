@@ -158,7 +158,9 @@ The free-heap limit protects the other tasks. The block limit only avoids attemp
 
 A request that is admitted and still runs out of memory is repeated after 30 seconds. It does not count as a network failure, because the server had no part in it.
 
-Opening a LittleFS file takes about 4.7 KB for its buffers, and Arduino's `LittleFS.exists()` opens the file as well. With little free heap, an intact file can therefore look absent. The archive code asks for the file status instead (`station_files.h`) and separates four results in `archive_file.h`: absent, valid, invalid and unreadable. Only invalid content may lead to a skipped day, a refused hour or a renamed file. An unreadable file is tried again without a limit.
+Opening a LittleFS file with the Arduino or C library calls takes about 4.7 KB for its buffers, and Arduino's `LittleFS.exists()` opens the file as well. With little free heap, an intact file can therefore look absent. The archive code asks for the file status instead (`station_files.h`) and separates four results in `archive_file.h`: absent, valid, invalid and unreadable. Archive files and delivery cursors are read with the POSIX calls, which need no 4,096-byte buffer and keep the error code. Only an invalid file may lead to a skipped day, a refused hour or a renamed file.
+
+An unreadable file is tried again without a limit, because the cause can pass. The one exception is a flash fault, which LittleFS reports as `EIO` or `EBADMSG`, or by returning fewer bytes than the file holds. A file that fails this way in at least five attempts over at least one minute, without a good read in between, counts as invalid. Otherwise it would hold every later record of its stream. While the largest free block is below 4,096 bytes such a failure is not counted, because the flash driver may need a temporary buffer and LittleFS reports its absence as `EIO` too.
 
 <a id="standalone-arduino-diagnostic"></a>
 

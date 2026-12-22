@@ -1311,13 +1311,14 @@ detik dan tidak mengubah jeda percobaan jaringan. `[Upload]` menampilkan keadaan
 | `http`, `transport`, `tls` | Hasil permintaan tren terakhir. HTTP nol dengan kode transport berarti tidak ada jawaban |
 | `ack day`, `slot`, `waiting` | Rekaman tersimpan terakhir yang dikonfirmasi, dan apakah masih ada yang menunggu |
 | `refused=1` | Website menolak rekaman tersimpan tertua. Rekaman itu ditawarkan lagi setiap 15 menit |
-| `bad_days` | Hari arsip dengan isi yang rusak. Filenya tetap di tempat dan hari berikutnya dilanjutkan. File yang gagal dibuka tidak dihitung karena stasiun mencobanya lagi |
+| `bad_days` | Hari arsip dengan file yang rusak. Filenya tetap di tempat dan hari berikutnya dilanjutkan. File yang gagal dibuka karena sebab sementara tidak dihitung karena stasiun mencobanya lagi |
 | `live_refused` | Sampel live yang ditolak website |
 | `retry_s` | Detik sampai percobaan berikutnya untuk heartbeat, pembacaan, tren, dan semua permintaan, nol jika sudah waktunya |
 
 Stasiun membedakan file yang gagal dibuka dari file yang rusak. Membuka file memerlukan memori, sehingga
 langkah itu dapat gagal meskipun filenya utuh. Stasiun kemudian mencoba lagi tanpa melepas hari atau jam
-tersebut. Hanya isi yang terbaca lengkap tetapi gagal diperiksa yang dianggap rusak. Baris berikut pada
+tersebut. File dianggap rusak jika isinya terbaca lengkap tetapi gagal diperiksa, atau jika flash melaporkan
+gangguan untuk file itu sedikitnya lima kali selama sedikitnya satu menit. Baris berikut pada
 **OUTPUT** yang sama melaporkan keadaan itu:
 
 | Baris | Arti |
@@ -1326,6 +1327,7 @@ tersebut. Hanya isi yang terbaca lengkap tetapi gagal diperiksa yang dianggap ru
 | `[Gas history] newest stored hour ... is ahead of the clock ...` | Kesalahan jam sebelumnya menyimpan jam di masa depan. Pengambilan berlanjut saat jam perangkat mencapainya |
 | `[Gas history] UTC hour ... cannot be stored (...)` | Rekaman jam itu dilepas dengan alasan di dalam kurung. Jam yang tampak berada di masa depan hanya ditolak jika mendahului jam stasiun, atau jika website memastikan bahwa jam stasiun salah |
 | `[Adaptive] archive day ... is damaged` | Pengiriman LoRa melewati hari ini setelah empat percobaan. Filenya tetap di tempat |
+| `[Stack] min free bytes: ... uplink=...` | Sisa stack terendah setiap task sejak boot, dicetak setiap menit. `uplink` adalah task HTTPS dan bernilai 0 jika task itu tidak berjalan |
 | `[Capture] file of day ... cannot be read now, trying again` | File checkpoint hari itu gagal dibuka. Stasiun tidak memulai hari kosong sebagai gantinya |
 
 <a id="keep-the-key-private"></a>

@@ -34,7 +34,10 @@ struct Answer {
     int tls = 0, flags = 0;
     int headerStatus = 0;    // status of an answer whose transfer then failed
     bool admitted = true, client = true;
+    std::string more;        // a second piece of the body
+    esp_err_t prepared = ESP_OK; // result of setting the headers
 } answer;
+constexpr uint32_t REQUEST_MS = 3000, JITTER = 700; // duration of a request, esp_random()
 unsigned requests = 0;
 std::string during; // status text while the request runs
 constexpr int ERRNO = 113;
@@ -44,7 +47,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     httpClient.config = *config;
     return answer.client ? &httpClient : nullptr;
 }
-esp_err_t esp_http_client_set_header(esp_http_client_handle_t, const char *, const char *) { return ESP_OK; }
+esp_err_t esp_http_client_set_header(esp_http_client_handle_t, const char *, const char *) { return answer.prepared; }
 esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char *data, int size) {
     c->json.assign(data, size_t(size));
     return ESP_OK;
@@ -52,6 +55,7 @@ esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char 
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     ++requests;
     during = status.error;
+    testMicros += REQUEST_MS * 1000;
     esp_http_client_event_t event{};
     event.user_data = c->config.user_data;
     if (answer.retryAfter) {
@@ -65,10 +69,12 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     const size_t mark = body.find("$ID"), id = c->json.find("\"event_id\":\"");
     if (mark != std::string::npos && id != std::string::npos)
         body.replace(mark, 3, c->json.substr(id + 12, c->json.find('"', id + 12) - id - 12));
-    if (!body.empty()) {
+    for (const std::string &text : {body, answer.more}) {
+        if (text.empty()) continue;
+        std::string piece = text;
         event.event_id = HTTP_EVENT_ON_DATA;
-        event.data = &body[0];
-        event.data_len = int(body.size());
+        event.data = &piece[0];
+        event.data_len = int(piece.size());
         c->config.event_handler(&event);
     }
     return answer.transport;
@@ -116,13 +122,42 @@ enum Effect : unsigned {
     DROPPED = 4096      // a live sample is given up
 };
 constexpr uint32_t LEASE = 4000000000UL;
-constexpr uint64_t NOW = 10000;
+constexpr uint64_t NOW = 1000000, END = NOW + REQUEST_MS;
 unsigned failed = 0;
 #define CHECK(x) do { if (!(x)) { ++failed; printf("FAIL %s line %d: %s\n", rowName.c_str(), __LINE__, #x); } } while (0)
 std::string rowName;
 
-void reset(bool gas) {
+// The last copy that other tasks can read.
+Status published;
+void testPublish(const void *item, unsigned size) {
+    if (size == sizeof(Status)) published = *static_cast<const Status *>(item);
+}
+void checkPublished() {
+    const Status &a = status, &b = published;
+    CHECK(!strcmp(a.error, b.error) && a.phase == b.phase && a.httpStatus == b.httpStatus && a.failures == b.failures);
+    CHECK(!strcmp(a.heartbeatError, b.heartbeatError) && !strcmp(a.archiveError, b.archiveError));
+    CHECK(a.readingsBlocked == b.readingsBlocked && a.heartbeatBlocked == b.heartbeatBlocked);
+    CHECK(a.contactFailed == b.contactFailed && a.readingFailed == b.readingFailed && a.durableWaiting == b.durableWaiting);
+    CHECK(a.lastSuccessMs == b.lastSuccessMs && a.lastTransportSuccessMs == b.lastTransportSuccessMs && a.lastDurableMs == b.lastDurableMs);
+    CHECK(a.memoryFailures == b.memoryFailures && a.liveRejected == b.liveRejected && a.heartbeatFailures == b.heartbeatFailures);
+    CHECK(a.transportError == b.transportError && a.tlsError == b.tlsError && a.tlsFlags == b.tlsFlags && a.socketErrno == b.socketErrno);
+    CHECK(a.accepted == b.accepted && a.duplicates == b.duplicates && a.heartbeatAccepted == b.heartbeatAccepted);
+}
+// The state before a request. `used`: earlier failures left their marks, and
+// every mark that a row does not name must stay as it is.
+struct Before {
+    RetryState reading, heartbeat;
+    Refusal stored, contact;
+    uint64_t all, local;
+    bool paused;
+    Status status;
+} before;
+void remember() {
+    before = Before{readingRetry, heartbeatRetry, durableRefusal, heartbeatRefusal, serverRateLimitUntil, localRetryAt, readingAuthPaused, status};
+}
+void reset(bool gas, bool used = false) {
     testMicros = NOW * 1000;
+    statusQ = &published;
     status = Status{};
     status.enabled = true;
     snprintf(binding.device, sizeof(binding.device), "%s", "station-01");
@@ -139,29 +174,67 @@ void reset(bool gas) {
     snprintf(answerError, sizeof(answerError), "%s", "TEXT_OF_AN_EARLIER_ANSWER");
     testLockBusy = false;
     requests = 0;
+    lastDeferred = true;
+    lastSend = 0;
+    heartbeatAcceptedThisBoot = false;
+    pendingManualUTC = 0;
+    if (used) {
+        for (RetryState *r : {&readingRetry, &heartbeatRetry}) for (int i = 0; i < 3; ++i) r->failed(NOW - 50000, 0, 0);
+        durableRefusal.refused(NOW - 900001);
+        heartbeatRefusal.refused(NOW - 900001);
+        serverRateLimitUntil = NOW - 20;
+        localRetryAt = NOW - 10;
+        readingAuthPaused = status.contactFailed = status.readingFailed = status.readingsBlocked = status.heartbeatBlocked = true;
+    }
+    remember();
 }
-// Every trace that an answer can leave, seen from the state after reset().
-unsigned effects(uint32_t retryMs) {
-    unsigned e = 0;
-    if (heartbeatRetry.failures) { e |= HB_RETRY; CHECK(heartbeatRetry.failures == 1 && heartbeatRetry.at == NOW + retryMs); }
-    else if (heartbeatRetry.at) { e |= HB_SOON; CHECK(heartbeatRetry.at == NOW + 5000 && !lastHeartbeatAttempt); }
-    if (heartbeatRefusal.held) { e |= HB_HELD; CHECK(heartbeatRefusal.at == NOW + 900000); }
-    if (readingRetry.failures) { e |= RD_RETRY; CHECK(readingRetry.failures == 1 && readingRetry.at == NOW + retryMs); }
-    if (durableRefusal.held) { e |= RD_HELD; CHECK(durableRefusal.at == NOW + 900000); }
-    if (status.readingFailed) e |= RD_FAILED;
-    if (readingAuthPaused) e |= AUTH;
-    if (status.contactFailed) e |= CONTACT;
-    if (serverRateLimitUntil) { e |= ALL_WAIT; CHECK(serverRateLimitUntil == NOW + retryMs); }
-    if (status.memoryFailures) { e |= MEMORY; CHECK(status.memoryFailures == 1 && localRetryAt == NOW + 30000); }
-    else if (localRetryAt) { e |= DEFERRED; CHECK(localRetryAt == NOW + 2000); }
-    if (!gasLiveUntil) e |= LEASE_END;
-    if (status.liveRejected) { e |= DROPPED; CHECK(status.liveRejected == 1); }
+// Every trace that an answer can leave: the named ones have their new value,
+// the others are as before the request. Waits count from its end.
+bool same(const RetryState &a, const RetryState &b) { return a.failures == b.failures && a.at == b.at; }
+bool same(const Refusal &a, const Refusal &b) { return a.held == b.held && a.at == b.at; }
+void retried(const RetryState &now, const RetryState &old, uint32_t retryMs) {
+    CHECK(now.failures == old.failures + 1);
+    CHECK(now.at == uptimeMs() + std::max<uint64_t>(retryMs, 5000UL << old.failures) + JITTER);
+}
+void effects(unsigned e, uint32_t retryMs, bool trend = false) {
+    const uint64_t end = uptimeMs();
+    if (e & HB_RETRY) retried(heartbeatRetry, before.heartbeat, retryMs);
+    else if (e & HB_SOON) CHECK(heartbeatRetry.failures == before.heartbeat.failures && heartbeatRetry.at == end + 5000 + JITTER && !lastHeartbeatAttempt);
+    else CHECK(same(heartbeatRetry, before.heartbeat));
+    if (e & RD_RETRY) retried(readingRetry, before.reading, retryMs);
+    else CHECK(same(readingRetry, before.reading));
+    if (e & HB_HELD) CHECK(heartbeatRefusal.held && heartbeatRefusal.at == end + 900000);
+    else CHECK(same(heartbeatRefusal, before.contact));
+    if (e & RD_HELD) CHECK(durableRefusal.held && durableRefusal.at == end + 900000);
+    else CHECK(same(durableRefusal, before.stored));
+    CHECK(status.readingFailed == (e & RD_FAILED || before.status.readingFailed));
+    CHECK(status.contactFailed == (e & CONTACT || before.status.contactFailed));
+    CHECK(readingAuthPaused == (e & AUTH || before.paused));
+    // A trend always asks for the first step, the others for the wait of their stream.
+    if (e & ALL_WAIT) CHECK(serverRateLimitUntil == (trend ? end + retryMs + JITTER : e & HB_RETRY ? heartbeatRetry.at : readingRetry.at));
+    else CHECK(serverRateLimitUntil == before.all);
+    CHECK(localRetryAt == (e & MEMORY ? end + 30000 : e & DEFERRED ? end + 2000 : before.local));
+    CHECK(status.memoryFailures == (e & MEMORY ? 1u : 0u) && status.liveRejected == (e & DROPPED ? 1u : 0u));
+    CHECK(gasLiveUntil == (e & LEASE_END ? 0 : LEASE));
     CHECK(status.heartbeatBlocked == heartbeatRefusal.held && status.readingsBlocked == durableRefusal.held);
     CHECK(status.failures == (e & RD_RETRY ? 1u : 0u));
-    return e;
 }
 std::string error(const char *text) { return text ? std::string("{\"error\":\"") + text + "\"}" : std::string(); }
 void play(const Answer &next) { answer = next; }
+// A complete, valid text and then more than the buffer takes: not to be trusted.
+const std::string TOO_MUCH(RESPONSE_BODY_BYTES, ' ');
+// The text that confirms a refusal with this status.
+const char *confirming(int http) {
+    switch (http) {
+        case 400: return "INVALID_IOT_EVENT";
+        case 401: return "DEVICE_UNAUTHORIZED";
+        case 403: return "DEVICE_BINDING_MISMATCH";
+        case 409: return "EVENT_CONFLICT";
+        case 413: return "BODY_TOO_LARGE";
+        case 415: return "INVALID_CONTENT_TYPE";
+        default: return "IOT_NOT_CONFIGURED";
+    }
+}
 
 // One row: an answer, then the text, the phase and the effects.
 struct Row {
@@ -248,6 +321,8 @@ const Row HEARTBEAT[] = {
     {FAILS(ESP_FAIL, -0x7F00, 0), "heartbeat_tls_out_of_memory", 3, MEMORY, FIRST},
     {FAILS(ESP_ERR_NO_MEM, 0, 0), "heartbeat_http_no_memory", 3, MEMORY, FIRST},
     {FAILS(ESP_ERR_NO_MEM, 0x7280, 0), "heartbeat_tls_handshake_failed", 3, MEMORY, FIRST},
+    {FAILS(ESP_ERR_NO_MEM, 0, 4), "heartbeat_tls_certificate_rejected", 3, HB_FAIL, FIRST}, // not a lack of memory
+    {HTTP(503, nullptr), "heartbeat_http_server_error", 3, HB_FAIL, "60", 5000}, // only 429 sets the wait
 };
 const Row HEARTBEAT_POWER[] = {
     {HTTP(503, "IOT_GAS_NOT_READY"), "heartbeat_http_server_error", 3, HB_FAIL, FIRST},
@@ -260,13 +335,14 @@ const Row HEARTBEAT_GAS[] = {
     {HTTP(429, nullptr), "heartbeat_rate_limited", 3, HB_FAIL | ALL_WAIT | LEASE_END, FIRST},
     {HTTP(429, nullptr), "heartbeat_rate_limited", 3, HB_FAIL | ALL_WAIT | LEASE_END, "60", 60000},
 };
-void heartbeatRow(const Row &r, bool gas) {
-    rowName = name(gas ? "heartbeat gas" : "heartbeat power", r);
-    reset(gas);
-    play(toAnswer(r));
+void heartbeatOnce(const Row &r, bool gas, bool used, const Answer &a) {
+    rowName = name(gas ? "heartbeat gas" : "heartbeat power", r) + (used ? " used" : "") + " headers=" + std::to_string(a.headerStatus);
+    reset(gas, used);
+    play(a);
     CHECK(!transmitHeartbeat(1766448000));
-    CHECK(requests == 1 && status.heartbeatAttempts == 1);
-    CHECK(effects(r.retryMs) == r.effect);
+    CHECK(requests == (a.prepared == ESP_OK ? 1u : 0u) && status.heartbeatAttempts == 1 && !lastDeferred);
+    effects(r.effect, r.retryMs);
+    checkPublished();
     CHECK(!strcmp(status.error, r.reason) && !strcmp(status.heartbeatError, r.reason));
     CHECK(status.phase == r.phase && status.heartbeatHttp == r.http && status.httpStatus == r.http);
     causes(r);
@@ -275,38 +351,77 @@ void heartbeatRow(const Row &r, bool gas) {
     CHECK(status.heartbeatFailures == (r.effect & CONTACT ? 1u : 0u));
     CHECK(!status.heartbeatAccepted && !status.lastSuccessMs);
 }
+void heartbeatRow(const Row &r, bool gas) { for (bool used : {false, true}) heartbeatOnce(r, gas, used, toAnswer(r)); }
 void heartbeats() {
     for (bool gas : {false, true}) {
         for (const Row &r : HEARTBEAT) heartbeatRow(r, gas);
+        // The headers arrived, then the transfer failed: counts as no answer, whatever the headers said.
+        for (int headers : {200, 302, 400, 401, 403, 409, 429, 503}) for (bool used : {false, true}) {
+            const Row r = {FAILS(ESP_FAIL, 0, 0), "heartbeat_transport_failed", 3, HB_FAIL, "60", 5000};
+            Answer a = toAnswer(r);
+            a.headerStatus = headers;
+            a.body = headers == 200 ? "{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\"}" : error(confirming(headers));
+            heartbeatOnce(r, gas, used, a);
+        }
+        // A complete text, then too much: no text at all.
+        for (int http : {400, 409, 413, 415}) {
+            const Row r = {HTTP(http, confirming(http)), "heartbeat_unverified_http_error", 3, HB_FAIL, FIRST};
+            Answer a = toAnswer(r);
+            a.more = TOO_MUCH;
+            heartbeatOnce(r, gas, false, a);
+        }
         // Not sent: a local wait or an identity that cannot be sent.
-        for (bool admitted : {false, true}) {
+        for (bool admitted : {false, true}) for (bool used : {false, true}) {
             rowName = "heartbeat deferred";
-            reset(gas);
+            reset(gas, used);
             Answer a;
             a.admitted = admitted;
             a.client = false;
             play(a);
-            CHECK(!transmitHeartbeat(1766448000) && !requests);
-            CHECK(effects(0) == DEFERRED && status.phase == 3 && !strcmp(status.error, "local_memory_wait"));
+            CHECK(!transmitHeartbeat(1766448000) && !requests && lastDeferred == !admitted);
+            effects(DEFERRED, 0);
+            checkPublished();
+            CHECK(status.phase == 3 && !strcmp(status.error, "local_memory_wait"));
             CHECK(!status.heartbeatError[0] && !status.heartbeatAttempts && lastHeartbeatAttempt == 1234);
+        }
+        // Memory ran out while the request was prepared: nothing was sent, and the session was open.
+        {
+            Answer a;
+            a.prepared = ESP_ERR_NO_MEM;
+            play(a);
+            rowName = "heartbeat not prepared";
+            reset(gas);
+            CHECK(!transmitHeartbeat(1766448000) && !requests && !strcmp(status.error, "heartbeat_http_no_memory"));
+            effects(MEMORY, 0);
         }
         // Accepted: everything that an earlier failure left behind is cleared.
         rowName = "heartbeat accepted";
-        for (bool storage : {false, true}) {
-            reset(gas);
+        for (bool storage : {false, true}) for (uint64_t waiting : {0ULL, 600000ULL, 600001ULL}) {
+            reset(gas, true);
             mounted = storage;
-            heartbeatRetry.failed(0, 0, 0);
-            heartbeatRefusal.refused(0);
-            status.heartbeatBlocked = status.contactFailed = readingAuthPaused = true;
+            // A record that waits too long: the contact does not count for the choice of the path.
+            status.durableWaiting = waiting != 0;
+            status.durableSinceMs = END - waiting;
+            status.lastTransportSuccessMs = 5;
+            gasHeartbeatSeconds = 60;
             snprintf(status.heartbeatError, sizeof(status.heartbeatError), "x");
             Answer a;
             a.http = 200;
-            a.body = "{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":4000000001}";
+            a.body = "{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":4000000001,"
+                     "\"heartbeat_interval_seconds\":20,\"server_time\":\"2025-12-23T00:00:07.000Z\",\"refresh_after_utc\":1766447990}";
             play(a);
             CHECK(transmitHeartbeat(1766448000) && requests == 1);
-            CHECK(effects(0) == 0 && !status.heartbeatError[0] && status.phase == 1 && status.httpStatus == 200);
+            CHECK(!heartbeatRetry.failures && !heartbeatRetry.at && !heartbeatRefusal.held && !status.heartbeatBlocked);
+            CHECK(!status.contactFailed && !readingAuthPaused);
+            CHECK(same(readingRetry, before.reading) && same(durableRefusal, before.stored) && status.readingFailed);
+            CHECK(gasHeartbeatSeconds == (gas ? 20u : 60u) && status.gasLive.liveLeaseSeenUTC == (gas ? 1766448003u : 0u));
+            // No reading may leave before this, and only a power station reads the request here.
+            CHECK(heartbeatAcceptedThisBoot && status.clockSkewKnown && status.clockSkewSeconds == 7 && pendingManualUTC == (gas ? 0u : 1766447990u));
+            checkPublished();
+            CHECK(!status.heartbeatError[0] && status.phase == 1 && status.httpStatus == 200);
             CHECK(!strcmp(status.error, storage ? "heartbeat_accepted" : "heartbeat_accepted_storage_unavailable"));
-            CHECK(status.heartbeatAccepted == 1 && status.lastSuccessMs == NOW && status.lastTransportSuccessMs == NOW && status.lastHeartbeatUTC == 1766448000);
+            CHECK(status.heartbeatAccepted == 1 && status.lastSuccessMs == END && status.lastHeartbeatUTC == 1766448000);
+            CHECK(status.lastTransportSuccessMs == (waiting > 600000 ? 5 : END));
             CHECK(gasLiveUntil == (gas ? 4000000001UL : LEASE));
         }
         // 200 for another station, of another kind, and cut off.
@@ -319,7 +434,19 @@ void heartbeats() {
             a.http = 200;
             a.body = body;
             play(a);
-            CHECK(!transmitHeartbeat(1766448000) && effects(5000) == HB_FAIL && !strcmp(status.error, "heartbeat_ack_mismatch"));
+            CHECK(!transmitHeartbeat(1766448000) && !strcmp(status.error, "heartbeat_ack_mismatch"));
+            effects(HB_FAIL, 5000);
+        }
+        {
+            rowName = "heartbeat 200, too much";
+            reset(gas);
+            Answer a;
+            a.http = 200;
+            a.body = "{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\"}";
+            a.more = TOO_MUCH;
+            play(a);
+            CHECK(!transmitHeartbeat(1766448000) && !strcmp(status.error, "heartbeat_ack_mismatch"));
+            effects(HB_FAIL, 5000);
         }
     }
     for (const Row &r : HEARTBEAT_POWER) heartbeatRow(r, false);
@@ -328,7 +455,8 @@ void heartbeats() {
     reset(false);
     binding.device[0] = 0;
     CHECK(!transmitHeartbeat(1766448000) && !requests);
-    CHECK(effects(0) == HB_HELD && status.phase == 4);
+    effects(HB_HELD, 0);
+    CHECK(status.phase == 4);
     CHECK(!strcmp(status.error, "heartbeat_payload_invalid") && !strcmp(status.heartbeatError, "heartbeat_payload_invalid"));
 }
 
@@ -365,6 +493,9 @@ const Row READING[] = { // the same for stored records and live samples
     {FAILS(ESP_FAIL, 0x7F00, 0), "tls_out_of_memory", 3, MEMORY, FIRST},
     {FAILS(ESP_ERR_NO_MEM, 0, 0), "http_no_memory", 3, MEMORY, FIRST},
     {FAILS(ESP_ERR_NO_MEM, 0x7280, 0), "http_no_memory", 3, MEMORY, FIRST}, // the heartbeat names the handshake
+    {FAILS(ESP_ERR_NO_MEM, 0, 4), "tls_certificate_rejected", 3, RD_FAIL, FIRST},
+    {HTTP(503, nullptr), "http_server_error", 3, RD_FAIL, "60", 5000},
+    {HTTP(425, "IOT_EVENT_TOO_EARLY"), "http_unexpected_status", 3, RD_FAIL, FIRST}, // the clock is ahead: the record waits
 };
 const Row READING_POWER[] = {
     {HTTP(503, "IOT_GAS_NOT_READY"), "http_server_error", 3, RD_FAIL, FIRST},
@@ -401,17 +532,20 @@ Event reading() {
     return e;
 }
 Sent send(Kind kind) { return transmit(reading(), kind == STORED, kind == WATCHED); }
-void readingRow(const Row &r, Kind kind, bool gas) {
-    rowName = name(KIND[kind], r) + (gas ? " gas" : " power");
-    reset(gas);
-    play(toAnswer(r));
+void readingOnce(const Row &r, Kind kind, bool gas, bool used, const Answer &a) {
+    rowName = name(KIND[kind], r) + (gas ? " gas" : " power") + (used ? " used" : "") + " headers=" + std::to_string(a.headerStatus);
+    reset(gas, used);
+    play(a);
     CHECK(send(kind) == (r.effect & DROPPED ? Sent::Refused : Sent::Failed));
-    CHECK(requests == 1 && effects(r.retryMs) == r.effect && !strcmp(status.error, r.reason));
+    CHECK(requests == (a.prepared == ESP_OK ? 1u : 0u) && !strcmp(status.error, r.reason) && !lastDeferred);
+    effects(r.effect, r.retryMs);
+    checkPublished();
     CHECK(status.phase == r.phase && status.httpStatus == r.http);
     causes(r);
     CHECK(during == "uploading" && lastSend == NOW);
     CHECK(!ack.day && !status.accepted && !status.duplicates && !status.lastSuccessMs);
 }
+void readingRow(const Row &r, Kind kind, bool gas) { for (bool used : {false, true}) readingOnce(r, kind, gas, used, toAnswer(r)); }
 void readings() {
     for (bool gas : {false, true}) for (Kind kind : {STORED, LIVE, WATCHED}) {
         if (kind == WATCHED && !gas) continue;
@@ -420,15 +554,50 @@ void readings() {
         else for (const Row &r : READING_POWER) readingRow(r, kind, gas);
         if (kind == STORED) for (const Row &r : STORED_REFUSED) readingRow(r, kind, gas);
         else for (const Row &r : LIVE_REFUSED) readingRow(r, kind, gas);
+        const std::string receipt = kind == WATCHED ? "{\"event_type\":\"live\",\"device_id\":\"station-01\",\"live_until_utc\":4000000001}"
+                                                    : "{\"event_id\":\"$ID\"}";
+        for (int headers : {200, 201, 302, 400, 401, 403, 409, 413, 415, 429, 503}) for (bool used : {false, true}) {
+            const Row r = {FAILS(ESP_FAIL, 0, 0), "http_transport_failed", 3, RD_FAIL, "60", 5000};
+            Answer a = toAnswer(r);
+            a.headerStatus = headers;
+            a.body = headers < 300 ? receipt : error(confirming(headers));
+            readingOnce(r, kind, gas, used, a);
+        }
+        for (int http : {400, 409, 413, 415}) {
+            const Row r = {HTTP(http, confirming(http)), "unverified_http_error", 3, RD_FAIL, FIRST};
+            Answer a = toAnswer(r);
+            a.more = TOO_MUCH;
+            readingOnce(r, kind, gas, false, a);
+        }
+        {
+            Answer a;
+            a.http = 200;
+            a.body = receipt;
+            a.more = TOO_MUCH;
+            play(a);
+            rowName = std::string(KIND[kind]) + " 200, too much";
+            reset(gas);
+            CHECK(send(kind) == Sent::Failed && !strcmp(status.error, kind == WATCHED ? "gas_live_ack_mismatch" : "receipt_id_mismatch"));
+            effects(RD_FAIL, 5000);
+            a = Answer{};
+            a.prepared = ESP_ERR_NO_MEM;
+            play(a);
+            rowName = std::string(KIND[kind]) + " not prepared";
+            reset(gas);
+            CHECK(send(kind) == Sent::Failed && !requests && !strcmp(status.error, "http_no_memory"));
+            effects(MEMORY, 0);
+        }
 
         for (bool admitted : {false, true}) {
             rowName = std::string(KIND[kind]) + " deferred";
-            reset(gas);
+            reset(gas, true);
             Answer a;
             a.admitted = admitted;
             a.client = false;
             play(a);
-            CHECK(send(kind) == Sent::Deferred && !requests && effects(0) == DEFERRED);
+            CHECK(send(kind) == Sent::Deferred && !requests && lastDeferred == !admitted);
+            effects(DEFERRED, 0);
+            checkPublished();
             CHECK(status.phase == 3 && !strcmp(status.error, "local_memory_wait"));
         }
         for (int http : {200, 201}) {
@@ -442,15 +611,14 @@ void readings() {
                 a.http = http;
                 a.body = body;
                 play(a);
-                CHECK(send(kind) == Sent::Failed && effects(5000) == RD_FAIL && status.phase == 3);
+                CHECK(send(kind) == Sent::Failed && status.phase == 3);
+                effects(RD_FAIL, 5000);
                 CHECK(!strcmp(status.error, kind == WATCHED ? "gas_live_ack_mismatch" : "receipt_id_mismatch") && !ack.day);
             }
             // Accepted, after earlier failures. A watched sample needs 200.
             rowName = std::string(KIND[kind]) + " accepted";
-            reset(gas);
-            readingRetry.failed(0, 0, 0);
-            durableRefusal.refused(NOW);
-            status.readingsBlocked = status.contactFailed = status.readingFailed = status.durableWaiting = true;
+            reset(gas, true);
+            status.durableWaiting = true;
             snprintf(status.archiveError, sizeof(status.archiveError), "x");
             Answer a;
             a.http = http;
@@ -462,9 +630,12 @@ void readings() {
             }
             CHECK(send(kind) == Sent::Accepted && !strcmp(status.error, "accepted") && status.phase == 1);
             // Only a stored record ends the hold of stored records.
-            CHECK(effects(0) == (kind == STORED ? 0u : unsigned(RD_HELD)));
-            CHECK(durableRefusal.held == (kind != STORED) && !readingRetry.at && !status.contactFailed && !status.readingFailed);
-            CHECK(status.lastSuccessMs == NOW && status.lastDurableMs == (kind == STORED ? NOW : 0));
+            CHECK(kind == STORED ? !durableRefusal.held && !status.readingsBlocked : same(durableRefusal, before.stored) && status.readingsBlocked);
+            CHECK(!readingRetry.at && !readingRetry.failures && !status.contactFailed && !status.readingFailed);
+            // Only a heartbeat ends the pause and its own refusal.
+            CHECK(readingAuthPaused && same(heartbeatRetry, before.heartbeat) && same(heartbeatRefusal, before.contact));
+            checkPublished();
+            CHECK(status.lastSuccessMs == END && status.lastDurableMs == (kind == STORED ? END : 0));
             CHECK(status.durableWaiting == (kind != STORED) && (status.archiveError[0] == 0) == (kind == STORED));
             CHECK(ack.day == (kind == STORED ? 20700u : 0u) && (kind != STORED || ack.index == 3));
             const bool duplicate = http == 200 && kind != WATCHED;
@@ -480,9 +651,11 @@ void readings() {
     a.http = 201;
     a.body = "{\"event_id\":\"$ID\"}";
     play(a);
-    CHECK(send(STORED) == Sent::Failed && effects(5000) == RD_RETRY && !ack.day);
+    CHECK(send(STORED) == Sent::Failed && !ack.day);
+    effects(RD_RETRY, 5000);
+    checkPublished();
     CHECK(!strcmp(status.error, "ack_storage_failed") && !strcmp(status.archiveError, "ack_storage_failed"));
-    CHECK(!status.accepted && status.lastSuccessMs == NOW);
+    CHECK(!status.accepted && status.lastSuccessMs == END);
 }
 
 // -------------------------------------------------------------------- trends
@@ -525,6 +698,12 @@ const TrendRow TRENDS[] = {
     {{0, "EVENT_CONFLICT", ESP_FAIL, 0, 0, "", 0, 0, FIRST}, 409, TrendReply::Rejected, 0},
     {{0, nullptr, ESP_FAIL, 0, 0, "", 0, ALL_WAIT, "60", 60000}, 429, TrendReply::Retry, 60},
     {{0, nullptr, ESP_FAIL, 0, 0, "", 0, 0, FIRST}, 200, TrendReply::Retry, 0},
+    // memory ran out after the headers: a wait for memory, and the code still counts
+    {{0, "EVENT_CONFLICT", ESP_ERR_NO_MEM, 0, 0, "", 0, MEMORY, FIRST}, 409, TrendReply::Rejected, 0},
+    {{0, nullptr, ESP_ERR_NO_MEM, 0, 0, "", 0, MEMORY | ALL_WAIT, "60", 60000}, 429, TrendReply::Retry, 60},
+    {{FAILS(ESP_ERR_NO_MEM, 0, 4), "", 0, 0, FIRST}, 0, TrendReply::Retry, 0},
+    {{HTTP(503, nullptr), "", 0, 0, "60", 5000}, 0, TrendReply::Retry, 0},
+    {TREND(425, "IOT_EVENT_TOO_EARLY", 0), TrendReply::Retry, 0},
 };
 TrendPoint trendPoint() {
     TrendPoint p;
@@ -538,16 +717,21 @@ TrendPoint trendPoint() {
     return p;
 }
 void trends() {
-    for (const TrendRow &t : TRENDS) {
-        rowName = name("trend", t.r) + " headers=" + std::to_string(t.headerStatus);
-        reset(true);
+    for (const TrendRow &t : TRENDS) for (bool used : {false, true}) {
+        rowName = name("trend", t.r) + (used ? " used" : "") + " headers=" + std::to_string(t.headerStatus);
+        reset(true, used);
         snprintf(status.error, sizeof(status.error), "unchanged");
+        status.httpStatus = status.transportError = status.tlsError = status.tlsFlags = status.socketErrno = 77;
         Answer a = toAnswer(t.r);
         a.headerStatus = t.headerStatus;
         play(a);
         uint32_t retrySeconds = 77;
         CHECK(transmitTrend(trendPoint(), retrySeconds) == t.reply && requests == 1);
-        CHECK(retrySeconds == t.retrySeconds && effects(t.r.retryMs) == t.r.effect);
+        CHECK(retrySeconds == t.retrySeconds && lastSend == NOW);
+        effects(t.r.effect, t.r.retryMs, true);
+        CHECK(status.httpStatus == 77 && status.transportError == 77 && status.tlsError == 77 && status.tlsFlags == 77 && status.socketErrno == 77);
+        // finishTrend() reads these.
+        CHECK(!lastDeferred && !lastTrendPost.deferred && lastTrendPost.memory == !!(t.r.effect & MEMORY));
         const int code = t.headerStatus >= 300 ? t.headerStatus : t.r.http;
         CHECK(lastTrendHttp == code && status.trendHttp == code && status.trendTlsError == t.r.tls);
         CHECK(status.trendTransportError == t.r.transport && lastTrendPost.socketErrno == (t.r.transport == ESP_OK ? 0 : ERRNO));
@@ -556,15 +740,38 @@ void trends() {
     }
     for (int http : {200, 201}) {
         rowName = "trend accepted";
-        reset(true);
-        status.contactFailed = true;
+        reset(true, true);
         Answer a;
         a.http = http;
         a.body = "{\"event_id\":\"$ID\"}";
         play(a);
         uint32_t retrySeconds = 77;
-        CHECK(transmitTrend(trendPoint(), retrySeconds) == TrendReply::Accepted && !retrySeconds && !effects(0));
-        CHECK(status.lastSuccessMs == NOW && lastTrendHttp == http && !answerError[0]);
+        CHECK(transmitTrend(trendPoint(), retrySeconds) == TrendReply::Accepted && !retrySeconds);
+        CHECK(status.lastSuccessMs == END && lastTrendHttp == http && !answerError[0] && !status.contactFailed && !published.contactFailed);
+        before.status.contactFailed = false; // the only mark that a trend removes
+        effects(0, 0);
+        // The same receipt, but the transfer failed or there was too much.
+        for (bool failedTransfer : {false, true}) {
+            rowName = "trend receipt that does not count";
+            reset(true);
+            Answer b = a;
+            if (failedTransfer) { b.transport = ESP_FAIL; b.headerStatus = http; } else b.more = TOO_MUCH;
+            play(b);
+            CHECK(transmitTrend(trendPoint(), retrySeconds) == TrendReply::Retry && !status.lastSuccessMs);
+            CHECK(lastTrendHttp == (failedTransfer ? 0 : http));
+            effects(0, 0);
+        }
+    }
+    {
+        rowName = "trend refusal, too much";
+        reset(true);
+        Answer a;
+        a.http = 409;
+        a.body = error("EVENT_CONFLICT");
+        a.more = TOO_MUCH;
+        play(a);
+        uint32_t retrySeconds = 77;
+        CHECK(transmitTrend(trendPoint(), retrySeconds) == TrendReply::Retry && !answerError[0]);
     }
     for (bool admitted : {false, true}) {
         rowName = "trend deferred";
@@ -575,14 +782,16 @@ void trends() {
         play(a);
         uint32_t retrySeconds = 77;
         CHECK(transmitTrend(trendPoint(), retrySeconds) == TrendReply::Retry && !retrySeconds && !requests);
-        CHECK(effects(0) == DEFERRED && lastTrendPost.deferred && lastTrendHttp == -1);
+        effects(DEFERRED, 0);
+        CHECK(lastDeferred == !admitted && lastTrendPost.deferred && lastTrendHttp == -1);
     }
     rowName = "trend that cannot be written";
     reset(true);
     TrendPoint p = trendPoint();
     p.captured = p.slot + 121;
     uint32_t retrySeconds = 77;
-    CHECK(transmitTrend(p, retrySeconds) == TrendReply::Rejected && !retrySeconds && !requests && !effects(0));
+    CHECK(transmitTrend(p, retrySeconds) == TrendReply::Rejected && !retrySeconds && !requests);
+    effects(0, 0);
     CHECK(lastTrendHttp == -1);
 }
 

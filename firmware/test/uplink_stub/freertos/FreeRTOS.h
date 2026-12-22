@@ -6,7 +6,8 @@ typedef void *QueueHandle_t, *SemaphoreHandle_t, *TaskHandle_t;
 constexpr BaseType_t pdTRUE = 1, pdPASS = 1;
 constexpr uint32_t pdMS_TO_TICKS(uint32_t ms) { return ms; }
 inline QueueHandle_t xQueueCreate(unsigned, unsigned) { return nullptr; }
-template<class T> BaseType_t xQueueOverwrite(QueueHandle_t, const T *) { return pdTRUE; }
+void testPublish(const void *item, unsigned size); // the test keeps the last copy
+template<class T> BaseType_t xQueueOverwrite(QueueHandle_t, const T *item) { testPublish(item, sizeof(T)); return pdTRUE; }
 template<class T> BaseType_t xQueuePeek(QueueHandle_t, T *, uint32_t) { return 0; }
 template<class T> BaseType_t xQueueReceive(QueueHandle_t, T *, uint32_t) { return 0; }
 inline BaseType_t xTaskCreatePinnedToCore(void (*)(void *), const char *, uint32_t, void *, unsigned, TaskHandle_t *, int) { return 0; }

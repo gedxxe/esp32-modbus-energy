@@ -58,8 +58,7 @@
 #include "led.h"
 #include "heap_gate.h"
 #include "uplink_policy.h"
-#include "trace.h"
-#include "flow.h"
+#include "uart_history.h"
 #include "flow_meter.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
@@ -477,7 +476,7 @@ struct Snapshot {
   uint32_t storageRetryAttempts=0;bool storageRetrySucceeded=false,storageFormatting=false;char storageRetryResult[32]="not_requested";
   char captureRecovery[16]="none";bool captureNVSVerified=false;
   CaptureDay captures{},capturePending{};bool captureDurable=false,captureArchiveOK=false,captureBacklog=false;
-  Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; TraceCapture trace{}; UartFlow flow{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
+  Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
   bool ledStored=false,ledStorageOK=false;DisplaySettings display{};bool displayStored=false,displayStorageOK=false,displaySettingsLoaded=false;
   uint32_t acquisitionCycleMs=0,utc=0,lastGoodMs=0,lastEnergyUTC=0,crcErrors=0,timeouts=0,rejected=0,busBusy=0;
   double energy=0,power=NAN,ratio=0,meterEnergy=NAN,currentA=NAN,voltageA=NAN,frequency=NAN,powerFactor=NAN,reactiveEnergy=NAN;
@@ -574,6 +573,12 @@ Snapshot state{}; // UI reads queue copies. Only acquisition task mutates state.
 // The loopTask owns this queue copy. HTTP handlers use it during synchronous
 // dispatch, then loop() refreshes it before using it for the rest of the cycle.
 Snapshot webRequestSnapshot{};
+portMUX_TYPE uartHistoryMux=portMUX_INITIALIZER_UNLOCKED;
+struct UartHistoryLock {
+  UartHistoryLock(){portENTER_CRITICAL(&uartHistoryMux);}
+  ~UartHistoryLock(){portEXIT_CRITICAL(&uartHistoryMux);}
+};
+UartHistory<UartHistoryLock> uartHistory; // written by core 1, copied entry by entry on core 0
 Tracker tracker;
 CaptureTracker captureLog;
 CaptureDay capturePending{};
@@ -709,9 +714,9 @@ void uartEvent(uint8_t kind,const DiagnosticEngine::Link &link,uint16_t address,
   TraceResult result=kind==6?TRACE_TIMEOUT:TRACE_INVALID;
   if(kind==4&&tx)result=inspectTrace(tx,rx,size,overflow,link.id,words);
   if(kind==4||kind==5||kind==6){
-    if(tx)state.trace.append(tx,rx,size,overflow,millis(),link.baud,link.parity,link.id,address,words,currentAttempt,scanner.running(),diagnosticActive,kind==5,link.stops,meterLabActive,observedProfile);
+    if(tx&&uartHistory.tracing())uartHistory.add(TraceFrame::make(tx,rx,size,overflow,millis(),link.baud,link.parity,link.id,address,words,currentAttempt,scanner.running(),diagnosticActive,kind==5,link.stops,meterLabActive,observedProfile));
   }
-  state.flow.append(kind,micros(),link.baud,link.parity,link.id,address,words,kind==1?tx:rx,kind==1?8:size,overflow,diagnosticActive,result,diagnosticActive?diagnostic.options.rx:normalReader.options.rx,diagnosticActive?diagnostic.options.tx:normalReader.options.tx,diagnosticActive?(diagnostic.options.manualDirection?diagnostic.options.dir:-1):(normalReader.options.manualDirection?normalReader.options.dir:-1),observedProfile,link.stops);
+  uartHistory.add(FlowEvent::make(kind,micros(),link.baud,link.parity,link.id,address,words,kind==1?tx:rx,kind==1?8:size,overflow,diagnosticActive,result,diagnosticActive?diagnostic.options.rx:normalReader.options.rx,diagnosticActive?diagnostic.options.tx:normalReader.options.tx,diagnosticActive?(diagnostic.options.manualDirection?diagnostic.options.dir:-1):(normalReader.options.manualDirection?normalReader.options.dir:-1),observedProfile,link.stops));
 }
 // Production polling and diagnostics use the identical strict FC03 transport.
 // Echoes and extra bytes remain visible and are rejected within a transaction.
@@ -2255,7 +2260,7 @@ const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
   auto &discovery=normalReader.discovery;auto &registry=meterRegistry.registry;
   if(request.operation==LAB_START){
     DiscoveryConfig config=request.config;config.preferred.baud=state.config.baud;config.preferred.parity=state.config.parity;config.preferred.slave=state.config.slave;config.direction=state.config.direction;
-    if(!discovery.begin(config,commandId,millis(),state.flow.boot))return "Invalid discovery plan";
+    if(!discovery.begin(config,commandId,millis(),uartHistory.boot))return "Invalid discovery plan";
     ++state.modeRevision;meterLabActive=true;interruptRecording();saveCheckpoint(true);resetMeterMeasurements();normalReader.abortRequested=false;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
     meterLabError[0]=0;setError("Generic discovery running. Recording paused","discovery_running");return "";
   }
@@ -2465,8 +2470,8 @@ void processCommands(){
       }
       case TOGGLE_MUTE:muted=!muted;break;
       case START_TRACE:
-        if(state.trace.active)error="A raw capture is already running";else state.trace.begin();break;
-      case STOP_TRACE:state.trace.stop();break;
+        if(!uartHistory.beginTrace())error="A raw capture is already running";break;
+      case STOP_TRACE:uartHistory.stopTrace();break;
       case SET_LED:{
         if(!validLed(cmd.led)){error="Invalid or unavailable LED configuration";break;}
         state.led=cmd.led;uint8_t bytes[LED_RECORD_SIZE];encodeLed(state.led,bytes);
@@ -3414,15 +3419,14 @@ void webSetup() {
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
-    JsonDocument d;d["boot"]=s.flow.boot;d["sequence"]=s.flow.sequence;d["nowUs"]=micros();d["diagnosticActive"]=s.diagnosticActive;
-    d["autoDirection"]=s.diagnosticActive?!s.diagnosticManual:s.config.direction==DIRECTION_AUTO;d["capacity"]=FLOW_CAPACITY;d["oldest"]=s.flow.count?s.flow.at(0).seq:0;
-    d["gap"]=s.flow.count&&after&&int32_t(s.flow.at(0).seq-after)>1;
-    uint8_t emitted=0;bool more=false;JsonArray rows=d["events"].to<JsonArray>();
-    for(uint8_t i=0;i<s.flow.count;++i){const FlowEvent &e=s.flow.at(i);if(after&&int32_t(e.seq-after)<=0)continue;
-      if(emitted++>=8){more=true;break;}
+    const FlowRange range=uartHistory.flowRange();
+    JsonDocument d;d["boot"]=uartHistory.boot;d["sequence"]=range.sequence;d["nowUs"]=micros();d["diagnosticActive"]=s.diagnosticActive;
+    d["autoDirection"]=s.diagnosticActive?!s.diagnosticManual:s.config.direction==DIRECTION_AUTO;d["capacity"]=FLOW_CAPACITY;d["oldest"]=range.oldest;
+    d["gap"]=false;JsonArray rows=d["events"].to<JsonArray>(); // gap keeps its place before events
+    const FlowPage page=uartHistory.readFlow(range,after,[&](const FlowEvent &e){
       JsonObject row=rows.add<JsonObject>();row["stopBits"]=e.stopBits;row["profile"]=observedProfileKey(e.profile);row["dirPin"]=e.dirPin;row["rxPin"]=e.rxPin;row["txPin"]=e.txPin;row["seq"]=e.seq;row["atUs"]=e.atUs;row["kind"]=e.kind;row["baud"]=e.baud;row["parity"]=String(e.parity);row["slave"]=e.slave;row["address"]=e.address;row["words"]=e.words;row["diagnostic"]=e.diagnostic;row["overflow"]=e.overflow;row["result"]=traceResultName(e.result);row["bytes"]=hexFrame(e.bytes,e.size);
-    }
-    d["more"]=more;
+    });
+    d["gap"]=page.gap;d["more"]=page.more;
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
@@ -3569,23 +3573,24 @@ void webSetup() {
   });
   server.on("/api/trace",HTTP_GET,[]{
     if(!webMemoryReady())return;
-    Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["version"]=FIRMWARE_VERSION;d["generation"]=s.trace.generation;d["active"]=s.trace.active;
-    d["count"]=s.trace.count;d["capacity"]=TRACE_CAPACITY;d["txPin"]=PIN_TX;d["rxPin"]=PIN_RX;
-    JsonArray frames=d["frames"].to<JsonArray>();
-    for(uint8_t i=0;i<s.trace.count&&i<TRACE_CAPACITY;++i){
-      const TraceFrame &frame=s.trace.frames[i];JsonObject row=frames.add<JsonObject>();
+    JsonDocument d;JsonArray frames;
+    uartHistory.readTrace([&](const TraceInfo &trace){
+      d.clear();d["version"]=FIRMWARE_VERSION;d["generation"]=trace.generation;d["active"]=trace.active;
+      d["count"]=trace.count;d["capacity"]=TRACE_CAPACITY;d["txPin"]=PIN_TX;d["rxPin"]=PIN_RX;
+      frames=d["frames"].to<JsonArray>();
+    },[&](const TraceFrame &frame){
+      JsonObject row=frames.add<JsonObject>();
       row["atMs"]=frame.atMs;row["baud"]=frame.baud;row["parity"]=String(frame.parity);
       row["slave"]=frame.slave;row["address"]=frame.address;row["words"]=frame.words;row["attempt"]=frame.attempt;
       row["diagnostic"]=frame.diagnostic;row["incomplete"]=frame.incomplete;row["stopBits"]=frame.stopBits;row["discovery"]=frame.discovery;row["profile"]=observedProfileKey(frame.profile);row["scan"]=frame.scan;row["overflow"]=frame.overflow;row["result"]=traceResultName(frame.result);
       row["tx"]=hexFrame(frame.tx,sizeof(frame.tx));row["rx"]=hexFrame(frame.rx,frame.size);
       row["rxBytes"]=frame.size;
-    }
+    });
     sendJson(200,d);
   });
   server.on("/api/trace/start",HTTP_POST,[]{
-    if(!authorizePost())return;Snapshot &s=webRequestSnapshot;readSnapshot(s);
-    if(s.trace.active){jsonReply(409,"A raw capture is already running","trace_busy");return;}
+    if(!authorizePost())return;
+    if(uartHistory.tracing()){jsonReply(409,"A raw capture is already running","trace_busy");return;}
     Command c{};c.type=START_TRACE;enqueueCommand(c);
   });
   server.on("/api/trace/stop",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=STOP_TRACE;enqueueCommand(c);});
@@ -4083,7 +4088,7 @@ void setup() {
   snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(COMMAND_QUEUE_DEPTH,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput*));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
   diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabMutex=xSemaphoreCreateMutex();
-  state.flow.boot=esp_random();
+  uartHistory.boot=esp_random();
   if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabMutex){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   heap::bootStage("queues");
   holdBootArtwork(artworkStarted);bootAnimation();

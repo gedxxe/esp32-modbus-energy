@@ -649,7 +649,8 @@ void servicePeerSave(){
 bool readSnapshot(Snapshot &s) {if(xQueuePeek(snapshotQueue,&s,0)!=pdTRUE)return false;networkClockCopy.utc=s.utc;networkClockCopy.sampled=s.utcSampleMs;networkClockCopy.revision=s.clockRevision;networkClockCopy.valid=s.rtc;return true;}
 void syncNetworkCommandResult(){
   if(!networkAwaitingSave||!networkCommand)return;
-  Snapshot snapshot{};if(!readSnapshot(snapshot)||int32_t(snapshot.completedCommand-networkCommand)<0)return;
+  // loop() refreshes this copy directly before tickNetwork(), the only caller.
+  const Snapshot &snapshot=webRequestSnapshot;if(int32_t(snapshot.completedCommand-networkCommand)<0)return;
   for(const auto &result:snapshot.commandResults)if(result.id==networkCommand&&result.error[0]){networkAwaitingSave=false;networkNotice("Wi-Fi save failed");}
 }
 

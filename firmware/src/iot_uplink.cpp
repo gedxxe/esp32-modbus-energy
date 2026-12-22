@@ -906,8 +906,8 @@ void worker(void *){
       status.localRetryAtMs=std::max(localRetryAt,serverRateLimitUntil);
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
-    Input next{};
-    if(xQueueReceive(incoming,&next,pdMS_TO_TICKS(gas?200:1000))==pdTRUE)input=next;
+    // A timeout leaves the previous input untouched.
+    xQueueReceive(incoming,&input,pdMS_TO_TICKS(gas?200:1000));
     // USB-requested reachability check: GET without bearer or payload, so it
     // writes nothing on the server. 405 proves TLS trust and routing only.
     if(probeRequested.load(std::memory_order_relaxed)&&input.station&&
@@ -1401,8 +1401,7 @@ void update(const CaptureDay &active,const CaptureDay &previous,
             uint32_t liveCapturedUTC,bool telemetryValid,double telemetryKWh,uint8_t profile,
             bool currentValid,double currentA,const FlowInput &flow){
   if(!ready)return;
-  // One core-0 producer. Keep two capture-day copies off loopTask's 16 KiB stack.
-  static Input input{};
+  Input input{};
   input.active=active;input.previous=previous;input.durable=captureDurable;
   input.station=stationOnline;input.clock=clockValid;input.utc=utc;
   input.liveCapturedUTC=liveCapturedUTC;

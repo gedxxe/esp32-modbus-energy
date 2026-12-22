@@ -131,6 +131,12 @@ jobs:
           ./tmp/server-answer-test | tee tmp/server-answer.txt
           # Without the library the program only prints SKIP.
           grep -q 'tests passed' tmp/server-answer.txt
+      - name: Test what the uploader does with every website answer
+        run: |
+          mkdir -p tmp
+          g++ -std=gnu++17 -Wall -Wextra -Werror -Ifirmware/test/uplink_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src -isystem firmware/.pio/libdeps/heltec_v3/ArduinoJson/src firmware/test/test_uplink_answers.cpp -o tmp/uplink-answers-test
+          ./tmp/uplink-answers-test | tee tmp/uplink-answers.txt
+          grep -q 'tests passed' tmp/uplink-answers.txt
       - name: Check FreeRTOS task stack budgets
         run: |
           python tools/test_check_stack.py

@@ -66,6 +66,13 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_server_answer.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=gnu++17 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/uplink_stub') -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/lib/FortMeter/src') -isystem (Join-Path $taskRoot 'firmware/.pio/libdeps/heltec_v3/ArduinoJson/src') (Join-Path $taskRoot 'firmware/test/test_uplink_answers.cpp') -o (Join-Path $testOut 'test_uplink_answers.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Push-Location $taskRoot
+& (Join-Path $testOut 'test_uplink_answers.exe')
+$answersExit = $LASTEXITCODE
+Pop-Location
+if ($answersExit -ne 0) { exit $answersExit }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_iot_contract.cpp') -o (Join-Path $testOut 'test_iot_contract.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_iot_contract.exe')

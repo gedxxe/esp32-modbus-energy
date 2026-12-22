@@ -65,6 +65,8 @@ jobs:
           ./tmp/uplink-policy-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_pending_hours.cpp -o tmp/pending-hours-test
           ./tmp/pending-hours-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_hourly_files.cpp -o tmp/hourly-files-test
+          ./tmp/hourly-files-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_iot_contract.cpp -o tmp/iot-contract-test
           ./tmp/iot-contract-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_gas_trend_store.cpp -o tmp/gas-trend-store-test

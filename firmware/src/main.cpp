@@ -42,6 +42,7 @@
 #include "verified_record.h"
 #include "settings_bank.h"
 #include "capture_archive.h"
+#include "station_files.h"
 #include "archive_retention.h"
 #include "capture_recovery_scan.h"
 #include <esp_timer.h>
@@ -1038,11 +1039,10 @@ static uint8_t captureArchiveWriteBytes[CAPTURE_RECORD_SIZE];
 static CaptureDay captureArchiveStaged;
 
 // Caller owns fsMutex. Callers validate the decoded day against their expected day.
-bool readCapturePathLocked(const String &path,CaptureDay &day){
-  File f=LittleFS.open(path,"r");size_t size=f?f.size():0;
-  auto &bytes=captureArchiveReadBytes;
-  bool ok=f&&captureRecordSize(size)&&f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,day);
-  if(f)f.close();return ok;
+StationFiles stationFiles;
+FileRead readCapturePathLocked(const String &path,CaptureDay &day){
+  return readArchiveFile(stationFiles,path,captureArchiveReadBytes,[](size_t size){return captureRecordSize(size);},
+    [&](const uint8_t *bytes,size_t size){return decodeCaptureDay(bytes,size,day);});
 }
 bool writeCaptureFile(const CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
@@ -1052,32 +1052,27 @@ bool writeCaptureFile(const CaptureDay &day){
   // Rescue a fully flushed staging record before opening that name with truncation.
   auto &staged=captureArchiveStaged;
   auto &verify=captureArchiveReadBytes;
-  bool stagedOK;
-  {
-    File pending=LittleFS.open("/capture.pending","r");
-    const size_t stagedSize=pending?pending.size():0;
-    stagedOK=pending&&captureRecordSize(stagedSize)&&pending.read(verify,stagedSize)==stagedSize&&
-        decodeCaptureDay(verify,stagedSize,staged);
-    if(pending)pending.close();
-  }
-  if(!stagedOK&&LittleFS.exists("/capture.pending")){
+  const FileRead stagedRead=readCapturePathLocked("/capture.pending",staged);
+  const bool stagedOK=stagedRead==FileRead::Valid;
+  if(stagedRead==FileRead::Unreadable){xSemaphoreGive(fsMutex);return false;} // it may be good, try again
+  if(stagedRead==FileRead::Invalid){
     // Corrupt staging may contain partial measurements from a brownout.
     // Preserve it before opening the same name with truncation.
-    if(!preserveCorruptCaptureStaging(LittleFS,String("/capture.pending"))){
+    if(!preserveCorruptCaptureStaging(stationFiles,String("/capture.pending"))){
       xSemaphoreGive(fsMutex);return false;
     }
   }
   if(stagedOK){
     if(newerCaptureDay(staged,day)){xSemaphoreGive(fsMutex);return false;}
     String target=capturePath(staged.number),backup=target+".bak";
-    if(!promoteCapture(LittleFS,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
+    if(!promoteCapture(stationFiles,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
   }
   auto &bytes=captureArchiveWriteBytes;
   encodeCaptureDay(day,bytes);
   String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";File f=LittleFS.open(temp,"w");bool ok=bool(f);
   if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
   if(ok){f=LittleFS.open(temp,"r");ok=f&&f.size()==sizeof(bytes)&&f.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(f)f.close();}
-  if(ok)ok=promoteCapture(LittleFS,temp,path,backup,day,readCapturePathLocked);
+  if(ok)ok=promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));
@@ -1189,7 +1184,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
     bool candidate=clockRecoveryCaptureFilename(name.c_str(),day)&&day>wantedDay;
     if(name=="/capture.pending"){
       CaptureDay staged{};
-      if(!readCapturePathLocked(name,staged)){issue="rtc_recovery_pending_corrupt";break;}
+      if(!fileValid(readCapturePathLocked(name,staged))){issue="rtc_recovery_pending_corrupt";break;}
       if(staged.number>wantedDay){
         if(!clockRecoveryEmptyCapture(staged,wantedDay)){issue="rtc_recovery_pending_has_reading";break;}
         candidate=true;day=staged.number;
@@ -1198,7 +1193,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
     if(candidate){
       if(count>=72){issue="rtc_recovery_too_many_archives";break;}
       CaptureDay archived{};
-      if(!readCapturePathLocked(name,archived)||archived.number!=day){
+      if(!fileValid(readCapturePathLocked(name,archived))||archived.number!=day){
         issue="rtc_recovery_archive_invalid";break;
       }
       if(!clockRecoveryEmptyCapture(archived,wantedDay)){
@@ -1257,7 +1252,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
         issue="rtc_recovery_archive_quarantine_failed";break;
       }
       CaptureDay checked{};
-      if(!readCapturePathLocked(String(candidates[i].to),checked)||
+      if(!fileValid(readCapturePathLocked(String(candidates[i].to),checked))||
          !clockRecoveryEmptyCapture(checked,wantedDay)){
         issue="rtc_recovery_quarantine_verify_failed";break;
       }
@@ -1580,16 +1575,10 @@ AdaptiveArchive readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
   if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return AdaptiveArchive::Ready;}
   if(day==capturePending.number&&capturePending.number){out=capturePending;return AdaptiveArchive::Ready;}
   if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return AdaptiveArchive::Busy;
-  const String path=capturePath(day);
-  bool present=false,found=false;
-  for(unsigned attempt=0;attempt<2;++attempt){
-    const String candidatePath=path+(attempt?".bak":"");
-    if(!LittleFS.exists(candidatePath))continue;
-    present=true;CaptureDay candidate;
-    if(readCapturePathLocked(candidatePath,candidate)&&candidate.number==day&&(!found||newerCaptureDay(candidate,out))){out=candidate;found=true;}
-  }
+  const FileRead result=readCaptureArchive(stationFiles,day,captureArchiveReadBytes,out);
   xSemaphoreGive(fsMutex);
-  return found?AdaptiveArchive::Ready:present?AdaptiveArchive::Corrupt:AdaptiveArchive::Absent;
+  return result==FileRead::Valid?AdaptiveArchive::Ready:result==FileRead::Absent?AdaptiveArchive::Absent:
+    result==FileRead::Unreadable?AdaptiveArchive::Busy:AdaptiveArchive::Corrupt;
 }
 
 struct AdaptiveDurable {

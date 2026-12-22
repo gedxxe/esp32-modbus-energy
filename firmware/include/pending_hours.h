@@ -5,8 +5,9 @@
 
 namespace fort { namespace flow_meter {
 
-// Refused: the archive can never take this hour. Unreadable: its day file
-// could not be read this time. Failed: lock or flash error, try again.
+// Refused: the archive can never take this hour. Unreadable: the content of its
+// day file is damaged and cannot be moved aside. Failed: a lock, memory or
+// flash error, including a file that could not be opened. Try again.
 enum class HourlySave : uint8_t { Saved, Refused, Unreadable, Failed };
 
 // Hours that were read from the meter and are not in flash yet. A failing

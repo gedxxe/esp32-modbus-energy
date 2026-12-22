@@ -5,6 +5,8 @@
 #include "iot_uplink.h"
 #include "heap_gate.h"
 #include "uplink_policy.h"
+#include "capture_archive.h"
+#include "station_files.h"
 #include "adaptive_lora_sender.h"
 #include "flow_archive.h"
 #include "gas_trend_archive.h"
@@ -242,31 +244,12 @@ bool saveCursor(uint32_t day,uint8_t index){
 enum ArchiveRead:uint8_t { ARCHIVE_ABSENT, ARCHIVE_OK, ARCHIVE_RETRY, ARCHIVE_INVALID };
 ArchiveRead readArchive(uint32_t day,CaptureDay &out){
   if(!mounted||xSemaphoreTake(filesystem,pdMS_TO_TICKS(100))!=pdTRUE)return ARCHIVE_RETRY;
-  bool found=false,present=false;
-  for(bool backup:{false,true}){
-    char path[40]={};
-    if(!archivePath(day,backup,path,sizeof(path))){
-      xSemaphoreGive(filesystem);return ARCHIVE_INVALID;
-    }
-    File f=LittleFS.open(path,"r");
-    if(!f){
-      if(LittleFS.exists(path))present=true; // unreadable existing archive
-      continue;
-    }
-    present=true;
-    const size_t bytesCount=f.size();
-    if(captureRecordSize(bytesCount)){
-      uint8_t bytes[CAPTURE_RECORD_SIZE];
-      CaptureDay candidate{};
-      if(f.read(bytes,bytesCount)==bytesCount&&decodeCaptureDay(bytes,bytesCount,candidate)&&
-         candidate.number==day&&(!found||newerCaptureDay(candidate,out))){
-        out=candidate;found=true;
-      }
-    }
-    f.close();
-  }
+  uint8_t bytes[CAPTURE_RECORD_SIZE];
+  StationFiles files;
+  const FileRead result=readCaptureArchive(files,day,bytes,out);
   xSemaphoreGive(filesystem);
-  return found?ARCHIVE_OK:present?ARCHIVE_INVALID:ARCHIVE_ABSENT;
+  return result==FileRead::Valid?ARCHIVE_OK:result==FileRead::Absent?ARCHIVE_ABSENT:
+    result==FileRead::Unreadable?ARCHIVE_RETRY:ARCHIVE_INVALID;
 }
 bool receiptMatches(const Response &response,const Event &event){
   if(response.overflow||!response.used)return false;

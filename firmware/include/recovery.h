@@ -3,6 +3,7 @@
 #include <initializer_list>
 #include "energy.h"
 #include "clock_guard.h"
+#include "archive_file.h"
 namespace fort {
 // Used by the real LittleFS writer and the host fault-injection tests.
 template<class FS, class Path>
@@ -15,11 +16,16 @@ bool installArchive(FS &fs, const Path &temp, const Path &path, const Path &back
   return true;
 }
 // A corrupt canonical file must never replace the only valid backup.
-// Keep rejected data under a bounded quarantine name for inspection.
+// Keep rejected data under a bounded quarantine name for inspection. A file
+// that cannot be read now is not corrupt: stop and keep everything in place.
 template<class FS,class Path,class Validator>
 bool installVerifiedArchive(FS &fs,const Path &temp,const Path &path,const Path &backup,Validator valid){
-  if(!valid(temp))return false;
-  for(const Path &candidate:{path,backup})if(fs.exists(candidate)&&!valid(candidate)){
+  if(!fileValid(valid(temp)))return false;
+  for(const Path &candidate:{path,backup}){
+    if(!fs.exists(candidate))continue;
+    const auto state=valid(candidate);
+    if(fileUnreadable(state))return false;
+    if(fileValid(state))continue;
     Path rejected=candidate+".bad";
     if(fs.exists(rejected)||!fs.rename(candidate,rejected))return false;
   }
@@ -27,7 +33,7 @@ bool installVerifiedArchive(FS &fs,const Path &temp,const Path &path,const Path 
   if(fs.exists(backup)&&!fs.remove(backup))return false;
   if(fs.exists(path)&&!fs.rename(path,backup))return false;
   // Read the promoted record before removing the last validated backup.
-  if(!fs.rename(temp,path)||!valid(path))return false;
+  if(!fs.rename(temp,path)||!fileValid(valid(path)))return false;
   if(fs.exists(backup))fs.remove(backup);
   return true;
 }

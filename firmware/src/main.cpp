@@ -1051,16 +1051,6 @@ void saveArchive() {
 }
 
 String capturePath(uint32_t day){return "/c"+String(day)+".bin";}
-bool readCaptureFile(uint32_t day,CaptureDay &out){
-  if(!fsOK||!day||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  uint8_t bytes[CAPTURE_RECORD_SIZE];bool ok=false;CaptureDay candidate;
-  for(unsigned attempt=0;attempt<2;++attempt){
-    String path=capturePath(day)+(attempt?".bak":"");File f=LittleFS.open(path,"r");
-    if(f&&captureRecordSize(f.size())){size_t size=f.size();if(f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,candidate)&&candidate.number==day&&(!ok||newerCaptureDay(candidate,out))){out=candidate;ok=true;}}
-    if(f)f.close();
-  }
-  xSemaphoreGive(fsMutex);return ok;
-}
 // Acquisition-only archive scratch. HTTP uses readCaptureFile() with its own buffers.
 static uint8_t captureArchiveReadBytes[CAPTURE_RECORD_SIZE];
 static uint8_t captureArchiveWriteBytes[CAPTURE_RECORD_SIZE];
@@ -1071,6 +1061,13 @@ StationFiles stationFiles;
 FileRead readCapturePathLocked(const String &path,CaptureDay &day){
   return readArchiveFile(stationFiles,path,captureArchiveReadBytes,[](size_t size){return captureRecordSize(size);},
     [&](const uint8_t *bytes,size_t size){return decodeCaptureDay(bytes,size,day);});
+}
+// For displays, from both cores. False also when the day cannot be read now.
+bool readCaptureFile(uint32_t day,CaptureDay &out){
+  if(!fsOK||!day||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
+  uint8_t bytes[CAPTURE_RECORD_SIZE];
+  const FileRead result=readCaptureArchive(stationFiles,day,bytes,out);
+  xSemaphoreGive(fsMutex);return result==FileRead::Valid;
 }
 // Acquisition only. Unreadable, also while the lock is busy: ask again.
 FileRead readCaptureDay(uint32_t day,CaptureDay &out){

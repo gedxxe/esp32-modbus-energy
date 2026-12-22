@@ -7,9 +7,6 @@
 
 namespace fort { namespace flow_meter {
 
-// Busy: not readable now, ask again. Corrupt: not usable, see FileRead::Invalid.
-enum class HourlyRead : uint8_t { Absent, Ready, Busy, Corrupt };
-
 // Hourly day files in a ring of RETENTION_DAYS places, each with a backup and
 // one shared staging file. The caller owns the filesystem lock. FS is described
 // in archive_file.h and also provides exists, write, rename and remove.
@@ -27,31 +24,31 @@ public:
     }
 
     // The newest valid day stored in the ring place of `day`.
-    HourlyRead place(uint32_t day, HourlyDay &out) {
+    FileRead place(uint32_t day, HourlyDay &out) {
         const FilePath path = dayPath(day);
         bool damaged = false;
         out.number = 0;
         for (const FilePath &name : {path, path + ".bak"}) {
             HourlyDay candidate;
             const FileRead result = readDay(name, day, candidate);
-            if (result == FileRead::Unreadable) return HourlyRead::Busy;
+            if (result == FileRead::Unreadable) return FileRead::Unreadable;
             if (result == FileRead::Invalid) damaged = true;
             if (result != FileRead::Valid) continue;
             if (candidate.number > out.number ||
                 (candidate.number == out.number && hourlyExtends(candidate, out))) {
                 out = candidate;
             } else if (candidate.number == out.number && !hourlyExtends(out, candidate)) {
-                return HourlyRead::Corrupt;
+                return FileRead::Invalid;
             }
         }
-        if (damaged && out.number < day) return HourlyRead::Corrupt;
-        if (out.number) return HourlyRead::Ready;
-        return damaged ? HourlyRead::Corrupt : HourlyRead::Absent;
+        if (damaged && out.number < day) return FileRead::Invalid;
+        if (out.number) return FileRead::Valid;
+        return damaged ? FileRead::Invalid : FileRead::Absent;
     }
 
-    HourlyRead day(uint32_t number, HourlyDay &out) {
-        const HourlyRead result = place(number, out);
-        return result == HourlyRead::Ready && out.number != number ? HourlyRead::Absent : result;
+    FileRead day(uint32_t number, HourlyDay &out) {
+        const FileRead result = place(number, out);
+        return result == FileRead::Valid && out.number != number ? FileRead::Absent : result;
     }
 
     // Finish an interrupted save. False: try again later.
@@ -64,13 +61,13 @@ public:
             default: break;
         }
         HourlyDay existing;
-        HourlyRead result = place(staged.number, existing);
-        if (result == HourlyRead::Corrupt) {
+        FileRead result = place(staged.number, existing);
+        if (result == FileRead::Invalid) {
             if (setDamagedAside(staged.number) != Aside::Done) return false;
             result = place(staged.number, existing);
         }
-        if (result == HourlyRead::Busy || result == HourlyRead::Corrupt) return false;
-        if (result == HourlyRead::Ready) {
+        if (result == FileRead::Unreadable || result == FileRead::Invalid) return false;
+        if (result == FileRead::Valid) {
             if (existing.number > staged.number) return false;
             if (hourlyExtends(existing, staged)) return fs_.remove(stage());
             if (existing.number == staged.number && !hourlyExtends(staged, existing)) return false;
@@ -88,8 +85,8 @@ public:
         const uint32_t number = hour / (HOUR_SECONDS * HOURS_PER_DAY);
         const unsigned slot = (hour / HOUR_SECONDS) % HOURS_PER_DAY;
         HourlyDay day;
-        HourlyRead result = place(number, day);
-        if (result == HourlyRead::Corrupt) {
+        FileRead result = place(number, day);
+        if (result == FileRead::Invalid) {
             // A damaged file, often 62 days old, must not cost the new day.
             switch (setDamagedAside(number)) {
                 case Aside::Failed: return HourlySave::Failed;
@@ -97,8 +94,8 @@ public:
                 default: result = place(number, day);
             }
         }
-        if (result == HourlyRead::Busy) return HourlySave::Failed;
-        if (result == HourlyRead::Corrupt) return HourlySave::Unreadable; // two valid copies disagree
+        if (result == FileRead::Unreadable) return HourlySave::Failed;
+        if (result == FileRead::Invalid) return HourlySave::Unreadable; // two valid copies disagree
         if (day.number > number) return HourlySave::Refused;
         if (day.number != number) {
             day = HourlyDay{};

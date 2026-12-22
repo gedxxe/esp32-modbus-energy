@@ -1598,17 +1598,15 @@ bool saveAdaptiveCursor(uint8_t stream,uint32_t day,uint8_t index){
   return true;
 }
 
-// Tri-state archive read: unlike readCaptureFile(), a busy lock or an
-// unreadable existing file is never mistaken for "no captures that day".
-enum class AdaptiveArchive:uint8_t{Absent,Ready,Busy,Corrupt};
-AdaptiveArchive readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
-  if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return AdaptiveArchive::Ready;}
-  if(day==capturePending.number&&capturePending.number){out=capturePending;return AdaptiveArchive::Ready;}
-  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return AdaptiveArchive::Busy;
+// Unlike readCaptureFile(), a busy lock or an unreadable existing file is never
+// mistaken for "no captures that day".
+FileRead readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
+  if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return FileRead::Valid;}
+  if(day==capturePending.number&&capturePending.number){out=capturePending;return FileRead::Valid;}
+  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return FileRead::Unreadable;
   const FileRead result=readCaptureArchive(stationFiles,day,captureArchiveReadBytes,out);
   xSemaphoreGive(fsMutex);
-  return result==FileRead::Valid?AdaptiveArchive::Ready:result==FileRead::Absent?AdaptiveArchive::Absent:
-    result==FileRead::Unreadable?AdaptiveArchive::Busy:AdaptiveArchive::Corrupt;
+  return result;
 }
 
 struct AdaptiveDurable {
@@ -1622,13 +1620,17 @@ uint64_t adaptiveProgressMs=0; // last durable record accepted over LoRa on this
 constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
 constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
 iot::UnreadableDays adaptiveUnreadable;
-// After repeated scans the file stays in place and later days continue.
-void skipAdaptiveDay(uint32_t day,uint32_t latest){
-  bool first=false;
-  if(!adaptiveUnreadable.skip(day,first))return;
-  if(first)Serial.printf("[Adaptive] archive day %lu is damaged; kept for review, later days continue, total=%lu\n",
+// False: nothing to send from this day in this call. A damaged file stays in
+// place, and later days continue after repeated scans.
+bool useAdaptiveDay(FileRead result,uint32_t day,uint32_t latest,const char *absent,const char *damaged){
+  bool skipped=false;
+  const iot::DayStep step=iot::dayStep(result,day,adaptiveUnreadable,skipped);
+  if(skipped)Serial.printf("[Adaptive] archive day %lu is damaged; kept for review, later days continue, total=%lu\n",
                          (unsigned long)day,(unsigned long)adaptiveUnreadable.count);
-  adaptiveScanDay=iot::nextScanDay(day,latest);
+  if(step==iot::DayStep::Use)return true;
+  adaptiveDeliveryError=result==FileRead::Absent?absent:result==FileRead::Unreadable?"archive_read_retry":damaged;
+  if(step==iot::DayStep::Next)adaptiveScanDay=iot::nextScanDay(day,latest);
+  return false;
 }
 // Find the oldest durable record even while a status offer is awaiting a Grant.
 // Only the existing sender owns the on-air offer and advances the cursor.
@@ -1645,14 +1647,7 @@ void selectAdaptiveDurable(){
     adaptiveScanDay=0;
     {
       CaptureDay record;
-      const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
-      if(read==AdaptiveArchive::Absent){
-        adaptiveDeliveryError=windowError;
-        adaptiveScanDay=iot::nextScanDay(day,latest);
-        return;
-      }
-      if(read==AdaptiveArchive::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";skipAdaptiveDay(day,latest);return;}
+      if(!useAdaptiveDay(readAdaptiveCaptureDay(day,record),day,latest,windowError,"archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto candidate=iot::checkpointUpload(record,i,boundProfile);
@@ -1679,14 +1674,7 @@ void selectAdaptiveDurable(){
     adaptiveScanDay=0;
     {
       flow_meter::HourlyDay record;
-      const auto read=flow_meter::readHourlyDay(fsMutex,day,record);
-      if(read==flow_meter::HourlyRead::Absent){
-        adaptiveDeliveryError="";
-        adaptiveScanDay=iot::nextScanDay(day,latest);
-        return;
-      }
-      if(read==flow_meter::HourlyRead::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";skipAdaptiveDay(day,latest);return;}
+      if(!useAdaptiveDay(flow_meter::readHourlyDay(fsMutex,day,record),day,latest,"","gas_archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
         if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto &h=record.records[i];

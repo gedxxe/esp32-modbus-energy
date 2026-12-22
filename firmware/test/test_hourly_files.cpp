@@ -82,14 +82,14 @@ int main() {
         HourlyDay day;
         for (unsigned h = 0; h < 5; ++h)
             assert(files.save(hourOf(BASE_DAY, h), reading(hourOf(BASE_DAY, h), h)) == HourlySave::Saved);
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[4].sample.total == 4);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[4].sample.total == 4);
         assert(files.save(hourOf(BASE_DAY, 4), reading(hourOf(BASE_DAY, 4), 99)) == HourlySave::Saved);
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[4].sample.total == 4);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[4].sample.total == 4);
         assert(files.save(hourOf(BASE_DAY, 2) - 86400 * RETENTION_DAYS,
                           reading(hourOf(BASE_DAY, 2) - 86400 * RETENTION_DAYS, 1)) == HourlySave::Refused);
         const uint32_t next = BASE_DAY + RETENTION_DAYS;
         assert(files.save(hourOf(next, 0), reading(hourOf(next, 0), 7)) == HourlySave::Saved);
-        assert(files.day(BASE_DAY, day) == HourlyRead::Absent && files.day(next, day) == HourlyRead::Ready);
+        assert(files.day(BASE_DAY, day) == FileRead::Absent && files.day(next, day) == FileRead::Valid);
         assert(disk.files.size() == 1);
     }
     // C22: 100 failures of each kind skip no day, give up no hour, change no byte.
@@ -106,16 +106,16 @@ int main() {
         for (unsigned i = 0; i < 100; ++i) {
             HourlyDay day;
             bool first = false;
-            const HourlyRead result = files.day(BASE_DAY, day);
-            assert(result == HourlyRead::Busy);
-            if (result == HourlyRead::Corrupt) days.skip(BASE_DAY, first);
+            const FileRead result = files.day(BASE_DAY, day);
+            assert(result == FileRead::Unreadable);
+            if (result == FileRead::Invalid) days.skip(BASE_DAY, first);
             assert(pending.result(files.save(pending.hour(), pending.record())));
         }
         assert(!days.count && !pending.lost() && pending.size() == 1 && disk.files == before);
         disk.openFails = disk.stateFails = disk.shortRead = false;
         HourlyDay day;
         assert(pending.result(files.save(pending.hour(), pending.record())) && pending.empty() && !pending.lost());
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid);
         for (unsigned h = 0; h < 6; ++h) assert(day.records[h].sample.total == h);
     }
     { // A staged hour survives failed opens as well.
@@ -132,7 +132,7 @@ int main() {
         disk.openFails = false;
         assert(files.promote());
         HourlyDay day;
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[1].sample.total == 1);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[1].sample.total == 1);
     }
     { // Wrong content is skipped after four scans and stays in place.
         Disk disk;
@@ -144,13 +144,13 @@ int main() {
         HourlyDay day;
         bool first = false;
         for (unsigned i = 1; i <= iot::UnreadableDays::SCANS; ++i) {
-            assert(files.day(BASE_DAY, day) == HourlyRead::Corrupt);
+            assert(files.day(BASE_DAY, day) == FileRead::Invalid);
             assert(days.skip(BASE_DAY, first) == (i == iot::UnreadableDays::SCANS));
         }
         assert(first && days.count == 1 && disk.files == before);
         // A truncated file is wrong content too.
         disk.files[place(BASE_DAY)].resize(10);
-        assert(files.day(BASE_DAY, day) == HourlyRead::Corrupt);
+        assert(files.day(BASE_DAY, day) == FileRead::Invalid);
     }
     { // C27: the LoRa scan reads one day per call, with one damaged day.
         Disk disk;
@@ -167,11 +167,9 @@ int main() {
             HourlyDay out;
             bool first = false;
             scan = 0;
-            const HourlyRead result = files.day(day, out);
-            if (result == HourlyRead::Ready) return day;
-            if (result == HourlyRead::Busy) return 0u;
-            if (result == HourlyRead::Corrupt && !days.skip(day, first)) return 0u;
-            scan = iot::nextScanDay(day, latest);
+            const iot::DayStep next = iot::dayStep(files.day(day, out), day, days, first);
+            if (next == iot::DayStep::Use) return day;
+            if (next == iot::DayStep::Next) scan = iot::nextScanDay(day, latest);
             return 0u;
         };
         disk.openFails = true;
@@ -203,7 +201,7 @@ int main() {
         assert(disk.files.size() == 1 && disk.files[place(today)] == damaged && pending.size() == 1);
         assert(files.save(pending.hour(), pending.record()) == HourlySave::Saved);
         HourlyDay day;
-        assert(files.day(today, day) == HourlyRead::Ready && day.records[3].sample.total == 3);
+        assert(files.day(today, day) == FileRead::Valid && day.records[3].sample.total == 3);
         assert(disk.files[place(today) + ".bad"] == damaged && disk.files.size() == 2);
         assert(files.save(hourOf(today, 4), reading(hourOf(today, 4), 4)) == HourlySave::Saved);
         // Further damage takes the next names and never replaces earlier bytes.
@@ -227,7 +225,7 @@ int main() {
         disk.files[place(BASE_DAY)] = {1, 2, 3};
         assert(files.save(hourOf(BASE_DAY, 1), reading(hourOf(BASE_DAY, 1), 11)) == HourlySave::Saved);
         HourlyDay day;
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid);
         assert(day.records[0].sample.total == 10 && day.records[1].sample.total == 11);
     }
     // C29: a damaged file next to a valid backup, with and without older .bad files.
@@ -267,7 +265,7 @@ int main() {
         disk.files[place(BASE_DAY)] = {1, 2, 3};
         assert(files.promote());
         HourlyDay day;
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[1].sample.total == 1);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[1].sample.total == 1);
         assert(disk.files[place(BASE_DAY) + ".bad"] == (std::vector<uint8_t>{1, 2, 3}));
     }
     { // The same four results for the power archive.
@@ -413,7 +411,7 @@ int main() {
             for (unsigned i = 0; i < 100; ++i, disk.now += 15000) {
                 assert(pending.result(files.save(pending.hour(), pending.record())) && pending.size() == 1);
                 HourlyDay day;
-                if (name == place(BASE_DAY)) assert(files.day(BASE_DAY, day) == HourlyRead::Busy);
+                if (name == place(BASE_DAY)) assert(files.day(BASE_DAY, day) == FileRead::Unreadable);
             }
             assert(!pending.lost() && !days.count && disk.files == before);
             disk.errors.clear();
@@ -472,7 +470,7 @@ int main() {
         const auto before = disk.files;
         HourlyDay day;
         disk.wrongReads[place(BASE_DAY)] = wrong;
-        assert(files.day(BASE_DAY, day) == (wrong == 1 ? HourlyRead::Ready : HourlyRead::Corrupt));
+        assert(files.day(BASE_DAY, day) == (wrong == 1 ? FileRead::Valid : FileRead::Invalid));
         if (wrong == 1) assert(day.records[2].sample.total == 2);
         assert(disk.files == before);
         if (wrong == 2) continue;
@@ -480,7 +478,7 @@ int main() {
         disk.wrongReads[place(BASE_DAY)] = wrong;
         assert(files.save(hourOf(BASE_DAY, 3), reading(hourOf(BASE_DAY, 3), 3)) == HourlySave::Saved);
         assert(!disk.files.count(place(BASE_DAY) + ".bad"));
-        assert(files.day(BASE_DAY, day) == HourlyRead::Ready && day.records[0].captured && day.records[3].captured);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[0].captured && day.records[3].captured);
     }
     { // C30: a day that is only read is skipped after the usual four scans.
         Disk disk;
@@ -494,22 +492,22 @@ int main() {
             bool first = false, skipped = false;
             unsigned scans = 0;
             for (; !skipped && scans < 100; ++scans, disk.now += 15000) {
-                const HourlyRead result = files.day(BASE_DAY, day);
-                assert(result == (scans < 4 ? HourlyRead::Busy : HourlyRead::Corrupt));
-                skipped = result == HourlyRead::Corrupt && days.skip(BASE_DAY, first);
+                const FileRead result = files.day(BASE_DAY, day);
+                assert(result == (scans < 4 ? FileRead::Unreadable : FileRead::Invalid));
+                skipped = result == FileRead::Invalid && days.skip(BASE_DAY, first);
             }
             assert(scans == 8 && days.count == 1 && disk.files == before);
             disk.errors.clear();
             disk.stateErrors.clear();
-            assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+            assert(files.day(BASE_DAY, day) == FileRead::Valid);
         }
         // Two failures, then a good read: used, and the count starts again.
         HourlyDay day;
         for (unsigned round = 0; round < 10; ++round) {
             disk.errors[place(BASE_DAY)] = EIO;
-            for (unsigned i = 0; i < 2; ++i, disk.now += 60000) assert(files.day(BASE_DAY, day) == HourlyRead::Busy);
+            for (unsigned i = 0; i < 2; ++i, disk.now += 60000) assert(files.day(BASE_DAY, day) == FileRead::Unreadable);
             disk.errors.clear();
-            assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+            assert(files.day(BASE_DAY, day) == FileRead::Valid);
         }
     }
     // C30: checkpoints. The faulty staging file is moved, and every day opens.

@@ -8,7 +8,7 @@ namespace fort { namespace flow_meter {
 
 
 // The archive owns no mutable state. All access shares the main LittleFS lock.
-HourlyRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out);
+FileRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out);
 bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour = nullptr);
 HourlySave saveHourlyRecord(SemaphoreHandle_t lock, uint32_t hour, const HourlyRecord &record);
 

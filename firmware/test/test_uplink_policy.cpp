@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdio>
 using namespace fort::iot;
+using fort::FileRead;
 namespace adaptive = fort::adaptive;
 
 int main() {
@@ -158,6 +159,36 @@ int main() {
         assert(days.skip(100, first));
         for (unsigned i = 2; i < UnreadableDays::SCANS; ++i) assert(!days.skip(105, first));
         assert(days.skip(105, first) && first && days.count == 2);
+    }
+    { // One rule for an archive day in the HTTPS and LoRa scans.
+        static_assert(UnreadableDays::SCANS == 4, "the table below has one column per scan");
+        struct Row { FileRead result; DayStep fresh[5], skipped; bool skips; } table[] = {
+            {FileRead::Valid, {DayStep::Use, DayStep::Use, DayStep::Use, DayStep::Use, DayStep::Use}, DayStep::Use, false},
+            {FileRead::Absent, {DayStep::Next, DayStep::Next, DayStep::Next, DayStep::Next, DayStep::Next}, DayStep::Next, false},
+            {FileRead::Invalid, {DayStep::Wait, DayStep::Wait, DayStep::Wait, DayStep::Next, DayStep::Next}, DayStep::Next, true},
+            {FileRead::Unreadable, {DayStep::Wait, DayStep::Wait, DayStep::Wait, DayStep::Wait, DayStep::Wait}, DayStep::Wait, false},
+        };
+        for (const Row &row : table) {
+            UnreadableDays days;
+            for (unsigned i = 0; i < 5; ++i) {
+                bool skipped = true;
+                assert(dayStep(row.result, 100, days, skipped) == row.fresh[i]);
+                assert(skipped == (row.skips && i == 3)); // reported once
+            }
+            assert(days.count == (row.skips ? 1u : 0u));
+            // The same results for a day that was skipped before.
+            UnreadableDays before;
+            before.skipped = 100;
+            before.count = 1;
+            bool skipped = true;
+            assert(dayStep(row.result, 100, before, skipped) == row.skipped && !skipped && before.count == 1);
+        }
+        // Failed attempts never skip a day, and they do not count as scans of a damaged one.
+        UnreadableDays days;
+        bool skipped = false;
+        for (unsigned i = 0; i < 100; ++i) assert(dayStep(FileRead::Unreadable, 100, days, skipped) == DayStep::Wait && !skipped);
+        for (unsigned i = 0; i < 3; ++i) assert(dayStep(FileRead::Invalid, 100, days, skipped) == DayStep::Wait);
+        assert(!days.count && dayStep(FileRead::Invalid, 100, days, skipped) == DayStep::Next && skipped);
     }
     { // C13: a three-day backlog, one record accepted per minute.
         const uint64_t minute = 60000, start = 5 * minute;

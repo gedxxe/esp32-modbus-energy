@@ -26,9 +26,9 @@ void reportMoved(uint32_t before) {
 
 } // namespace
 
-HourlyRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out) {
+FileRead readHourlyDay(SemaphoreHandle_t lock, uint32_t day, HourlyDay &out) {
     Lock guard(lock);
-    return guard ? files.day(day, out) : HourlyRead::Busy;
+    return guard ? files.day(day, out) : FileRead::Unreadable;
 }
 
 bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour) {
@@ -44,7 +44,7 @@ bool recoverHourlyArchive(SemaphoreHandle_t lock, uint32_t *latestHour) {
     for (unsigned i = 0; i < RETENTION_DAYS; ++i) {
         // A file that cannot be read now may hide the newest hour. That only
         // costs a repeated capture: a stored hour is never replaced.
-        if (files.place(i, day) != HourlyRead::Ready) continue;
+        if (files.place(i, day) != FileRead::Valid) continue;
         for (unsigned slot = HOURS_PER_DAY; slot > 0; --slot) {
             if (!day.records[slot - 1].captured) continue;
             const uint32_t hour = hourAt(day.number, slot - 1);
@@ -79,9 +79,9 @@ bool loadHourlyHistory(SemaphoreHandle_t lock, uint32_t end, double modulus, Hou
         if (cachedDay != dayNumber) {
             cachedDay = dayNumber;
             const auto result = readHourlyDay(lock, dayNumber, day);
-            if (result == HourlyRead::Busy) return false;
-            if (result == HourlyRead::Corrupt) intact = false;
-            found = result == HourlyRead::Ready;
+            if (result == FileRead::Unreadable) return false;
+            if (result == FileRead::Invalid) intact = false;
+            found = result == FileRead::Valid;
         }
         const HourlyRecord current = found ? day.records[(hour / HOUR_SECONDS) % HOURS_PER_DAY]
                                            : HourlyRecord{};

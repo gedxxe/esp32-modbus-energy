@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "archive_file.h"
 #include <algorithm>
 #include <cstdint>
 
@@ -104,6 +105,21 @@ struct UnreadableDays {
         return first = true;
     }
 };
+
+// What a scan does with one archive day: send from it, go on to the next day, or
+// stop and read the same day again later. Only Invalid can skip a day. `skipped`
+// is set once per skipped day.
+enum class DayStep : uint8_t { Use, Next, Wait };
+inline DayStep dayStep(FileRead result, uint32_t day, UnreadableDays &days, bool &skipped) {
+    skipped = false;
+    switch (result) {
+        case FileRead::Valid: return DayStep::Use;
+        case FileRead::Absent: return DayStep::Next;
+        case FileRead::Invalid: return days.skip(day, skipped) ? DayStep::Next : DayStep::Wait;
+        case FileRead::Unreadable: break;
+    }
+    return DayStep::Wait;
+}
 
 // Next archive day of a scan that reads one day per call. 0: the scan ends here
 // and starts again later at the oldest open day.

@@ -207,15 +207,13 @@ bool saveCursor(uint32_t day,uint8_t index){
   if(!ok)return false;
   ack=next;status.cursorVerified=true;reportAck();return true;
 }
-enum ArchiveRead:uint8_t { ARCHIVE_ABSENT, ARCHIVE_OK, ARCHIVE_RETRY, ARCHIVE_INVALID };
-ArchiveRead readArchive(uint32_t day,CaptureDay &out){
-  if(!mounted||xSemaphoreTake(filesystem,pdMS_TO_TICKS(100))!=pdTRUE)return ARCHIVE_RETRY;
+FileRead readArchive(uint32_t day,CaptureDay &out){
+  if(!mounted||xSemaphoreTake(filesystem,pdMS_TO_TICKS(100))!=pdTRUE)return FileRead::Unreadable;
   uint8_t bytes[CAPTURE_RECORD_SIZE];
   StationFiles files;
   const FileRead result=readCaptureArchive(files,day,bytes,out);
   xSemaphoreGive(filesystem);
-  return result==FileRead::Valid?ARCHIVE_OK:result==FileRead::Absent?ARCHIVE_ABSENT:
-    result==FileRead::Unreadable?ARCHIVE_RETRY:ARCHIVE_INVALID;
+  return result;
 }
 bool receiptMatches(const Response &response,const Event &event){
   if(response.overflow||!response.used)return false;
@@ -659,14 +657,15 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   return classifyTrendReply(code,matches,answerError[0]?answerError:nullptr);
 }
 UnreadableDays unreadable;
-bool skipUnreadableDay(uint32_t day){
-  bool first=false;
-  const bool skip=unreadable.skip(day,first);
-  if(first){
+// A skipped day keeps its bytes in place.
+DayStep archiveStep(FileRead result,uint32_t day){
+  bool skipped=false;
+  const DayStep step=dayStep(result,day,unreadable,skipped);
+  if(skipped){
     status.unreadableDay=day;status.unreadableDays=unreadable.count;
     Serial.printf("[IoT] archive day %lu is unreadable; kept for review, later days continue\n",(unsigned long)day);
   }
-  return skip;
+  return step;
 }
 void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
   if(!input.active.number||!input.durable)return;
@@ -677,25 +676,19 @@ void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
            backfillWindowExceeded(latest,ack.day,BACKFILL_DAYS)?"archive_window_exceeded":"");
   for(uint32_t day=earliest;day<=latest;++day){
     CaptureDay record{};
-    bool found=false;
-    if(day==input.active.number){record=input.active;found=true;}
-    else if(day==input.previous.number&&input.previous.number){record=input.previous;found=true;}
-    else{
-      const ArchiveRead result=readArchive(day,record);
-      if(result==ARCHIVE_RETRY){
-        readingRetry.at=uptimeMs()+2000UL;
-        report("archive_read_retry",3);
-        return; // Never skip a busy archive.
-      }
-      if(result==ARCHIVE_INVALID){
-        snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_corrupt_needs_review");
-        if(skipUnreadableDay(day))continue; // its bytes stay in place
-        report("archive_corrupt_needs_review",3);
-        return;
-      }
-      found=result==ARCHIVE_OK;
+    FileRead result=FileRead::Valid;
+    if(day==input.active.number)record=input.active;
+    else if(day==input.previous.number&&input.previous.number)record=input.previous;
+    else result=readArchive(day,record);
+    const DayStep step=archiveStep(result,day);
+    const char *reason=result==FileRead::Invalid?"archive_corrupt_needs_review":"archive_read_retry";
+    if(result==FileRead::Invalid)snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
+    if(step==DayStep::Next)continue;
+    if(step==DayStep::Wait){
+      if(result==FileRead::Unreadable)readingRetry.at=uptimeMs()+2000UL;
+      report(reason,3);
+      return;
     }
-    if(!found)continue;
     for(unsigned i=0;i<CAPTURE_COUNT;++i){
       if(!later(day,i,ack.day,ack.index))continue;
       const auto candidate=checkpointUpload(record,i,binding.profile);
@@ -723,16 +716,12 @@ void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
   const char *reason=windowExceeded?"gas_archive_window_exceeded":"";
   for(uint32_t day=earliest;day<=latest;++day){
     HourlyDay record;
-    const auto result=readHourlyDay(filesystem,day,record);
-    if(result==HourlyRead::Absent)continue;
-    if(result==HourlyRead::Busy){
-      snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_read_retry");
-      report("archive_read_retry",3);
-      return;
-    }
-    if(result!=HourlyRead::Ready){
-      reason="gas_archive_corrupt_needs_review";
-      if(skipUnreadableDay(day))continue; // its bytes stay in place
+    const FileRead result=readHourlyDay(filesystem,day,record);
+    const DayStep step=archiveStep(result,day);
+    if(result==FileRead::Invalid)reason="gas_archive_corrupt_needs_review";
+    if(step==DayStep::Next)continue;
+    if(step==DayStep::Wait){
+      if(result==FileRead::Unreadable)reason="archive_read_retry";
       snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
       report(reason,3);
       return;

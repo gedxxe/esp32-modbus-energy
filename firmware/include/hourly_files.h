@@ -7,7 +7,7 @@
 
 namespace fort { namespace flow_meter {
 
-// Busy: not readable now, ask again. Corrupt: read completely and not usable.
+// Busy: not readable now, ask again. Corrupt: not usable, see FileRead::Invalid.
 enum class HourlyRead : uint8_t { Absent, Ready, Busy, Corrupt };
 
 // Hourly day files in a ring of RETENTION_DAYS places, each with a backup and
@@ -154,7 +154,8 @@ private:
     __attribute__((noinline)) bool writeStage(const HourlyDay &day) {
         uint8_t bytes[HOURLY_DAY_BYTES], verify[HOURLY_DAY_BYTES];
         encodeHourlyDay(day, bytes);
-        return fs_.write(stage(), bytes, sizeof(bytes)) && fs_.read(stage(), verify, sizeof(verify)) &&
+        return fs_.write(stage(), bytes, sizeof(bytes)) &&
+               fs_.read(stage(), verify, sizeof(verify)) == ReadResult::Done &&
                !memcmp(bytes, verify, sizeof(bytes));
     }
 };

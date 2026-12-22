@@ -13,8 +13,15 @@ using namespace fort::flow_meter;
 struct Disk {
     std::map<std::string, std::vector<uint8_t>> files;
     bool openFails = false, stateFails = false, shortRead = false, writeFails = false, renameFails = false;
+    std::map<std::string, int> errors; // errno of every read of this file
+    std::map<std::string, int> stateErrors;
+    FaultLog faults;
+    uint32_t now = 0;
+    bool faultConfirmed(const FilePath &path) { return faults.confirmed(path.c_str(), now); }
+    void faultCleared(const FilePath &path) { faults.clear(path.c_str()); }
     template<class Path> FileState state(const Path &path, size_t &size) {
         if (stateFails) return FileState::Unknown;
+        if (stateErrors.count(path.c_str())) return FileState::Fault;
         const auto it = files.find(path.c_str());
         if (it == files.end()) return FileState::Absent;
         size = it->second.size();
@@ -24,11 +31,14 @@ struct Disk {
         size_t size = 0;
         return state(path, size) != FileState::Absent;
     }
-    template<class Path> bool read(const Path &path, uint8_t *bytes, size_t size) {
+    template<class Path> ReadResult read(const Path &path, uint8_t *bytes, size_t size) {
         const auto it = files.find(path.c_str());
-        if (openFails || shortRead || it == files.end() || it->second.size() < size) return false;
+        const auto error = errors.find(path.c_str());
+        if (error != errors.end()) return readResult(-1, size, error->second);
+        if (openFails || it == files.end()) return readResult(-1, size, ENOMEM);
+        if (shortRead || it->second.size() < size) return readResult(long(size) - 1, size, 0);
         std::copy(it->second.begin(), it->second.begin() + size, bytes);
-        return true;
+        return readResult(long(size), size, 0);
     }
     template<class Path> bool write(const Path &path, const uint8_t *bytes, size_t size) {
         if (openFails || writeFails) return false;
@@ -41,6 +51,13 @@ struct Disk {
         const std::vector<uint8_t> bytes = it->second;
         files.erase(it);
         files[to.c_str()] = bytes;
+        const auto error = errors.find(from.c_str());
+        if (error != errors.end()) { // a flash fault belongs to the bytes, not to the name
+            errors[to.c_str()] = error->second;
+            errors.erase(from.c_str());
+        }
+        faults.clear(from.c_str());
+        faults.clear(to.c_str());
         return true;
     }
     template<class Path> bool remove(const Path &path) { return files.erase(path.c_str()) == 1; }
@@ -74,6 +91,7 @@ int main() {
         assert(disk.files.size() == 1);
     }
     // C22: 100 failures of each kind skip no day, give up no hour, change no byte.
+    // The clock stands still, so a short read is not yet a confirmed flash fault.
     for (int kind = 0; kind < 3; ++kind) {
         Disk disk;
         HourlyFiles<Disk> files(disk);
@@ -311,8 +329,8 @@ int main() {
     { // A failed open during the promotion moves no good file aside.
         struct Late : Disk {
             unsigned reads = 0;
-            bool read(const FilePath &path, uint8_t *bytes, size_t size) {
-                return ++reads != 4 && Disk::read(path, bytes, size);
+            ReadResult read(const FilePath &path, uint8_t *bytes, size_t size) {
+                return ++reads != 4 ? Disk::read(path, bytes, size) : ReadResult::Retry;
             }
         } disk;
         const auto accept = [&](const FilePath &path) {
@@ -329,6 +347,127 @@ int main() {
         disk.files["/p"] = {9};
         assert(installVerifiedArchive(disk, FilePath("/t"), FilePath("/p"), FilePath("/b"), accept));
         assert(disk.files["/p.bad"] == std::vector<uint8_t>{9} && disk.files["/p"] == std::vector<uint8_t>{1});
+    }
+    { // C30: the rule itself.
+        assert(flashFault(EIO) && flashFault(EBADMSG));
+        for (int error : {0, ENOMEM, EINVAL, ENOENT, EBADF, EMFILE, EBUSY}) assert(!flashFault(error));
+        assert(readResult(10, 10, EIO) == ReadResult::Done && readResult(9, 10, 0) == ReadResult::Fault);
+        assert(readResult(-1, 10, EINVAL) == ReadResult::Retry && readResult(-1, 10, EIO) == ReadResult::Fault);
+        FaultLog log;
+        const uint32_t start = UINT32_MAX - 30000; // the millisecond counter wraps in between
+        for (unsigned i = 0; i < 100; ++i) assert(!log.confirmed("/a", start + i * 599)); // 59.3 s
+        assert(log.confirmed("/a", start + 60000) && log.confirmed("/a", start + 60001));
+        log.clear("/a");
+        assert(!log.confirmed("/a", start + 60002));
+        FaultLog rare; // one minute without five attempts
+        for (unsigned i = 0; i < 4; ++i) assert(!rare.confirmed("/a", i * 100000));
+        assert(rare.confirmed("/a", 400000));
+        FaultLog many; // files of different paths fail at the same time
+        for (unsigned i = 0; i < 12; ++i)
+            for (const char *name : {"/a", "/b", "/c", "/d", "/e", "/f", "/g", "/h"})
+                assert(many.confirmed(name, i * 10000) == (i >= 6));
+        assert(!many.confirmed("/i", 200000) && many.confirmed("/h", 200000)); // the oldest gives way
+    }
+    // C30: errors that a short heap can cause never end, whatever the time.
+    for (int error : {ENOMEM, EINVAL}) {
+        for (const std::string name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
+            Disk disk;
+            HourlyFiles<Disk> files(disk);
+            files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
+            if (name != place(BASE_DAY)) disk.files[name] = disk.files[place(BASE_DAY)];
+            const auto before = disk.files;
+            disk.errors[name] = error;
+            PendingHours pending;
+            pending.push(hourOf(BASE_DAY, 1), reading(hourOf(BASE_DAY, 1), 1));
+            iot::UnreadableDays days;
+            for (unsigned i = 0; i < 100; ++i, disk.now += 15000) {
+                assert(pending.result(files.save(pending.hour(), pending.record())) && pending.size() == 1);
+                HourlyDay day;
+                if (name == place(BASE_DAY)) assert(files.day(BASE_DAY, day) == HourlyRead::Busy);
+            }
+            assert(!pending.lost() && !days.count && disk.files == before);
+            disk.errors.clear();
+            assert(files.save(pending.hour(), pending.record()) == HourlySave::Saved);
+        }
+    }
+    // C30: a file that the flash never returns is set aside, and later hours are saved.
+    for (int error : {EIO, EBADMSG}) {
+        for (const std::string name : {std::string("/gas-hour.pending"), place(BASE_DAY)}) {
+            Disk disk;
+            HourlyFiles<Disk> files(disk);
+            files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
+            if (name != place(BASE_DAY)) disk.files[name] = disk.files[place(BASE_DAY)];
+            const auto kept = disk.files[name];
+            disk.errors[name] = error;
+            PendingHours pending;
+            unsigned saved = 0;
+            for (unsigned h = 1; h < 24 * 4; ++h) { // four days, one hour offered every 2 s
+                const uint32_t hour = hourOf(BASE_DAY + h / 24, h % 24);
+                pending.push(hour, reading(hour, h));
+                for (unsigned i = 0; i < 40 && !pending.empty(); ++i, disk.now += 2000) {
+                    const HourlySave result = files.save(pending.hour(), pending.record());
+                    saved += result == HourlySave::Saved;
+                    pending.result(result);
+                    if (h == 1 && i < 30) assert(result == HourlySave::Failed && disk.files[name] == kept);
+                }
+            }
+            assert(saved == 95 && !pending.lost() && pending.empty());
+            assert(disk.files[name + ".bad"] == kept);
+        }
+    }
+    { // C30: a day that is only read is skipped after the usual four scans.
+        Disk disk;
+        HourlyFiles<Disk> files(disk);
+        files.save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0));
+        const auto before = disk.files;
+        for (bool state : {false, true}) {
+            (state ? disk.stateErrors : disk.errors)[place(BASE_DAY)] = EIO;
+            iot::UnreadableDays days;
+            HourlyDay day;
+            bool first = false, skipped = false;
+            unsigned scans = 0;
+            for (; !skipped && scans < 100; ++scans, disk.now += 15000) {
+                const HourlyRead result = files.day(BASE_DAY, day);
+                assert(result == (scans < 4 ? HourlyRead::Busy : HourlyRead::Corrupt));
+                skipped = result == HourlyRead::Corrupt && days.skip(BASE_DAY, first);
+            }
+            assert(scans == 8 && days.count == 1 && disk.files == before);
+            disk.errors.clear();
+            disk.stateErrors.clear();
+            assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+        }
+        // Two failures, then a good read: used, and the count starts again.
+        HourlyDay day;
+        for (unsigned round = 0; round < 10; ++round) {
+            disk.errors[place(BASE_DAY)] = EIO;
+            for (unsigned i = 0; i < 2; ++i, disk.now += 60000) assert(files.day(BASE_DAY, day) == HourlyRead::Busy);
+            disk.errors.clear();
+            assert(files.day(BASE_DAY, day) == HourlyRead::Ready);
+        }
+    }
+    // C30: checkpoints. The faulty staging file is moved, and every day opens.
+    for (int error : {EINVAL, EIO}) {
+        Disk disk;
+        CaptureDay staged, out;
+        uint8_t bytes[CAPTURE_RECORD_SIZE];
+        CaptureTracker log;
+        log.newDay(BASE_DAY);
+        encodeCaptureDay(log.day, bytes);
+        disk.files["/capture.pending"].assign(bytes, bytes + sizeof(bytes));
+        disk.errors["/capture.pending"] = error;
+        unsigned opened = 0;
+        for (uint32_t day = BASE_DAY + 1; day <= BASE_DAY + 30; ++day) {
+            for (unsigned i = 0; i < 100 && log.day.number != day; ++i, disk.now += 5000)
+                openCaptureDay(log, day, readCaptureCopies(disk, day, bytes, staged, out), out);
+            opened += log.day.number == day;
+        }
+        assert(opened == (error == EIO ? 30u : 0u));
+        const FileRead result = readArchiveFile(disk, FilePath("/capture.pending"), bytes,
+            [](size_t n) { return captureRecordSize(n); }, [](const uint8_t *, size_t) { return true; });
+        assert(result == (error == EIO ? FileRead::Invalid : FileRead::Unreadable));
+        if (error != EIO) continue;
+        assert(preserveCorruptCaptureStaging(disk, FilePath("/capture.pending")));
+        assert(disk.files.count("/capture.pending.bad") && !disk.files.count("/capture.pending"));
     }
     puts("hourly files: ok");
 }

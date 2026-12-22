@@ -15,6 +15,13 @@ Pengujian host atas sumber Mbed TLS yang dipakai proyek dengan buffer dinamis me
 handshake 14.308 byte untuk rantai RSA-2048 dan 21.948 byte untuk RSA-4096, tanpa konteks TLS, klien HTTP,
 dan socket. Penghematan memori di riwayat rilis dihitung dari ukuran objek.
 
+Putaran kedua menambahkan simulasi satu hari percobaan darurat, dengan 703 dari 1.407 sesi membawa rekaman
+tersimpan, serta uji file dengan kegagalan membuka, kegagalan membaca status, pembacaan yang terpotong,
+kegagalan mengganti nama, dan isi yang rusak. Seratus kegagalan dari setiap jenis pembacaan tidak
+melewati satu hari pun, tidak menghilangkan rekaman jam, tidak memulai hari checkpoint kosong, dan tidak
+mengubah byte yang tersimpan. Aturan yang menentukan rekaman, percobaan ulang, dan izin memori juga
+diganti dengan aturan lama, dan uji terkait kemudian gagal.
+
 Tidak ada firmware yang ditautkan atau di-flash untuk catatan ini. Heap bebas setelah boot, heap terendah
 saat pengiriman dengan halaman terbuka, pengiriman antrean nyata, dan sisa stack task masih memerlukan
 build dan stasiun. Bandingkan baris `[Heap]`, `[HeapUse]`, dan `[Upload]` sebelum dan sesudah pembaruan.

@@ -150,11 +150,15 @@ An HTTPS session, a dashboard request that builds JSON or parses a certificate, 
 | HTTPS with the public bundle | 53,248 | 28,672 |
 | Dashboard page while no upload runs | no separate limit | 12,276 |
 | Private-CA upload and page together | 67,328 | both blocks above |
-| Rescue attempt, private root CA only | 40,960 | 12,276 |
+| Rescue attempt, private root CA only | 40,960 | 5,108 |
 
-When the heap does not cover both, an upload and a page take turns, and the side that waited goes next. An upload does not start during a scan. A scan waits up to three seconds for an active upload and then starts, so a slow upload and a scan can still overlap briefly. An upload that is not admitted sends nothing, waits two seconds and leaves the network retry delays unchanged. After 10 minutes of refusals, a private-CA station makes one attempt a minute with the smaller rescue reserve, so that a wrong limit cannot stop delivery for good.
+When the heap does not cover both, an upload and a page take turns, and the side that waited goes next. An upload does not start during a scan. A scan waits up to three seconds for an active upload and then starts, so a slow upload and a scan can still overlap briefly. An upload that is not admitted sends nothing, waits two seconds and leaves the network retry delays unchanged. After 10 minutes of refusals, a private-CA station makes one attempt a minute with the smaller rescue reserve. While stored records wait, heartbeats take at most every second of these attempts, so records continue to leave the station and the card stays **Connected**. The first attempt after a boot belongs to the heartbeat, and live samples pause until normal admission returns.
 
-The free-heap limit protects the other tasks. The block limit only avoids attempts that would end with an allocation error. The allocator reports the largest block rounded down to its size class less 12 bytes, which is why the block limits end in unusual digits. A PEAP login that the access point starts during an upload cannot ask for admission and may use heap at the same time.
+The free-heap limit protects the other tasks. The block limit only avoids attempts that would end with an allocation error. The allocator reports the largest block rounded down to its size class less 12 bytes, which is why the block limits end in unusual digits. A PEAP login that the access point starts during an upload cannot ask for admission and may use heap at the same time. A station that uses PEAP therefore serves no dashboard page during an upload, whatever the free heap, and the two take turns.
+
+A request that is admitted and still runs out of memory is repeated after 30 seconds. It does not count as a network failure, because the server had no part in it.
+
+Opening a LittleFS file takes about 4.7 KB for its buffers, and Arduino's `LittleFS.exists()` opens the file as well. With little free heap, an intact file can therefore look absent. The archive code asks for the file status instead (`station_files.h`) and separates four results in `archive_file.h`: absent, valid, invalid and unreadable. Only invalid content may lead to a skipped day, a refused hour or a renamed file. An unreadable file is tried again without a limit.
 
 <a id="standalone-arduino-diagnostic"></a>
 

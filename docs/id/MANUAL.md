@@ -853,7 +853,8 @@ Titik tersimpan baru dilepas setelah website menerimanya, mengembalikan tanda te
 menolak titik itu secara permanen (`EVENT_CONFLICT`, `TREND_EXPIRED`, atau event tidak valid). Batas
 laju, kegagalan autentikasi, redirect, dan tabel tren yang belum tersedia mempertahankan semua titik
 untuk percobaan berikutnya. Setelah lima penolakan berturut-turut tanpa satu pun titik yang diterima,
-stasiun mempertahankan titik yang tersisa dan mencoba lagi setiap 15 menit, karena penolakan beruntun
+stasiun mempertahankan titik yang tersisa dan mencoba lagi setelah jeda tren biasa, yang bertambah hingga
+paling lama lima menit, karena penolakan beruntun
 menunjuk ke masalah di website, bukan pada rekamannya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
 disimpan 14 hari sebelumnya, dan titik yang lebih tua dari 14 hari tidak pernah dikirim ulang. Penulisan
 capture dan record pelepasan dilakukan di luar jeda batas jam. Website menyimpan riwayat tren selama 14
@@ -1225,7 +1226,7 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `heartbeat_cloud_disabled` | `IOT_ENABLED` mati di website | Minta operator website mengaktifkannya |
 | `gas_website_setup_required` | Website belum memiliki tabel atau grant gas | Terapkan migrasi 013 dan set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Masalah sertifikat atau jam | Periksa jam terlebih dahulu, lalu sertifikat domain |
-| `heartbeat_tls_out_of_memory` | Heap internal yang bersambung tidak cukup untuk TLS | Laporkan nilai heap di `iot` beserta fitur yang aktif |
+| `heartbeat_tls_out_of_memory` | Heap internal yang bersambung tidak cukup untuk TLS. Stasiun mencoba lagi setelah 30 detik | Laporkan nilai heap di `iot` beserta fitur yang aktif |
 | `local_memory_wait` | Pengiriman menunggu heap bebas, atau menunggu halaman dashboard atau pemindaian Wi-Fi selesai. Belum ada data yang dikirim dan jeda percobaan tidak bertambah | Tidak ada jika hilang dalam beberapa detik. Jika menetap, salin baris `[Heap]` dan `[HeapUse]` |
 | `heartbeat_rate_limited`, `http_rate_limited` | Lebih dari 120 request per menit untuk sumber ini | Pastikan hanya satu stasiun yang memakai `device_id` ini |
 | `checkpoint_window_hold` | Unggahan berhenti sejenak di sekitar checkpoint power | Tidak ada. Unggahan berlanjut setelah jendela selesai |
@@ -1299,8 +1300,9 @@ stasiun mengulang heartbeat setiap 15 menit dan melanjutkan pengiriman begitu we
 
 Stasiun mencetak dua baris pengiriman setiap menit. Baca keduanya di **OUTPUT Arduino IDE Serial
 Monitor** pada **115200 baud**. `[HTTPS]` menampilkan status terakhir, penghitung heartbeat, dan
-`accepted_without_trends`, yaitu jumlah pembacaan diterima selain titik tren. `[Upload]` menampilkan
-keadaan setiap aliran:
+`accepted_without_trends`, yaitu jumlah pembacaan diterima selain titik tren. Nilai `memory_failures`
+menghitung permintaan yang kehabisan memori setelah dimulai. Permintaan seperti itu diulang setelah 30
+detik dan tidak mengubah jeda percobaan jaringan. `[Upload]` menampilkan keadaan setiap aliran:
 
 | Bagian `[Upload]` | Arti |
 | --- | --- |
@@ -1309,9 +1311,22 @@ keadaan setiap aliran:
 | `http`, `transport`, `tls` | Hasil permintaan tren terakhir. HTTP nol dengan kode transport berarti tidak ada jawaban |
 | `ack day`, `slot`, `waiting` | Rekaman tersimpan terakhir yang dikonfirmasi, dan apakah masih ada yang menunggu |
 | `refused=1` | Website menolak rekaman tersimpan tertua. Rekaman itu ditawarkan lagi setiap 15 menit |
-| `bad_days` | Hari arsip yang tidak dapat dibaca. Filenya tetap di tempat dan hari berikutnya dilanjutkan |
+| `bad_days` | Hari arsip dengan isi yang rusak. Filenya tetap di tempat dan hari berikutnya dilanjutkan. File yang gagal dibuka tidak dihitung karena stasiun mencobanya lagi |
 | `live_refused` | Sampel live yang ditolak website |
 | `retry_s` | Detik sampai percobaan berikutnya untuk heartbeat, pembacaan, tren, dan semua permintaan, nol jika sudah waktunya |
+
+Stasiun membedakan file yang gagal dibuka dari file yang rusak. Membuka file memerlukan memori, sehingga
+langkah itu dapat gagal meskipun filenya utuh. Stasiun kemudian mencoba lagi tanpa melepas hari atau jam
+tersebut. Hanya isi yang terbaca lengkap tetapi gagal diperiksa yang dianggap rusak. Baris berikut pada
+**OUTPUT** yang sama melaporkan keadaan itu:
+
+| Baris | Arti |
+| --- | --- |
+| `[Gas history] damaged day file kept under a .bad name` | File harian yang rusak menempati lokasi file baru. File itu diganti namanya ke nama pertama yang tersedia dari `.bad` sampai `.bad9`, lalu rekaman jam disimpan di file baru |
+| `[Gas history] newest stored hour ... is ahead of the clock ...` | Kesalahan jam sebelumnya menyimpan jam di masa depan. Pengambilan berlanjut saat jam perangkat mencapainya |
+| `[Gas history] UTC hour ... cannot be stored (...)` | Rekaman jam itu dilepas dengan alasan di dalam kurung. Jam yang tampak berada di masa depan hanya ditolak jika mendahului jam stasiun, atau jika website memastikan bahwa jam stasiun salah |
+| `[Adaptive] archive day ... is damaged` | Pengiriman LoRa melewati hari ini setelah empat percobaan. Filenya tetap di tempat |
+| `[Capture] file of day ... cannot be read now, trying again` | File checkpoint hari itu gagal dibuka. Stasiun tidak memulai hari kosong sebagai gantinya |
 
 <a id="keep-the-key-private"></a>
 
@@ -2358,21 +2373,34 @@ dan sebagai `recovery.previousRun` di `/api/status`. Field `lastApiId` disertai 
 nama jalur tetap tanpa parameter kueri. Reset saat daya dinyalakan mengabaikan sampel RTC. Field ini
 juga dapat kosong jika restart terjadi saat startup atau ketika penulisan sampel terputus.
 
-Stasiun juga mencetak `[Heap] free=... min=... largest=... main_free=... main_largest=... ap_clients=...
-uptime=...` setiap 60 detik. Nilai `main_` hanya mencakup RAM utama, sedangkan tiga nilai pertama juga
-mencakup area terpisah yang lebih kecil. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
+Stasiun juga mencetak `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
+ap_clients=... uptime=...` setiap 60 detik. Nilai `main_` hanya mencakup RAM utama, sedangkan tiga nilai
+pertama juga mencakup area terpisah yang lebih kecil. Nilai `min` menjumlahkan nilai terendah setiap area,
+padahal setiap area dapat mencapai nilai terendahnya pada waktu berbeda, sehingga minimum sebenarnya sama
+atau lebih tinggi. Nilai `main_min` hanya menggambarkan satu area sehingga tidak memiliki ketidakpastian itu. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
 dukungan teknis bersama baris reset dan watchdog. Sampel terakhir menggambarkan kondisi heap sebelum
 restart. Ukuran blok terbesar penting karena alokasi dapat gagal meskipun total heap bebas lebih besar
 daripada ukuran blok yang diminta.
 
 Setelah permintaan pertama dari suatu jenis, baris `[HeapUse]` muncul untuk `https` dan `page`. Isinya
 jumlah permintaan, heap bebas dan blok terbesar sebelum dan sesudah permintaan terakhir, heap bebas
-terendah selama permintaan itu (`min`), serta nilai terendah sejak boot (`least`). `min=0` berarti
+terendah selama permintaan itu (`min`), serta nilai terendah sejak boot (`least`), diikuti dua nilai yang
+sama untuk RAM utama sebagai `main_min` dan `main_least`. `min=0` berarti
 permintaan lain sedang diukur pada saat itu. Baris `[HeapUse] refused` menghitung pengiriman dan halaman
 yang harus menunggu menurut penyebabnya: `_low` karena heap kurang dan `_busy` karena pengguna besar lain.
 `rescue` menghitung percobaan pengiriman dengan cadangan yang lebih kecil. Pengiriman yang membuat heap
-bebas turun di bawah 16 KB juga mencetak satu baris `[HeapTLS]`.
-[Pembagian heap](REFERENCE.md#heap-admission) menjelaskan batasnya.
+bebas turun di bawah 16 KB juga mencetak satu baris `[HeapTLS]`. Perintah diagnostik pertama mencetak
+`[Heap] diagnostic log allocated`, dan heap bebas tetap sekitar 16 KB lebih rendah sampai restart
+berikutnya. [Pembagian heap](REFERENCE.md#heap-admission) menjelaskan batasnya.
+
+Saat startup, stasiun mencetak satu baris `[HeapBoot] <tahap> free=<byte> used=<byte>` per tahap di
+**OUTPUT Arduino IDE Serial Monitor** yang sama pada **115200 baud**. Nilai `used` adalah heap yang dipakai
+sejak baris sebelumnya, dan nilai negatif berarti heap dilepas. Urutan yang biasa adalah `setup entry`,
+`display`, `queues`, `storage mounted`, `access point`, `web routes`, `uplink task`, `acquisition task`,
+dan `settings loaded`, disusul `station connected` dan `first HTTPS session` saat masing-masing terjadi
+untuk pertama kali. Task terakhir dimulai di kedua core sehingga urutan barisnya dapat bertukar, dan nilai
+`used` kemudian mencakup pemakaian core lain di antaranya. Salin semua baris `[HeapBoot]` ke obrolan
+dukungan teknis saat membandingkan dua versi firmware.
 
 <a id="reading-the-crash-summary"></a>
 

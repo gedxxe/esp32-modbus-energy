@@ -15,6 +15,12 @@ A host run of the pinned Mbed TLS sources with dynamic buffers gave a handshake 
 an RSA-2048 chain and 21,948 bytes for RSA-4096, without the TLS context, HTTP client and socket. The
 memory saving in the changelog is calculated from object sizes.
 
+A second pass added a simulated day of rescue attempts, in which 703 of 1,407 sessions carried stored
+records, and a file test with failing opens, failing status queries, short reads, failing renames and
+damaged content. One hundred failures of each kind skipped no day, lost no hour, started no empty
+checkpoint day and changed no stored byte. The rules that decide about
+records, retries and admission were also replaced by the old ones, and the matching tests then failed.
+
 No firmware was linked or flashed for this entry. Free heap after boot, the least free heap during an
 upload with a page open, delivery of a real backlog and the task stack margins still need a build and a
 station. Compare the `[Heap]`, `[HeapUse]` and `[Upload]` lines before and after the update.

@@ -842,7 +842,7 @@ A stored point is retired only after the website accepts it, returns its duplica
 that point permanently (`EVENT_CONFLICT`, `TREND_EXPIRED` or an invalid event). Rate limits,
 authentication failures, redirects and a missing trend table keep every point for a later attempt. After
 five rejections in a row without an accepted point, the station keeps the remaining points and tries again
-every 15 minutes, because a series of rejections points to the website rather than to the records. When
+after the normal trend delay, which grows to at most five minutes, because a series of rejections points to the website rather than to the records. When
 the ring is full, the first point of a new UTC day replaces the day stored 14 days earlier, and points
 older than 14 days are never resent. Captures and retire records are written outside the hourly boundary
 hold. The website holds 14 days of trend history with migration 014. The worker offers each live sample
@@ -1218,7 +1218,7 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `heartbeat_cloud_disabled` | `IOT_ENABLED` is off on the website | Ask the website operator to enable it |
 | `gas_website_setup_required` | The website lacks the gas tables or grants | Apply migration 013 and set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Certificate or clock problem | Check the clock first, then the domain certificate |
-| `heartbeat_tls_out_of_memory` | Not enough contiguous internal heap for TLS | Report the heap values in `iot` together with the active features |
+| `heartbeat_tls_out_of_memory` | Not enough contiguous internal heap for TLS. The station tries again after 30 seconds | Report the heap values in `iot` together with the active features |
 | `local_memory_wait` | An upload waits for free heap, or for a dashboard page or Wi-Fi scan to finish. Nothing was sent, and no retry delay grows | None if it clears within seconds. If it stays, copy the `[Heap]` and `[HeapUse]` lines |
 | `heartbeat_rate_limited`, `http_rate_limited` | More than 120 requests per minute for this source | Make sure only one station uses this `device_id` |
 | `checkpoint_window_hold` | Uploads pause around a power checkpoint | None. Uploads resume after the window |
@@ -1287,8 +1287,10 @@ heartbeat every 15 minutes and resumes when the website accepts it.
 
 The station prints two delivery lines every minute. Read them in the **Arduino IDE Serial Monitor
 OUTPUT** at **115200 baud**. `[HTTPS]` shows the last status, the heartbeat counters and
-`accepted_without_trends`, which counts accepted readings other than trend points. `[Upload]` shows the
-state of each stream:
+`accepted_without_trends`, which counts accepted readings other than trend points. Its
+`memory_failures` counts requests that ran out of memory after they had started. Such a request is
+repeated after 30 seconds and leaves the network retry delays unchanged. `[Upload]` shows the state of
+each stream:
 
 | Part of `[Upload]` | Meaning |
 | --- | --- |
@@ -1297,9 +1299,22 @@ state of each stream:
 | `http`, `transport`, `tls` | Result of the last trend request. HTTP zero with a transport code means that no answer arrived |
 | `ack day`, `slot`, `waiting` | Last acknowledged stored record, and whether another one waits |
 | `refused=1` | The website rejected the oldest stored record. It is offered again every 15 minutes |
-| `bad_days` | Archive days that could not be read. Their files stay in place and later days continue |
+| `bad_days` | Archive days with damaged content. Their files stay in place and later days continue. A file that cannot be opened is not counted, because the station tries it again |
 | `live_refused` | Live samples rejected by the website |
 | `retry_s` | Seconds until the next attempt for heartbeat, readings, trends and all requests, zero when due |
+
+The station treats a file that cannot be opened differently from a damaged one. Opening a file needs
+memory, so it can fail while the file is intact, and the station then tries again without giving up the
+day or the hour. Only content that was read completely and fails its check counts as damaged. These
+lines in the same **OUTPUT** report such cases:
+
+| Line | Meaning |
+| --- | --- |
+| `[Gas history] damaged day file kept under a .bad name` | A damaged hourly day file stood in the place of a new one. It was renamed to the first free name from `.bad` to `.bad9`, and the hour was stored in a new file |
+| `[Gas history] newest stored hour ... is ahead of the clock ...` | An earlier clock error stored a future hour. Capture resumes when the clock reaches it |
+| `[Gas history] UTC hour ... cannot be stored (...)` | The hour was given up for the reason in brackets. An hour that seems to lie in the future is refused only when it is ahead of the station clock, or when the website confirms that the station clock is wrong |
+| `[Adaptive] archive day ... is damaged` | The LoRa delivery passed this day after four attempts. The file stays in place |
+| `[Capture] file of day ... cannot be read now, trying again` | The checkpoint file of that day could not be opened. The station does not start an empty day in its place |
 
 <a id="keep-the-key-private"></a>
 
@@ -2347,20 +2362,33 @@ with valid retained data, the Device tab shows the last sample and the station p
 without query parameters. A power-on reset discards the RTC sample, and a restart during startup or an
 interrupted sample write can leave this field absent.
 
-The station also prints `[Heap] free=... min=... largest=... main_free=... main_largest=... ap_clients=...
-uptime=...` every 60 seconds. The `main_` values cover main RAM only, while the first three also include
-the smaller separate areas. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
+The station also prints `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
+ap_clients=... uptime=...` every 60 seconds. The `main_` values cover main RAM only, while the first three
+also include the smaller separate areas. `min` adds the lowest value of each area, and the areas can reach
+their lowest values at different times, so the real minimum is equal or higher. `main_min` describes one
+area and has no such uncertainty. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
 the support chat along with any reset and watchdog lines. The last sample describes heap state before
 the restart. The largest block matters because an allocation can fail even when the total free space is
 larger than the requested block.
 
 After the first request of a kind, a `[HeapUse]` line follows for `https` and for `page`. It gives the
 number of requests, free heap and largest block before and after the last one, the least free heap during
-it (`min`) and the smallest value since boot (`least`). `min=0` means that another request was being
+it (`min`) and the smallest value since boot (`least`), then the same two values for main RAM as
+`main_min` and `main_least`. `min=0` means that another request was being
 measured at that moment. A `[HeapUse] refused` line counts uploads and pages that had to wait, by cause:
 `_low` for too little heap and `_busy` for another large user. `rescue` counts upload attempts with the
 smaller reserve. An upload during which free heap falls below 16 KB also prints one `[HeapTLS]` line.
-[Heap admission](REFERENCE.md#heap-admission) explains the limits.
+The first diagnostic command prints `[Heap] diagnostic log allocated`, and free heap stays about 16 KB
+lower until the next restart. [Heap admission](REFERENCE.md#heap-admission) explains the limits.
+
+During start, the station prints one `[HeapBoot] <stage> free=<bytes> used=<bytes>` line per stage in the
+same **Arduino IDE Serial Monitor OUTPUT** at **115200 baud**. `used` is the heap taken since the previous
+line, and a negative value means that heap was released. The usual order is `setup entry`, `display`,
+`queues`, `storage mounted`, `access point`, `web routes`, `uplink task`, `acquisition task` and
+`settings loaded`, followed by `station connected` and `first HTTPS session` when each happens for the
+first time. The last tasks start on both cores, so their lines can change places, and `used` then
+includes what the other core took in between. Copy all `[HeapBoot]` lines into the support chat when you
+compare two firmware versions.
 
 <a id="reading-the-crash-summary"></a>
 

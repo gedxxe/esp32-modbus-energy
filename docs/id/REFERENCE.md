@@ -140,11 +140,15 @@ Sesi HTTPS, permintaan dashboard yang menyusun JSON atau memeriksa sertifikat, d
 | HTTPS dengan bundle publik | 53.248 | 28.672 |
 | Halaman dashboard saat tidak ada pengiriman | tanpa batas tersendiri | 12.276 |
 | Pengiriman CA privat bersama halaman | 67.328 | kedua blok di atas |
-| Percobaan darurat, hanya CA root privat | 40.960 | 12.276 |
+| Percobaan darurat, hanya CA root privat | 40.960 | 5.108 |
 
-Jika heap tidak cukup untuk keduanya, pengiriman dan halaman bergantian, dan pihak yang menunggu mendapat giliran berikutnya. Pengiriman tidak dimulai selama pemindaian. Pemindaian menunggu paling lama tiga detik sampai pengiriman yang sedang berjalan selesai lalu dimulai, sehingga pengiriman yang lambat masih dapat bertumpuk sebentar dengan pemindaian. Pengiriman yang belum mendapat izin tidak mengirim apa pun, menunggu dua detik, dan tidak mengubah jeda percobaan jaringan. Setelah 10 menit ditolak, stasiun dengan CA privat mencoba sekali per menit dengan cadangan darurat yang lebih kecil, sehingga batas yang keliru tidak menghentikan pengiriman untuk seterusnya.
+Jika heap tidak cukup untuk keduanya, pengiriman dan halaman bergantian, dan pihak yang menunggu mendapat giliran berikutnya. Pengiriman tidak dimulai selama pemindaian. Pemindaian menunggu paling lama tiga detik sampai pengiriman yang sedang berjalan selesai lalu dimulai, sehingga pengiriman yang lambat masih dapat bertumpuk sebentar dengan pemindaian. Pengiriman yang belum mendapat izin tidak mengirim apa pun, menunggu dua detik, dan tidak mengubah jeda percobaan jaringan. Setelah 10 menit ditolak, stasiun dengan CA privat mencoba sekali per menit dengan cadangan darurat yang lebih kecil. Selama rekaman tersimpan menunggu, heartbeat memakai paling banyak setiap percobaan kedua, sehingga rekaman tetap terkirim dan kartu tetap **Connected**. Percobaan pertama setelah boot diberikan kepada heartbeat, dan sampel live berhenti sementara sampai izin normal kembali.
 
-Batas heap bebas melindungi task lain. Batas blok hanya mencegah percobaan yang akan berakhir dengan kegagalan alokasi. Allocator melaporkan blok terbesar yang dibulatkan ke bawah ke kelas ukurannya lalu dikurangi 12 byte, sehingga batas blok memakai angka yang tidak bulat. Login PEAP yang dimulai access point saat pengiriman berlangsung tidak dapat meminta izin dan dapat memakai heap pada waktu yang sama.
+Batas heap bebas melindungi task lain. Batas blok hanya mencegah percobaan yang akan berakhir dengan kegagalan alokasi. Allocator melaporkan blok terbesar yang dibulatkan ke bawah ke kelas ukurannya lalu dikurangi 12 byte, sehingga batas blok memakai angka yang tidak bulat. Login PEAP yang dimulai access point saat pengiriman berlangsung tidak dapat meminta izin dan dapat memakai heap pada waktu yang sama. Karena itu, stasiun yang memakai PEAP tidak melayani halaman dashboard selama pengiriman, berapa pun heap yang bebas, dan keduanya bergantian.
+
+Permintaan yang sudah mendapat izin tetapi tetap kehabisan memori diulang setelah 30 detik. Kejadian itu tidak dihitung sebagai kegagalan jaringan karena server tidak terlibat.
+
+Membuka satu file LittleFS memerlukan sekitar 4,7 KB untuk buffernya, dan `LittleFS.exists()` dari Arduino juga membuka file tersebut. Saat heap bebas sedikit, file yang utuh dapat terlihat tidak ada. Karena itu, kode arsip menanyakan status file (`station_files.h`) dan membedakan empat hasil di `archive_file.h`: tidak ada, valid, tidak valid, dan tidak dapat dibaca. Hanya isi yang tidak valid yang boleh membuat hari dilewati, rekaman jam ditolak, atau file diganti namanya. File yang tidak dapat dibaca dicoba lagi tanpa batas.
 
 <a id="standalone-arduino-diagnostic"></a>
 

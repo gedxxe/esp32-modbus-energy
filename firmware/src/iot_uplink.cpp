@@ -202,7 +202,8 @@ const char *cursorPath(bool bank){
   return bank?ACK_B:ACK_A;
 }
 enum class CursorLoad : uint8_t { Ready, Busy, Corrupt };
-CursorLoad loadCursor(){
+// Kept out of worker(), whose frame lies below every TLS call.
+__attribute__((noinline)) CursorLoad loadCursor(){
   if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return CursorLoad::Busy;
   StationFiles files;
   const char *const paths[2]={cursorPath(false),cursorPath(true)};

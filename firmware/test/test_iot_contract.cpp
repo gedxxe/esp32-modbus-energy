@@ -554,9 +554,6 @@ int main(){
     for(int64_t skew:{0,86400,-240})assert(iot::readingClockSafe(true,true,skew));
     for(int64_t skew:{-241,-100000})assert(!iot::readingClockSafe(true,true,skew));
 
-    for(int http:{400,409,413,415})assert(iot::heartbeatSurvivesReadingRejection(http));
-    for(int http:{401,403,200,429,500})assert(!iot::heartbeatSurvivesReadingRejection(http));
-
     const std::string device(64,'a');
     char ack[iot::RESPONSE_BODY_BYTES]={};
     const int size=snprintf(ack,sizeof(ack),

@@ -19,11 +19,6 @@ constexpr int64_t READING_AHEAD_LIMIT_SECONDS=240;
 inline bool readingClockSafe(bool heartbeatAcceptedThisBoot,bool rawSkewKnown,int64_t rawSkew){
   return heartbeatAcceptedThisBoot&&rawSkewKnown&&rawSkew>=-READING_AHEAD_LIMIT_SECONDS;
 }
-// Which confirmed rejections still allow authenticated heartbeats to continue.
-// Payload-level rejections keep presence visible. Credential/binding faults do not.
-inline bool heartbeatSurvivesReadingRejection(int http){
-  return http==400||http==409||http==413||http==415;
-}
 
 struct Binding {
   char device[65]={}, meter[65]={}, profile[65]={};

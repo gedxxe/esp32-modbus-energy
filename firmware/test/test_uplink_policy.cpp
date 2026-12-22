@@ -51,16 +51,13 @@ int main() {
         assert(stream.at == now + 5000);
     }
     { // C5: every confirmed refusal has a next attempt and ends on acceptance.
-        for (int http : {400, 409, 413, 415}) {
-            assert(heartbeatSurvivesReadingRejection(http));
-            Refusal r;
-            assert(!r.waiting(0));
-            r.refused(5000);
-            assert(r.held && r.waiting(5000) && r.waiting(5000 + REFUSED_RETRY_MS - 1));
-            assert(!r.waiting(5000 + REFUSED_RETRY_MS) && r.held);
-            r.accepted();
-            assert(!r.held && !r.waiting(5001));
-        }
+        Refusal r;
+        assert(!r.waiting(0));
+        r.refused(5000);
+        assert(r.held && r.waiting(5000) && r.waiting(5000 + REFUSED_RETRY_MS - 1));
+        assert(!r.waiting(5000 + REFUSED_RETRY_MS) && r.held);
+        r.accepted();
+        assert(!r.held && !r.waiting(5001));
     }
     { // C3: 209 trend and 17 hourly records queued.
         unsigned trends = 209, hourly = 17, turns = 0, hourlyDone = 0;

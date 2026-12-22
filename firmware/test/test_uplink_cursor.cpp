@@ -230,6 +230,48 @@ void storedBytes() {
     c.sequence = UINT32_MAX;
     assert(nextCursor(c, c.day, 8, OLD).sequence == 1);
 }
+// C35: the first record that LoRa offers, for one position of each path.
+void loraStartsAfterHttps() {
+    for (bool gas : {false, true}) {
+        const unsigned slots = gas ? 24 : fort::CAPTURE_COUNT;
+        const unsigned days = 5, total = days * slots;
+        const auto at = [&](int record, bool ofGas) {
+            Position p;
+            p.gas = ofGas;
+            if (record < 0) return p; // unknown
+            p.known = true;
+            p.day = FIRST_DAY + unsigned(record) / slots;
+            p.index = uint8_t(unsigned(record) % slots);
+            return p;
+        };
+        const auto first = [&](const Position &lora, const Position &https) {
+            const Position from = loraStart(lora, https);
+            unsigned n = 0;
+            while (n < total && from.known && !later(FIRST_DAY + n / slots, n % slots, from.day, from.index)) ++n;
+            return n;
+        };
+        for (int lora = -1; lora < int(total); ++lora) {
+            for (int https = -1; https < int(total); ++https) {
+                // Ahead, behind, equal and unknown. No record after both positions is left out.
+                const int last = https > lora ? https : lora;
+                assert(first(at(lora, gas), at(https, gas)) == unsigned(last + 1));
+                // The position of the other kind of record says nothing.
+                assert(first(at(lora, gas), at(https, !gas)) == unsigned(lora + 1));
+            }
+            // HTTPS has read its files and found no position.
+            Position none;
+            none.known = true;
+            none.gas = gas;
+            none.index = 255;
+            const Position from = loraStart(at(lora, gas), none);
+            assert(from.known == (lora >= 0) && first(at(lora, gas), none) == unsigned(lora + 1));
+            // A position that was not verified is not used, whatever it holds.
+            Position unverified = at(int(total) - 1, gas);
+            unverified.known = false;
+            assert(first(at(lora, gas), unverified) == unsigned(lora + 1));
+        }
+    }
+}
 int main() {
     newRegistration();
     newProfile();
@@ -237,5 +279,6 @@ int main() {
     damagedAndFaultyBanks();
     passingErrorsNeverEnd();
     storedBytes();
+    loraStartsAfterHttps();
     puts("Upload position tests passed");
 }

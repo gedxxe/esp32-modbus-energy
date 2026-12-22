@@ -57,6 +57,7 @@
 #include "meter_lab_web.h"
 #include "led.h"
 #include "heap_gate.h"
+#include "uplink_cursor.h"
 #include "uplink_policy.h"
 #include "uart_history.h"
 #include "flow_meter.h"
@@ -1632,24 +1633,37 @@ bool useAdaptiveDay(FileRead result,uint32_t day,uint32_t latest,const char *abs
   if(step==iot::DayStep::Next)adaptiveScanDay=iot::nextScanDay(day,latest);
   return false;
 }
+// Kept out of the scan, because the status copy is large.
+__attribute__((noinline)) iot::Position httpsPosition(){
+  const iot::Status uplink=iot::readStatus();
+  const char *profile=iot::compiledMeterProfile();
+  iot::Position p;
+  p.day=uplink.lastAckDay;p.index=uplink.lastAckSlot;
+  p.known=profile&&uplink.cursorVerified;p.gas=profile&&!strcmp(profile,flow_meter::PROFILE_KEY);
+  return p;
+}
 // Find the oldest durable record even while a status offer is awaiting a Grant.
 // Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
   auto &recordOffer=adaptiveDurable;
   const char *boundProfile=iot::compiledMeterProfile();
+  iot::Position own;
+  own.day=adaptiveCursor.day;own.index=adaptiveCursor.index;
+  own.known=adaptiveCursorKnown;own.gas=adaptiveStream==adaptive::STREAM_GAS;
+  const iot::Position from=iot::loraStart(own,httpsPosition());
   if(adaptiveStream==adaptive::STREAM_POWER){
     const uint32_t latest=captureLog.day.number;
     if(!latest)return;
     const uint32_t retained=latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1;
-    const uint32_t earliest=adaptiveCursorKnown?std::max(adaptiveCursor.day,retained):retained;
-    const char *windowError=adaptiveCursorKnown&&adaptiveCursor.day<retained?"archive_window_exceeded":"";
+    const uint32_t earliest=from.known?std::max(from.day,retained):retained;
+    const char *windowError=from.known&&from.day<retained?"archive_window_exceeded":"";
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
     adaptiveScanDay=0;
     {
       CaptureDay record;
       if(!useAdaptiveDay(readAdaptiveCaptureDay(day,record),day,latest,windowError,"archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
-        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        if(from.known&&!iot::later(day,i,from.day,from.index))continue;
         const auto candidate=iot::checkpointUpload(record,i,boundProfile);
         if(candidate==iot::CheckpointUpload::Skip)continue;
         if(candidate==iot::CheckpointUpload::Blocked){++state.adaptive.skippedInvalid;continue;} // the website rejects it permanently
@@ -1669,14 +1683,14 @@ void selectAdaptiveDurable(){
   }else if(adaptiveStream==adaptive::STREAM_GAS){
     if(!state.utc||(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY)))return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
-    const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
+    const uint32_t earliest=from.known&&from.day>retained?from.day:retained;
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
     adaptiveScanDay=0;
     {
       flow_meter::HourlyDay record;
       if(!useAdaptiveDay(flow_meter::readHourlyDay(fsMutex,day,record),day,latest,"","gas_archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
-        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        if(from.known&&!iot::later(day,i,from.day,from.index))continue;
         const auto &h=record.records[i];
         if(!h.captured)continue;
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);

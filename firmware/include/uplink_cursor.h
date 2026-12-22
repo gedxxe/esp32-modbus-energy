@@ -7,6 +7,7 @@
 #pragma once
 #include "archive_file.h"
 #include "checkpoint_log.h"
+#include "iot_contract.h"
 
 namespace fort { namespace iot {
 
@@ -73,6 +74,22 @@ inline Cursor nextCursor(const Cursor &from, uint32_t day, uint8_t index, uint32
     if (!next.sequence) next.sequence = 1;
     next.bank = from.bank == 0 ? 1 : 0;
     return next;
+}
+
+// Last delivered record of one path, in power checkpoints or in gas hours.
+struct Position {
+    uint32_t day = 0;
+    uint8_t index = 0;
+    bool known = false, gas = false;
+};
+// Where a LoRa scan starts: after the later of the two positions, because the
+// website has confirmed every record up to the HTTPS position. An HTTPS position
+// that is not known, or that counts the other kind of record, changes nothing.
+// Never use this for HTTPS: a record that LoRa delivered may have reached only
+// the Gateway.
+inline Position loraStart(const Position &lora, const Position &https) {
+    if (!https.known || !https.day || https.gas != lora.gas) return lora;
+    return !lora.known || later(https.day, https.index, lora.day, lora.index) ? https : lora;
 }
 
 }} // namespace fort::iot

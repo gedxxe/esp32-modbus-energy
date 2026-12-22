@@ -4,6 +4,7 @@
 #include <atomic>
 #include "iot_uplink.h"
 #include "heap_gate.h"
+#include "uplink_cursor.h"
 #include "uplink_policy.h"
 #include "capture_archive.h"
 #include "station_files.h"
@@ -100,7 +101,6 @@ constexpr char meterProfile[]=IOT_DEV_METER_PROFILE;
 // The 60-second authenticated heartbeat remains independent of telemetry.
 constexpr uint32_t MIN_SEND_PERIOD_MS=2100; // well below website's 120/min quota
 constexpr uint32_t BACKFILL_DAYS=30;
-constexpr size_t CURSOR_SIZE=20;
 TaskHandle_t uplinkTask=nullptr; // set once at boot
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
 constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
@@ -112,10 +112,6 @@ struct Input {
   double liveEnergy=0,liveCurrentA=0;
   uint8_t profile=0;
   FlowInput flow{};
-};
-struct Cursor {
-  uint32_t day=0,sequence=0;
-  uint8_t index=255,bank=0;
 };
 struct Response {
   char body[RESPONSE_BODY_BYTES]={};
@@ -176,54 +172,29 @@ const char *provisionIssue(){
   return validateProvision(IOT_DEV_ENABLED!=0,binding,token,endpoint,
                            IOT_LOCAL_HEADER_PRESENT!=0);
 }
-void put32(uint8_t *p,uint32_t v){
-  for(unsigned i=0;i<4;++i)p[i]=uint8_t(v>>(8*i));
-}
-uint32_t get32(const uint8_t *p){
-  return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);
-}
-void cursorBytes(const Cursor &c,uint8_t out[CURSOR_SIZE]){
-  memset(out,0,CURSOR_SIZE);memcpy(out,"IACK",4);
-  out[4]=1;out[5]=c.index;
-  put32(out+6,c.day);put32(out+10,c.sequence);put32(out+14,fingerprint);
-  const uint16_t crc=crc16(out,CURSOR_SIZE-2);
-  out[18]=uint8_t(crc);out[19]=uint8_t(crc>>8);
-}
-bool decodeCursor(const uint8_t data[CURSOR_SIZE],Cursor &out){
-  const unsigned slots=gasBinding(binding)?flow_meter::HOURS_PER_DAY:CAPTURE_COUNT;
-  if(memcmp(data,"IACK",4)||data[4]!=1||data[5]>=slots||
-     get32(data+14)!=fingerprint||
-     crc16(data,CURSOR_SIZE-2)!=(uint16_t(data[18])|(uint16_t(data[19])<<8)))return false;
-  out.index=data[5];out.day=get32(data+6);out.sequence=get32(data+10);
-  return validCaptureDayNumber(out.day)&&out.sequence!=0;
-}
+unsigned cursorSlots(){return gasBinding(binding)?flow_meter::HOURS_PER_DAY:CAPTURE_COUNT;}
 const char *cursorPath(bool bank){
   if(gasBinding(binding))return bank?GAS_ACK_B:GAS_ACK_A;
   return bank?ACK_B:ACK_A;
 }
-enum class CursorLoad : uint8_t { Ready, Busy, Corrupt };
-// Kept out of worker(), whose frame lies below every TLS call.
-__attribute__((noinline)) CursorLoad loadCursor(){
-  if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return CursorLoad::Busy;
+// False: a file cannot be read now, ask again. An older position would send
+// records again. Kept out of worker(), whose frame lies below every TLS call.
+__attribute__((noinline)) bool loadCursor(){
+  if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   StationFiles files;
   const char *const paths[2]={cursorPath(false),cursorPath(true)};
-  Cursor banks[2];FileRead result[2];
-  const bool readable=readCursorBanks<CURSOR_SIZE>(files,paths,decodeCursor,banks,result);
+  const CursorOrigin origin=findCursor(files,paths,cursorSlots(),fingerprint,ack);
   xSemaphoreGive(filesystem);
-  if(!readable)return CursorLoad::Busy; // An older cursor would send records again.
-  const Cursor &a=banks[0],&b=banks[1];
-  const bool first=result[0]==FileRead::Valid,second=result[1]==FileRead::Valid;
-  if(cursorHistoryUnverifiable(result[0]!=FileRead::Absent,result[1]!=FileRead::Absent,first,second))
-    return CursorLoad::Corrupt; // Keep both files for controlled recovery.
-  ack=Cursor{};
-  if(first&&(!second||a.sequence>=b.sequence)){ack=a;ack.bank=0;}
-  else if(second){ack=b;ack.bank=1;}
-  reportAck();return CursorLoad::Ready;
+  if(origin==CursorOrigin::Busy)return false;
+  if(origin==CursorOrigin::OtherRegistration)
+    Serial.printf("[IoT] upload position kept from another registration: day=%lu slot=%u\n",(unsigned long)ack.day,unsigned(ack.index));
+  if(origin==CursorOrigin::Lost)
+    Serial.println("[IoT] no usable upload position; starting with the oldest stored record");
+  status.cursorVerified=origin!=CursorOrigin::Lost;
+  reportAck();return true;
 }
 bool saveCursor(uint32_t day,uint8_t index){
-  Cursor next=ack;next.day=day;next.index=index;next.sequence=ack.sequence+1;
-  if(!next.sequence)next.sequence=1;
-  next.bank=ack.bank==0?1:0;
+  const Cursor next=nextCursor(ack,day,index,fingerprint);
   uint8_t bytes[CURSOR_SIZE],verified[CURSOR_SIZE];
   cursorBytes(next,bytes);
   const char *path=cursorPath(next.bank);
@@ -234,10 +205,10 @@ bool saveCursor(uint32_t day,uint8_t index){
   const bool ok=files.write(FilePath(path),bytes,sizeof(bytes))&&
     files.state(FilePath(path),size)==FileState::Present&&size==CURSOR_SIZE&&
     files.read(FilePath(path),verified,sizeof(verified))==ReadResult::Done&&
-    !memcmp(bytes,verified,sizeof(bytes))&&decodeCursor(verified,parsed);
+    !memcmp(bytes,verified,sizeof(bytes))&&decodeCursor(verified,cursorSlots(),parsed);
   xSemaphoreGive(filesystem);
   if(!ok)return false;
-  ack=next;reportAck();return true;
+  ack=next;status.cursorVerified=true;reportAck();return true;
 }
 enum ArchiveRead:uint8_t { ARCHIVE_ABSENT, ARCHIVE_OK, ARCHIVE_RETRY, ARCHIVE_INVALID };
 ArchiveRead readArchive(uint32_t day,CaptureDay &out){
@@ -971,23 +942,15 @@ void worker(void *){
     }
     if(mounted&&!archiveCursorReady&&
        !retryDelayPending(uptimeMs(),cursorRetryAt)){
-      const CursorLoad result=loadCursor();
-      if(result==CursorLoad::Ready){
+      if(loadCursor()){
         archiveCursorReady=true;
-        status.cursorVerified=true;
         cursorRetryAt=0;
-        if(!strcmp(status.archiveError,"archive_lock_busy")||
-           !strcmp(status.archiveError,"archive_cursor_corrupt"))
-          status.archiveError[0]=0;
+        if(!strcmp(status.archiveError,"archive_lock_busy"))status.archiveError[0]=0;
         report("waiting_for_wifi_rtc",1);
       }else{
-        const char *reason=result==CursorLoad::Corrupt?
-          "archive_cursor_corrupt":"archive_lock_busy";
-        // Corrupt cursor bytes remain intact for offline inspection. Retrying
-        // may recover a transient read failure without ever resetting ACK.
-        cursorRetryAt=uptimeMs()+(result==CursorLoad::Corrupt?30000ULL:2000ULL);
-        snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
-        report(reason,3);
+        cursorRetryAt=uptimeMs()+2000ULL;
+        snprintf(status.archiveError,sizeof(status.archiveError),"%s","archive_lock_busy");
+        report("archive_lock_busy",3);
       }
     }
     const char *activeProfile=input.flow.sourceReady?

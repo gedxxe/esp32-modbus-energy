@@ -1100,6 +1100,13 @@ Jangan pernah memakai ulang `device_id` untuk stasiun fisik lain, meskipun sumbe
 Website mengenali sebuah event dari `device_id` ditambah `event_id`, sehingga ID yang dipakai ulang
 dapat bertabrakan dengan event lama yang tidak dapat diubah dan menghasilkan `EVENT_CONFLICT`.
 
+Stasiun yang sudah menyimpan rekaman dapat didaftarkan ulang, misalnya setelah kunci profil berubah.
+Posisi upload tetap dipakai. Rekaman yang sudah terkirim ke kartu lama tetap berada di sana dan tidak
+dikirim lagi, sedangkan rekaman tersimpan setelah posisi tersebut masuk ke kartu baru. Jika stasiun
+dipindahkan ke meter lain, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` di `/api/status`
+menunjukkan rekaman terbaru sebelum Anda mem-flash header baru. Jika tidak, beberapa rekaman yang masih
+menunggu akan muncul di kartu baru.
+
 Kunci profil harus sama dengan mode meter yang tersimpan di stasiun. Firmware mengenali kunci berikut
 untuk sumber baru.
 
@@ -1759,9 +1766,12 @@ Pengujian software tidak melakukan pemutusan daya fisik, endurance, transien reg
 
 Jika uplink HTTPS langsung aktif, perbaikan RTC menuju hari yang lebih awal hanya diizinkan ketika
 `iot.cursorVerified=true`: cursor ACK tersimpan sudah lulus validasi, atau kedua file ACK telah
-dipastikan tidak ada oleh pemindaian boot normal. `archiveReady=true` hanya menandakan filesystem
-berhasil di-mount, bukan bukti cursor ACK sehat. Bila ACK rusak atau gagal dibaca sementara, perbaikan
-diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah DS3231 maupun arsip. Sinkronisasi
+dipastikan tidak ada oleh pemindaian boot normal. Cursor yang ditulis dengan registrasi website
+sebelumnya juga dianggap sah. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan
+bukti cursor ACK sehat. Jika kedua file cursor rusak, upload dimulai lagi dari rekaman tersimpan tertua,
+dan `cursorVerified` tetap `false` sampai bukti terima pertama tersimpan. Sampai saat itu, atau selama
+file belum dapat dibaca, perbaikan diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah
+DS3231 maupun arsip. Sinkronisasi
 hari yang sama atau berikutnya tetap berjalan dengan skema flash dan LoRa yang sama.
 
 <a id="dashboard-storage-recovery"></a>

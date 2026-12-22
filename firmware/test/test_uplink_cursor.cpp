@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The position of the HTTPS upload: which card gets which stored record.
+#include "iot_contract.h"
+#include "uplink_cursor.h"
+#include <assert.h>
+#include <map>
+#include <set>
+#include <stdio.h>
+#include <string>
+#include <vector>
+using namespace fort;
+using namespace fort::iot;
+
+struct Flash {
+    std::map<std::string, std::vector<uint8_t>> files;
+    std::map<std::string, int> errors;
+    uint32_t now = 0;
+    FaultLog faults;
+    FileState state(const FilePath &path, size_t &size) {
+        const auto file = files.find(path.text);
+        if (file == files.end()) return FileState::Absent;
+        size = file->second.size();
+        return FileState::Present;
+    }
+    ReadResult read(const FilePath &path, uint8_t *bytes, size_t size) {
+        if (errors.count(path.text)) return readResult(-1, size, errors[path.text]);
+        memcpy(bytes, files[path.text].data(), size);
+        return ReadResult::Done;
+    }
+    bool faultConfirmed(const FilePath &path) { return faults.confirmed(path.text, now); }
+    void faultCleared(const FilePath &path) { faults.clear(path.text); }
+};
+const char *const PATHS[2] = {"/ack_a", "/ack_b"};
+constexpr uint32_t FIRST_DAY = 20800;
+constexpr unsigned DAYS = 6, SLOTS = CAPTURE_COUNT, RECORDS = DAYS * SLOTS;
+
+uint32_t registration(const char *device, const char *meter, const char *profile) {
+    Binding b;
+    snprintf(b.device, sizeof(b.device), "%s", device);
+    snprintf(b.meter, sizeof(b.meter), "%s", meter);
+    snprintf(b.profile, sizeof(b.profile), "%s", profile);
+    return bindingFingerprint(b);
+}
+struct Station {
+    Flash &flash;
+    uint32_t card;
+    Cursor ack;
+    CursorOrigin origin = CursorOrigin::Busy;
+    Station(Flash &f, uint32_t c) : flash(f), card(c) {}
+    // The worker asks every two seconds until the answer is not Busy.
+    uint32_t start() {
+        const uint32_t from = flash.now;
+        while ((origin = findCursor(flash, PATHS, SLOTS, card, ack)) == CursorOrigin::Busy) {
+            flash.now += 2000;
+            assert(flash.now - from < 300000);
+        }
+        return flash.now - from;
+    }
+    // Sends the oldest records after the position and stores each receipt.
+    void send(unsigned count, std::multimap<unsigned, uint32_t> &website) {
+        for (unsigned n = 0; n < RECORDS && count; ++n) {
+            const uint32_t day = FIRST_DAY + n / SLOTS;
+            const uint8_t slot = uint8_t(n % SLOTS);
+            if (!later(day, slot, ack.day, ack.index)) continue;
+            website.insert({n, card});
+            const Cursor next = nextCursor(ack, day, slot, card);
+            uint8_t bytes[CURSOR_SIZE];
+            cursorBytes(next, bytes);
+            const FilePath path(PATHS[next.bank]);
+            flash.files[path.text].assign(bytes, bytes + CURSOR_SIZE);
+            flash.errors.erase(path.text);
+            flash.faults.clear(path.text);
+            ack = next;
+            --count;
+        }
+    }
+};
+// Every record reaches the website; none reaches two cards.
+void complete(const std::multimap<unsigned, uint32_t> &website, bool once) {
+    for (unsigned n = 0; n < RECORDS; ++n) {
+        const auto range = website.equal_range(n);
+        std::set<uint32_t> cards;
+        for (auto i = range.first; i != range.second; ++i) cards.insert(i->second);
+        assert(cards.size() == 1);
+        if (once) assert(website.count(n) == 1);
+    }
+}
+const uint32_t OLD = registration("node-01", "meter-01", "profile-a");
+
+void newRegistration() {
+    const struct { const char *device, *meter, *profile; CursorOrigin origin; } cases[] = {
+        {"node-01", "meter-01", "profile-a", CursorOrigin::Own},
+        {"node-02", "meter-01", "profile-a", CursorOrigin::OtherRegistration},
+        {"node-01", "meter-02", "profile-a", CursorOrigin::OtherRegistration},
+        {"node-01", "meter-01", "profile-b", CursorOrigin::OtherRegistration},
+    };
+    for (const auto &c : cases) for (unsigned before = 1; before <= RECORDS; ++before) {
+        Flash flash;
+        std::multimap<unsigned, uint32_t> website;
+        Station old(flash, OLD);
+        old.start();
+        assert(old.origin == CursorOrigin::Fresh);
+        old.send(before, website);
+        Station next(flash, registration(c.device, c.meter, c.profile));
+        assert(next.start() == 0 && next.origin == c.origin);
+        assert(next.ack.day == old.ack.day && next.ack.index == old.ack.index && next.ack.sequence == before);
+        // Restarts before and after the first record under the new card.
+        next.send(1, website);
+        Station again(flash, next.card);
+        again.start();
+        assert(again.origin == (before < RECORDS ? CursorOrigin::Own : c.origin));
+        again.send(RECORDS, website);
+        complete(website, true);
+    }
+}
+void write(Flash &flash, unsigned bank, uint32_t sequence, uint32_t card, uint32_t day, uint8_t slot) {
+    Cursor c;
+    c.sequence = sequence; c.registration = card; c.day = day; c.index = slot;
+    uint8_t bytes[CURSOR_SIZE];
+    cursorBytes(c, bytes);
+    flash.files[PATHS[bank]].assign(bytes, bytes + CURSOR_SIZE);
+}
+void mixedBanks() {
+    // The newer file wins, whichever registration wrote it and wherever it is.
+    const uint32_t now = registration("node-02", "meter-01", "profile-a");
+    for (unsigned bank = 0; bank < 2; ++bank) for (bool newest : {false, true}) {
+        Flash flash;
+        write(flash, bank, 9, newest ? now : OLD, FIRST_DAY + 2, 3);
+        write(flash, 1 - bank, 8, newest ? OLD : now, FIRST_DAY + 2, 2);
+        Station station(flash, now);
+        station.start();
+        assert(station.origin == (newest ? CursorOrigin::Own : CursorOrigin::OtherRegistration));
+        assert(station.ack.sequence == 9 && station.ack.bank == bank && station.ack.index == 3);
+        // The next save replaces the older file and carries the new registration.
+        std::multimap<unsigned, uint32_t> website;
+        station.send(1, website);
+        assert(website.size() == 1 && website.begin()->first == 2 * SLOTS + 4);
+        Cursor saved;
+        assert(decodeCursor(flash.files[PATHS[1 - bank]].data(), SLOTS, saved));
+        assert(saved.sequence == 10 && saved.registration == now);
+    }
+}
+void damagedAndFaultyBanks() {
+    enum Harm { DAMAGED, EMPTY, FAULTY };
+    for (uint32_t card : {OLD, registration("node-02", "meter-01", "profile-a")})
+        for (Harm harm : {DAMAGED, EMPTY, FAULTY}) for (unsigned harmed : {1u, 2u, 3u}) {
+            Flash flash;
+            std::multimap<unsigned, uint32_t> website;
+            Station old(flash, OLD);
+            old.start();
+            old.send(12, website); // file A holds record 12, file B record 11
+            for (unsigned bank = 0; bank < 2; ++bank) if (harmed & (1u << bank)) {
+                if (harm == DAMAGED) flash.files[PATHS[bank]][7] ^= 1;
+                if (harm == EMPTY) flash.files[PATHS[bank]].clear();
+                if (harm == FAULTY) flash.errors[PATHS[bank]] = EIO;
+            }
+            Station next(flash, card);
+            const uint32_t waited = next.start();
+            assert(harm == FAULTY ? waited >= 60000 && waited <= 130000 : !waited);
+            const CursorOrigin usable = card == OLD ? CursorOrigin::Own : CursorOrigin::OtherRegistration;
+            assert(next.origin == (harmed == 3 ? CursorOrigin::Lost : usable));
+            // Without a position the oldest retained record comes first.
+            if (harmed == 3) assert(!next.ack.day && next.ack.index == 255 && !next.ack.sequence);
+            else assert(next.ack.sequence == (harmed == 1 ? 11u : 12u));
+            next.send(RECORDS, website);
+            for (unsigned n = 0; n < RECORDS; ++n) assert(website.count(n)); // none lost
+            if (card == OLD) complete(website, harmed == 2);                // repeated only on its own card
+            if (card != OLD && harmed == 2) complete(website, true);
+            Station again(flash, card);
+            assert(!again.start() && again.origin == CursorOrigin::Own);
+        }
+}
+void passingErrorsNeverEnd() {
+    for (int error : {ENOMEM, EINVAL}) {
+        Flash flash;
+        write(flash, 0, 4, OLD, FIRST_DAY, 1);
+        flash.errors[PATHS[0]] = error;
+        Cursor c;
+        for (int i = 0; i < 1000; ++i, flash.now += 2000)
+            assert(findCursor(flash, PATHS, SLOTS, OLD, c) == CursorOrigin::Busy);
+        flash.errors.clear();
+        assert(findCursor(flash, PATHS, SLOTS, OLD, c) == CursorOrigin::Own && c.sequence == 4);
+    }
+}
+void storedBytes() {
+    // The file format of stations in the field.
+    Cursor c;
+    c.day = 0x00005140; c.sequence = 0x01020304; c.registration = 0xa1b2c3d4; c.index = 7;
+    uint8_t bytes[CURSOR_SIZE];
+    cursorBytes(c, bytes);
+    const uint8_t expected[18] = {'I', 'A', 'C', 'K', 1, 7, 0x40, 0x51, 0, 0, 4, 3, 2, 1, 0xd4, 0xc3, 0xb2, 0xa1};
+    assert(!memcmp(bytes, expected, sizeof(expected)));
+    assert(crc16(bytes, 18) == (bytes[18] | bytes[19] << 8));
+    Cursor back;
+    assert(decodeCursor(bytes, SLOTS, back) && back.registration == c.registration);
+    assert(!decodeCursor(bytes, 7, back)); // a slot that this kind of meter does not have
+    c.sequence = UINT32_MAX;
+    assert(nextCursor(c, c.day, 8, OLD).sequence == 1);
+}
+int main() {
+    newRegistration();
+    mixedBanks();
+    damagedAndFaultyBanks();
+    passingErrorsNeverEnd();
+    storedBytes();
+    puts("Upload position tests passed");
+}

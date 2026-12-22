@@ -1096,6 +1096,12 @@ Never reuse a `device_id` for a different physical station, even after archiving
 an event by `device_id` plus `event_id`, so a reused ID can collide with old immutable events and return
 `EVENT_CONFLICT`.
 
+A station that already holds records can be registered again, for example after a change of profile key.
+It keeps its upload position. Records delivered under the old card stay there and are not sent again,
+and stored records after that position go to the new card. If the station moves to another meter, wait
+until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest record before you flash
+the new header. Otherwise the few records that are still waiting appear under the new card.
+
 The profile key must match the meter mode saved on the station. The firmware recognizes these keys for
 new sources.
 
@@ -1741,8 +1747,10 @@ No physical power-cut, endurance, regulator-transient or RF test was performed b
 
 When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the uploader to report
 `iot.cursorVerified=true`: the existing persisted ACK cursor must validate, or the normal boot scan must
-prove both ACK files absent. `archiveReady=true` alone only means LittleFS mounted, not that the ACK was
-verified. If the cursor is corrupt or temporarily unavailable, the repair fails with
+prove both ACK files absent. A cursor written under an earlier website registration validates as well.
+`archiveReady=true` alone only means LittleFS mounted, not that the ACK was verified. If both cursor
+files are damaged, uploads start again with the oldest stored record, and `cursorVerified` stays `false`
+until the first receipt has been saved. Until then, or while a file cannot be read, the repair fails with
 `rtc_recovery_ack_cursor_unverified`, preserving RTC and archives. Normal forward or same-day sync
 and data acquisition are unaffected. The guard prevents an unverified cloud ACK from being interpreted
 as day zero. It does not change any on-flash schema or radio protocol.

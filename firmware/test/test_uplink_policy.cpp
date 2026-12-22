@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "uplink_policy.h"
+#include "heap_admission.h"
 #include "adaptive_lora_sender.h"
 #include "iot_contract.h"
 #include <cassert>
@@ -59,6 +60,45 @@ int main() {
             assert(last == Durable::Trend);
         }
         assert(nextDurable(false, false, last) == Durable::None);
+    }
+    { // C21: 24 hours on rescue sessions, a 15 s heartbeat and a backlog.
+        using namespace fort;
+        const heap::Room low{45000, 20000};
+        heap::Ledger ledger;
+        heap::Rescue rescue;
+        unsigned heartbeats = 0, stored = 0;
+        uint64_t lastHeartbeat = 0, longest = 0, retryAt = 0;
+        bool lastWasHeartbeat = false;
+        for (uint64_t now = 1000; now < 24ULL * 3600000; now += 1000) {
+            if (now < retryAt) continue;
+            const bool small = rescue.due(now) && !heap::tlsFits(low, true);
+            const bool heartbeatDue = !lastHeartbeat || now - lastHeartbeat >= 15000;
+            const bool storedDue = heartbeats > 0; // readings need the clock check of a heartbeat
+            const bool heartbeat = heartbeatTurn(rescue.active(now), heartbeatDue, storedDue, lastWasHeartbeat);
+            if (ledger.beginTls(low, true, false, small) != heap::Admission::Go) {
+                rescue.refused(now);
+                retryAt = now + LOCAL_DEFER_MS;
+                continue;
+            }
+            rescue.attempted(now);
+            ledger.endTls();
+            if (heartbeat) {
+                if (lastHeartbeat && now - lastHeartbeat > longest) longest = now - lastHeartbeat;
+                lastHeartbeat = now;
+                ++heartbeats;
+            } else {
+                assert(heartbeats); // the first session belongs to the heartbeat
+                ++stored;
+            }
+            lastWasHeartbeat = heartbeat;
+        }
+        printf("rescue day: %u heartbeats, %u stored records\n", heartbeats, stored);
+        assert(heartbeats + stored > 1300);
+        assert(stored * 100 >= (heartbeats + stored - 1) * 45);
+        assert(longest < 180000); // the card stays Connected
+        // Outside rescue mode, and without a stored record, nothing changes.
+        assert(heartbeatTurn(false, true, true, true) && heartbeatTurn(true, true, false, true));
+        assert(!heartbeatTurn(false, false, true, false));
     }
     { // C20: 50 queued records, every answer is a refusal.
         unsigned retired = 0;

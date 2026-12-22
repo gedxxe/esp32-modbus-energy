@@ -105,6 +105,8 @@ public:
     bool due(uint64_t now) const {
         return refused_ && now - since_ >= RESCUE_AFTER_MS && (!tried_ || now - last_ >= RESCUE_INTERVAL_MS);
     }
+    // The station lives on the smaller reserve until a normal admission.
+    bool active(uint64_t now) const { return refused_ && now - since_ >= RESCUE_AFTER_MS; }
     void refused(uint64_t now) { if (!refused_) { refused_ = true; since_ = now; } }
     void attempted(uint64_t now) { tried_ = true; last_ = now; }
     void normal() { *this = Rescue{}; } // admitted with the full reserve

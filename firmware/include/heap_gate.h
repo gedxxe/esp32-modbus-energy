@@ -16,6 +16,7 @@ Room mainRam(); // without the separate DRAM and RTC areas
 
 // HTTPS worker. False: nothing was started and nothing must be ended.
 bool enterTls(bool privateCa);
+bool rescueMode(bool privateCa); // HTTPS worker: only rare sessions with the smaller reserve start
 void leaveTls();
 // HTTP task. Each wait step feeds the caller through `pump`.
 bool enterWeb(void (*pump)());

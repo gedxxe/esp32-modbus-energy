@@ -57,6 +57,9 @@ bool enterTls(bool privateCa) {
         vTaskDelay(pdMS_TO_TICKS(STEP_MS));
     }
 }
+bool rescueMode(bool privateCa) {
+    return privateCa && rescue.active(nowMs()) && !tlsFits(room(), privateCa);
+}
 void leaveTls() {
     const uint32_t lowest = tlsObserved ? endMinimum() : 0;
     const Room now = room();

@@ -317,8 +317,10 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
+bool lastDeferred=false; // the last request started no session
 PostResult request(const Event *event,Response &response){
   PostResult result{};
+  lastDeferred=false;
   if(event){
     status.freeHeapBeforePost=esp_get_free_heap_size();
     const uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
@@ -332,7 +334,7 @@ PostResult request(const Event *event,Response &response){
   // packet left the station, so it says nothing about the server.
   if(!heap::enterTls(siteCa[0]!=0)){
     ++status.tlsHeapSkips;
-    result.deferred=true;
+    result.deferred=lastDeferred=true;
     return result;
   }
   const struct TlsTurn{~TlsTurn(){heap::leaveTls();}} turn;
@@ -803,6 +805,7 @@ void worker(void *){
   uint8_t backfillBurst=0;
   Durable lastDurable=Durable::None;
   uint8_t liveInARow=0;
+  bool lastWasHeartbeat=false; // the last session that was started
   uint32_t lastPulse=0;
   uint32_t observedClockRevision=0;
   uint32_t lastTrendSlot=0,lastGasLiveSampleMs=0;
@@ -1109,6 +1112,7 @@ void worker(void *){
     if(retryDelayPending(monotonic,serverRateLimitUntil)||retryDelayPending(monotonic,localRetryAt)||
        uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))continue;
     const bool readingPaused=retryDelayPending(monotonic,readingRetry.at);
+    const bool rescueMode=heap::rescueMode(siteCa[0]!=0);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
     if(!gas&&checkpointWindowProtected(input.utc)){
       if(status.phase!=1||strcmp(status.error,"checkpoint_window_hold"))
@@ -1122,29 +1126,12 @@ void worker(void *){
         continue;
       }
       const uint32_t utc=input.utc+clockAge/1000;
-      if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
-         !retryDelayPending(monotonic,heartbeatRetry.at)){
-        transmitHeartbeat(utc);
-        continue;
-      }
-      const uint32_t sampleAge=now-input.flow.receivedAtMs;
       // Newest point first. Once its slot has passed, a stored point is left
       // to the backlog; an unstored one stays here until acknowledged.
       if(trendCurrentOpen&&trendCurrentStored&&trendSlot(utc)!=trendCurrent.slot)trendCurrentOpen=false;
       // Trends have their own backoff. A failing live or hourly request does
       // not stop them, and a failing trend does not stop hourly records.
-      if(trendCurrentOpen&&readingsAllowed&&!retryDelayPending(monotonic,trendRetry.at)){
-        uint32_t retrySeconds=0;
-        const TrendReply reply=transmitTrend(trendCurrent,retrySeconds);
-        if(finishTrend(trendCurrent.slot,reply,retrySeconds,false,utc))trendCurrentOpen=false;
-        continue;
-      }
-      const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
-      const bool leaseActive=serverUTC<gasLiveUntil;
-      const bool sameSample=gasLiveSampleAttempted&&lastGasLiveSampleMs==input.flow.receivedAtMs;
-      const bool intervalDue=!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds;
-      const bool gasLiveDue=!readingPaused&&leaseActive&&input.flow.capturedUTC&&
-        sampleAge<flow_meter::FRESH_MS&&!sameSample&&intervalDue;
+      const bool trendDueNow=trendCurrentOpen&&readingsAllowed&&!retryDelayPending(monotonic,trendRetry.at);
       // Stored records: trend backlog and hourly archive. Each answer writes to
       // flash, so both keep off the hourly hold.
       if(trendSlot(utc)!=observedTrendSlot){observedTrendSlot=trendSlot(utc);backlogCheckAt=0;}
@@ -1154,6 +1141,28 @@ void worker(void *){
       const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&!hourOpen&&
         !durableRefusal.waiting(monotonic);
       const Durable turn=readingsAllowed?nextDurable(backlogDue,archiveDue,lastDurable):Durable::None;
+      const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
+        !retryDelayPending(monotonic,heartbeatRetry.at);
+      if(heartbeatTurn(rescueMode,heartbeatReady,trendDueNow||turn!=Durable::None,lastWasHeartbeat)){
+        transmitHeartbeat(utc);
+        if(!lastDeferred)lastWasHeartbeat=true;
+        continue;
+      }
+      const uint32_t sampleAge=now-input.flow.receivedAtMs;
+      if(trendDueNow){
+        uint32_t retrySeconds=0;
+        const TrendReply reply=transmitTrend(trendCurrent,retrySeconds);
+        if(!lastDeferred)lastWasHeartbeat=false;
+        if(finishTrend(trendCurrent.slot,reply,retrySeconds,false,utc))trendCurrentOpen=false;
+        continue;
+      }
+      const uint32_t serverUTC=serverReferencedUTC(utc,status.clockSkewKnown,status.clockSkewSeconds);
+      const bool leaseActive=serverUTC<gasLiveUntil;
+      const bool sameSample=gasLiveSampleAttempted&&lastGasLiveSampleMs==input.flow.receivedAtMs;
+      const bool intervalDue=!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds;
+      const bool gasLiveDue=!readingPaused&&leaseActive&&input.flow.capturedUTC&&
+        !rescueMode&& // the rare sessions belong to stored records
+        sampleAge<flow_meter::FRESH_MS&&!sameSample&&intervalDue;
       if(readingsAllowed&&gasLiveDue&&liveMayGo(liveInARow,turn!=Durable::None)){
         ++liveInARow;
         live.lastLiveCapturedUTC=input.flow.capturedUTC;
@@ -1215,7 +1224,7 @@ void worker(void *){
       }
       LiveDecision reason=LiveDecision::Interval;
       if(!readingsAllowed)reason=(heartbeatRefusal.held||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
-      else if(readingPaused)reason=LiveDecision::Backoff;
+      else if(readingPaused||rescueMode)reason=LiveDecision::Backoff;
       else if(!leaseActive)reason=LiveDecision::NoLease;
       else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
       else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
@@ -1231,14 +1240,14 @@ void worker(void *){
           uint32_t retrySeconds=0;
           const TrendReply reply=transmitTrend(point,retrySeconds);
           finishTrend(point.slot,reply,retrySeconds,true,utc);
-          if(!lastTrendPost.deferred)lastDurable=Durable::Trend;
+          if(!lastTrendPost.deferred){lastDurable=Durable::Trend;lastWasHeartbeat=false;}
           continue;
         }
         backlogCheckAt=monotonic+(found==TrendIo::Empty?60000ULL:found==TrendIo::Busy?2000ULL:30000ULL);
       }
       if(turn==Durable::Hourly){
         const Sent sent=transmit(durableEvent,true);
-        if(sent!=Sent::Deferred)lastDurable=Durable::Hourly;
+        if(sent!=Sent::Deferred){lastDurable=Durable::Hourly;lastWasHeartbeat=false;}
         if(sent==Sent::Accepted)durableEvent.size=0;
       }
       if(heartbeatAcceptedThisBoot&&!clockSafe&&(gasLiveDue||archiveDue))
@@ -1251,14 +1260,14 @@ void worker(void *){
                                          input.liveCapturedUTC,input.utc,
                                          status.clockSkewKnown?status.clockSkewSeconds:0);
     const bool periodic=!lastLive||uint32_t(now-lastLive)>=TELEMETRY_PERIOD_MS;
-    const bool liveDue=!readingPaused&&mounted&&input.live&&profiles::valid(input.profile)&&
+    const bool liveDue=!readingPaused&&!rescueMode&&mounted&&input.live&&profiles::valid(input.profile)&&
       !strcmp(profiles::get(input.profile).key,binding.profile)&&
       powerLiveDue(periodic,requested,pendingManualUTC,refusedManualUTC);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatRetry.at);
     const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused&&!durableRefusal.waiting(monotonic);
     if(readingsAllowed&&archiveDue&&
-       !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
+       !yieldBackfill(backfillBurst,(hasOutstandingLive&&!rescueMode)||liveDue,heartbeatReady)){
       if(transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
       if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
       continue;
@@ -1276,7 +1285,7 @@ void worker(void *){
     }
     // A queued reading always has priority; heartbeat cannot starve backlog.
     // Both use the same request spacing, verified TLS and quiet-window guard.
-    if(readingsAllowed&&hasOutstandingLive&&!readingPaused){
+    if(readingsAllowed&&hasOutstandingLive&&!readingPaused&&!rescueMode){
       backfillBurst=0;
       const Sent sent=transmit(outstandingLive,false);
       if(sent==Sent::Accepted||sent==Sent::Refused){

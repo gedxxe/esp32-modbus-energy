@@ -60,6 +60,13 @@ inline bool liveMayGo(uint8_t liveInARow, bool storedDue) {
     return !storedDue || liveInARow < LIVE_BURST_LIMIT;
 }
 
+// A heartbeat that is due goes first. In rescue mode only one session a minute
+// starts, and a heartbeat is always due by then, so it takes at most every
+// second session while a stored record waits.
+inline bool heartbeatTurn(bool rescue, bool heartbeatDue, bool storedDue, bool lastWasHeartbeat) {
+    return heartbeatDue && !(rescue && storedDue && lastWasHeartbeat);
+}
+
 // A "Read now" request sends a power sample at once. After a refusal the same
 // request waits for the normal interval; a newer request is sent at once again.
 inline bool powerLiveDue(bool periodic, bool requested, uint32_t request, uint32_t refused) {

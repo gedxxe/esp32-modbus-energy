@@ -2636,9 +2636,8 @@ void processCommands(){
   }
 }
 
-void acquisition(void *) {
-  startRtcBus();
-  esp_task_wdt_add(nullptr);
+// A frame of its own: inlined, these buffers would lie below the task loop for good.
+__attribute__((noinline)) void loadAcquisitionState(){
   nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
   recordBootHistory();
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
@@ -2686,6 +2685,11 @@ void acquisition(void *) {
   if(nvsOK)state.sourceReady=flow_meter::loadSettings(prefs,sourceBank,state.source,legacySourceDegraded);
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
+}
+void acquisition(void *) {
+  startRtcBus();
+  esp_task_wdt_add(nullptr);
+  loadAcquisitionState();
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
   heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;

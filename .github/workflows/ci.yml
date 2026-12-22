@@ -132,6 +132,7 @@ jobs:
           path: |
             firmware/.pio/build/heltec_v3/firmware.bin
             firmware/.pio/build/heltec_v3/firmware.elf
+            firmware/.pio/build/heltec_v3/firmware.map
             firmware/.pio/build/heltec_v3/bootloader.bin
             firmware/.pio/build/heltec_v3/partitions.bin
       - name: Build and audit opt-in HTTPS with synthetic credentials (never distributed)

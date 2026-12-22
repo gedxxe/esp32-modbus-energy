@@ -69,6 +69,8 @@ jobs:
           ./tmp/hourly-files-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uart_history.cpp -o tmp/uart-history-test
           ./tmp/uart-history-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uplink_cursor.cpp -o tmp/uplink-cursor-test
+          ./tmp/uplink-cursor-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_iot_contract.cpp -o tmp/iot-contract-test
           ./tmp/iot-contract-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_gas_trend_store.cpp -o tmp/gas-trend-store-test

@@ -55,6 +55,7 @@
 #include "meter_registry_store.h"
 #include "meter_lab_web.h"
 #include "led.h"
+#include "heap_gate.h"
 #include "trace.h"
 #include "flow.h"
 #include "flow_meter.h"
@@ -138,7 +139,9 @@ EnterpriseWiFi stationDriver;
 struct NetworkClockCopy {uint32_t utc=0,sampled=0,revision=0;bool valid=false;};
 NetworkClockCopy networkClockCopy;
 uint32_t systemClockRevision=UINT32_MAX;
-char stationCA[NETWORK_CA_MAX+1]={};uint32_t networkCAToken=0;
+// Allocated by the first login with an uploaded CA and then kept, because the
+// EAP client holds the pointer for as long as the login exists.
+char *stationCA=nullptr;uint32_t networkCAToken=0;
 bool networkClock(uint32_t &utc);
 void syncSystemClock();
 void tickSntp();
@@ -183,8 +186,11 @@ void beginStation(){
     return;
   }
   bool certificate=true;
-  memset(stationCA,0,sizeof(stationCA));
-  if(activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork)){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
+  const bool customCA=activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork);
+  if(customCA&&!stationCA)stationCA=static_cast<char*>(malloc(NETWORK_CA_MAX+1));
+  if(stationCA)memset(stationCA,0,NETWORK_CA_MAX+1);
+  if(customCA&&!stationCA){networkAttempt.fail(millis(),"enterprise_heap_wait");return;}
+  if(customCA){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
   // PEAP runs a TLS handshake inside EAP: a 16.7 KB record buffer plus about
   // 28 KB in total (Gateway bench on Midea: 73.5 KB free, 45.5 KB minimum).
   // During a LoRa turn the Adaptive stack leaves about 25 KB free and a 15 KB
@@ -204,7 +210,7 @@ void beginStation(){
   uint32_t utc=0;bool clock=networkClock(utc);
   if(!clock&&activeNetwork.auth==NETWORK_PEAP&&raiseTlsClockFloor()){utc=BUILD_DATE_FLOOR_UTC;clock=true;}
   const PeerCertificate *peer=activeNetwork.pinServer?&activePeer.certificate:nullptr;
-  bool started=stationDriver.begin(activeNetwork,certificate?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
+  bool started=stationDriver.begin(activeNetwork,certificate&&stationCA?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
   if(!started)networkAttempt.fail(millis(),stationDriver.error,0,stationDriver.apiCode);
   Serial.printf("[WiFi] attempt=%lu auth=%s result=%s step=%s code=%ld\n",(unsigned long)networkAttempt.id,networkAuthName(activeNetwork.auth),started?"started":stationDriver.error,stationDriver.apiStep,(long)stationDriver.apiCode);
 }
@@ -411,6 +417,9 @@ void tickWiFiScan(){
     clearWiFiScanRadio();finishWiFiScan(false,"radio_timeout");return;
   }
   if(wifiScan.due(now)){
+    // An HTTPS session keeps the heap to itself for a moment. New sessions
+    // already wait for this scan.
+    if(heap::tlsActive()&&uint32_t(now-wifiScan.started)<3000)return;
     xQueueReset(wifiScanDoneQueue);
     wifiScan.driverCode=startWiFiScanRadio();wifiScan.attempt(now,wifiScan.driverCode==ESP_OK);
     if(!wifiScan.running)finishWiFiScan(false,"radio_start");
@@ -2222,7 +2231,7 @@ void logStackMargins(uint32_t now){
   const auto free=[](TaskHandle_t t){return t?unsigned(uxTaskGetStackHighWaterMark(t)):0u;};
   Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu adaptive=%u heap_min=%u\n",
                 free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
-                free(adaptive::adaptiveTaskHandle()),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+                free(adaptive::adaptiveTaskHandle()),unsigned(heap::lifetimeMinimum()));
   // Website (HTTPS) path in the same minute: phase, last error and heartbeat
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
@@ -2858,11 +2867,11 @@ void sendJson(int code,const JsonDocument &d,bool noStore=true){
   server.send(code,"application/json","");
   JsonResponseWriter writer;serializeJson(d,writer);writer.flush();
 }
-// Large GET documents need contiguous heap for ArduinoJson pools and lwIP
-// buffers. Refuse early with a tiny reply instead of aborting on allocation.
-constexpr uint32_t WEB_JSON_MIN_BLOCK=12288;
+// Large documents, uploads and exports take a turn at the shared heap
+// admission. It waits briefly for an HTTPS session and refuses with a tiny
+// reply when the heap is too low. loop() ends the turn after the request.
 bool webMemoryReady(){
-  if(ESP.getMaxAllocHeap()>=WEB_JSON_MIN_BLOCK)return true;
+  if(heap::enterWeb(serviceHTTP))return true;
   server.sendHeader("Retry-After","2");
   server.send(503,"application/json","{\"code\":\"low_memory\",\"message\":\"low_memory\"}");
   return false;
@@ -3284,7 +3293,7 @@ void webSetup() {
     scan["slave"]=s.scan.candidate.slave;scan["baud"]=s.scan.candidate.baud;scan["parity"]=String(s.scan.candidate.parity);
     scan["busBusy"]=s.scan.busBusy;scan["exceptions"]=s.scan.exceptions;scan["timeouts"]=s.scan.timeouts;scan["crcErrors"]=s.scan.crcErrors;scan["rejected"]=s.scan.rejected;
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
-    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
+    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
     d["clockSource"]=clockSourceName(s.clockSource);
     if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
@@ -3313,7 +3322,7 @@ void webSetup() {
   server.on("/api/system",HTTP_GET,[]{
     if(!webMemoryReady())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
+    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
     d["commandQueue"]=uxQueueMessagesWaiting(commandQueue);d["diagnosticQueue"]=uxQueueMessagesWaiting(diagnosticInputQueue);
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}
@@ -3530,7 +3539,7 @@ void webSetup() {
     jsonReply(202,"Wi-Fi scan started","wifi_scanning");
   });
   server.on("/api/network",HTTP_POST,[]{
-    if(!authorizePost())return;
+    if(!authorizePost()||!webMemoryReady())return;
     if(networkPending||networkAwaitingSave||peerSavePending||wifiScan.running){jsonReply(409,"Network change is still pending","network_pending");return;}
     String mode=server.arg("mode"),ssid=server.arg("ssid"),password=server.arg("password");
     if(mode!="ap"&&mode!="client"&&mode!="dual"){jsonReply(400,"Choose an available Wi-Fi mode","invalid_network");return;}
@@ -3705,6 +3714,7 @@ void webSetup() {
     JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid archive date","invalid_archive_date");return;}
     if(!day||day>s.day.number||s.day.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Archive is not available","archive_missing");return;}
@@ -3840,16 +3850,31 @@ static void sampleRunHeap(){
   crash::PreviousRun run;
   run.uptime=uint32_t(esp_timer_get_time()/1000000);
   run.heapFree=ESP.getFreeHeap();
-  run.heapMin=ESP.getMinFreeHeap();
+  run.heapMin=heap::lifetimeMinimum();
   run.heapLargest=ESP.getMaxAllocHeap();
   run.apClients=apOK?WiFi.softAPgetStationNum():0;
   run.lastApiId=server.lastApiId();
   crash::encodeRun(run,retainedRun);
   if(uint32_t(now-lastLog)>=60000){
     lastLog=now;
-    Serial.printf("[Heap] free=%lu min=%lu largest=%lu ap_clients=%u uptime=%lu\n",
+    const heap::Room main=heap::mainRam();
+    const heap::Counters heavy=heap::counters();
+    Serial.printf("[Heap] free=%lu min=%lu largest=%lu main_free=%lu main_largest=%lu ap_clients=%u uptime=%lu\n",
                   (unsigned long)run.heapFree,(unsigned long)run.heapMin,(unsigned long)run.heapLargest,
+                  (unsigned long)main.free,(unsigned long)main.largest,
                   unsigned(run.apClients),(unsigned long)run.uptime);
+    // Free heap and largest block around the last request of each class. min=0
+    // means that another request was being observed at the time.
+    const auto footprint=[](const char *name,const heap::Footprint &f){
+      if(f.count)Serial.printf("[HeapUse] %s count=%lu free=%lu->%lu largest=%lu->%lu min=%lu least=%lu\n",name,
+        (unsigned long)f.count,(unsigned long)f.before.free,(unsigned long)f.after.free,
+        (unsigned long)f.before.largest,(unsigned long)f.after.largest,(unsigned long)f.lowest,(unsigned long)f.least);
+    };
+    footprint("https",heavy.tls);footprint("page",heavy.web);
+    if(heavy.tlsLowHeap||heavy.tlsBusy||heavy.tlsRescue||heavy.webLowHeap||heavy.webBusy)
+      Serial.printf("[HeapUse] refused https_low=%lu https_busy=%lu page_low=%lu page_busy=%lu rescue=%lu\n",
+        (unsigned long)heavy.tlsLowHeap,(unsigned long)heavy.tlsBusy,(unsigned long)heavy.webLowHeap,
+        (unsigned long)heavy.webBusy,(unsigned long)heavy.tlsRescue);
   }
 }
 void readCrashSummary(){
@@ -4095,7 +4120,7 @@ void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   Snapshot &s=webRequestSnapshot;
   sampleRunHeap();
-  esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
+  esp_task_wdt_reset();server.handleClient();heap::leaveWeb();readSnapshot(s);tickNetwork();heap::setScanning(wifiScan.running);uint32_t now=millis();
   logStackMargins(now);
   if(transportRestartPending.load(std::memory_order_acquire)&&!restartRequested){
     restartRequestedAt=millis();restartRequested=true;

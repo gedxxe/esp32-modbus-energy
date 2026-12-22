@@ -59,6 +59,10 @@ jobs:
           ./tmp/fort-main-debug-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_power_lora.cpp -o tmp/power-lora-test
           ./tmp/power-lora-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_heap_admission.cpp -o tmp/heap-admission-test
+          ./tmp/heap-admission-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uplink_policy.cpp -o tmp/uplink-policy-test
+          ./tmp/uplink-policy-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_iot_contract.cpp -o tmp/iot-contract-test
           ./tmp/iot-contract-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_gas_trend_store.cpp -o tmp/gas-trend-store-test

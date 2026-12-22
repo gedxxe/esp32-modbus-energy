@@ -3,6 +3,8 @@
 // durable source; the small dual-bank cursor is advanced only on server ACK.
 #include <atomic>
 #include "iot_uplink.h"
+#include "heap_gate.h"
+#include "uplink_policy.h"
 #include "adaptive_lora_sender.h"
 #include "flow_archive.h"
 #include "gas_trend_archive.h"
@@ -122,6 +124,7 @@ struct Response {
 struct PostResult {
   int http=0;
   int32_t transportError=0,socketErrno=0,tlsError=0,tlsFlags=0;
+  bool deferred=false; // not started for a local reason; nothing was sent
 };
 QueueHandle_t incoming=nullptr,statusQ=nullptr;
 SemaphoreHandle_t filesystem=nullptr;
@@ -133,13 +136,13 @@ uint32_t fingerprint=0;
 uint32_t bootId=0,liveSequence=0,lastSend=0,lastLive=0;
 // 64-bit monotonic deadlines must not revive after millis() wraps or a long
 // offline outage. The selected UTC source supplies capture and TLS time.
-uint64_t notBefore=0,serverRateLimitUntil=0,heartbeatNotBefore=0;
+RetryState readingRetry,heartbeatRetry;
+uint64_t serverRateLimitUntil=0,localRetryAt=0;
 uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0;
 uint64_t outstandingCreatedAt=0;
 uint32_t lastHeartbeatAttempt=0;
 uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
 uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
-uint8_t consecutiveFailures=0,heartbeatConsecutiveFailures=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
 bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false,readingsBlocked=false;
@@ -315,27 +318,6 @@ esp_err_t onHttp(esp_http_client_event_t *event){
 }
 // The no-data probe uses GET on the same HTTPS origin with NO bearer and NO
 // payload. A 405 response proves only HTTPS routing, not device authorization.
-// mbedTLS here uses dynamic asymmetric buffers (16 KB in, 4 KB out): the
-// largest single allocation is about 16.7 KB. Measured session peaks: 37 KB on
-// the Client (72.7 KB free, 35.5 KB minimum) and 31 KB on the Gateway with the
-// same SDK. 52 KiB keeps 15 KB for other tasks after a 37 KB session. The
-// former 60 KiB gate left 1.6 KB of margin once 802.1X joined (63 KB free,
-// about 10 KB held by the supplicant), so one dashboard client blocked TLS.
-// A private-CA site (USB override, intranet server with a short chain) was
-// measured on the field flow station on 2026-12-22: four heartbeats took the
-// heap from 55.0 KB to a 35.1 KB minimum, about 20 KB per session. Idle free
-// heap there settles at 51-53 KB, just under 52 KiB, which blocked every
-// upload. 40 KiB keeps about 20 KB after such a session; the public bundle
-// (larger third-party chains) keeps the 52 KiB gate. The same station then
-// fragmented to a 28,660-byte largest block, 12 bytes under 28 KiB, and one
-// 23 KB local status page left it at 17,396 bytes until reboot. Dynamic
-// buffers allocate each record at its real size; the intranet site sends a
-// short chain and sub-kilobyte JSON, far below one 16 KB record. 12 KiB is
-// required for it. A larger record that still fails to allocate ends the
-// handshake as tls_out_of_memory and is retried; the free-heap gate above is
-// what prevents the starvation seen on the bench.
-constexpr uint32_t TLS_MIN_LARGEST_BLOCK=28672,TLS_MIN_FREE_HEAP=53248,
-                   TLS_MIN_LARGEST_BLOCK_PRIVATE_CA=12288,TLS_MIN_FREE_HEAP_PRIVATE_CA=40960;
 PostResult request(const Event *event,Response &response){
   PostResult result{};
   if(event){
@@ -347,19 +329,14 @@ PostResult request(const Event *event,Response &response){
     status.psramFreeBeforePost=heap_caps_get_free_size(external);
     status.psramLargestBeforePost=heap_caps_get_largest_free_block(external);
   }else status.freeHeapBeforeProbe=esp_get_free_heap_size();
-  // Never start TLS without room for it. With Adaptive-LoRa, Wi-Fi, the AP and
-  // the dashboard active the bench Client had a 9 KB largest block; every
-  // handshake failed and drove free heap to 132 bytes (dashboard stuck on
-  // "Connecting"). Field rc.6 already failed at a 31.7 KB largest block.
-  {
-    constexpr uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
-    if(heap_caps_get_largest_free_block(internal)<(siteCa[0]?TLS_MIN_LARGEST_BLOCK_PRIVATE_CA:TLS_MIN_LARGEST_BLOCK)||
-       heap_caps_get_free_size(internal)<(siteCa[0]?TLS_MIN_FREE_HEAP_PRIVATE_CA:TLS_MIN_FREE_HEAP)){
-      ++status.tlsHeapSkips;
-      result.transportError=ESP_ERR_NO_MEM;
-      return result;
-    }
+  // Every session passes the shared heap admission. A refusal is local: no
+  // packet left the station, so it says nothing about the server.
+  if(!heap::enterTls(siteCa[0]!=0)){
+    ++status.tlsHeapSkips;
+    result.deferred=true;
+    return result;
   }
+  const struct TlsTurn{~TlsTurn(){heap::leaveTls();}} turn;
   esp_http_client_config_t cfg={};
   cfg.url=endpoint;cfg.method=event?HTTP_METHOD_POST:HTTP_METHOD_GET;
   if(siteCa[0])cfg.cert_pem=siteCa;else cfg.crt_bundle_attach=esp_crt_bundle_attach;
@@ -367,7 +344,7 @@ PostResult request(const Event *event,Response &response){
   cfg.timeout_ms=6000;cfg.disable_auto_redirect=true;
   cfg.event_handler=onHttp;cfg.user_data=&response;
   esp_http_client_handle_t client=esp_http_client_init(&cfg);
-  if(!client){result.transportError=ESP_ERR_NO_MEM;return result;}
+  if(!client){++status.tlsHeapSkips;result.deferred=true;return result;}
   char auth[64]={};
   if(event){
     const int written=snprintf(auth,sizeof(auth),"Bearer %s",token);
@@ -400,17 +377,19 @@ PostResult request(const Event *event,Response &response){
 }
 PostResult post(const Event &event,Response &response){return request(&event,response);}
 uint64_t backoffUntil(unsigned failures,uint32_t retrySeconds=0){
-  uint32_t delayMs=5000UL<<std::min(failures-1,6U);
-  if(delayMs>300000)delayMs=300000;
-  if(retrySeconds)delayMs=std::max(delayMs,std::min(retrySeconds,900UL)*1000UL);
-  return uptimeMs()+delayMs+esp_random()%1500UL;
+  return uptimeMs()+retryDelayMs(failures,retrySeconds)+esp_random()%1500UL;
+}
+// Hold all requests for a moment after a local refusal. No failure count,
+// backoff or contact state changes.
+void deferLocally(){
+  localRetryAt=uptimeMs()+LOCAL_DEFER_MS;
+  report("local_memory_wait",3);
 }
 void backoff(const char *reason,uint32_t retrySeconds=0){
   ++status.failures;
-  if(consecutiveFailures<7)++consecutiveFailures;
-  notBefore=backoffUntil(consecutiveFailures,retrySeconds);
+  readingRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
   if(reason&&!strcmp(reason,"http_rate_limited"))
-    serverRateLimitUntil=notBefore;
+    serverRateLimitUntil=readingRetry.at;
   report(reason,3,status.httpStatus);
 }
 bool serverError(const Response &response,const char *code){
@@ -431,14 +410,9 @@ bool confirmedServerRejection(const Response &response,int http){
 void heartbeatBackoff(const char *reason,uint32_t retrySeconds=0){
   status.contactFailed=true;
   ++status.heartbeatFailures;
-  if(heartbeatConsecutiveFailures<7)++heartbeatConsecutiveFailures;
-  uint32_t delayMs=5000UL<<std::min(unsigned(heartbeatConsecutiveFailures-1),6U);
-  if(delayMs>300000UL)delayMs=300000UL;
-  if(retrySeconds)delayMs=std::max(delayMs,std::min(retrySeconds,900UL)*1000UL);
-  delayMs+=esp_random()%1500UL;
-  heartbeatNotBefore=uptimeMs()+delayMs;
+  heartbeatRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
   if(reason&&!strcmp(reason,"heartbeat_rate_limited"))
-    serverRateLimitUntil=heartbeatNotBefore;
+    serverRateLimitUntil=heartbeatRetry.at;
   snprintf(status.heartbeatError,sizeof(status.heartbeatError),"%s",reason);
   report(reason,3,status.heartbeatHttp);
 }
@@ -450,6 +424,7 @@ bool transmitHeartbeat(uint32_t utc){
     report("heartbeat_payload_invalid",4);
     return false;
   }
+  const uint32_t previousAttempt=lastHeartbeatAttempt;
   ++status.heartbeatAttempts;
   lastHeartbeatAttempt=millis();
   lastSend=lastHeartbeatAttempt; // same global minimum request spacing as readings
@@ -458,6 +433,10 @@ bool transmitHeartbeat(uint32_t utc){
   // request() uses the same verified CA bundle, no redirects, bounded timeout,
   // X-Device-ID and bearer headers as an ordinary reading POST.
   const PostResult result=post(contact,response);
+  if(result.deferred){
+    --status.heartbeatAttempts;lastHeartbeatAttempt=previousAttempt;
+    deferLocally();return false;
+  }
   const int code=result.http;
   if(!readingsBlocked)status.httpStatus=code;
   status.transportError=result.transportError;
@@ -480,8 +459,7 @@ bool transmitHeartbeat(uint32_t utc){
     readingAuthPaused=false;
     ++status.heartbeatAccepted;
     status.lastHeartbeatUTC=utc;
-    heartbeatConsecutiveFailures=0;
-    heartbeatNotBefore=0;
+    heartbeatRetry.accepted();
     status.heartbeatError[0]=0;
     {
       // Compare the DS3231 with the website clock; never written to the RTC.
@@ -567,7 +545,7 @@ bool transmitHeartbeat(uint32_t utc){
     const char *reason=result.tlsFlags?"heartbeat_tls_certificate_rejected":
       tlsAllocationFailure(result.tlsError)?"heartbeat_tls_out_of_memory":
       result.tlsError?"heartbeat_tls_handshake_failed":
-      result.transportError==ESP_ERR_NO_MEM?"heartbeat_http_no_memory":
+      result.transportError==ESP_ERR_NO_MEM?"heartbeat_http_no_memory": // during the request
       result.transportError?"heartbeat_transport_failed":"heartbeat_no_response";
     heartbeatBackoff(reason);
     return false;
@@ -575,11 +553,12 @@ bool transmitHeartbeat(uint32_t utc){
   heartbeatBackoff(code>=500?"heartbeat_http_server_error":"heartbeat_unexpected_http_status");
   return false;
 }
-bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
+Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   Response response{};
   report("uploading",2);
   lastSend=millis();
   const PostResult result=post(event,response);
+  if(result.deferred){deferLocally();return Sent::Deferred;}
   const int code=result.http;
   status.httpStatus=code;
   status.transportError=result.transportError;
@@ -598,13 +577,13 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       // Retry the SAME immutable event ID (server deduplicates it), rather
       // than losing all future live telemetry after one transient FS failure.
       snprintf(status.archiveError,sizeof(status.archiveError),"%s","ack_storage_failed");
-      backoff("ack_storage_failed");return false;
+      backoff("ack_storage_failed");return Sent::Failed;
     }
     if(checkpointEvent)status.archiveError[0]=0;
     if(code==200&&!watchedGas)++status.duplicates;else ++status.accepted;
     status.lastAcceptedUTC=uint32_t(time(nullptr));
-    consecutiveFailures=0;notBefore=0;
-    report("accepted",1,code);return true;
+    readingRetry.accepted();
+    report("accepted",1,code);return Sent::Accepted;
   }
   status.readingFailed=true;
   if(code==400||code==401||code==403||code==409||code==413||code==415){
@@ -622,34 +601,34 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       // Resume readings only after the next authenticated heartbeat.
       readingAuthPaused=true;
       lastHeartbeatAttempt=0;
-      heartbeatNotBefore=backoffUntil(1);
+      heartbeatRetry.at=backoffUntil(1);
       backoff(reason);
     }else if(confirmed){
       if(heartbeatSurvivesReadingRejection(code))readingsBlocked=status.readingsBlocked=true;
       report(reason,4,code);
     }
     else backoff(reason);
-    return false;
+    return Sent::Failed;
   }
   if(code==200||code==201){
-    backoff(watchedGas?"gas_live_ack_mismatch":"receipt_id_mismatch");return false;
+    backoff(watchedGas?"gas_live_ack_mismatch":"receipt_id_mismatch");return Sent::Failed;
   }
   // Never follow a redirect: doing so risks sending the device bearer
   // to a different host. A 404 usually means an invalid deployment/path.
   if(code==301||code==302||code==303||code==307||code==308||code==404){
     backoff(code==404?"endpoint_not_found":"endpoint_redirect_blocked");
-    return false;
+    return Sent::Failed;
   }
   if(code==503&&serverError(response,"IOT_NOT_CONFIGURED")){
     backoff("cloud_iot_disabled");
-    return false;
+    return Sent::Failed;
   }
   if(gasBinding(binding)&&code==503&&serverError(response,"IOT_GAS_NOT_READY")){
-    backoff("gas_website_setup_required");return false;
+    backoff("gas_website_setup_required");return Sent::Failed;
   }
   if(code==429){
     if(gasBinding(binding))gasLiveUntil=0;
-    backoff("http_rate_limited",response.retrySeconds);return false;
+    backoff("http_rate_limited",response.retrySeconds);return Sent::Failed;
   }
   if(!code){
     const char *cause=result.tlsFlags?"tls_certificate_rejected":
@@ -657,21 +636,24 @@ bool transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       result.tlsError?"tls_handshake_failed":
       result.transportError==ESP_ERR_NO_MEM?"http_no_memory":
       result.transportError?"http_transport_failed":"http_no_response";
-    backoff(cause);return false;
+    backoff(cause);return Sent::Failed;
   }
   backoff(code>=500?"http_server_error":"http_unexpected_status");
-  return false;
+  return Sent::Failed;
 }
 // One trend POST. The body is rebuilt from the stored binary point, so a
 // resend is byte-identical and keeps its gast_ event ID for deduplication.
 // Gas and power are provisioned exclusively: reuse the power live buffer.
 int lastTrendHttp=0;char lastTrendError[40]={};
+PostResult lastTrendPost{};
 TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
-  retrySeconds=0;lastTrendHttp=-1;lastTrendError[0]=0;
+  retrySeconds=0;lastTrendHttp=-1;lastTrendError[0]=0;lastTrendPost=PostResult{};
   if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
   lastSend=millis();
-  const int completedHttp=post(outstandingLive,response).http;
+  lastTrendPost=post(outstandingLive,response);
+  if(lastTrendPost.deferred){deferLocally();return TrendReply::Retry;}
+  const int completedHttp=lastTrendPost.http;
   // Even a truncated error response or an authentication challenge can
   // complete its headers. Honor 4xx and Retry-After without claiming an ACK.
   const int code=response.httpStatus>=300?response.httpStatus:completedHttp;
@@ -711,7 +693,7 @@ void selectNextCheckpoint(const Input &input,Event &event,uint32_t &captured){
     else{
       const ArchiveRead result=readArchive(day,record);
       if(result==ARCHIVE_RETRY){
-        notBefore=uptimeMs()+2000UL;
+        readingRetry.at=uptimeMs()+2000UL;
         report("archive_read_retry",3);
         return; // Never skip a busy archive.
       }
@@ -793,8 +775,8 @@ void worker(void *){
   bool trendArchiveReady=false;
   uint32_t trendRetireSlot=0,observedTrendSlot=0; // deferred retire record
   bool trendRetireAccepted=false;
-  uint8_t trendFailures=0;
-  uint64_t trendRetryAt=0,trendStoreRetryAt=0,trendArchiveRetryAt=0,backlogCheckAt=0;
+  RetryState trendRetry;
+  uint64_t trendStoreRetryAt=0,trendArchiveRetryAt=0,backlogCheckAt=0;
   const bool gas=gasBinding(binding);
   auto &live=status.gasLive;
   const auto publishTrend=[&](){
@@ -818,20 +800,16 @@ void worker(void *){
   };
   const auto finishTrend=[&](uint32_t slot,TrendReply reply,uint32_t retrySeconds,bool backlog,uint32_t utc){
     if(reply==TrendReply::Retry){
-      if(trendFailures<7)++trendFailures;
-      // Field 2026-12-22: sporadic TCP connect timeouts to the intranet site
-      // while heartbeats kept succeeding pushed the trend backlog to 300 s
-      // waits. Without an HTTP status, a private-CA site retries within about
-      // 20 s; any HTTP answer and Retry-After keep the full backoff.
-      const unsigned level=(lastTrendHttp==0&&siteCa[0]&&trendFailures>3)?3U:trendFailures;
-      trendRetryAt=backoffUntil(level,retrySeconds);
-      Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s failures=%u level=%u\n",
-                    (unsigned long)slot,lastTrendHttp,lastTrendError,trendFailures,level);
+      if(lastTrendPost.deferred)return; // nothing was sent
+      trendRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
+      Serial.printf("[Gas trend] retry slot=%lu http=%d error=%s transport=0x%lx errno=%ld tls=%ld failures=%u\n",
+                    (unsigned long)slot,lastTrendHttp,lastTrendError,(unsigned long)lastTrendPost.transportError,
+                    (long)lastTrendPost.socketErrno,(long)lastTrendPost.tlsError,unsigned(trendRetry.failures));
     }else{
       if(reply!=TrendReply::Accepted)
         Serial.printf("[Gas trend] rejected slot=%lu http=%d error=%s\n",
                       (unsigned long)slot,lastTrendHttp,lastTrendError);
-      trendFailures=0;trendRetryAt=0;
+      trendRetry.accepted();
       if(reply==TrendReply::Accepted){
         ++status.trendSent;
         if(backlog)++status.trendResent;
@@ -880,6 +858,7 @@ void worker(void *){
       probeRequested.store(false,std::memory_order_relaxed);
       Response probeResponse{};
       const PostResult probe=request(nullptr,probeResponse);
+      if(probe.deferred)Serial.println("[IoT] probe not started: memory is in use, retry shortly");
       Serial.printf("[IoT] probe endpoint=%s trust=%s http=%d transport=0x%lx errno=%ld tls=-0x%lx flags=0x%lx free_before=%lu\n",
                     siteEndpoint[0]?"usb":"compiled",siteCa[0]?"private_ca":"public_bundle",probe.http,
                     (unsigned long)probe.transportError,(long)probe.socketErrno,(unsigned long)(-probe.tlsError>0?-probe.tlsError:probe.tlsError),
@@ -890,7 +869,7 @@ void worker(void *){
       status.contactFailed=true;
       if(hadStation){
         lastHeartbeatAttempt=0;
-        heartbeatNotBefore=notBefore=0;
+        heartbeatRetry.at=readingRetry.at=0;
       }
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
@@ -1077,9 +1056,9 @@ void worker(void *){
     }
     const uint64_t monotonic=uptimeMs();
     const uint32_t now=uint32_t(monotonic);
-    if(retryDelayPending(monotonic,serverRateLimitUntil)||
+    if(retryDelayPending(monotonic,serverRateLimitUntil)||retryDelayPending(monotonic,localRetryAt)||
        uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))continue;
-    const bool readingPaused=retryDelayPending(monotonic,notBefore);
+    const bool readingPaused=retryDelayPending(monotonic,readingRetry.at);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
     if(!gas&&checkpointWindowProtected(input.utc)){
       if(!readingsBlocked&&(status.phase!=1||strcmp(status.error,"checkpoint_window_hold")))
@@ -1094,7 +1073,7 @@ void worker(void *){
       }
       const uint32_t utc=input.utc+clockAge/1000;
       if((!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
-         !retryDelayPending(monotonic,heartbeatNotBefore)){
+         !retryDelayPending(monotonic,heartbeatRetry.at)){
         transmitHeartbeat(utc);
         continue;
       }
@@ -1102,7 +1081,7 @@ void worker(void *){
       // Newest point first. Once its slot has passed, a stored point is left
       // to the backlog; an unstored one stays here until acknowledged.
       if(trendCurrentOpen&&trendCurrentStored&&trendSlot(utc)!=trendCurrent.slot)trendCurrentOpen=false;
-      if(trendCurrentOpen&&readingsAllowed&&!readingPaused&&!retryDelayPending(monotonic,trendRetryAt)){
+      if(trendCurrentOpen&&readingsAllowed&&!readingPaused&&!retryDelayPending(monotonic,trendRetry.at)){
         uint32_t retrySeconds=0;
         const TrendReply reply=transmitTrend(trendCurrent,retrySeconds);
         if(reply!=TrendReply::Retry)trendCurrentOpen=false;
@@ -1119,6 +1098,7 @@ void worker(void *){
         live.lastLiveCapturedUTC=input.flow.capturedUTC;
         live.lastLiveSampleAgeMs=sampleAge;
         Event event;
+        const uint32_t previousAttempt=lastGasLiveAttempt;
         lastGasLiveAttempt=now;
         if(gasLive(input.flow.capturedUTC,input.flow.sample,input.flow.alarms,binding,event)){
           const uint32_t start=millis();
@@ -1141,7 +1121,13 @@ void worker(void *){
           lastGasLiveAttempt=start;
           live.lastLiveSentUTC=input.utc+startClockAge/1000;
           ++live.liveAttempts;
-          const bool accepted=transmit(event,false,true);
+          const Sent sent=transmit(event,false,true);
+          if(sent==Sent::Deferred){
+            // The same or a newer sample may go out after the local wait.
+            --live.liveAttempts;gasLiveSampleAttempted=false;lastGasLiveAttempt=previousAttempt;
+            continue;
+          }
+          const bool accepted=sent==Sent::Accepted;
           const uint32_t elapsed=millis()-start;
           live.liveLastHttp=status.httpStatus;
           if(accepted){
@@ -1178,7 +1164,7 @@ void worker(void *){
       // Each answer appends a retire record, so keep off the hourly hold.
       if(trendSlot(utc)!=observedTrendSlot){observedTrendSlot=trendSlot(utc);backlogCheckAt=0;}
       if(trendArchiveReady&&status.trendQueued&&readingsAllowed&&!readingPaused&&
-         !retryDelayPending(monotonic,trendRetryAt)&&!retryDelayPending(monotonic,backlogCheckAt)&&
+         !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt)&&
          !flow_meter::hourWindowProtected(utc)){
         TrendPoint point;
         const TrendIo found=trendArchiveNext(utc,trendSlot(utc),point);
@@ -1193,7 +1179,7 @@ void worker(void *){
       }
       const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&
         !flow_meter::hourWindowProtected(utc);
-      if(readingsAllowed&&archiveDue&&transmit(durableEvent,true))durableEvent.size=0;
+      if(readingsAllowed&&archiveDue&&transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
       if(heartbeatAcceptedThisBoot&&!readingsBlocked&&!clockSafe&&(gasLiveDue||archiveDue))
         reportClockHold();
       continue;
@@ -1207,11 +1193,11 @@ void worker(void *){
     const bool liveDue=!readingPaused&&mounted&&input.live&&profiles::valid(input.profile)&&
       !strcmp(profiles::get(input.profile).key,binding.profile)&&(periodic||requested);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
-      !retryDelayPending(monotonic,heartbeatNotBefore);
+      !retryDelayPending(monotonic,heartbeatRetry.at);
     const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,hasOutstandingLive||liveDue,heartbeatReady)){
-      if(transmit(durableEvent,true))durableEvent.size=0;
+      if(transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
       if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
       continue;
     }
@@ -1231,7 +1217,7 @@ void worker(void *){
     // Both use the same request spacing, verified TLS and quiet-window guard.
     if(readingsAllowed&&hasOutstandingLive&&!readingPaused){
       backfillBurst=0;
-      if(transmit(outstandingLive,false)){
+      if(transmit(outstandingLive,false)==Sent::Accepted){
         hasOutstandingLive=false;lastLive=millis();
         if(outstandingManualUTC){
           servedManualUTC=outstandingManualUTC;

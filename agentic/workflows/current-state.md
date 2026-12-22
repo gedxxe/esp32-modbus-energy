@@ -5,7 +5,7 @@ Last updated: 2026-12-23, upload and heap rework.
 | Item | State |
 | --- | --- |
 | `main` | `4.2.0-rc.12` plus unreleased changes, last merge #63 (LoraExperimental v0.3.0) |
-| Rework branch `gedxxe/fw-client-rework` | Upload recovery, heap admission, archive reading and the [memory map](../../docs/MEMORY.md). Host tests and CI builds only. Not tested on a board |
+| Rework branch `gedxxe/fw-client-rework` | `4.2.0-rc.13`: upload recovery, heap admission, archive reading, a new registration keeps its position, and the [memory map](../../docs/MEMORY.md). Host tests and CI builds only. Not tested on a board |
 | Installed gas station `flow-02` | A build made on site on 2026-12-22, before the rework. Heartbeats and records were accepted when it was left. Its low heap limit is not proven safe |
 | Installed gas station `flow-01` | Not updated on 2026-12-22. Read its version on the serial console before the next step. Do not flash it with the build of `flow-02` |
 | Open PRs | check `gh pr list -R gedxxe/esp32-modbus-energy --state open` |
@@ -13,7 +13,7 @@ Last updated: 2026-12-23, upload and heap rework.
 ## Next steps, in this order
 
 1. Merge the rework after the audit has passed and CI is green on the exact commit.
-2. Build one image and test it on a bench unit. The first 15 checks decide whether a unit may run unattended: stored data still present, idle heap, session memory, backlog, stacks.
+2. Build one image and test it on a bench unit with the [board checklist](board-checklist.md). Checks 1 to 7 take 15 minutes and decide whether a unit may run unattended: stored data still present, idle heap, session memory, both streams moving. Checks 8 to 15 follow within 24 hours.
 3. Update `flow-02`, watch it for a day, then update `flow-01`.
 
 The reasons are in [lessons from the field](../policies/lessons.md).

@@ -197,13 +197,13 @@ public:
     // oldest day: its unacknowledged records are counted as dropped.
     TrendStore capture(const TrendPoint &p) {
         if (!trendPointValid(p)) return TrendStore::Refused;
-        if (faulty_) recover(); // looks whether the file can be read again
         const uint32_t day = p.slot / 86400;
         const unsigned index = day % TREND_RING_DAYS;
         char path[16];
         trendPath(day, path);
         TrendDayView view;
         if (!scan(index, view) || view.state == TrendDayView::Faulty) return TrendStore::Failed;
+        if (faulty_) recover(); // looks whether a file can be read again; not before the own file is
         uint8_t record[TREND_RECORD_BYTES];
         encodeTrendRecord(TrendKind::Capture, p, record);
         if (view.state == TrendDayView::Ready && view.day > day) return TrendStore::Refused; // clock rollback
@@ -266,7 +266,7 @@ public:
             uint32_t day = 0;
             const int header = readHeader(i, day);
             if (header < 0) return TrendNext::Failed;
-            if (!header) continue;
+            if (header != 1) continue;
             unsigned at = count++;
             while (at && days[at - 1] > day) { days[at] = days[at - 1]; order[at] = order[at - 1]; --at; }
             days[at] = day;
@@ -337,10 +337,8 @@ public:
             // One read can return wrong bytes. Only a second wrong header is damage.
             const int again = readHeader(index, day);
             if (again < 0) return false;
-            if (!again) { // the second read can also have ended in a flash fault
-                view.state = faulty_ >> index & 1 ? TrendDayView::Faulty : TrendDayView::Corrupt;
-                return true;
-            }
+            if (again == 2) { view = TrendDayView{}; view.state = TrendDayView::Faulty; return true; }
+            if (!again) { view.state = TrendDayView::Corrupt; return true; }
         }
         view.day = day;
         view.records = (view.size - TREND_HEADER_BYTES) / TREND_RECORD_BYTES;
@@ -386,17 +384,18 @@ private:
         view.state = TrendDayView::Faulty;
         return true;
     }
-    // 1 when the header is valid, 0 when absent or unusable, -1 on I/O failure.
+    // 1 when the header is valid, 0 when absent or unusable, 2 when the flash does
+    // not return the file (confirmed), -1 on another I/O failure.
     int readHeader(unsigned index, uint32_t &day) {
         char path[16];
         trendPath(index, path);
         if (!fs_->exists(path)) return 0;
         auto file = fs_->open(path);
-        if (!file) return fault(index) ? 0 : -1;
+        if (!file) return fault(index) ? 2 : -1;
         if (file.size() < TREND_HEADER_BYTES) return 0;
         uint8_t header[TREND_HEADER_BYTES];
         uint32_t fingerprint = 0;
-        if (file.read(header, sizeof(header)) != sizeof(header)) return fault(index) ? 0 : -1;
+        if (file.read(header, sizeof(header)) != sizeof(header)) return fault(index) ? 2 : -1;
         return decodeTrendHeader(header, day, fingerprint) &&
                day % TREND_RING_DAYS == index ? 1 : 0;
     }

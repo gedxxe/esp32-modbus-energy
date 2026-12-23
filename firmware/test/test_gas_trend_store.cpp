@@ -28,6 +28,7 @@ struct MemFS {
     std::string broken; // reads of this file end after `brokenAfter` bytes
     size_t brokenAfter = 0;
     unsigned goodOpens = 0; // before the fault begins
+    unsigned opens = 0;
     bool confirmed = false;
     unsigned cleared = 0;
     bool faultConfirmed(const char *p) { return confirmed && broken == p; }
@@ -73,6 +74,7 @@ struct MemFS {
         return true;
     }
     Reader open(const char *p) {
+        ++opens;
         Reader r;
         auto it = files.find(p);
         if (it != files.end()) r.data = &it->second;
@@ -484,6 +486,19 @@ void testUnreadableFile() {
         assert(ring.retire(BASE + 86400, true) == TrendStore::Stored);
         ring.answered(BASE + 86400);
         assert(ring.counters().queued == 0);
+        { // A retry for the file at fault reads no other file. Then the file is really
+          // damaged: the earlier fault of its place must not keep it there.
+            MemFS copy = fs;
+            TrendRing<MemFS> again(copy, PRINT);
+            assert(again.recover());
+            const unsigned opened = copy.opens;
+            assert(again.capture(point(BASE + 300)) == TrendStore::Failed && copy.opens - opened == 1);
+            copy.broken.clear();
+            copy.files[path][6] ^= 1;
+            const std::string damaged = copy.files[path];
+            assert(again.capture(point(BASE + 300)) == TrendStore::Stored);
+            assert(copy.files[TREND_QUARANTINE] == damaged && copy.files[path] != damaged);
+        }
         // The fault passes without a restart: the next capture finds the older point again.
         fs.broken.clear();
         assert(ring.capture(point(BASE + 86400 + 300)) == TrendStore::Stored && ring.counters().queued == 2);

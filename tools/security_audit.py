@@ -28,6 +28,8 @@ HISTORICAL_AP_DOCS = frozenset({
 BLOCKED_PATH = re.compile(
     r"(?i)(^|/)(?:\.env(?:\.[^/]+)?|\.netrc|\.npmrc|id_rsa|id_ed25519|"
     r"credentials(?:\.[^/]+)?|secrets(?:\.[^/]+)?)(?:$|/)|"
+    # Private headers and credential files of a station or a Gateway
+    r"\.local\.h$|(^|/)(?:gateway_credentials[^/]*\.json|client-\d+\.csv|coredump[^/]*\.bin)$|"
     r"\.(?:key|p12|pfx|jks)$"
 )
 DETECT = [
@@ -38,6 +40,7 @@ DETECT = [
     ("openai_api_key", re.compile(rb"\bsk-[A-Za-z0-9_-]{28,}\b")),
     ("slack_token", re.compile(rb"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
     ("bearer_basic", re.compile(rb"\bAuthorization\s*:\s*(?:Bearer|Basic)\s+[A-Za-z0-9+/_=-]{18,}", re.I)),
+    ("device_bearer", re.compile(rb"\bIOT_DEV_BEARER\s+\"(?!PASTE_|SYNTHETIC)[A-Za-z0-9_-]{43}\"")),
     ("embedded_db_password", re.compile(rb"\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?)://[^:\s/@]+:[^@\s/]{6,}@", re.I)),
 ]
 # Restrict the static-literal check to source-like lines, rather than translated
@@ -122,7 +125,12 @@ def self_test() -> None:
     assert not scan_bytes("README.md", b"To join AP use the documented recovery password.")
     assert BLOCKED_PATH.search(".env.production")
     assert BLOCKED_PATH.search("secrets/config.json")
+    assert BLOCKED_PATH.search("firmware/include/iot_credentials.local.h")
+    assert BLOCKED_PATH.search("gateway_credentials.json") and BLOCKED_PATH.search("keys/client-2.csv")
+    assert not BLOCKED_PATH.search("firmware/include/iot_credentials.example.h")
     assert not BLOCKED_PATH.search("examples/README.md")
+    bearer = b'#define IOT_DEV_BEARER "' + b"a" * 43 + b'"'
+    assert scan_bytes("firmware/include/any.h", bearer)
     assert_default_recovery()
     print("PASS: security audit fixtures")
 

@@ -15,9 +15,13 @@ inline const char *clockSourceName(ClockSource source){
 struct NtpSync {
   uint64_t receivedMs=0;
   uint32_t utc=0;
+  // Age of the real NTP answer when this sample was carried over a controlled
+  // restart (ntp_carry.h); 0 for an answer received in this run.
+  uint32_t priorAgeMs=0;
 
+  uint64_t ageMs(uint64_t now)const{return (now>receivedMs?now-receivedMs:0)+priorAgeMs;}
   bool read(uint64_t now,uint32_t offset,uint32_t retainedDay,uint32_t &result)const{
-    if(!validClockEpoch(utc,offset)||now<receivedMs||now-receivedMs>=NTP_MAX_AGE_MS)return false;
+    if(!validClockEpoch(utc,offset)||now<receivedMs||ageMs(now)>=NTP_MAX_AGE_MS)return false;
     const uint32_t extrapolated=utc+uint32_t((now-receivedMs)/1000);
     if(!protectsRecordedDay(extrapolated,offset,retainedDay))return false;
     result=extrapolated;
@@ -30,6 +34,12 @@ inline ClockSource selectClock(bool rtcAccepted,bool ntpAccepted){
 inline bool canRepairRtc(bool present,bool rtcReadable,bool attempted,
                          uint32_t ntpUTC,uint32_t offset,uint32_t retainedDay){
   return present&&!rtcReadable&&!attempted&&protectsRecordedDay(ntpUTC,offset,retainedDay);
+}
+// The DS3231 then rules the clock for months, so only an answer received in
+// this run may be written into it, never one carried over a restart.
+inline bool canRepairRtcFrom(const NtpSync &sync,bool present,bool rtcReadable,bool attempted,
+                             uint32_t ntpUTC,uint32_t offset,uint32_t retainedDay){
+  return sync.priorAgeMs==0&&canRepairRtc(present,rtcReadable,attempted,ntpUTC,offset,retainedDay);
 }
 inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision){
   if(current==next)return false;

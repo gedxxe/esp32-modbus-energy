@@ -28,7 +28,7 @@ Sizes in the figures use scientific notation, 1.23 × 10<sup>4</sup> B = 12 300 
 | Heap area 2, reused boot ROM area | 26 864 |  |
 | Heap area 3, separate SRAM | 32 768 |  |
 | Heap area 4, RTC fast RAM | 8 152 | no DMA |
-| RTC slow RAM, in use | 68 | kept over a restart: transport and last run |
+| RTC slow RAM, in use | 68 | kept over a restart: transport, last run and NTP clock |
 | Caches | 49 152 | 16 KiB instructions, 32 KiB data |
 
 <!-- /memory -->

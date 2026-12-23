@@ -28,7 +28,7 @@ Ukuran di gambar memakai notasi ilmiah, 1.23 × 10<sup>4</sup> B = 12 300 byte. 
 | Area heap 2, bekas area boot ROM | 26 864 |  |
 | Area heap 3, SRAM terpisah | 32 768 |  |
 | Area heap 4, RAM cepat RTC | 8 152 | tanpa DMA |
-| RAM lambat RTC, terpakai | 68 | bertahan saat restart: jalur kirim dan data boot sebelumnya |
+| RAM lambat RTC, terpakai | 68 | bertahan saat restart: jalur kirim, data boot sebelumnya, dan waktu NTP |
 | Cache | 49 152 | 16 KiB instruksi, 32 KiB data |
 
 <!-- /memory -->

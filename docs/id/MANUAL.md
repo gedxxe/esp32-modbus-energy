@@ -637,8 +637,11 @@ perangkat dan memperbarui acuan setiap lima menit, saat revisi jam, atau saat te
 dan hindari jendela pengambilan data. [Waktu checkpoint](#what-the-device-saves)
 
 Untuk pencatatan, stasiun mengutamakan DS3231. Sinkronisasi jaringan yang berumur kurang dari enam jam
-menjadi sumber waktu aktif saat RTC tidak tersedia. NTP boleh memperbaiki satu kali per boot jika RTC
-terdeteksi tetapi waktunya tidak sah dan koreksi lolos pemeriksaan tanggal yang dilindungi.
+menjadi sumber waktu aktif saat RTC tidak tersedia. Restart yang terkendali, misalnya pergantian jalur
+kirim atau restart dari dashboard, mempertahankan waktu ini, sehingga stasiun tetap mencatat setelah
+restart meskipun jaringan tidak menjawab. Listrik padam, crash, atau reset watchdog tidak
+mempertahankannya. NTP boleh memperbaiki satu kali per boot jika RTC terdeteksi tetapi waktunya tidak
+sah dan koreksi lolos pemeriksaan tanggal yang dilindungi, tetapi hanya dengan jawaban dari boot ini.
 
 <a id="buzzer"></a>
 

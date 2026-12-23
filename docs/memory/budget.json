@@ -12,8 +12,8 @@
  },
  "rtcSlow": {
   "label": "RTC slow: kept over a restart",
-  "en": "kept over a restart: transport and last run",
-  "id": "bertahan saat restart: jalur kirim dan data boot sebelumnya"
+  "en": "kept over a restart: transport, last run and NTP clock",
+  "id": "bertahan saat restart: jalur kirim, data boot sebelumnya, dan waktu NTP"
  },
  "idle": {
   "low": 93300,

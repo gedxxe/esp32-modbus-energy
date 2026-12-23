@@ -62,6 +62,8 @@
 #include "uart_history.h"
 #include "flow_meter.h"
 #include "meter_mode.h"
+#include "ntp_carry.h"
+#include "esp_rtc_time.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
 #include "adaptive_lora_link.h"
@@ -1777,6 +1779,7 @@ void publishAdaptiveStatus(){
 }
 // Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+RTC_NOINIT_ATTR ntp_carry::Record ntpCarry; // core 0: written before a controlled restart, read once in setup()
 RTC_NOINIT_ATTR adaptive::OfflineBackoff transportBackoff;
 bool transportSucceeded=false;
 bool transportStartupFallback=false;
@@ -2756,7 +2759,7 @@ void acquisition(void *) {
     state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(ntpOK&&canRepairRtc(rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+    if(ntpOK&&canRepairRtcFrom(state.lastNtp,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
       rtcRepairAttempted=true;
       const bool repaired=rtcWrite(ntpUTC);
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
@@ -3386,7 +3389,7 @@ void webSetup() {
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
     d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
     d["clockSource"]=clockSourceName(s.clockSource);
-    if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
+    if(s.lastNtp.utc)d["ntpSyncAgeMs"]=s.lastNtp.ageMs(esp_timer_get_time()/1000);else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
     if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
     status.flush(d);
@@ -4056,6 +4059,10 @@ void setup() {
   bootResetReason=uint8_t(esp_reset_reason());
   previousRunPresent=crash::decodeRun(retainedRun,bootResetReason==ESP_RST_POWERON,previousRun);
   retainedRun.bytes[0]=0; // Do not attribute this sample to another boot if setup fails.
+  // Every boot clears the record, so it is used at most once.
+  NtpSync carriedNtp{};
+  const bool ntpCarried=ntp_carry::take(ntpCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
+                                        esp_timer_get_time()/1000,LOCAL_OFFSET,carriedNtp);
   readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
   if(crashSummary.present)Serial.printf("[Boot] Stored dump task=%s pc=0x%08lx elf=%s match=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.elfSha,crash::elfMatchName(crashSummary.elfMatch));
@@ -4100,6 +4107,11 @@ void setup() {
   uartHistory.boot=esp_random();
   if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabMutex){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
   heap::bootStage("queues");
+  if(ntpCarried){
+    xQueueOverwrite(ntpClockQueue,&carriedNtp);
+    Serial.printf("[Clock] NTP clock carried over the restart, answer age=%lu s\n",
+                  (unsigned long)(carriedNtp.ageMs(esp_timer_get_time()/1000)/1000));
+  }
   holdBootArtwork(artworkStarted);bootAnimation();
   // Arduino starts loopTask unsubscribed. Both boot format paths run before
   // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.
@@ -4226,6 +4238,10 @@ void loop() {
     restartRequestedAt=millis();restartRequested=true;
   }
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
+    NtpSync ntp{};xQueuePeek(ntpClockQueue,&ntp,0);
+    const uint64_t nowMs=esp_timer_get_time()/1000;
+    if(ntp_carry::store(ntp,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCarry))
+      Serial.printf("[Clock] NTP clock kept over the restart, answer age=%lu s\n",(unsigned long)(ntp.ageMs(nowMs)/1000));
     Serial.println("[Boot] Controlled restart");ESP.restart();
   }
   digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);

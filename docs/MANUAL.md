@@ -627,8 +627,11 @@ reconnect. **Sync RTC from this browser** is an explicit action. Use a browser w
 avoid the capture window. [Checkpoint timing](#what-the-device-saves)
 
 For recording, the station prefers the DS3231. A network sync less than six hours old supplies the
-active clock if the RTC is unavailable. NTP can repair a present, invalid RTC once per boot if the
-correction passes the protected-day checks.
+active clock if the RTC is unavailable. A controlled restart, such as a change of transport or the
+dashboard restart, keeps this clock, so the station records on after the restart even when the network
+does not answer. A power cut, a crash or a watchdog reset does not keep it. NTP can repair a present,
+invalid RTC once per boot if the correction passes the protected-day checks, but only with an answer of
+the present run.
 
 <a id="buzzer"></a>
 

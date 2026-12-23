@@ -7,6 +7,7 @@
 Versi ini belum pernah berjalan di papan.
 
 - Jalankan papan dengan kartu gas-turbine tanpa mode meter tersimpan dalam mode gas, dengan slave 1 dan 9600 baud. Sebelumnya papan mulai dalam mode daya dan tidak mengirim pembacaan. Pilihan ini tidak disimpan, sehingga penyimpanan pertama operator di Setup yang menentukan. Mode tersimpan selalu menang, juga dari kunci pengaturan lama. Jika tidak cocok dengan kartu, konsol serial mencetak satu baris yang menyebut mode yang harus dipilih. Pengaturan tersimpan yang rusak tetap menghentikan pembacaan sampai mode disimpan.
+- Pertahankan waktu NTP yang sah saat restart terkendali, misalnya pergantian jalur kirim atau restart dari dashboard. Stasiun tanpa DS3231 yang dapat dipakai tetap mencatat jika jaringan tidak menjawab setelah restart. Umur waktu tetap dihitung dari jawaban NTP yang sebenarnya, dan waktu yang dibawa tidak pernah memperbaiki DS3231.
 <!-- Koordinator: tambahkan perbaikan pengiriman C10 (rekaman yang ditolak disisihkan) dan B1 (penolakan tidak memulai giliran LoRa) di sini. -->
 
 ## 4.2.0-rc.13

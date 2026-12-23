@@ -2,6 +2,10 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
+## Belum dirilis
+
+- Kirim rekaman gas per jam lewat LoRa juga ketika rekaman itu terlambat masuk ke file hariannya. Sebelumnya, file harian yang tidak dapat diganti namanya selama lebih dari enam jam melewati 00:00 UTC dapat menyerahkan jam terakhir hari lama ke arsip saat pemindaian LoRa sudah berada di hari berikutnya. Posisi kirim lalu melewati jam itu, dan rekamannya tidak pernah dikirim. Rekaman itu tetap berada di arsip.
+
 ## 4.2.0-rc.14
 
 Versi ini belum pernah berjalan di papan.

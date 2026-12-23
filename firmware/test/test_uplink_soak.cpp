@@ -142,7 +142,7 @@ struct Totals {
     uint64_t requests = 0, records = 0, trends = 0, duplicates = 0, starts = 0, refusedTrends = 0, conflicts = 0, skipped = 0;
     uint64_t setAside = 0, changes = 0, repeated = 0, expired = 0;
     uint64_t givenUp = 0;
-    uint64_t held = 0, overLora = 0, fromFuture = 0, passedStaged = 0, fullTrendFile = 0;
+    uint64_t held = 0, overLora = 0, fromFuture = 0, fullTrendFile = 0;
     unsigned uploadWrites = 0, allWrites = 0, failedWrites = 0, quietWrites = 0;
     uint64_t future = 0, checkedCaptures = 0, lostInRam = 0;
     double days = 0;
@@ -223,8 +223,6 @@ struct LoraTurn {
     struct { uint8_t bytes[lora_app::MAX_BYTES] = {}; uint8_t length = 0, index = 0; uint32_t day = 0, clockRevision = 0; uint64_t since = 0; } offer;
     UnreadableDays unreadable;
     uint32_t cursorTry = 0, lastScan = 0, scanDay = 0, observedClock = 0, observedRevision = 0, observedDay = 0;
-    uint32_t keptDay = 0; // where a scan went on after a new archive revision
-    uint64_t keptAt = 0;
     uint64_t progress = 0, answerAt = 0; // answerAt: the radio has the offer until then
 } radio;
 
@@ -393,10 +391,7 @@ void flashChanged(const std::string &name) {
         for (const std::string &id : run.waiting[STORED]) {
             Record &r = run.records[STORED][id];
             if (later(r.day, r.index, c.day, c.index) || passed(r) || r.skipped || r.givenUp) continue;
-            // Known limit of main.cpp: a scan goes on at a later day although a staged hour
-            // has just reached an earlier one.
-            if (run.gas && r.day < radio.keptDay && radio.keptAt >= r.since && radio.keptAt <= r.since + 5000) ++totals.passedStaged;
-            else if (!flashFaultSince(r.since)) broken("the LoRa position never passes a waiting record", id);
+            if (!flashFaultSince(r.since)) broken("the LoRa position never passes a waiting record", id);
             r.skipped = true;
         }
         run.progress[STORED] = now();
@@ -915,8 +910,7 @@ void serviceRadio() {
     }
     const uint32_t revision = run.gas ? core.archiveRevision : core.log.day.revision, day = run.gas ? core.utc / 86400 : core.log.day.number;
     if (revision != radio.observedRevision || day != radio.observedDay) {
-        radio.observedRevision = revision; radio.observedDay = day; radio.lastScan = 0;
-        if (radio.scanDay) { radio.keptDay = radio.scanDay; radio.keptAt = now(); }
+        radio.observedRevision = revision; radio.observedDay = day; radio.lastScan = radio.scanDay = 0;
     }
     if (run.gateway && !radio.offer.length && sender.canSelect() && !window && radio.cursorLoaded &&
         (radio.scanDay || !radio.lastScan || uint32_t(ms - radio.lastScan) >= 15000)) {
@@ -1345,7 +1339,6 @@ Happening event(Kind kind, uint64_t at, uint64_t length, uint32_t mode = 0, int3
 // A day file that cannot be renamed for longer than the queue holds: the last hour
 // of the old day and a later hour reach the archive together, between two scans.
 unsigned stagedHourOverLora() {
-    const uint64_t before = totals.passedStaged;
     unsigned failures = 0;
     for (unsigned second : {12, 14, 16}) { // the scan of the old day falls directly before the save
         const Happening fault = event(WRITES, 20 * HOUR + 30 * MINUTE, 7 * HOUR + 40 * MINUTE + second * SECOND, 2, 0, 2);
@@ -1354,7 +1347,6 @@ unsigned stagedHourOverLora() {
         ++failures;
         printf("FAIL an hour that waited in the staged file, LoRa only: %s\n  %s\n    %s\n", result.check.c_str(), result.detail.c_str(), describe(fault).c_str());
     }
-    if (!failures && totals.passedStaged == before) { ++failures; puts("FAIL the known limit of a staged hour over LoRa shows in this case"); }
     return failures;
 }
 // Cases that random events rarely build: a backlog of some days with refusals that fill
@@ -1515,7 +1507,6 @@ int main(int count, char **values) {
     line("refused records that left the full list", totals.givenUp);
     line("runs that end with a full list and a refusal", totals.held);
     line("records on days that the flash did not return", totals.skipped);
-    line("known limit, staged hours that LoRa passed", totals.passedStaged);
     line("known limit, minutes without a trend, file full", totals.fullTrendFile);
     line("captures checked by the clock", totals.checkedCaptures);
     line("hours lost in RAM at a restart", totals.lostInRam);

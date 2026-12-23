@@ -2,6 +2,10 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## Unreleased
+
+- Send an hourly gas record over LoRa also when it reaches its day file late. Before, a day file that could not be renamed for more than six hours across 00:00 UTC could give the last hour of the old day to the archive while the LoRa scan was already at the next day. The position then passed that hour, and it was never sent. It stayed in the archive.
+
 ## 4.2.0-rc.14
 
 This version has not run on a board yet.

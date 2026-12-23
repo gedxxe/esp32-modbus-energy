@@ -406,7 +406,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 
 ### 7.1 Connect to Wi-Fi
 
-[Fig. 10](#fig-network-states) shows the states of the connection.
+[Fig. 10](#fig-network-states) shows the states.
 
 <a id="fig-network-states"></a>
 
@@ -636,7 +636,7 @@ The Gateway sends a Beacon and gives each station a time slot, see [Fig. 13](#fi
 
 To erase the credential, save **Energy Station wire v1**, restart, then select **Erase credential**.
 
-**What it sends.** Checkpoints of 30 days or gas hours of 62 days, oldest first. Gas trend points and live samples do not go over LoRa. An accepted record is on the Gateway. Check on the website that it arrived there.
+**What it sends.** Checkpoints of 30 days or gas hours of 62 days, oldest first. Gas trend points and live samples do not go over LoRa. An accepted record is on the Gateway. Check on the website that it arrived.
 
 **Wi-Fi and LoRa.** The station uses one path per start. In a LoRa turn, HTTPS uploads are suspended. With wire v1 they are not. With a website header and a client network it starts with Wi-Fi, otherwise with LoRa. It changes the path when no heartbeat or no Beacon was received, or a record waits, for 10 minutes. After repeated failures of both paths this time grows to 20, 40 and 60 minutes. A LoRa turn without any Beacon always ends after 10 minutes. After 60 minutes of LoRa it tries Wi-Fi. Each change is a controlled restart that waits for a near record and for unsaved gas hours.
 
@@ -834,7 +834,7 @@ The sketch in `examples/FortSerialDebug` tests the bus without the main firmware
 1. Select **Sketch → Include Library → Add .ZIP Library** and choose `FortMeter-library-v4.2.0-rc.15.zip` of the release, or copy `firmware/lib/FortMeter` into the `libraries` folder of the Sketchbook.
 2. Open `FortSerialDebug.ino`. Select an ESP32-S3 board with 8 MB flash, Arduino ESP32 3.3.11, PSRAM and **USB CDC On Boot** disabled. Upload it.
 
-**Run a test.** The wiring is the one of [section 2.1](#rev-5-wiring). In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `status`. Then enter the lines of a recipe from [`cases/`](../examples/FortSerialDebug/cases) one by one, without the comments, and wait for each result. The commands are the same. The recipes use the Fort profile.
+**Run a test.** The wiring is the one of [section 2.1](#rev-5-wiring). In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `status`. Then enter the lines of a recipe from [`cases/`](../examples/FortSerialDebug/cases) one by one, without the comments, and wait for each result. The commands are those of section 11.2. The recipes use the Fort profile.
 
 | What you see or want | Recipe |
 | --- | --- |
@@ -887,7 +887,7 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. Keep the file private. It is a copy of the memory and can contain passwords and keys. Give it only to the person who maintains the firmware.
+3. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
 4. Select **Erase crash record**. A new crash replaces the record.
 
 To decode it you need `firmware.elf` of exactly the same build. The panel shows the start of its SHA-256. In a **computer terminal** at the repository root:
@@ -913,7 +913,7 @@ The station prints `[Heap]` every 60 seconds. `min` is the lowest free memory si
 | Symptom | Next step |
 | --- | --- |
 | Page does not open | Read the address on the OLED page `WI-FI / LORA`. Use `http://`. [Section 7.1](#connect-to-wi-fi) |
-| Old values or HTTP 503 | Short of memory for a moment. Wait and close other tabs |
+| Old values or HTTP 503 | Memory is short. Wait and close other tabs |
 | OLED dark | Press USER once |
 | **Meter offline**, timeouts, CRC errors, echo | Check ID, baud rate, parity, direction, A and B. Run `intermediate`. [Section 11.1](#diagnostic-results) |
 | Meter offline after an update | Old RS485 wires. Rewire to Rev.5, or write the old image back |

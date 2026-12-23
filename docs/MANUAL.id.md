@@ -406,7 +406,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 
 ### 7.1 Hubungkan ke Wi-Fi
 
-[Gambar 10](#fig-network-states) menunjukkan status koneksi.
+[Gambar 10](#fig-network-states) menunjukkan statusnya.
 
 <a id="fig-network-states"></a>
 
@@ -834,7 +834,7 @@ Sketch di `examples/FortSerialDebug` menguji bus tanpa firmware utama. Sketch in
 1. Pilih **Sketch → Include Library → Add .ZIP Library** dan pilih `FortMeter-library-v4.2.0-rc.15.zip` dari rilis, atau salin `firmware/lib/FortMeter` ke folder `libraries` di Sketchbook.
 2. Buka `FortSerialDebug.ino`. Pilih board ESP32-S3 dengan flash 8 MB, Arduino ESP32 3.3.11, PSRAM dan **USB CDC On Boot** dinonaktifkan. Upload.
 
-**Jalankan tes.** Pengkabelannya sama dengan [bagian 2.1](#rev-5-wiring). Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `status`. Lalu ketik baris resep dari [`cases/`](../examples/FortSerialDebug/cases) satu per satu, tanpa komentarnya, dan tunggu setiap hasil. Perintahnya sama. Resep memakai profil Fort.
+**Jalankan tes.** Pengkabelannya sama dengan [bagian 2.1](#rev-5-wiring). Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `status`. Lalu ketik baris resep dari [`cases/`](../examples/FortSerialDebug/cases) satu per satu, tanpa komentarnya, dan tunggu setiap hasil. Perintahnya ada di bagian 11.2. Resep memakai profil Fort.
 
 | Yang terlihat atau diperlukan | Resep |
 | --- | --- |
@@ -887,7 +887,7 @@ Dashboard menampilkan alasan terakhir di **Perangkat & arsip → Restart dan pem
 
 1. Sambungkan ke access point dan buka alamatnya. Lewat jaringan client, station menjawab `ap_required`.
 2. Di **Perangkat & arsip → Catatan crash tersimpan**, pilih **Unduh core dump**.
-3. Rahasiakan filenya. Isinya salinan memori dan dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
+3. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
 4. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
 
 Untuk membacanya Anda perlu `firmware.elf` dari build yang persis sama. Panel menampilkan awal SHA-256-nya. Di **terminal komputer** di folder utama repository:
@@ -913,7 +913,7 @@ Station menampilkan `[Heap]` setiap 60 detik. `min` adalah memori bebas terendah
 | Gejala | Langkah berikutnya |
 | --- | --- |
 | Halaman tidak terbuka | Baca alamat di halaman OLED `WI-FI / LORA`. Pakai `http://`. [Bagian 7.1](#connect-to-wi-fi) |
-| Nilai lama atau HTTP 503 | Memori kurang sesaat. Tunggu dan tutup tab lain |
+| Nilai lama atau HTTP 503 | Memori kurang. Tunggu dan tutup tab lain |
 | OLED gelap | Tekan USER sekali |
 | **Meter offline**, timeout, error CRC, echo | Periksa ID, baud rate, parity, arah, A dan B. Jalankan `intermediate`. [Bagian 11.1](#diagnostic-results) |
 | Meter offline setelah update | Kabel RS485 lama. Ubah ke Rev.5, atau tulis kembali image lama |

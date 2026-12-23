@@ -61,6 +61,7 @@
 #include "uplink_policy.h"
 #include "uart_history.h"
 #include "flow_meter.h"
+#include "meter_mode.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
 #include "adaptive_lora_link.h"
@@ -2681,7 +2682,21 @@ __attribute__((noinline)) void loadAcquisitionState(){
     else checkpointOK=false;
   }
   loadCaptures();
-  if(nvsOK)state.sourceReady=flow_meter::loadSettings(prefs,sourceBank,state.source,legacySourceDegraded);
+  if(nvsOK){
+    flow_meter::Settings stored;
+    const auto saved=flow_meter::loadSavedMode(prefs,sourceBank,stored,legacySourceDegraded);
+    const char *card=iot::compiledMeterProfile();
+    const auto choice=flow_meter::chooseMode(saved,stored,flow_meter::cardMode(card));
+    state.sourceReady=choice.ready;
+    if(choice.ready)state.source=choice.settings;
+    // The card's choice is not written to NVS: a saved mode stays the operator's.
+    if(choice.fromCard)
+      Serial.printf("[Meter] no saved meter mode: gas mode for card %s, slave %u, %lu baud. Save the mode in Setup to keep it\n",
+        card,unsigned(choice.settings.slave),(unsigned long)choice.settings.baud);
+    if(choice.mismatch)
+      Serial.printf("[Meter] saved %s mode does not match card %s: choose %s mode in Setup, or install the header of this meter\n",
+        choice.settings.source==flow_meter::FLOW?"gas":"power",card,choice.settings.source==flow_meter::FLOW?"power":"gas");
+  }
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
 }

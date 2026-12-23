@@ -573,7 +573,7 @@ def lora_topology():
     f.arrow([(427, 268), (427, 322)])
     f.box(362, 322, 130, 46, "Website", size=17)
     f.note(40, 410, [f"Default: {value('frequencyHz') / 1e6:g} MHz, {value('bandwidthKHz')} kHz, SF{value('sf')}, CR4/{value('cr')}, {value('powerDbm')} dBm.", "All radios of a network use the same radio settings.",
-                     "Wire v1: after a frame of time T a Client is silent for 100 T.", "Adaptive-LoRa: the Gateway gives every Client its slot."], color=INK)
+                     "Wire v1: a Client starts a frame of time T at most once in 100 T.", "Adaptive-LoRa: the Gateway gives every Client its slot."], color=INK)
     client, gateway = 660, 1040
     f.lifelines(16, 544, (client, 150, ["Client", "wire v1"], "core0"), (gateway, 150, ["Gateway", "separate device"], None))
     up = lambda y, label, detail="": f.message(client, gateway, y, label, "7 4", detail)

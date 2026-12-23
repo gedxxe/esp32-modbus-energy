@@ -139,8 +139,8 @@ struct RefusalStreak {
 };
 
 // A clock that was ahead can leave a record from the future. It stays unsent until
-// its time has come. The upload position would otherwise pass the records that are
-// captured after the correction, and they would never be sent.
+// its time has come. No slot before it is recorded after the correction: gas hours
+// go on after the newest stored one, and passed checkpoints are marked as missed.
 inline bool fromFuture(uint32_t captured, uint32_t utc) { return utc && captured > utc; }
 
 // A stored record waits for a path to the website from its discovery, or from

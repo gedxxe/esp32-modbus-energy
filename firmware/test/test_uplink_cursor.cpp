@@ -295,7 +295,8 @@ void loraStartsAfterHttps() {
     }
 }
 // A LoRa turn after a clock that was ahead. Hours 0 to 3 are right, hour 9 has the
-// time of the wrong clock. The scan is the one of main.cpp, one day at a time.
+// time of the wrong clock. Hours before it are stored by hand here, which the
+// station does not do after a correction. The scan is the one of main.cpp, one day at a time.
 void loraWaitsForTheClock() {
     for (uint32_t ahead : {0u, 1u}) { // the same day, or the next one
         std::map<uint32_t, std::map<unsigned, uint32_t>> captured;

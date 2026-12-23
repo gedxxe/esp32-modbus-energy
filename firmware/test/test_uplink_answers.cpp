@@ -1104,8 +1104,9 @@ void pathAfterRefusal() {
     }
 }
 
-// A record from the time of a clock that was ahead. The website refuses it, and
-// the position must not pass the records that are captured after the correction.
+// A record from the time of a clock that was ahead. It stays unsent
+// until its time has come. Hour 2 is stored by hand after the correction, which the
+// station does not do; it shows that the position did not move.
 void recordFromTheFuture() {
     // Tomorrow is already queued when the clock is corrected.
     newStation(true, "future day");

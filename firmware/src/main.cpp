@@ -1649,6 +1649,7 @@ __attribute__((noinline)) iot::Position httpsPosition(){
 // Find the oldest durable record even while a status offer is awaiting a Grant.
 // Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
+  if(!state.utc)return; // without a clock a record from the future is not recognised
   auto &recordOffer=adaptiveDurable;
   recordOffer.clockRevision=state.clockRevision;
   const char *boundProfile=iot::compiledMeterProfile();
@@ -1688,7 +1689,7 @@ void selectAdaptiveDurable(){
     adaptiveDeliveryError=windowError;
     return;
   }else if(adaptiveStream==adaptive::STREAM_GAS){
-    if(!state.utc||(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY)))return;
+    if(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY))return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
     const uint32_t earliest=from.known&&from.day>retained?from.day:retained;
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;

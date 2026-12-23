@@ -100,8 +100,8 @@ inline Position loraStart(const Position &lora, const Position &https) {
 }
 
 // What a LoRa scan does with one stored record. Wait ends the scan with nothing
-// chosen: the record is from the future, and so are all records behind it. When a
-// Gateway accepts it, the position would pass what is captured until then.
+// chosen: the record is from the future, and so are all records behind it. It is
+// offered when its time has come.
 enum class LoraPick : uint8_t { Next, Offer, Wait };
 inline LoraPick loraPick(const Position &from, uint32_t day, uint8_t index, uint32_t captured, uint32_t utc) {
     if (!captured || (from.known && !later(day, index, from.day, from.index))) return LoraPick::Next;

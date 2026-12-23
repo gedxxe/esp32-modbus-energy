@@ -145,6 +145,11 @@ jobs:
           g++ -std=gnu++17 -Wall -Wextra -Werror -Ifirmware/test/uplink_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src -isystem firmware/.pio/libdeps/heltec_v3/ArduinoJson/src firmware/test/test_uplink_answers.cpp -o tmp/uplink-answers-test
           ./tmp/uplink-answers-test | tee tmp/uplink-answers.txt
           grep -q 'tests passed' tmp/uplink-answers.txt
+      - name: Run the uploader through random faults with fixed seeds
+        run: |
+          g++ -std=gnu++17 -O2 -Wall -Wextra -Werror -Ifirmware/test/soak_stub -Ifirmware/test/uplink_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src -isystem firmware/.pio/libdeps/heltec_v3/ArduinoJson/src firmware/test/test_uplink_soak.cpp firmware/src/flow_archive.cpp firmware/src/gas_trend_archive.cpp -o tmp/uplink-soak-test
+          ./tmp/uplink-soak-test | tee tmp/uplink-soak.txt
+          grep -q 'tests passed' tmp/uplink-soak.txt
       - name: Check FreeRTOS task stack budgets
         run: |
           python tools/test_check_stack.py

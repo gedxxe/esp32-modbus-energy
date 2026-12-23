@@ -7,7 +7,6 @@ What an agent must not do near hardware and data, and the lessons behind it. The
 - Touch a board only when the task says so. A connected board can be an installed station with records.
 - Know unit, version, wires and image before you flash. If one is unknown, stop.
 - No second serial reader, no second build, no polling for a port. A hardware step that cannot run is reported as pending.
-- Do not flash or restart near a full hour (gas) or a checkpoint (power). That reading cannot be taken later.
 - Do not leave a unit alone when its new limits have run for only a few minutes.
 - Keep a copy of the old flash content before an update. It holds the device key and passwords: never in Git or chat.
 
@@ -30,5 +29,4 @@ On 22 December 2026 a gas station showed Connected and delivered no new hourly r
 - **Two counters were mixed up**, and a wrong statement about waiting records followed. Rule: read in the code what a counter counts. Correct a wrong statement at once.
 - **Connected was read as delivered.** Rule: look at the time of the newest stored record.
 - **An assumption was treated as the cause.** Rule: it stays a hypothesis until a test or a measurement shows it. Write the failing host test first.
-- **An old core dump explained a new restart.** Rule: compare the ELF first.
 - **Several agents in one worktree.** Rule: commit by path and read the state of others from Git.

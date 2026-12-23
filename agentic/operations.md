@@ -10,7 +10,7 @@ pio run -d firmware -e heltec_v3
 ```
 
 - If `pio` is not on the PATH, use `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`. The Python next to it has pyserial and esptool 5, the system Python has not.
-- Look for another running `pio` first. Never interrupt a build that installs packages: a half-unpacked framework breaks every later build.
+- Never interrupt a build that installs packages: a half-unpacked framework breaks every later build.
 - `setup-core.py` refuses to replace another Core. Set `PLATFORMIO_CORE_DIR` to a separate directory without spaces and run it again.
 - A build without `firmware/include/iot_credentials.local.h` succeeds, but that image has no website access. `tools/check_iot_provision.py` tests only itself and does not prove that an image is private. Check before a private build:
 
@@ -23,7 +23,7 @@ test -f firmware/include/iot_credentials.local.h && git check-ignore -q firmware
 
 ### SDK cache
 
-`tools/sdk_bootstrap.py` builds the SDK once into `<PLATFORMIO_CORE_DIR>/midea-sdk-cache/<key>`. The key is a hash of platform, board, SDK options, component pins, flash layout and build flags. A new key takes 18 to 35 minutes. A cache is usable only when its `verified-sdk.json` matches the installed libraries. Success prints `PASS: verified Heltec SDK cache, certificate date checks and internal TLS allocator`.
+`tools/sdk_bootstrap.py` builds the SDK once into `<PLATFORMIO_CORE_DIR>/midea-sdk-cache/<key>`. The key is a hash of platform, board, SDK options, component pins, flash settings and build flags. A new key takes 18 to 35 minutes. A cache is usable only when its `verified-sdk.json` matches the installed libraries. Success prints `PASS: verified Heltec SDK cache, certificate date checks and internal TLS allocator`.
 
 | Message | Cause and step |
 | --- | --- |
@@ -34,10 +34,10 @@ test -f firmware/include/iot_credentials.local.h && git check-ignore -q firmware
 
 ## Flash
 
-Only with the owner's yes for this unit. For an installed station follow the steps in the [manual](../docs/MANUAL.md#3-build-and-flash): version and wires, status and CSV, old image, application only at `0x10000`, checks.
+Only with the owner's yes for this unit. For an installed station follow the steps in the [manual](../docs/MANUAL.md#3-build-and-flash). They write only the application at `0x10000`.
 
 ```sh
-python -m serial.tools.list_ports -v     # CP2102, 10C4:EA60. Not there: stop and report, do not poll
+<that Python> -m serial.tools.list_ports -v     # CP2102, 10C4:EA60. Not there: stop and report, do not poll
 PYTHONUTF8=1 pio run -d firmware -e heltec_v3 -t upload --upload-port <port>
 ```
 
@@ -62,7 +62,7 @@ s.open()   # read for N seconds; drop every line with Authorization, bearer or t
 | Line | Tells |
 | --- | --- |
 | `[Boot] Energy Station` | Version. Next lines: reset reason and the last sample of the previous run |
-| `[Storage] LittleFS mount=` | `OK`, or no record is saved |
+| `[Storage] LittleFS mount=` | `OK`. With `FAILED` no gas hour and no archive file is saved |
 | `[Clock] source=` | `rtc`, `ntp` or `none` |
 | `[Heap]`, each minute | Free heap, lowest value, largest block. `main_min=0` alone is no fault |
 | `[HeapUse]` | Need of the last HTTPS session and page. `rescue` above 0: only emergency uploads |
@@ -79,7 +79,7 @@ The lowest heap of the SDK adds the lowest values of separate areas from differe
 
 - `iot`: heartbeats, `lastHttp`, `lastAckDay`, `lastAckSlot`, `cursorVerified`, `trendQueued`, `recordsSetAside`, `clockSkewSeconds`, live counters.
 - `gas.sample`: last flow reading and its age. `recovery`: reset reason, previous run, crash.
-- `accepted` counts stored readings, `trendSent` counts trend points. Do not mix them.
+- `accepted` counts live and stored readings together, `trendSent` trend points. The position of the stored records is `lastAckDay` and `lastAckSlot`.
 
 ### Crash
 
@@ -90,14 +90,14 @@ sha256sum firmware/.pio/build/heltec_v3/firmware.elf
 xtensa-esp32s3-elf-addr2line -pfiaC -e <matching firmware.elf> <addresses>
 ```
 
-The tool is in `packages/toolchain-xtensa-esp-elf/bin` of the Core. Copy the dump only through the station's access point and keep it private.
+The tool is in `packages/toolchain-xtensa-esp-elf/bin` of the Core. Keep the dump private (`D6`).
 
 ## Checks
 
-- `tools/test.ps1` runs all host tests. The old MinGW accepts code that CI refuses, so test with a current GCC too. On Linux use the commands in `.github/workflows/ci.yml`.
+- `tools/test.ps1` runs the host tests. Three of them (website answers, uploader, soak) print `SKIP` there and run in CI. `SKIP` is not a pass. The old MinGW accepts code that CI refuses, so test with a current GCC too. On Linux use the commands in `.github/workflows/ci.yml`.
 - `python tools/test_iot_status_schema.py`: fields of `/api/status`.
-- `IOT_WEB_CONTRACT_PATH=<website>/iot-contract.js node tools/test-iot-gas-contract.cjs`: gas messages against the website, after PlatformIO has installed ArduinoJson. `SKIP` is not a pass.
-- `npm run test:ui` and the other `test:*` scripts in `package.json`: the generated page against a mock. First time: `npx playwright install chromium`.
+- `IOT_WEB_CONTRACT_PATH=<website>/iot-contract.js node tools/test-iot-gas-contract.cjs`: gas messages against the website, after PlatformIO has installed ArduinoJson.
+- `npm run test:ui` and the other `test:*` scripts in `package.json`: the generated page against a mock.
 - `npm run build:web` needs exactly Node 24.22.1, for example `npx node@24.22.1 tools/build-web.cjs`.
 
 ### Memory numbers
@@ -111,7 +111,7 @@ python tools/generate_docs.py
 
 ## Release
 
-1. Set the version in `firmware/include/version.h`, `package.json`, `package-lock.json`, `firmware/lib/FortMeter/library.properties`, the banner in `FortDiagnostics.h`, the comment in `FortSerialDebug.ino`, `README.md` and a new entry in `CHANGELOG.md`. Rebuild `web/bundle.json`. `git grep` for the old version finds the rest, `check_docs.py` finds a mismatch.
+1. Set the version in `firmware/include/version.h`, `package.json`, `package-lock.json`, `firmware/lib/FortMeter/library.properties`, the banner in `FortDiagnostics.h`, the comment in `FortSerialDebug.ino`, `README.md` and a new entry in `CHANGELOG.md`. Rebuild `web/bundle.json`. `git grep` for the old version finds the rest, for example both manuals and the reference.
 2. Run the checks in [AGENTS.md](../AGENTS.md#commands) and a build. Note RAM and flash use.
 3. Open a pull request. Look at CI once in the background. Merge the audited commit only: `gh pr merge <n> --merge --match-head-commit <sha>`.
 4. For a package, build from a clean checkout without the private header, then `python tools/package.py`. It checks the partition table and offsets and writes ZIP, images, `FLASHING.md` and SHA-256 list to `output/releases`.
@@ -131,12 +131,12 @@ The numbers are shared with the Gateway repository. Write results with date, ima
 
 Before the first flash: CI is green on that commit, the image ran on a bench board, the old image is at hand, version and wires are known, the CSVs are exported, and the last acknowledged day and slot are written down. If the owner skips the bench, say so in the report. During the start nobody presses USER: holding it can format the storage.
 
-Checks 1 to 7 decide in 15 minutes whether a unit may stay alone. If 2, 3 or 7 fails, put the old image back.
+Checks 1 to 7 decide in 15 minutes whether a unit may stay alone. If 2, 3 or 7 fails, put the old image back. One from before rc.9 also needs the old wires.
 
 | # | Check | Pass |
 | --- | --- | --- |
 | 1 | `[Upload] ack day= slot=` after the update | Same as before or later |
-| 2 | `[Heap]` 5 minutes after the start, no page open | Free at least 67,328, largest at least 17,396. Below 50,944 free: do not leave it alone |
+| 2 | `[Heap]` 5 minutes after the start, no page open | Private root CA: free at least 67,328, largest at least 17,396. Below 50,944 free: do not leave it alone. Public bundle: 77,568, 28,672 and 53,248 |
 | 3 | `[HeapUse] refused` | `rescue=0`, `https_low` does not grow |
 | 4 | `[HeapUse] https least=` | At least 23,296. Below 13,312 is a fault |
 | 5 | `[HTTPS] memory_failures=` | 0 |
@@ -155,7 +155,7 @@ rc.13 and rc.14 passed 1 to 7 only in parts, on bench boards without a meter: st
 - **Clock:** 51 no DS3231, router without internet, restart from the page: `NTP clock carried over the restart`, next hour recorded. 52 in part: with a time server that is not yet synchronised, `[NTP] no answer` after 15 minutes, then the clock follows. The drift over 72 hours was not measured.
 - **Flash:** the list of 16 refused records after a restart, and the reaction to a failing flash.
 
-To repeat 54, give the board stored hours that are not uploaded, stop the test website, set a `time-server` that answers a time before the newest hour but not before its day, and press RST. The restart of the page would keep the old clock. Then start the website. Only hours up to the station clock may arrive, the next one when its time comes. Correct the time server, press RST, and the rest arrives once.
+To repeat 54, give the board stored hours that are not uploaded, stop the test website, set a `time-server` that answers a time before the newest hour but on the same WIB day, and press RST. The restart of the page would keep the old clock. Then start the website. Only hours up to the station clock may arrive, the next one when its time comes. Correct the time server, press RST, and the rest arrives once.
 
 ### Gas live values
 
@@ -167,5 +167,3 @@ Connect a meter, open the gas page of the website and capture serial output for 
 - Many `stale` or a high sample age: the sample is too old when its turn comes. Look at the age limits.
 - Long `durationMs` and failures: one TLS connection for each POST is too slow. Keeping it open needs a heap measurement and the owner's yes.
 - Many `noSample`: the meter side. Look at `gas.sample.ageMs`.
-
-Choose the correction from these numbers.

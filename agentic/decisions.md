@@ -1,8 +1,6 @@
 # Decisions in force
 
-Every rule that still applies, by topic, with its reason. A date is the day the owner decided it or the day a test showed it. Read the section of your area before you change it, and cite a rule by its code. When the owner decides something new, edit the rule in place, change its date and say in the commit what it replaced. Tables, byte layouts and evidence are in the [reference](../docs/REFERENCE.md).
-
-Sections: [Hardware](#hardware) · [Tasks](#tasks-and-ownership) · [Meter reading](#meter-reading) · [Profiles](#meter-profiles) · [Clock](#clock) · [Records](#records-and-storage) · [Gas](#gas) · [Upload](#upload-to-the-website) · [Memory](#memory-and-http) · [Wi-Fi](#wi-fi) · [LoRa](#lora) · [Diagnostics](#diagnostics-and-crashes) · [Interface](#interface) · [Security](#security) · [Build](#build-and-release) · [Documents](#documents)
+Every rule that still applies, by topic, with its reason. A date is the day the owner decided it or the day a test showed it. When the owner decides something new, edit the rule in place, change its date and say in the commit what it replaced. Tables, byte layouts and evidence are in the [reference](../docs/REFERENCE.md).
 
 ## Hardware
 
@@ -64,7 +62,7 @@ Sections: [Hardware](#hardware) · [Tasks](#tasks-and-ownership) · [Meter readi
 
 - `R1` Power checkpoints are at 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 and 19:00 WIB. The request must start at the target or within five seconds after it.
 - `R2` A checkpoint holds the real cumulative reading with the real request and response time. Never interpolate, backfill, or take a value from the live page. A stored point is never replaced.
-- `R3` The nine consumption windows are an older, separate analysis. They never overwrite checkpoints.
+- `R3` The nine consumption windows are an older, separate analysis. They interpolate between samples and never overwrite checkpoints.
 - `R4` Schema 3 of the day record is 446 bytes with the ID of the saved device. Keep the readers of schema 1 and 2 with 426 bytes: such files still exist.
 - `R5` Core 1 writes a checkpoint at once to NVS and LittleFS, reads it back and only then promotes the staging file. An unfinished previous day is saved before the day changes. When both recovery slots are in use, the day does not change.
 - `R6` Reading an archive file has four results: absent, valid, invalid, unreadable. Only `Invalid` may skip a day, refuse an hour, start an empty day or rename a file. It means wrong content in two reads, or a flash fault (`EIO`, `EBADMSG`, short read) in five attempts over at least one minute. Everything else is tried again without a limit.
@@ -89,7 +87,7 @@ Sections: [Hardware](#hardware) · [Tasks](#tasks-and-ownership) · [Meter readi
 - `U1` No upload state may exist without a next attempt. A restart is not a recovery plan.
 - `U2` An attempt that waits for heap, a page or a scan is not a network failure and changes no failure count.
 - `U3` The upload position is stored in two files. The highest valid sequence wins, whatever registration wrote it, so a new card does not get what an old one already received. Only when no position is valid does the upload start again at the oldest record.
-- `U4` A record that the website refused for good (400, 409, 413, 415) goes to a list of 16 places for each kind, and the stream goes on. Write the list before the position. Hold the stream when the list is full or was not read. In a full list only an entry with 409 makes room, and only after a normal record was accepted. Only `eventRefused()` sets a record aside.
+- `U4` A record that the website refused for good (400, 409, 413, 415) goes to a list of 16 places for each kind, and the stream goes on. Write the list before the position. Hold the stream when the list is full or was not read. In a full list only an entry with 409 makes room, and only after a normal record was accepted. Only `eventRefused()` sets a record aside. A refused trend point is marked in its own file; after five in a row the points are kept.
 - `U5` Never move the position for a record of the list that is offered again.
 - `U6` A LoRa scan starts after the later of the LoRa and the HTTPS position. HTTPS never uses the LoRa position, because a record that LoRa delivered may have reached only the Gateway.
 - `U7` A LoRa scan stops at a record from the future and chooses nothing without a clock.
@@ -115,7 +113,7 @@ Sections: [Hardware](#hardware) · [Tasks](#tasks-and-ownership) · [Meter readi
 
 - `W1` The station offers its own access point, joins a network, or both. A connection counts only after a fresh GOT_IP event of the same attempt. Every stage has a time limit and keeps its last failure for the page.
 - `W2` Core 0 makes the Wi-Fi calls, core 1 stores the settings. Status answers never contain a saved password.
-- `W3` Enterprise login is PEAP with MSCHAPv2 only. Certificate checks and the method selection stay on. The public CA bundle is the default, a private CA is optional.
+- `W3` Enterprise login is PEAP with MSCHAPv2 only. Certificate checks and the method selection stay on. The public CA bundle is the default, a private CA is optional. After a rejected login (reasons 23 and 202) the station stops trying, because repeated attempts can lock the account.
 - `W4` (2026-12-02) Trust on first connection is a choice for each saved network, made through the station's own access point. The station pins the server certificate and stores it before it reports online. A changed certificate is refused before the inner login, until an operator approves the exact fingerprint at the access point.
 - `W5` New Enterprise credentials are accepted only through the access point. An unchanged saved login may be tried again from the client side.
 - `W6` The certificate hook uses an internal SDK interface. Keep the SDK guards and check the hook again after every SDK update.

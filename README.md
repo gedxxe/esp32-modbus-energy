@@ -12,12 +12,14 @@ The station reads the meter with Modbus RTU and never writes to it. It stores ea
 
 | Meter | Reads | State |
 | --- | --- | --- |
-| Fort power meter | Total kWh | Supported |
-| Acrel ADL400 | Total kWh | Supported, compared with the display |
-| Habuer | Total kWh, kvarh, power factor, frequency | Supported, from a field sketch |
-| Schneider PM5100 | Delivered plus received kWh | Supported, tested on a PM5110 |
-| Acrel ACR10R-DxxTE, APM800, APM801, APM810 | Total kWh and more | Needs a verified device before it records |
+| Fort power meter | Imported kWh | Supported |
+| Acrel ADL400 | Total kWh | Supported |
+| Habuer | Total kWh, kvarh, power factor, frequency | Supported, model name unknown |
+| Schneider PM5100 | Delivered plus received kWh | Supported, tried on a PM5110 |
+| Acrel ACR10R-DxxTE, APM800, APM801, APM810 | Imported kWh, primary side | Candidate, needs a verified saved meter before it records |
 | Gas turbine flow meter | Volume, flow, pressure, temperature | Supported |
+
+The register maps of the supported meters were tried on a real meter with a separate reader. The complete firmware is not yet compared with the display of a power meter ([Evidence](docs/REFERENCE.md#evidence)).
 
 A power station stores ten checkpoints a day, at 06:00 to 08:00 and 17:00 to 19:00 WIB every 30 minutes. A gas station stores one record each hour and one trend point every five minutes.
 
@@ -30,8 +32,10 @@ A power station stores ten checkpoints a day, at 06:00 to 08:00 and 17:00 to 19:
 
 ## Quick start
 
+**A station that is already in use holds records.** Do not use these steps for it. Do not erase its flash and do not write the factory image to it. Follow [Update an installed station](docs/MANUAL.md#update-an-installed-station).
+
 1. Wire the station as shown in [Hardware and wiring](docs/MANUAL.md#2-hardware-and-wiring). Connect the antenna before you switch the board on.
-2. In a **computer terminal** at the root of this repository, install the pinned tools, build and upload. The first build also builds the SDK and can take more than half an hour.
+2. In a **computer terminal** at the root of this repository, install the pinned tools, build and upload. The first build also builds the SDK and can take more than half an hour. If `pio` is not found, use the command that the first script prints.
 
    ```text
    python tools/setup-core.py
@@ -41,8 +45,6 @@ A power station stores ten checkpoints a day, at 06:00 to 08:00 and 17:00 to 19:
 
 3. Join the access point of the station and open `http://192.168.4.1`.
 4. Choose the meter, save, and compare the reading with the display of the meter. [First commissioning](docs/MANUAL.md#4-first-commissioning)
-
-**A station that is already in use holds records.** Do not erase its flash and do not write the factory image to it. Follow the update steps in [Build and flash](docs/MANUAL.md#3-build-and-flash).
 
 ## Documents
 
@@ -76,6 +78,8 @@ Firmware ini membuat Heltec WiFi LoRa 32 V3.4 membaca satu meter listrik atau sa
 
 **Meter:** Fort, Acrel ADL400, Habuer, Schneider PM5100 dan meter aliran gas turbin. Acrel ACR10R dan APM800/801/810 baru mencatat setelah perangkatnya diverifikasi.
 
+**Stasiun yang sudah dipakai berisi catatan.** Jangan pakai langkah di bawah ini untuk stasiun itu. Jangan hapus flash dan jangan tulis image factory. Ikuti [langkah pembaruan di manual](docs/MANUAL.id.md#update-an-installed-station).
+
 **Mulai:**
 
 1. Pasang kabel sesuai [bab 2 manual](docs/MANUAL.id.md). Pasang antena sebelum papan diberi daya.
@@ -85,7 +89,6 @@ Firmware ini membuat Heltec WiFi LoRa 32 V3.4 membaca satu meter listrik atau sa
 
 **Penting:**
 
-- Stasiun yang sudah dipakai berisi catatan. Jangan hapus flash dan jangan tulis image factory. Ikuti langkah pembaruan di bab 3 manual.
 - Tanpa jam yang benar, tidak ada yang dicatat. Pembacaan yang terlewat tetap kosong dan tidak pernah diperkirakan.
 - Kiriman ke situs web memerlukan build pribadi dengan kunci stasiun itu. Jangan bagikan image tersebut.
 - Alat ini hanya untuk pemantauan, bukan untuk penagihan atau kendali.

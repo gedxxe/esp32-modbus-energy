@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MANUALS = ("docs/MANUAL.md", "docs/MANUAL.id.md")
 # People get few documents. A new file needs a decision of the owner (agentic/decisions.md, N1).
 DOCUMENTS = {"README.md", "CHANGELOG.md", "AGENTS.md", *MANUALS, "docs/REFERENCE.md",
-             "docs/engineering/WEBSITE_CONTRACT_V0_2_0.md"}
+             "docs/engineering/WEBSITE_CONTRACT_V0_2_0.md", "agentic/current-state.md",
+             "agentic/decisions.md", "agentic/guardrails.md", "agentic/operations.md"}
 VENDORED_DOCUMENTS = {"web/vendor/react-bits/LICENSE.md", "web/vendor/react-bits/README.md",
                       "firmware/lib/AdaptiveLoRa/PROVENANCE.md"}
 # Vendored code names documents of its own repository. The two tools name removed documents on purpose.
@@ -86,7 +87,7 @@ def anchors(text):
 def check_document_list(files):
     documents = [name for name in files if name.lower().endswith((".md", ".markdown", ".rst"))]
     for name in documents:
-        need(name in DOCUMENTS | VENDORED_DOCUMENTS or re.fullmatch(r"agentic/[\w-]+\.md", name),
+        need(name in DOCUMENTS | VENDORED_DOCUMENTS,
              f"{name}: not in the list of documents; put the text into an existing one")
     for name in sorted(DOCUMENTS):
         need((ROOT / name).is_file(), f"{name}: file missing")
@@ -220,6 +221,8 @@ def check_versions():
 
     readme = read("README.md")
     need(re.search(re.escape("Firmware " + version) + r"(?![\w-])", readme), "README firmware version differs")
+    for name in (*MANUALS, "docs/REFERENCE.md"):
+        need(re.search(re.escape("firmware " + version) + r"(?![\w-])", read(name)), f"{name}: firmware version differs")
     for name, pinned in re.findall(r"^\s+([^\n]+)@([\d.]+)\s*$", read("firmware/platformio.ini"), re.M):
         need(pinned in readme, f"README missing pinned version {name}@{pinned}")
     need("## Bahasa Indonesia" in readme and "docs/MANUAL.id.md" in readme,

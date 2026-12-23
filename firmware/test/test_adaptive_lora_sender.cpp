@@ -212,6 +212,25 @@ int main(){
     s.abandon();
     assert(!s.notAdmittedStreak);
   }
+  // ---- clock change ------------------------------------------------------------
+  {
+    Sender s;
+    assert(!s.chosenUnderOtherClock(8));
+    assert(s.begin(KIND_DURABLE,STREAM_GAS,20700,3,bytes,sizeof(bytes),7));
+    assert(!s.chosenUnderOtherClock(7)&&s.chosenUnderOtherClock(8));
+    // The radio has the offer: it may finish. Without an acceptance it is not offered again.
+    s.offeredNow();assert(!s.chosenUnderOtherClock(8));
+    s.onResult(s.pending.id,RESULT_MISSING,0);
+    assert(!s.chosenUnderOtherClock(7)&&s.chosenUnderOtherClock(8));
+    s.abandon();assert(s.idle()&&!s.chosenUnderOtherClock(8)&&!s.readyToOffer(0xffffffffu));
+    // An accepted record keeps its receipt until the position is saved.
+    assert(s.begin(KIND_DURABLE,STREAM_GAS,20700,3,bytes,sizeof(bytes),8));
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,0)==EVENT_SAVE_CURSOR);
+    assert(!s.chosenUnderOtherClock(9)&&s.cursorSaveDue(0));
+    s.cursorSaved();
+    // A live value has no position.
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,sizeof(bytes))&&!s.chosenUnderOtherClock(9));
+  }
   // ---- input bounds ------------------------------------------------------------
   {
     Sender s;uint8_t big[fort::lora_app::MAX_BYTES+1]={};

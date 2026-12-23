@@ -2,6 +2,7 @@
 // What the uploader does with every kind of website answer: one row per branch.
 // The program compiles the real iot_uplink.cpp against uplink_stub/ and plays
 // one scripted HTTP answer per row, so the rows describe the firmware itself.
+// The last part runs the whole worker for hours of a simulated clock.
 //
 // Needs the pinned ArduinoJson headers. It also stops at a private credential
 // header, so that no real identity ends up in a test program.
@@ -12,7 +13,11 @@ int main() { puts("SKIP: uplink answer tests need ArduinoJson"); }
 int main() { puts("SKIP: uplink answer tests do not run with a private credential header"); }
 #else
 #include "../src/iot_uplink.cpp"
+#include <functional>
+#include <map>
+#include <set>
 #include <string>
+#include <vector>
 #ifdef _WIN32
 #include <direct.h>
 #include <fcntl.h>
@@ -20,7 +25,7 @@ int main() { puts("SKIP: uplink answer tests do not run with a private credentia
 
 uint64_t testMicros = 0;
 bool testLockBusy = false;
-std::string testMount = "tmp/uplink_answers";
+std::string testMount = "tmp/uplink_answers", testNoAnswer;
 
 using namespace fort;
 using namespace fort::iot;
@@ -41,6 +46,10 @@ constexpr uint32_t REQUEST_MS = 3000, JITTER = 700; // duration of a request, es
 unsigned requests = 0;
 std::string during; // status text while the request runs
 constexpr int ERRNO = 113;
+// The simulated station: a website that looks at the request, and the archive.
+std::function<Answer(const std::string &json)> website;
+std::map<uint32_t, flow_meter::HourlyDay> hourly;
+void choosePath();
 struct TestHttpClient { esp_http_client_config_t config; std::string json; } httpClient;
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) {
@@ -54,8 +63,11 @@ esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char 
 }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     ++requests;
+    if (website) answer = website(c->json);
     during = status.error;
-    testMicros += REQUEST_MS * 1000;
+    testMicros += REQUEST_MS * 500;
+    if (website) choosePath(); // the station decides while a request runs, too
+    testMicros += REQUEST_MS * 500;
     esp_http_client_event_t event{};
     event.user_data = c->config.user_data;
     if (answer.retryAfter) {
@@ -94,7 +106,12 @@ void leaveTls() {}
 bool rescueMode(bool) { return false; }
 }
 namespace flow_meter {
-FileRead readHourlyDay(SemaphoreHandle_t, uint32_t, HourlyDay &) { return FileRead::Absent; }
+FileRead readHourlyDay(SemaphoreHandle_t, uint32_t day, HourlyDay &out) {
+    const auto found = hourly.find(day);
+    if (found == hourly.end()) return FileRead::Absent;
+    out = found->second;
+    return FileRead::Valid;
+}
 }
 namespace iot {
 TrendIo trendArchiveBegin(SemaphoreHandle_t, uint32_t) { return TrendIo::Done; }
@@ -170,9 +187,13 @@ void reset(bool gas, bool used = false) {
     lastHeartbeatAttempt = 1234;
     gasLiveUntil = LEASE;
     ack = Cursor{};
+    refusedRecords = RefusedRecords{};
+    offeringRefused = false;
+    refusedKnown = true;
     mounted = true;
     snprintf(answerError, sizeof(answerError), "%s", "TEXT_OF_AN_EARLIER_ANSWER");
     testLockBusy = false;
+    testNoAnswer.clear();
     requests = 0;
     lastDeferred = true;
     lastSend = 0;
@@ -507,7 +528,7 @@ const Row READING_GAS[] = {
     {HTTP(429, nullptr), "http_rate_limited", 3, RD_FAIL | ALL_WAIT | LEASE_END, FIRST},
     {HTTP(429, nullptr), "http_rate_limited", 3, RD_FAIL | ALL_WAIT | LEASE_END, "60", 60000},
 };
-const Row STORED_REFUSED[] = { // stays first in its stream
+const Row STORED_REFUSED[] = { // with a full list: stays first in its stream
     {HTTP(400, "INVALID_IOT_EVENT"), "review_binding_or_payload", 4, RD_HELD | RD_FAILED, FIRST},
     {HTTP(400, "INVALID_INPUT"), "review_binding_or_payload", 4, RD_HELD | RD_FAILED, FIRST},
     {HTTP(409, "EVENT_CONFLICT"), "event_id_conflict", 4, RD_HELD | RD_FAILED, FIRST},
@@ -532,11 +553,15 @@ Event reading() {
     return e;
 }
 Sent send(Kind kind) { return transmit(reading(), kind == STORED, kind == WATCHED); }
+void fillList() {
+    for (uint8_t i = 0; i < REFUSED_LIMIT; ++i) refusedRecords.add(20600, i % CAPTURE_COUNT, 400, 0);
+}
 void readingOnce(const Row &r, Kind kind, bool gas, bool used, const Answer &a) {
     rowName = name(KIND[kind], r) + (gas ? " gas" : " power") + (used ? " used" : "") + " headers=" + std::to_string(a.headerStatus);
     reset(gas, used);
     play(a);
-    CHECK(send(kind) == (r.effect & DROPPED ? Sent::Refused : Sent::Failed));
+    if (r.effect & RD_HELD) fillList();
+    CHECK(send(kind) == (r.effect & (DROPPED | RD_HELD) ? Sent::Refused : Sent::Failed));
     CHECK(requests == (a.prepared == ESP_OK ? 1u : 0u) && !strcmp(status.error, r.reason) && !lastDeferred);
     effects(r.effect, r.retryMs);
     checkPublished();
@@ -546,13 +571,36 @@ void readingOnce(const Row &r, Kind kind, bool gas, bool used, const Answer &a) 
     CHECK(!ack.day && !status.accepted && !status.duplicates && !status.lastSuccessMs);
 }
 void readingRow(const Row &r, Kind kind, bool gas) { for (bool used : {false, true}) readingOnce(r, kind, gas, used, toAnswer(r)); }
+// With room in the list the position moves on, and nothing is held or failed.
+void setAside(const Row &r, bool gas, bool used) {
+    rowName = name("set aside", r) + (gas ? " gas" : " power") + (used ? " used" : "");
+    reset(gas, used);
+    play(toAnswer(r));
+    CHECK(send(STORED) == Sent::Refused && !strcmp(status.error, "stored_record_set_aside") && status.phase == 3);
+    before.stored = Refusal{}; // an earlier hold ends
+    effects(0, 0);
+    checkPublished();
+    CHECK(ack.day == 20700 && ack.index == 3 && !status.accepted && status.httpStatus == r.http);
+    CHECK(refusedRecords.count == 1 && refusedRecords.items[0].http == r.http && published.recordsSetAside == 1);
+    CHECK(refusedRecords.items[0].due == END + 4 * 3600000);
+    // Either file cannot be written: the same record is sent again after the normal backoff.
+    reset(gas, used);
+    testLockBusy = true;
+    CHECK(send(STORED) == Sent::Failed && !strcmp(status.archiveError, "refused_list_storage_failed") && !ack.day);
+    effects(RD_RETRY, 5000);
+    testLockBusy = false;
+    CHECK(send(STORED) == Sent::Refused && refusedRecords.count == 1 && ack.day == 20700 && !refusedRecords.dirty);
+}
 void readings() {
     for (bool gas : {false, true}) for (Kind kind : {STORED, LIVE, WATCHED}) {
         if (kind == WATCHED && !gas) continue;
         for (const Row &r : READING) readingRow(r, kind, gas);
         if (gas) for (const Row &r : READING_GAS) readingRow(r, kind, gas);
         else for (const Row &r : READING_POWER) readingRow(r, kind, gas);
-        if (kind == STORED) for (const Row &r : STORED_REFUSED) readingRow(r, kind, gas);
+        if (kind == STORED) for (const Row &r : STORED_REFUSED) {
+            readingRow(r, kind, gas);
+            for (bool used : {false, true}) setAside(r, gas, used);
+        }
         else for (const Row &r : LIVE_REFUSED) readingRow(r, kind, gas);
         const std::string receipt = kind == WATCHED ? "{\"event_type\":\"live\",\"device_id\":\"station-01\",\"live_until_utc\":4000000001}"
                                                     : "{\"event_id\":\"$ID\"}";
@@ -795,7 +843,844 @@ void trends() {
     CHECK(lastTrendHttp == -1);
 }
 
-int main() {
+// ------------------------------------------------------------ whole station
+// The real worker with a simulated clock, archive, website and path choice.
+constexpr uint32_t START = 1766455200;             // 2025-12-23 02:00 UTC, 09:00 WIB
+constexpr uint32_t DAY = START / 86400;
+constexpr uint64_t MINUTE = 60000;
+const char *const ACCEPT = "accept", *const SILENT = "silent";
+struct EndOfRun {};
+struct Station {
+    bool gas = false;
+    uint32_t booted = START;                       // correct time of the last start
+    uint32_t ahead = 0;                            // error of the station clock in seconds
+    uint32_t clockRevision = 1;
+    uint64_t until = 0;
+    uint32_t revision = 1;
+    std::map<uint32_t, CaptureDay> power;          // the newest day is not in the archive yet
+    bool heartbeats = true;                        // the website answers them
+    int saved = -1;                                // meter mode: -1 as the card, 0 the other one, 1 none
+    std::vector<uint64_t> contacts;                // times of the heartbeats
+    std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
+    std::function<void()> tick;                    // events at the station during a run
+    std::map<std::string, unsigned> offered, accepted;
+    std::map<std::string, uint64_t> lastOffer;
+    adaptive::TransportSwitch change = adaptive::TransportSwitch::Stay;
+    uint64_t changedAt = 0;
+} station;
+uint32_t websiteUTC() { return station.booted + uint32_t(uptimeMs() / 1000); }
+uint32_t stationUTC() { return websiteUTC() + station.ahead; }
+std::string valueOf(const std::string &json, const char *key) {
+    const std::string mark = std::string("\"") + key + "\":\"";
+    const size_t at = json.find(mark);
+    return at == std::string::npos ? "" : json.substr(at + mark.size(), json.find('"', at + mark.size()) - at - mark.size());
+}
+int statusOf(const char *text) {
+    if (!strcmp(text, "DEVICE_UNAUTHORIZED")) return 401;
+    if (!strcmp(text, "INVALID_IOT_EVENT")) return 400;
+    return !strcmp(text, "EVENT_CONFLICT") ? 409 : 503;
+}
+Answer stationWebsite(const std::string &json) {
+    Answer a;
+    const std::string id = valueOf(json, "event_id");
+    const char *verdict = id.empty() ? station.heartbeats ? ACCEPT : SILENT : station.decide(id);
+    if (id.empty()) station.contacts.push_back(uptimeMs());
+    if (!id.empty()) {
+        ++station.offered[id];
+        station.lastOffer[id] = uptimeMs();
+    }
+    if (verdict == SILENT) {
+        a.transport = ESP_FAIL;
+    } else if (verdict != ACCEPT) {
+        a.http = statusOf(verdict);
+        a.body = error(verdict);
+    } else if (id.empty()) {
+        char now[21];
+        utcText(websiteUTC(), now);
+        a.http = 200;
+        // Somebody looks at the page and asks for a reading.
+        const std::string watch = station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
+        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":") + watch +
+                             ",\"refresh_after_utc\":" + (station.saved == 0 ? std::to_string(websiteUTC()) : "0") + std::string(","
+                             "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
+    } else {
+        a.http = station.accepted[id]++ ? 200 : 201;
+        a.body = "{\"event_id\":\"$ID\"}";
+    }
+    return a;
+}
+// What serviceTransport() decides every few seconds.
+void choosePath() {
+    if (station.change != adaptive::TransportSwitch::Stay) return;
+    station.change = adaptive::leaveWifi(uptimeMs(), published.lastTransportSuccessMs, true, published.durableWaiting,
+                                         published.durableSinceMs, adaptive::TRANSPORT_FAIL_MS);
+    station.changedAt = uptimeMs();
+}
+BaseType_t testReceive(void *item, unsigned size, uint32_t wait) {
+    testMicros += uint64_t(wait) * 1000;
+    choosePath();
+    if (uptimeMs() >= station.until) throw EndOfRun{};
+    if (station.tick) station.tick();
+    if (size != sizeof(Input)) return 0;
+    static Input in;
+    in = Input{};
+    in.station = in.clock = in.durable = true;
+    in.utc = stationUTC();
+    if (!station.power.empty()) in.active = station.power.rbegin()->second;
+    in.profile = profiles::FORT;
+    in.flow.sourceReady = station.saved != 1;
+    in.flow.archiveReady = true;
+    in.flow.active = station.saved == 0 ? !station.gas : station.gas;
+    in.flow.archiveRevision = station.revision;
+    in.flow.clockSampleMs = millis();
+    in.flow.clockRevision = station.clockRevision;
+    memcpy(item, &in, sizeof(in));
+    return pdTRUE;
+}
+std::string recordId(unsigned slot, uint32_t day = DAY) {
+    Event e;
+    if (station.gas) gasCheckpoint(flow_meter::hourAt(day, slot), hourly[day].records[slot], binding, e);
+    else checkpoint(station.power[day], slot, binding, e);
+    return e.id;
+}
+// One more stored record: an hour for gas, a checkpoint of today for power.
+void store(unsigned slot, uint32_t number = DAY) {
+    ++station.revision;
+    if (station.gas) {
+        flow_meter::HourlyDay &day = hourly[number];
+        day.number = number;
+        day.records[slot].started = flow_meter::hourAt(number, slot) + 1;
+        day.records[slot].captured = day.records[slot].started + 1;
+        day.records[slot].sample = trendPoint().sample;
+        return;
+    }
+    CaptureDay &day = station.power[number];
+    day.number = number;
+    ++day.revision;
+    MeterCapture &p = day.points[slot];
+    p.raw = 100000 + slot;
+    p.energy = profiles::primaryEnergy(profiles::FORT, p.raw, 1, 1, 1);
+    p.generation = 1;
+    p.startedUTC = captureTarget(number, slot) + 1;
+    p.capturedUTC = p.startedUTC + 1;
+    p.source.baud = 9600;
+    p.source.ptNum = p.source.ptDen = p.source.ct = 1;
+    p.source.slave = 1;
+    p.source.parity = 'N';
+    p.status = CAPTURE_RECORDED;
+    for (const auto &d : station.power) {
+        if (d.first == station.power.rbegin()->first) continue;
+        uint8_t bytes[CAPTURE_RECORD_SIZE];
+        encodeCaptureDay(d.second, bytes);
+        char path[40];
+        archivePath(d.first, false, path, sizeof(path));
+        CHECK(StationFiles().write(FilePath(path), bytes, sizeof(bytes)));
+    }
+}
+// The archive gives a day away.
+void forget(uint32_t day) {
+    hourly.erase(day);
+    station.power.erase(day);
+    char path[40];
+    archivePath(day, false, path, sizeof(path));
+    remove((testMount + path).c_str());
+}
+// A start of the station: nothing in RAM survives.
+void boot() {
+    answer = Answer{};
+    if (testMicros) station.booted = websiteUTC() + 5;
+    reset(station.gas);
+    refusedKnown = false;
+    testMicros = 0;
+    published = status;
+    lastHeartbeatAttempt = lastLive = 0;
+    rawSkewKnown = false;
+    observedClockRevision = 0;
+    fingerprint = bindingFingerprint(binding);
+    station.change = adaptive::TransportSwitch::Stay;
+}
+void newStation(bool gas, const char *title) {
+    rowName = std::string(title) + (gas ? " gas" : " power");
+    for (const char *path : {ACK_A, ACK_B, GAS_ACK_A, GAS_ACK_B, REFUSED_A, REFUSED_B, GAS_REFUSED_A, GAS_REFUSED_B})
+        remove((testMount + path).c_str());
+    for (uint32_t day = DAY - 62; day <= DAY; ++day) forget(day);
+    station = Station{};
+    station.gas = gas;
+    station.decide = [](const std::string &) { return ACCEPT; };
+    testMicros = 0;
+    boot();
+}
+// The operator or a time server corrects the clock.
+void changeClockAt(uint64_t at) {
+    station.tick = [at] { if (uptimeMs() >= at && station.clockRevision == 1) ++station.clockRevision; };
+}
+// The state of worker() starts again with every call: one call for each start.
+void run(uint32_t minutes) {
+    website = stationWebsite;
+    station.until = uint64_t(minutes) * MINUTE;
+    try { worker(nullptr); } catch (const EndOfRun &) {}
+    website = nullptr;
+}
+
+// A refusal is an answer: the path works, and the other path ends at the same website.
+void pathAfterRefusal() {
+    using adaptive::TransportSwitch;
+    for (bool gas : {false, true}) {
+        for (const char *refusal : {"EVENT_CONFLICT", "INVALID_IOT_EVENT"}) {
+            newStation(gas, refusal);
+            store(0);
+            station.decide = [refusal](const std::string &) { return refusal; };
+            run(45);
+            CHECK(station.offered[recordId(0)] >= 1 && station.accepted.empty());
+            CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+            CHECK(uptimeMs() - published.lastTransportSuccessMs < 2 * MINUTE);
+        }
+        // A full list: the stream waits, also over several slow attempts and a clock change.
+        for (uint64_t clockChange : {0, 2, 20}) {
+            newStation(gas, "refused with a full list");
+            store(0);
+            station.decide = [](const std::string &) { return "EVENT_CONFLICT"; };
+            for (uint32_t i = 0; i < REFUSED_LIMIT; ++i) store(0, DAY - 20 + i);
+            run(5);
+            CHECK(published.recordsSetAside == REFUSED_LIMIT && published.readingsBlocked);
+            station.offered.clear();
+            boot();
+            if (clockChange) changeClockAt(clockChange * MINUTE);
+            run(65);
+            CHECK(station.offered[recordId(0)] >= 4 && published.readingsBlocked);
+            CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+        }
+        // The website is there, but the record gets no usable answer.
+        for (const char *failure : {"IOT_NOT_CONFIGURED", SILENT}) {
+            newStation(gas, failure);
+            store(0);
+            station.decide = [failure](const std::string &) { return failure; };
+            run(45);
+            CHECK(station.change == TransportSwitch::DurableWaiting);
+            CHECK(station.changedAt >= 10 * MINUTE && station.changedAt < 11 * MINUTE);
+        }
+        newStation(gas, "nothing answers");
+        store(0);
+        station.heartbeats = false;
+        station.decide = [](const std::string &) { return SILENT; };
+        run(45);
+        CHECK(station.change != TransportSwitch::Stay && station.changedAt < 11 * MINUTE);
+
+        // The website disappears after the refusal: the heartbeats show it.
+        newStation(gas, "refused, then nothing answers");
+        store(0);
+        station.decide = [](const std::string &) { return "EVENT_CONFLICT"; };
+        station.tick = [] { station.heartbeats = uptimeMs() < 5 * MINUTE; };
+        run(45);
+        CHECK(station.change == TransportSwitch::WifiUnhealthy);
+        CHECK(station.changedAt >= 13 * MINUTE && station.changedAt < 16 * MINUTE);
+
+        // No usable answer for five minutes, then a refusal: the wait is over.
+        newStation(gas, "late refusal");
+        store(0);
+        store(1);
+        station.decide = [](const std::string &) { return uptimeMs() < 5 * MINUTE ? "IOT_NOT_CONFIGURED" : "EVENT_CONFLICT"; };
+        run(45);
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+
+        // The station clock is ahead: the records wait for the clock, not for a path.
+        newStation(gas, "clock ahead");
+        store(0);
+        station.ahead = 600;
+        run(45);
+        CHECK(station.offered.empty() && !strcmp(status.error, "clock_ahead_of_website"));
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+        // Corrected: the record goes out.
+        newStation(gas, "clock corrected");
+        store(0);
+        station.ahead = 600;
+        station.tick = [] {
+            if (uptimeMs() < 20 * MINUTE || !station.ahead) return;
+            station.ahead = 0;
+            ++station.clockRevision;
+        };
+        run(45);
+        CHECK(station.accepted[recordId(0)] == 1 && station.change == TransportSwitch::Stay);
+    }
+}
+
+// A record from the time of a clock that was ahead. The website refuses it, and
+// the position must not pass the records that are captured after the correction.
+void recordFromTheFuture() {
+    // Tomorrow is already queued when the clock is corrected.
+    newStation(true, "future day");
+    store(3, DAY + 1);
+    station.ahead = 86400 + 7200;
+    const std::string future = recordId(3, DAY + 1);
+    station.decide = [](const std::string &) { return ACCEPT; };
+    station.tick = [] {
+        if (uptimeMs() >= 20 * MINUTE && station.ahead) {
+            station.ahead = 0;
+            ++station.clockRevision;
+        }
+        if (uptimeMs() >= 30 * MINUTE && !hourly[DAY].records[2].captured) store(2);
+    };
+    run(120);
+    CHECK(station.accepted[recordId(2)] == 1);
+    CHECK(!station.offered.count(future) && ack.day == DAY && ack.index == 2 && !published.durableWaiting);
+    // Later the same day: the record goes out when its time has come.
+    for (bool gas : {false, true}) {
+        newStation(gas, "future slot");
+        const unsigned slot = 5; // 05:00 UTC, or 17:00 WIB
+        store(slot);
+        const uint32_t captured = gas ? hourly[DAY].records[slot].captured : station.power[DAY].points[slot].capturedUTC;
+        const uint64_t due = uint64_t(captured - START) * 1000;
+        station.ahead = captured - START + 60;
+        station.tick = [] {
+            if (uptimeMs() < 20 * MINUTE || !station.ahead) return;
+            station.ahead = 0;
+            ++station.clockRevision;
+        };
+        run(uint32_t(due / MINUTE) + 30);
+        CHECK(station.offered[recordId(slot)] == 1 && station.accepted[recordId(slot)] == 1);
+        CHECK(station.lastOffer[recordId(slot)] >= due && station.change == adaptive::TransportSwitch::Stay);
+    }
+}
+
+// A stream of stored records: number i of n, the last one shortly before START.
+struct Place { uint32_t day; unsigned slot; };
+Place place(unsigned i, unsigned n) {
+    const unsigned slots = cursorSlots();
+    const uint32_t last = station.gas ? START / 3600 - 1 : DAY * slots + 4; // 08:00 WIB
+    const uint32_t record = last + 1 - n + i;
+    return {record / slots, record % slots};
+}
+std::vector<std::string> backlog(unsigned n) {
+    std::vector<std::string> ids;
+    for (unsigned i = 0; i < n; ++i) {
+        const Place p = place(i, n);
+        store(p.slot, p.day);
+        ids.push_back(recordId(p.slot, p.day));
+    }
+    return ids;
+}
+bool deliveredOnce(const std::vector<std::string> &ids, const std::set<unsigned> &except = {}) {
+    for (unsigned i = 0; i < ids.size(); ++i)
+        if (station.accepted[ids[i]] != (except.count(i) ? 0u : 1u)) return false;
+    return true;
+}
+std::string fileText(const char *path) {
+    std::string text;
+    if (FILE *f = fopen((testMount + path).c_str(), "rb")) {
+        for (int c; (c = fgetc(f)) != EOF;) text += char(c);
+        fclose(f);
+    }
+    return text;
+}
+void writeFile(const char *path, const std::string &text) {
+    if (text.empty()) { remove((testMount + path).c_str()); return; }
+    FILE *f = fopen((testMount + path).c_str(), "wb");
+    fwrite(text.data(), 1, text.size(), f);
+    fclose(f);
+}
+std::map<std::string, std::string> files(bool list) {
+    std::map<std::string, std::string> out;
+    for (bool bank : {false, true}) {
+        const char *path = list ? refusedPath(bank) : cursorPath(bank);
+        out[path] = fileText(path);
+    }
+    return out;
+}
+void restore(const std::map<std::string, std::string> &saved) { for (const auto &f : saved) writeFile(f.first.c_str(), f.second); }
+
+const char *const CONFLICT = "EVENT_CONFLICT", *const INVALID = "INVALID_IOT_EVENT";
+void refuse(const std::vector<std::string> &ids, std::set<unsigned> which, const char *answer = CONFLICT) {
+    station.decide = [=](const std::string &id) {
+        for (unsigned i : which) if (ids[i] == id) return answer;
+        return ACCEPT;
+    };
+}
+using adaptive::TransportSwitch;
+
+// One refused record in a backlog: the others go out, it is offered again later.
+void setAsideInABacklog() {
+    for (bool gas : {false, true}) for (const char *answer : {CONFLICT, INVALID}) {
+        newStation(gas, answer);
+        auto ids = backlog(20);
+        refuse(ids, {7}, answer);
+        run(3 * 60 + 50);
+        CHECK(deliveredOnce(ids, {7}) && station.offered[ids[7]] == 1 && station.change == TransportSwitch::Stay);
+        CHECK(published.recordsSetAside == 1 && published.setAsideOldestDay == place(7, 20).day);
+        CHECK(!published.readingsBlocked && !published.durableWaiting && !published.readingFailed);
+        CHECK(ack.day == place(19, 20).day && ack.index == place(19, 20).slot);
+
+        // The offers go on every four hours. An acceptance leaves the position alone.
+        newStation(gas, "accepted later");
+        ids = backlog(20);
+        const auto newest = place(19, 20);
+        station.decide = [ids](const std::string &id) { return id == ids[7] && uptimeMs() < 6 * 60 * MINUTE ? CONFLICT : ACCEPT; };
+        run(8 * 60 + 30);
+        CHECK(deliveredOnce(ids) && station.offered[ids[7]] == 3 && station.offered[ids[8]] == 1);
+        CHECK(!published.recordsSetAside && !published.setAsideOldestDay);
+        CHECK(ack.day == newest.day && ack.index == newest.slot);
+        boot();
+        run(30);
+        CHECK(!published.recordsSetAside && station.offered[ids[7]] == 3 && station.offered[ids[19]] == 1);
+    }
+}
+// A restart keeps the list. Records that were not offered yet go first.
+void setAsideAfterARestart() {
+    for (bool gas : {false, true}) {
+        newStation(gas, "restart, refused again");
+        auto ids = backlog(20);
+        refuse(ids, {2, 5, 9});
+        run(10);
+        CHECK(published.recordsSetAside == 3 && deliveredOnce(ids, {2, 5, 9}));
+        const auto list = files(true);
+        boot();
+        run(10);
+        CHECK(published.recordsSetAside == 3 && files(true) == list); // a refused offer writes nothing
+        for (unsigned i : {2u, 5u, 9u}) CHECK(station.offered[ids[i]] == 2);
+
+        // Another reason is stored, because only a conflict may make room later.
+        refuse(ids, {2, 5, 9}, INVALID);
+        boot();
+        run(5);
+        CHECK(published.recordsSetAside == 3 && files(true) != list);
+        boot();
+        CHECK(loadRefused() && refusedRecords.count == 3 && refusedRecords.oldestConflict() < 0);
+
+        // One of them stays refused. It does not hide the others.
+        refuse(ids, {2});
+        boot();
+        run(10);
+        CHECK(published.recordsSetAside == 1 && deliveredOnce(ids, {2}));
+        boot();
+        const unsigned slot = gas ? 2 : 5;
+        station.tick = [slot] { if (uptimeMs() > MINUTE && !station.offered.count("stored")) { station.offered["stored"] = 1; store(slot); } };
+        station.booted = (gas ? flow_meter::hourAt(DAY, slot) : captureTarget(DAY, slot)) + 300;
+        run(10);
+        CHECK(station.accepted[recordId(slot)] == 1);
+
+        // An offer that is queued while the website is away does not delay a new record.
+        rowName += ", website away";
+        store(slot + 1);
+        const std::string added = recordId(slot + 1);
+        forget(DAY);
+        for (unsigned i = 0; i < 20; ++i) if (place(i, 20).day == DAY) store(place(i, 20).slot);
+        store(slot);
+        station.offered.erase("stored");
+        station.tick = [slot] {
+            station.heartbeats = uptimeMs() > 5 * MINUTE;
+            if (uptimeMs() > 2 * MINUTE && !station.offered.count("stored")) { station.offered["stored"] = 1; store(slot + 1); }
+        };
+        boot();
+        station.booted = (gas ? flow_meter::hourAt(DAY, slot + 1) : captureTarget(DAY, slot + 1)) + 300;
+        run(15);
+        CHECK(station.accepted[added] == 1 && station.lastOffer[added] < station.lastOffer[ids[2]]);
+        station.heartbeats = true;
+
+        // The other path cannot help a record that was refused, also when its offer gets no answer.
+        rowName += ", no answer";
+        station.tick = nullptr;
+        station.decide = [](const std::string &) { return "IOT_NOT_CONFIGURED"; };
+        boot();
+        run(45);
+        CHECK(station.change == TransportSwitch::Stay && published.recordsSetAside == 1 && !published.durableWaiting);
+        CHECK(station.offered[ids[2]] >= 6 && station.offered[ids[2]] <= 9);
+    }
+}
+// The guard against a website that refuses everything, and what ends the hold.
+void fullList() {
+    for (bool gas : {false, true}) for (const char *answer : {CONFLICT, INVALID}) {
+        newStation(gas, "all refused");
+        rowName += answer;
+        auto ids = backlog(40);
+        const Place last = place(15, 40);
+        station.decide = [answer](const std::string &) { return uptimeMs() < 5 * 60 * MINUTE ? answer : ACCEPT; };
+        std::function<void()> hold = [&] {
+            if (uptimeMs() / 1000 != 60 * 60) return;
+            CHECK(published.recordsSetAside == REFUSED_LIMIT && published.readingsBlocked && !published.durableWaiting);
+            CHECK(ack.day == last.day && ack.index == last.slot);
+            CHECK(station.offered[ids[16]] >= 4 && station.offered[ids[16]] <= 5 && !station.offered.count(ids[17]));
+        };
+        station.tick = hold;
+        run(6 * 60 + 30);
+        CHECK(station.change == TransportSwitch::Stay && station.accepted.size() == 24); // the stream; the list follows
+        run(8 * 60 + 30);
+        CHECK(deliveredOnce(ids) && !published.recordsSetAside && !published.readingsBlocked);
+
+        // While the stream is held, the list is still offered. One acceptance makes room.
+        newStation(gas, "held, list goes on");
+        ids = backlog(20);
+        station.decide = [=](const std::string &id) { return id == ids[3] && uptimeMs() > 60 * MINUTE ? ACCEPT : answer; };
+        run(5 * 60);
+        CHECK(station.accepted.size() == 1 && station.accepted[ids[3]] == 1 && published.recordsSetAside == REFUSED_LIMIT);
+        CHECK(ack.day == place(16, 20).day && ack.index == place(16, 20).slot && published.readingsBlocked);
+        CHECK(station.offered[ids[16]] > 10 && station.offered[ids[17]] >= 3 && station.change == TransportSwitch::Stay);
+    }
+}
+// Single conflicts between good records never stop the stream.
+void conflictsMakeRoom() {
+    for (bool gas : {false, true}) {
+        newStation(gas, "every second record in conflict");
+        auto ids = backlog(80);
+        std::set<unsigned> odd;
+        for (unsigned i = 1; i < 80; i += 2) odd.insert(i);
+        refuse(ids, odd);
+        run(30);
+        CHECK(deliveredOnce(ids, odd) && published.recordsSetAside == REFUSED_LIMIT && !published.readingsBlocked);
+        for (unsigned i : odd) CHECK(station.offered[ids[i]] == 1);
+        CHECK(refusedRecords.find(place(79, 80).day, uint8_t(place(79, 80).slot)) == 15);
+        CHECK(refusedRecords.find(place(49, 80).day, uint8_t(place(49, 80).slot)) == 0);
+
+        // Another refusal never makes room, whatever was accepted.
+        newStation(gas, "every second record invalid");
+        ids = backlog(80);
+        refuse(ids, odd, INVALID);
+        run(30);
+        CHECK(published.recordsSetAside == REFUSED_LIMIT && published.readingsBlocked && station.accepted.size() == 17);
+        CHECK(ack.day == place(32, 80).day && ack.index == place(32, 80).slot);
+
+        // One acceptance pays for one place, not for all that follow.
+        newStation(gas, "one good record, then conflicts");
+        ids = backlog(40);
+        station.decide = [ids](const std::string &id) { return id == ids[0] ? ACCEPT : CONFLICT; };
+        run(30);
+        CHECK(published.readingsBlocked && published.recordsSetAside == REFUSED_LIMIT && !station.offered.count(ids[19]));
+        CHECK(ack.day == place(17, 40).day && ack.index == place(17, 40).slot);
+
+        // Known corner: a full list, a restart, and the next record is a conflict.
+        newStation(gas, "full, restart, conflict");
+        ids = backlog(20);
+        std::set<unsigned> all;
+        for (unsigned i = 0; i < 20; ++i) all.insert(i);
+        refuse(ids, all);
+        run(5);
+        CHECK(published.readingsBlocked);
+        boot();
+        run(30);
+        CHECK(published.readingsBlocked && published.recordsSetAside == REFUSED_LIMIT && station.accepted.empty());
+        CHECK(station.offered[ids[0]] == 2 && station.offered[ids[15]] == 2 && !station.offered.count(ids[17]));
+    }
+}
+// Power cuts, damage and failed writes.
+void listAndPositionFiles() {
+    for (bool gas : {false, true}) {
+        // The list is written, the position is not.
+        for (bool later : {false, true}) {
+            newStation(gas, later ? "cut before the position, accepted" : "cut before the position, refused");
+            auto ids = backlog(20);
+            refuse(ids, {6});
+            std::map<std::string, std::string> position;
+            station.tick = [&] { if (!station.offered.count(ids[6])) position = files(false); };
+            run(5);
+            CHECK(published.recordsSetAside == 1);
+            restore(position);
+            boot();
+            station.tick = nullptr;
+            if (later) station.decide = [](const std::string &) { return ACCEPT; };
+            run(5);
+            CHECK(published.recordsSetAside == (later ? 0 : 1) && ack.day == place(19, 20).day && ack.index == place(19, 20).slot);
+            CHECK(station.accepted[ids[6]] == (later ? 1u : 0u));
+            for (const auto &id : ids) CHECK(id == ids[6] || station.accepted[id]);
+            boot();
+            run(5);
+            CHECK(published.recordsSetAside == (later ? 0 : 1));
+        }
+        // The second write of the list is cut off: the first list and the position are intact.
+        newStation(gas, "cut in the list");
+        auto ids = backlog(20);
+        refuse(ids, {3, 8});
+        std::map<std::string, std::string> position;
+        station.tick = [&] { if (!station.offered.count(ids[8])) position = files(false); };
+        run(5);
+        CHECK(published.recordsSetAside == 2);
+        restore(position);
+        writeFile(refusedPath(refusedRecords.bank), "IREF");
+        boot();
+        station.tick = nullptr;
+        run(5);
+        CHECK(published.recordsSetAside == 2 && deliveredOnce({ids.begin(), ids.begin() + 8}, {3}) && !station.accepted[ids[8]]);
+
+        // Both files damaged: the uploads go on with an empty list.
+        rowName += ", both damaged";
+        for (bool bank : {false, true}) writeFile(refusedPath(bank), "damaged");
+        boot();
+        run(5);
+        CHECK(!published.recordsSetAside && published.cursorVerified);
+        const unsigned slot = gas ? 2 : 5;
+        store(slot);
+        station.booted = (gas ? flow_meter::hourAt(DAY, slot) : captureTarget(DAY, slot)) + 300;
+        boot();
+        station.decide = [](const std::string &) { return CONFLICT; };
+        run(5);
+        CHECK(published.recordsSetAside == 1 && published.setAsideOldestDay == DAY);
+
+        // The list cannot be written: the record is not passed.
+        newStation(gas, "list not saved");
+        ids = backlog(20);
+        refuse(ids, {6});
+        station.decide = [ids](const std::string &id) {
+            testLockBusy = id == ids[6] && uptimeMs() < 3 * MINUTE;
+            return id == ids[6] ? CONFLICT : ACCEPT;
+        };
+        station.tick = [&] {
+            if (uptimeMs() / 1000 == 60) CHECK(ack.index == place(5, 20).slot && !station.offered.count(ids[7]));
+        };
+        run(20);
+        CHECK(published.recordsSetAside == 1 && deliveredOnce(ids, {6}) && station.change == TransportSwitch::Stay);
+        boot();
+        station.tick = nullptr;
+        testLockBusy = false;
+        run(5);
+        CHECK(published.recordsSetAside == 1);
+    }
+}
+// The list cannot be read now. Good records go out, and a refusal waits, because
+// a list that is written now would replace the entries that nobody knows.
+void listNotReadable() {
+    for (bool gas : {false, true}) {
+        newStation(gas, "list not readable");
+        auto ids = backlog(6);
+        refuse(ids, {1});
+        run(5);
+        CHECK(published.recordsSetAside == 1 && deliveredOnce(ids, {1}));
+        const auto list = files(true);
+        const Place first = place(5, 6), next{first.day, first.slot + 1}, last{first.day, first.slot + 2};
+        for (const Place &p : {next, last}) {
+            store(p.slot, p.day);
+            ids.push_back(recordId(p.slot, p.day));
+        }
+        station.booted = (gas ? flow_meter::hourAt(last.day, last.slot) : captureTarget(last.day, last.slot)) + 300;
+        boot();
+        testNoAnswer = "refused";
+        refuse(ids, {1, 7});
+        station.tick = [&] {
+            if (uptimeMs() < 5 * MINUTE || testNoAnswer.empty()) return;
+            CHECK(station.accepted[ids[6]] == 1 && ack.day == next.day && ack.index == next.slot);
+            CHECK(station.offered[ids[7]] == 1 && published.readingsBlocked && !published.recordsSetAside);
+            CHECK(!published.durableWaiting && files(true) == list);
+            testNoAnswer.clear();
+        };
+        run(8); // the list can be read again: no need to wait for the next slow attempt
+        CHECK(published.recordsSetAside == 2 && !published.readingsBlocked && station.offered[ids[1]] == 2);
+        CHECK(ack.day == last.day && ack.index == last.slot && station.change == TransportSwitch::Stay);
+    }
+}
+// What the list outlives: a new card, the other kind of meter, a clock that is wrong.
+void listAndItsStation() {
+    for (bool gas : {false, true}) {
+        newStation(gas, "new card");
+        auto ids = backlog(20);
+        refuse(ids, {4});
+        run(5);
+        const auto list = files(true);
+        boot();
+        station.decide = [](const std::string &) { return ACCEPT; };
+        snprintf(binding.meter, sizeof(binding.meter), "meter-02");
+        fingerprint = bindingFingerprint(binding);
+        run(5);
+        CHECK(!published.recordsSetAside && deliveredOnce(ids)); // the others are not sent to the new card
+
+        // The other kind of meter has its own list and leaves this one alone.
+        restore(list);
+        rowName += ", other meter";
+        station.gas = !gas;
+        boot();
+        CHECK(files(true) != list);
+        run(5);
+        CHECK(!published.recordsSetAside);
+        station.gas = gas;
+        boot();
+        CHECK(files(true) == list);
+
+        // A clock that is far ahead removes nothing. The record is offered when the clock is right.
+        newStation(gas, "wrong clock");
+        ids = backlog(20);
+        refuse(ids, {4});
+        run(5);
+        boot();
+        station.ahead = 100 * 86400;
+        run(60);
+        CHECK(published.recordsSetAside == 1 && station.offered[ids[4]] == 1);
+
+        // A clock that is behind: the record lies in its future, so it waits and stays in the list.
+        rowName += ", behind";
+        boot();
+        station.ahead = 0;
+        const Place newest = place(19, 20);
+        store(newest.slot + 1, newest.day);
+        const std::string next = recordId(newest.slot + 1, newest.day);
+        station.booted = (gas ? flow_meter::hourAt(newest.day, newest.slot + 1) : captureTarget(newest.day, newest.slot + 1)) + 300;
+        station.decide = [=](const std::string &id) { return id == next ? CONFLICT : ACCEPT; };
+        run(5);
+        CHECK(published.recordsSetAside == 1 && station.offered[next] == 1 && station.accepted[ids[4]] == 1);
+        boot();
+        station.ahead = uint32_t(-2 * 86400);
+        station.decide = [](const std::string &) { return ACCEPT; };
+        run(30);
+        CHECK(published.recordsSetAside == 1 && station.offered[next] == 1);
+        boot();
+        station.ahead = 0;
+        run(5);
+        CHECK(!published.recordsSetAside && station.accepted[next] == 1);
+
+        // After a start the active day is an older copy without the record, which the file still holds.
+        if (!gas) {
+            newStation(gas, "older copy of the day");
+            ids = backlog(20);
+            refuse(ids, {19});
+            run(5);
+            const CaptureDay full = station.power.rbegin()->second;
+            station.power.rbegin()->second.points[place(19, 20).slot] = MeterCapture{};
+            boot();
+            run(5);
+            CHECK(published.recordsSetAside == 1 && station.offered[ids[19]] == 1);
+            station.power.rbegin()->second = full;
+            station.decide = [](const std::string &) { return ACCEPT; };
+            run(25);
+            CHECK(!published.recordsSetAside && station.accepted[ids[19]] == 1);
+        }
+
+        // The archive has given the day away: the entry leaves the list.
+        newStation(gas, "day no longer stored");
+        ids = backlog(60);
+        refuse(ids, {0, 59});
+        run(10);
+        CHECK(published.recordsSetAside == 2 && published.setAsideOldestDay == place(0, 60).day);
+        forget(place(0, 60).day);
+        boot();
+        run(5);
+        CHECK(published.recordsSetAside == 1 && station.offered[ids[0]] == 1 && station.offered[ids[59]] == 2);
+    }
+    // The warning before the retention ends counts from the oldest record that is still open.
+    newStation(true, "retention warning");
+    store(1, DAY - 58);
+    store(1);
+    const std::string old = recordId(1, DAY - 58);
+    station.decide = [old](const std::string &id) { return id == old ? CONFLICT : ACCEPT; };
+    run(5);
+    CHECK(ack.day == DAY && published.backfillNearLimit && published.backfillDaysBehind == 58);
+}
+// The wait for a path starts again with every answer.
+void waitAfterARefusal() {
+    for (bool gas : {false, true}) {
+        newStation(gas, "wait after a refusal");
+        const auto ids = backlog(2);
+        station.decide = [ids](const std::string &id) {
+            if (uptimeMs() < 5 * MINUTE) return "IOT_NOT_CONFIGURED";
+            if (id == ids[0]) return CONFLICT;
+            return uptimeMs() < 9 * MINUTE ? "IOT_NOT_CONFIGURED" : ACCEPT;
+        };
+        run(20);
+        CHECK(station.accepted[ids[1]] == 1 && station.change == TransportSwitch::Stay);
+    }
+}
+
+// The saved meter mode does not match the card: heartbeats only, and no LoRa turn.
+void otherMeterMode() {
+    for (bool gas : {false, true}) {
+        const char *const REASON = "active_meter_profile_mismatch";
+        newStation(gas, "other meter mode");
+        auto ids = backlog(3);
+        station.saved = 0;
+        station.tick = [&] {
+            if (uptimeMs() < 3000) return;
+            CHECK(!gasLiveUntil && !pendingManualUTC && !hasOutstandingLive && !published.durableWaiting);
+            CHECK(published.profileBlocked && !strcmp(published.error, REASON) && published.phase == 4);
+        };
+        run(45);
+        CHECK(station.offered.empty() && station.contacts.size() >= 40 && station.contacts.size() <= 46);
+        CHECK(station.change == TransportSwitch::Stay && published.heartbeatAccepted == station.contacts.size());
+
+        // The operator selects the mode of the card: everything goes out at once.
+        station.tick = [&] { if (uptimeMs() > 10 * MINUTE) station.saved = -1; };
+        boot();
+        run(20);
+        CHECK(deliveredOnce(ids) && !published.profileBlocked && station.change == TransportSwitch::Stay);
+        CHECK(station.lastOffer[ids[0]] < 11 * MINUTE);
+
+        // The mode is changed while a record waits for an answer.
+        newStation(gas, "mode changed while a record waits");
+        ids = backlog(3);
+        station.decide = [](const std::string &) { return "IOT_NOT_CONFIGURED"; };
+        station.tick = [&] { if (uptimeMs() > 5 * MINUTE) station.saved = 0; };
+        run(45);
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting && station.accepted.empty());
+
+        // The website is away: this is still a reason for the other path.
+        newStation(gas, "other meter mode, no website");
+        station.saved = 0;
+        station.heartbeats = false;
+        run(45);
+        CHECK(station.change != TransportSwitch::Stay && station.changedAt < 11 * MINUTE);
+        CHECK(!strcmp(status.error, REASON) && status.heartbeatError[0]);
+
+        // The wait after a refusal, a rate limit or a lack of memory holds as in the normal state.
+        for (int http : {409, 429, 0}) {
+            newStation(gas, "other meter mode, refused");
+            station.saved = 0;
+            run(1);
+            const unsigned before = requests;
+            website = nullptr;
+            answer = Answer{};
+            answer.http = http;
+            answer.body = http == 409 ? error(CONFLICT) : "";
+            answer.retryAfter = http == 429 ? "600" : nullptr;
+            answer.transport = http ? ESP_OK : ESP_ERR_NO_MEM;
+            const uint64_t start = uptimeMs();
+            CHECK(!transmitHeartbeat(websiteUTC()) && requests == before + 1);
+            station.contacts.clear();
+            website = stationWebsite;
+            station.until = start + 30 * MINUTE;
+            try { worker(nullptr); } catch (const EndOfRun &) {}
+            website = nullptr;
+            CHECK(!station.contacts.empty());
+            const uint64_t wait = station.contacts.empty() ? 0 : station.contacts[0] - start;
+            CHECK(wait >= (http == 409 ? 15 * MINUTE : http == 429 ? 10 * MINUTE : 30000) && wait < 17 * MINUTE);
+        }
+
+        // A LoRa turn sends nothing over HTTPS.
+        newStation(gas, "other meter mode, LoRa turn");
+        station.saved = 0;
+        suspendedForLoRa = true;
+        run(20);
+        suspendedForLoRa = false;
+        CHECK(station.contacts.empty());
+
+        // A new clock revision asks for the time of the website at once and keeps its answer.
+        newStation(gas, "other meter mode, clock change");
+        station.saved = 0;
+        changeClockAt(90 * 1000);
+        run(3);
+        CHECK(station.contacts.size() == 4 && published.clockSkewRevision == 2 && rawSkewKnown);
+
+        // No mode at all: nothing is sent.
+        newStation(gas, "no meter mode");
+        backlog(3);
+        station.saved = 1;
+        run(20);
+        CHECK(station.contacts.empty() && station.offered.empty() && !strcmp(status.error, "waiting_for_meter_mode"));
+
+        // The meter that is read decides which window stays free of uploads.
+        unsigned inside = 0;
+        for (uint32_t shift = 0; shift < 60; shift += 10) {
+            newStation(gas, "other meter mode, window");
+            station.saved = 0;
+            station.booted = captureTarget(DAY, 5) - 120 - shift;
+            run(5);
+            CHECK(station.contacts.size() >= 4);
+            for (uint64_t at : station.contacts) inside += checkpointWindowProtected(station.booted + uint32_t(at / 1000));
+        }
+        CHECK(gas ? !inside : inside > 0);
+    }
+}
+
+// Without an argument all parts run. With a number only that part runs, in a
+// folder of its own, so that several can run at the same time.
+int main(int argc, char **argv) {
+    void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
+                               setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
+                               listAndItsStation, waitAfterARefusal, otherMeterMode};
+    const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
+    if (only >= count) return 2;
+    if (only >= 0) testMount += std::to_string(only);
 #ifdef _WIN32
     _fmode = _O_BINARY;
     _mkdir("tmp");
@@ -804,9 +1689,7 @@ int main() {
     mkdir("tmp", 0755);
     mkdir(testMount.c_str(), 0755);
 #endif
-    heartbeats();
-    readings();
-    trends();
+    for (int i = 0; i < count; ++i) if (only < 0 || only == i) PARTS[i]();
     if (failed) { printf("%u checks failed\n", failed); return 1; }
     puts("Uplink answer tests passed");
 }

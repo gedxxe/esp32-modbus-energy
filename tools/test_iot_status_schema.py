@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "workerPulseAgeMs", "workerPulseSeen", "phase", "archiveReady", "cursorVerified", "accepted", "duplicates", "expiredLiveRetries", "trendSent", "trendDropped", "lastTrendUTC", "trendQueued", "trendBacklogOldestUTC", "trendBacklogDropped", "trendResent", "backfillCursorKnown", "backfillDaysBehind", "backfillRemainingDays", "backfillNearLimit", "backfillWindowExceeded", "failures", "lastHttp", "heartbeatAttempts", "heartbeatAccepted", "heartbeatFailures", "lastHeartbeatUTC", "heartbeatHttp", "heartbeatTransportError", "heartbeatTlsError", "heartbeatTlsFlags", "heartbeatError", "readingsBlocked", "heartbeatBlocked", "readingClockSafe", "rawClockSkewSeconds", "lastManualRequestedUTC", "lastManualServedUTC", "archiveError", "transportError", "socketErrno", "tlsError", "tlsFlags", "freeHeapBeforePost", "internalFreeBeforePost", "internalLargestBeforePost", "psramFreeBeforePost", "psramLargestBeforePost", "tlsAllocatorPsram", "probeAttempted", "probeHttp", "probeTransportError", "probeTlsError", "probeTlsFlags", "freeHeapBeforeProbe", "lastAcceptedUTC", "lastAckDay", "lastAckSlot", "error",)
+EXPECTED = ("configured", "enabled", "localHeaderPresent", "clientRevision", "workerPulseAgeMs", "workerPulseSeen", "phase", "archiveReady", "cursorVerified", "accepted", "duplicates", "expiredLiveRetries", "trendSent", "trendDropped", "lastTrendUTC", "trendQueued", "trendBacklogOldestUTC", "trendBacklogDropped", "trendResent", "backfillCursorKnown", "backfillDaysBehind", "backfillRemainingDays", "backfillNearLimit", "backfillWindowExceeded", "failures", "lastHttp", "heartbeatAttempts", "heartbeatAccepted", "heartbeatFailures", "lastHeartbeatUTC", "heartbeatHttp", "heartbeatTransportError", "heartbeatTlsError", "heartbeatTlsFlags", "heartbeatError", "readingsBlocked", "heartbeatBlocked", "readingClockSafe", "rawClockSkewSeconds", "lastManualRequestedUTC", "lastManualServedUTC", "archiveError", "transportError", "socketErrno", "tlsError", "tlsFlags", "freeHeapBeforePost", "internalFreeBeforePost", "internalLargestBeforePost", "psramFreeBeforePost", "psramLargestBeforePost", "tlsAllocatorPsram", "probeAttempted", "probeHttp", "probeTransportError", "probeTlsError", "probeTlsFlags", "freeHeapBeforeProbe", "lastAcceptedUTC", "lastAckDay", "lastAckSlot", "recordsSetAside", "setAsideOldestDay", "error",)
 source = (ROOT / "firmware/src/iot_status_web.cpp").read_text()
 main = (ROOT / "firmware/src/main.cpp").read_text()
 actual = tuple(re.findall(r'\biotState\["([^"]+)"\]\s*=', source))
@@ -51,6 +51,12 @@ for field in ("irqNotifications", "irqPinFallbacks"):
     assert f'd["{field}"]=v.{field}' in lora_json, f"Lost PR#29 LoRa field: {field}"
 assert "vTaskNotifyGiveFromISR(target,&higherPriorityWoken)" in lora_task
 assert "ulTaskNotifyTake(pdTRUE,0)" in lora_task
+
+# Both LoRa scans use the tested rule for a record from the future, and a clock
+# change drops the record that was chosen before.
+assert main.count("iot::loraPick(from,day,uint8_t(i),") == main.count("if(pick==iot::LoraPick::Wait)") == 2
+assert "if(adaptiveSender.chosenUnderOtherClock(state.clockRevision))adaptiveSender.abandon();" in main
+assert "adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision)" in main
 
 # Owner explicitly freezes the installed dependency versions.
 platform = (ROOT / "firmware/platformio.ini").read_text()

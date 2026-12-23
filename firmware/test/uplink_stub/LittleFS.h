@@ -3,9 +3,20 @@
 #include <Arduino.h>
 #include <cstdint>
 #include <cstdio>
+#include <cerrno>
+#include <cstring>
 #include <string>
+#include <sys/stat.h>
 // A folder of the computer, given by the test.
 extern std::string testMount;
+// Files whose name contains this text give no answer, as when memory is short.
+extern std::string testNoAnswer;
+inline int testStat(const char *path, struct stat *info) {
+    if (testNoAnswer.empty() || !strstr(path, testNoAnswer.c_str())) return ::stat(path, info);
+    errno = ENOMEM;
+    return -1;
+}
+#define stat(path, info) testStat(path, info)
 struct File {
     FILE *file = nullptr;
     explicit operator bool() const { return file != nullptr; }

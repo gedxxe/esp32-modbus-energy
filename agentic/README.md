@@ -22,9 +22,8 @@ Operating manual for AI agents working on the Energy Station firmware. The team 
 | [prompts/](prompts/worker-spec-firmware.md) | [Firmware worker spec](prompts/worker-spec-firmware.md) and [hardware session](prompts/hardware-session.md) templates. |
 | [policies/](policies/guardrails.md) | [Firmware guardrails](policies/guardrails.md) and [lessons from the field](policies/lessons.md). |
 | [workflows/](workflows/current-state.md) | [Current state](workflows/current-state.md) and the [gas live upload investigation](workflows/iot-gas-live.md). |
-| [mcp/](mcp/README.md) | Tools agents use (PlatformIO, esptool, pyserial, addr2line, Node, gh, Orca). |
+| [mcp/](mcp/README.md) | Tools agents use (PlatformIO, esptool, pyserial, addr2line, Node, gh, Orca). No plugins; a new library, package or extension needs a concrete reason, a pinned version and the owner's approval. |
 | [hooks/](hooks/README.md) | Local checks and the CI jobs. |
-| [plugins/](plugins/README.md) | None; rule for adding one. |
 
 ## Keep this folder current
 

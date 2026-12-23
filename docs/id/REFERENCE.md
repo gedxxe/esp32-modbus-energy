@@ -6,7 +6,7 @@
 
 ## Cara membaca referensi ini
 
-Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.14**. Gunakan profil meter yang terpasang untuk menafsirkan register dan gunakan protokol radio yang dipilih untuk integrasi gateway. Bukti pengujian pada setiap bagian berlaku untuk sumber dan pengaturan yang disebutkan. Penomoran halaman PDF menghitung sampul sebagai halaman 1. [Gambaran proyek](../../README.id.md) · [Validasi software dan hardware](VALIDATION.md)
+Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.15**. Gunakan profil meter yang terpasang untuk menafsirkan register dan gunakan protokol radio yang dipilih untuk integrasi gateway. Bukti pengujian pada setiap bagian berlaku untuk sumber dan pengaturan yang disebutkan. Penomoran halaman PDF menghitung sampul sebagai halaman 1. [Gambaran proyek](../../README.id.md) · [Validasi software dan hardware](VALIDATION.md)
 
 [Keputusan desain dan batasan](#design-decisions-and-limitations) · [Profil meter](#meter-profiles) · [Peta register flow meter gas](#gas-flow-meter-register-map) · [Format rekaman](#record-formats) · [Protokol wire LoRa](#lora-wire-protocol) · [LoRa titik ke banyak titik](#lora-point-to-multipoint) · [Payload aplikasi LoRa](#lora-application-payload) · [Protokol Adaptive-LoRa](#adaptive-lora-protocol) · [Serah terima ke pengembang gateway C3](#c3-gateway-handoff)
 
@@ -14,7 +14,7 @@ Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.14**. Gunakan profi
 
 ## Keputusan desain dan batasan
 
-Firmware 4.2.0-rc.14 hanya menargetkan `heltec_v3`, yaitu Heltec WiFi LoRa 32 V3.4 dengan ESP32-S3FN8, flash 8 MB, RAM internal, OLED onboard, dan SX1262 high-band. UART1 Rev.5 menggunakan GPIO42 untuk DI, GPIO40 untuk RO, serta GPIO41 untuk DE dan /RE yang disatukan. GPIO47 dan GPIO48 tidak dipakai. DS3231 menggunakan GPIO6 untuk SDA dan GPIO7 untuk SCL. GPIO5 dimulai dalam keadaan HIGH dan memakai LEDC terbalik untuk buzzer aktif-rendah. Boot tidak menunggu USB Serial dan akuisisi dapat berjalan tanpa OLED. [Pin board](../../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Netlist sinyal](../wiring-netlist.csv)
+Firmware 4.2.0-rc.15 hanya menargetkan `heltec_v3`, yaitu Heltec WiFi LoRa 32 V3.4 dengan ESP32-S3FN8, flash 8 MB, RAM internal, OLED onboard, dan SX1262 high-band. UART1 Rev.5 menggunakan GPIO42 untuk DI, GPIO40 untuk RO, serta GPIO41 untuk DE dan /RE yang disatukan. GPIO47 dan GPIO48 tidak dipakai. DS3231 menggunakan GPIO6 untuk SDA dan GPIO7 untuk SCL. GPIO5 dimulai dalam keadaan HIGH dan memakai LEDC terbalik untuk buzzer aktif-rendah. Boot tidak menunggu USB Serial dan akuisisi dapat berjalan tanpa OLED. [Pin board](../../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Netlist sinyal](../wiring-netlist.csv)
 
 Heltec membaca satu sumber RS485 yang dipilih. Core 1 menangani UART, akuisisi, dan penyimpanan. Core 0 melayani dashboard dan menangani OLED, buzzer, serta driver Wi-Fi dan LoRa. Kedua core bertukar snapshot dan perintah lewat antrean. Listrik dan gas memakai catatan penyimpanan dan pengiriman yang terpisah. [Profil meter](#meter-profiles) · [Flow meter](#gas-flow-meter-register-map)
 

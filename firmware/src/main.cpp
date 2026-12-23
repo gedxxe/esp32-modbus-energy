@@ -1884,7 +1884,7 @@ void serviceAdaptiveLoRa(){
   }
   const uint32_t revision=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.revision:state.gasHistoryRevision;
   const uint32_t day=adaptiveStream==adaptive::STREAM_POWER?captureLog.day.number:state.utc/86400;
-  if(revision!=adaptiveObservedRevision||day!=adaptiveObservedDay){adaptiveObservedRevision=revision;adaptiveObservedDay=day;adaptiveLastScan=0;}
+  if(revision!=adaptiveObservedRevision||day!=adaptiveObservedDay){adaptiveObservedRevision=revision;adaptiveObservedDay=day;adaptiveLastScan=adaptiveScanDay=0;}
   // Give a due identity heartbeat first use of an idle sender. Once offered
   // it keeps its turn, while ordinary telemetry can yield to a checkpoint.
   const auto &p=adaptiveSender.pending;

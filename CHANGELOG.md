@@ -2,6 +2,12 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
+## 4.2.0-rc.15
+
+This change has not run on a board. The rest is the same as in rc.14.
+
+- Send an hourly gas record over LoRa also when it reaches its day file late. Before, a day file that could not be renamed for more than six hours across 00:00 UTC could give the last hour of the old day to the archive while the LoRa scan was already at the next day. The position then passed that hour, and it was never sent. It stayed in the archive.
+
 ## 4.2.0-rc.14
 
 Tested in part on a bench board without a meter on 2026-12-23. LoRa turns, the clock over a change of transport and failing flash were not tested on a board. [Validation](docs/VALIDATION.md#2026-12-23--client-420-rc14-on-a-bench-board)

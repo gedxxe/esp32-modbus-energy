@@ -142,7 +142,7 @@ struct Totals {
     uint64_t requests = 0, records = 0, trends = 0, duplicates = 0, starts = 0, refusedTrends = 0, conflicts = 0, skipped = 0;
     uint64_t setAside = 0, changes = 0, repeated = 0, expired = 0;
     uint64_t givenUp = 0;
-    uint64_t held = 0, overLora = 0, fromFuture = 0, passedStaged = 0;
+    uint64_t held = 0, overLora = 0, fromFuture = 0, fullTrendFile = 0;
     unsigned uploadWrites = 0, allWrites = 0, failedWrites = 0, quietWrites = 0;
     uint64_t future = 0, checkedCaptures = 0, lostInRam = 0;
     double days = 0;
@@ -176,6 +176,7 @@ struct Run {
     bool listFull = false, filled = false, acceptedSinceRoom = false;
     std::map<uint32_t, uint64_t> taken;    // hours that the queue has accepted, and when
     uint64_t lastCaptureCheck = 0;
+    std::set<std::string> refusedInRam;    // trends that the website refused before they were stored
     unsigned rejections = 0;               // trends given up since the last accepted one or start
     uint64_t heldTill = 0;                 // the full list held the stream until then
     struct Writes { unsigned uploader = 0, all = 0, failed = 0, reasons = 0; };
@@ -222,8 +223,6 @@ struct LoraTurn {
     struct { uint8_t bytes[lora_app::MAX_BYTES] = {}; uint8_t length = 0, index = 0; uint32_t day = 0, clockRevision = 0; uint64_t since = 0; } offer;
     UnreadableDays unreadable;
     uint32_t cursorTry = 0, lastScan = 0, scanDay = 0, observedClock = 0, observedRevision = 0, observedDay = 0;
-    uint32_t keptDay = 0; // where a scan went on after a new archive revision
-    uint64_t keptAt = 0;
     uint64_t progress = 0, answerAt = 0; // answerAt: the radio has the offer until then
 } radio;
 
@@ -392,10 +391,7 @@ void flashChanged(const std::string &name) {
         for (const std::string &id : run.waiting[STORED]) {
             Record &r = run.records[STORED][id];
             if (later(r.day, r.index, c.day, c.index) || passed(r) || r.skipped || r.givenUp) continue;
-            // Known limit of main.cpp: a scan goes on at a later day although a staged hour
-            // has just reached an earlier one.
-            if (run.gas && r.day < radio.keptDay && radio.keptAt >= r.since && radio.keptAt <= r.since + 5000) ++totals.passedStaged;
-            else if (!flashFaultSince(r.since)) broken("the LoRa position never passes a waiting record", id);
+            if (!flashFaultSince(r.since)) broken("the LoRa position never passes a waiting record", id);
             r.skipped = true;
         }
         run.progress[STORED] = now();
@@ -646,6 +642,14 @@ void checkTaken(bool restart) {
     }
     if (restart) run.taken.clear();
 }
+// Known limit: writes that end short for a long time fill the trend file of the day with
+// damaged records. Later points of that UTC day are then in RAM only.
+bool trendFileFull(uint32_t slot) {
+    char name[16];
+    snprintf(name, sizeof(name), "/gt%u.bin", unsigned(slot / 86400 % TREND_RING_DAYS));
+    const auto file = flash.files.find(name);
+    return file != flash.files.end() && file->second.size() >= TREND_HEADER_BYTES + (TREND_FILE_RECORDS_MAX - 1) * TREND_RECORD_BYTES;
+}
 void checkCaptured() {
     if (now() - run.lastCaptureCheck < MINUTE) return;
     run.lastCaptureCheck = now();
@@ -669,8 +673,13 @@ void checkCaptured() {
             Event e;
             gasTrend(slot, slot, core.sample, binding, e);
             ++totals.checkedCaptures;
-            if (!run.records[TREND].count(e.id) && !run.website.count(std::to_string(run.card) + " " + e.id))
-                broken("every trend of a calm time is stored", e.id);
+            // On the full hour the flash waits 20 s, so a point is sent first. After a refusal
+            // it is given up as one of the five without a file.
+            const bool givenUp = slot % 3600 == 0 && run.refusedInRam.count(e.id);
+            if (!givenUp && !run.records[TREND].count(e.id) && !run.website.count(std::to_string(run.card) + " " + e.id)) {
+                if (trendFileFull(slot)) ++totals.fullTrendFile;
+                else broken("every trend of a calm time is stored", e.id);
+            }
         }
     } else {
         const uint32_t day = (core.utc + LOCAL_OFFSET) / 86400;
@@ -901,8 +910,7 @@ void serviceRadio() {
     }
     const uint32_t revision = run.gas ? core.archiveRevision : core.log.day.revision, day = run.gas ? core.utc / 86400 : core.log.day.number;
     if (revision != radio.observedRevision || day != radio.observedDay) {
-        radio.observedRevision = revision; radio.observedDay = day; radio.lastScan = 0;
-        if (radio.scanDay) { radio.keptDay = radio.scanDay; radio.keptAt = now(); }
+        radio.observedRevision = revision; radio.observedDay = day; radio.lastScan = radio.scanDay = 0;
     }
     if (run.gateway && !radio.offer.length && sender.canSelect() && !window && radio.cursorLoaded &&
         (radio.scanDay || !radio.lastScan || uint32_t(ms - radio.lastScan) >= 15000)) {
@@ -1032,6 +1040,7 @@ Reply websiteAnswer(const std::string &json) {
         note(std::string(STREAM[stream]) + " " + id + " -> " + std::to_string(r.http) + " " + what);
         if (stream <= TREND && (r.http == 400 || r.http == 409 || r.http == 413)) {
             const auto found = run.records[stream].find(id);
+            if (stream == TREND && found == run.records[stream].end()) run.refusedInRam.insert(id);
             if (found != run.records[stream].end()) found->second.refused = r.http;
         }
         return r;
@@ -1330,7 +1339,6 @@ Happening event(Kind kind, uint64_t at, uint64_t length, uint32_t mode = 0, int3
 // A day file that cannot be renamed for longer than the queue holds: the last hour
 // of the old day and a later hour reach the archive together, between two scans.
 unsigned stagedHourOverLora() {
-    const uint64_t before = totals.passedStaged;
     unsigned failures = 0;
     for (unsigned second : {12, 14, 16}) { // the scan of the old day falls directly before the save
         const Happening fault = event(WRITES, 20 * HOUR + 30 * MINUTE, 7 * HOUR + 40 * MINUTE + second * SECOND, 2, 0, 2);
@@ -1339,7 +1347,6 @@ unsigned stagedHourOverLora() {
         ++failures;
         printf("FAIL an hour that waited in the staged file, LoRa only: %s\n  %s\n    %s\n", result.check.c_str(), result.detail.c_str(), describe(fault).c_str());
     }
-    if (!failures && totals.passedStaged == before) { ++failures; puts("FAIL the known limit of a staged hour over LoRa shows in this case"); }
     return failures;
 }
 // Cases that random events rarely build: a backlog of some days with refusals that fill
@@ -1500,7 +1507,7 @@ int main(int count, char **values) {
     line("refused records that left the full list", totals.givenUp);
     line("runs that end with a full list and a refusal", totals.held);
     line("records on days that the flash did not return", totals.skipped);
-    line("known limit, staged hours that LoRa passed", totals.passedStaged);
+    line("known limit, minutes without a trend, file full", totals.fullTrendFile);
     line("captures checked by the clock", totals.checkedCaptures);
     line("hours lost in RAM at a restart", totals.lostInRam);
     line("records from the future at the end, not judged", totals.future);

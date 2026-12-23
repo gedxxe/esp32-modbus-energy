@@ -8,6 +8,7 @@
 #include "archive_file.h"
 #include "checkpoint_log.h"
 #include "iot_contract.h"
+#include "uplink_policy.h"
 
 namespace fort { namespace iot {
 
@@ -96,6 +97,15 @@ struct Position {
 inline Position loraStart(const Position &lora, const Position &https) {
     if (!https.known || !https.day || https.gas != lora.gas) return lora;
     return !lora.known || later(https.day, https.index, lora.day, lora.index) ? https : lora;
+}
+
+// What a LoRa scan does with one stored record. Wait ends the scan with nothing
+// chosen: the record is from the future, and so are all records behind it. When a
+// Gateway accepts it, the position would pass what is captured until then.
+enum class LoraPick : uint8_t { Next, Offer, Wait };
+inline LoraPick loraPick(const Position &from, uint32_t day, uint8_t index, uint32_t captured, uint32_t utc) {
+    if (!captured || (from.known && !later(day, index, from.day, from.index))) return LoraPick::Next;
+    return fromFuture(captured, utc) ? LoraPick::Wait : LoraPick::Offer;
 }
 
 }} // namespace fort::iot

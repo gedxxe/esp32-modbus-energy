@@ -1402,7 +1402,7 @@ uint8_t adaptiveCursorBank=0,adaptiveStream=0;
 bool adaptiveCursorLoaded=false;
 uint32_t adaptiveCursorTry=0; // last attempt to load it, 0 to try at once
 uint32_t adaptiveScanDay=0;
-uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0;
+uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0,adaptiveObservedClock=0;
 uint32_t adaptiveLastTelemetry=0;bool adaptiveTelemetryEver=false;
 // Identity of the credential the radio task runs with. A credential stored or
 // erased later applies after reset, so the cursor keeps this boot's identity.
@@ -1612,7 +1612,7 @@ FileRead readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
 
 struct AdaptiveDurable {
   uint64_t sinceMs=0;
-  uint32_t day=0;
+  uint32_t day=0,clockRevision=0;
   uint8_t index=0,length=0;
   uint8_t bytes[lora_app::MAX_BYTES]={};
 } adaptiveDurable;
@@ -1646,6 +1646,7 @@ __attribute__((noinline)) iot::Position httpsPosition(){
 // Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
   auto &recordOffer=adaptiveDurable;
+  recordOffer.clockRevision=state.clockRevision;
   const char *boundProfile=iot::compiledMeterProfile();
   iot::Position own;
   own.day=adaptiveCursor.day;own.index=adaptiveCursor.index;
@@ -1663,10 +1664,12 @@ void selectAdaptiveDurable(){
       CaptureDay record;
       if(!useAdaptiveDay(readAdaptiveCaptureDay(day,record),day,latest,windowError,"archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
-        if(from.known&&!iot::later(day,i,from.day,from.index))continue;
+        const auto pick=iot::loraPick(from,day,uint8_t(i),record.points[i].capturedUTC,state.utc);
+        if(pick==iot::LoraPick::Next)continue;
         const auto candidate=iot::checkpointUpload(record,i,boundProfile);
         if(candidate==iot::CheckpointUpload::Skip)continue;
         if(candidate==iot::CheckpointUpload::Blocked){++state.adaptive.skippedInvalid;continue;} // the website rejects it permanently
+        if(pick==iot::LoraPick::Wait){adaptiveDeliveryError="record_time_in_future";return;}
         const MeterCapture &p=record.points[i];
         lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
         r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
@@ -1690,9 +1693,10 @@ void selectAdaptiveDurable(){
       flow_meter::HourlyDay record;
       if(!useAdaptiveDay(flow_meter::readHourlyDay(fsMutex,day,record),day,latest,"","gas_archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
-        if(from.known&&!iot::later(day,i,from.day,from.index))continue;
         const auto &h=record.records[i];
-        if(!h.captured)continue;
+        const auto pick=iot::loraPick(from,day,uint8_t(i),h.captured,state.utc);
+        if(pick==iot::LoraPick::Next)continue;
+        if(pick==iot::LoraPick::Wait){adaptiveDeliveryError="record_time_in_future";return;}
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
         r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
         const size_t length=lora_app::encode(r,recordOffer.bytes);
@@ -1849,6 +1853,12 @@ void serviceAdaptiveLoRa(){
     adaptiveLastScan=adaptiveScanDay=0;
     adaptiveDeliveryError="";
   }
+  // Choose again after a clock change. The cursor did not advance, so nothing is lost.
+  if(adaptiveSender.chosenUnderOtherClock(state.clockRevision))adaptiveSender.abandon();
+  if(adaptiveObservedClock!=state.clockRevision){
+    adaptiveObservedClock=state.clockRevision;
+    adaptiveDurable.length=0;adaptiveLastScan=adaptiveScanDay=0;
+  }
   if(!adaptiveStream||diagnosticActive||meterLabActive){
     if(!diagnosticActive&&!meterLabActive)selectAdaptiveStatus(now,link);
     if(adaptiveSender.readyToOffer(now)){
@@ -1890,7 +1900,7 @@ void serviceAdaptiveLoRa(){
   }
   if(preferred==adaptive::Transport::LoRa&&!statusPending&&!window&&adaptiveDurable.length&&
      adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
-                          adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length))
+                          adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision))
     adaptiveDurable.length=0;
   if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)
     selectAdaptiveTelemetry(telemetryEnabled);

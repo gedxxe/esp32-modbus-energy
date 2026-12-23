@@ -1125,7 +1125,7 @@ An accepted record means that the gateway's receive callback took it. It does no
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
 | `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
 | `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK, respectively. Each is omitted before the first success on its path. |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>
@@ -1179,7 +1179,7 @@ The serialized cursor is little-endian. A valid record requires a matching strea
 | 20 to 21 | Reserved zero |
 | 22 to 23 | u16 CRC of bytes 0 to 21 |
 
-Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. Both power uploaders report `archive_window_exceeded` when a cursor falls outside the 30-day lookback (31 dates inclusive), then resume at the oldest day in the window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. Cursors advance only on an ACK for an actual record.
+Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. Both power uploaders report `archive_window_exceeded` when a cursor falls outside the 30-day lookback (31 dates inclusive), then resume at the oldest day in the window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. Cursors advance only on an ACK for an actual record. A record whose capture time is later than the present clock ends the scan with `record_time_in_future`, because the Gateway position must not pass the records that are captured until then. The station offers it when its time has come. After every change of the clock it also drops a record that it had chosen before and chooses again. An offer that the radio already has may finish.
 
 Provisioning produces `gateway-1.csv` and one `client-<id>.csv` per station. With gateway 1, client IDs begin at 2. Keep the gateway and client files private and bind each authenticated client to the explicit website identifiers described above. The gateway and station records provide different roles and the station accepts only the client role.
 

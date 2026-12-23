@@ -294,6 +294,45 @@ void loraStartsAfterHttps() {
         }
     }
 }
+// A LoRa turn after a clock that was ahead. Hours 0 to 3 are right, hour 9 has the
+// time of the wrong clock. The scan is the one of main.cpp, one day at a time.
+void loraWaitsForTheClock() {
+    for (uint32_t ahead : {0u, 1u}) { // the same day, or the next one
+        std::map<uint32_t, std::map<unsigned, uint32_t>> captured;
+        const auto store = [&](uint32_t day, unsigned hour) { captured[day][hour] = day * 86400 + hour * 3600 + 2; };
+        for (unsigned hour = 0; hour < 4; ++hour) store(FIRST_DAY, hour);
+        store(FIRST_DAY + ahead, 9);
+        Position position;
+        std::vector<uint32_t> sent;
+        const uint32_t start = FIRST_DAY * 86400 + 4 * 3600 - 600, end = (FIRST_DAY + ahead) * 86400 + 12 * 3600;
+        for (uint32_t utc = start; utc < end; utc += 60) {
+            const uint32_t today = utc / 86400;
+            const unsigned hour = utc % 86400 / 3600;
+            if (utc > start + 600 && !captured[today].count(hour)) store(today, hour);
+            for (uint32_t day = position.known ? position.day : FIRST_DAY; day <= today; ++day) {
+                LoraPick pick = LoraPick::Next;
+                for (unsigned i = 0; i < 24 && pick == LoraPick::Next; ++i) {
+                    const auto found = captured[day].find(i);
+                    pick = loraPick(position, day, uint8_t(i), found == captured[day].end() ? 0 : found->second, utc);
+                    if (pick != LoraPick::Offer) continue;
+                    assert(found->second <= utc);
+                    sent.push_back(found->second);
+                    position.known = true; // the Gateway accepts it
+                    position.day = day;
+                    position.index = uint8_t(i);
+                }
+                if (pick != LoraPick::Next) break;
+            }
+        }
+        // Every hour went out once and in order, also those before the hour from the future.
+        size_t stored = 0;
+        for (const auto &day : captured) stored += day.second.size();
+        assert(sent.size() == stored && stored == ahead * 24 + 12);
+        for (size_t i = 1; i < sent.size(); ++i) assert(sent[i - 1] < sent[i]);
+    }
+    // Without a clock nothing can be called future. The caller decides then.
+    assert(loraPick(Position(), FIRST_DAY, 0, 5, 0) == LoraPick::Offer);
+}
 int main() {
     newRegistration();
     newProfile();
@@ -303,5 +342,6 @@ int main() {
     storedBytes();
     clockRepairAfterLostPosition();
     loraStartsAfterHttps();
+    loraWaitsForTheClock();
     puts("Upload position tests passed");
 }

@@ -1116,7 +1116,7 @@ Rekaman yang diterima berarti callback penerima di gateway sudah mengambilnya. H
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
 | `delivery.transport` | Jalur utama `HTTPS` atau `LoRa`. Nilai kosong berarti kedua jalur belum siap. |
 | `delivery.httpsAgeS`, `delivery.loraAgeS` | Detik sejak keberhasilan terakhir di website dan ACK bitmap gateway. Kolom muncul setelah jalur itu berhasil untuk pertama kali. |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 
 <a id="fixed-radio-settings"></a>
@@ -1170,7 +1170,7 @@ Cursor diserialisasi dalam little-endian. Record yang sah harus memakai stream s
 | 20 sampai 21 | Nol cadangan |
 | 22 sampai 23 | u16 CRC atas byte 0 sampai 21 |
 
-Pemindaian pengiriman melewati file yang tidak ada, titik yang belum tercatat, serta record yang gagal dienkode atau gagal permanen terhadap kontrak payload. Record yang tidak dapat dikirim tetap tersimpan lokal dan menambah `skippedInvalid`. File sibuk menghasilkan `archive_read_retry`, sedangkan arsip listrik atau gas yang korup menghasilkan `archive_corrupt_needs_review` atau `gas_archive_corrupt_needs_review`. Listrik memakai jendela 30 hari mundur dari hari terbaru (31 tanggal termasuk hari terbaru) dan melaporkan `archive_window_exceeded` jika cursor keluar dari jendela. Gas melanjutkan dari hari tersimpan tertua jika cursor berada di luar ring 62 hari. Kondisi tersebut tidak membuat ACK semu atau menulis ulang histori.
+Pemindaian pengiriman melewati file yang tidak ada, titik yang belum tercatat, serta record yang gagal dienkode atau gagal permanen terhadap kontrak payload. Record yang tidak dapat dikirim tetap tersimpan lokal dan menambah `skippedInvalid`. File sibuk menghasilkan `archive_read_retry`, sedangkan arsip listrik atau gas yang korup menghasilkan `archive_corrupt_needs_review` atau `gas_archive_corrupt_needs_review`. Listrik memakai jendela 30 hari mundur dari hari terbaru (31 tanggal termasuk hari terbaru) dan melaporkan `archive_window_exceeded` jika cursor keluar dari jendela. Gas melanjutkan dari hari tersimpan tertua jika cursor berada di luar ring 62 hari. Kondisi tersebut tidak membuat ACK semu atau menulis ulang histori. Record dengan waktu capture yang lebih lambat dari jam sekarang mengakhiri pemindaian dengan `record_time_in_future`, karena posisi Gateway tidak boleh melewati record yang masih akan dicatat sampai saat itu. Stasiun menawarkannya setelah waktunya tiba. Setiap kali jam berubah, stasiun juga melepas record yang sudah dipilih sebelumnya lalu memilih lagi. Penawaran yang sudah diterima radio boleh selesai.
 
 Provisi menghasilkan `gateway-1.csv` dan satu `client-<id>.csv` per stasiun. Jika gateway bernomor 1, ID klien dimulai dari 2. Simpan file gateway dan klien secara privat, lalu ikat tiap klien terautentikasi ke pengenal website yang dijelaskan di atas. Record gateway dan stasiun memiliki role berbeda dan stasiun hanya menerima role klien.
 

@@ -1591,7 +1591,7 @@ In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Las
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
 | `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Preferred path and seconds since the last success on each path |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>

@@ -52,6 +52,12 @@ for field in ("irqNotifications", "irqPinFallbacks"):
 assert "vTaskNotifyGiveFromISR(target,&higherPriorityWoken)" in lora_task
 assert "ulTaskNotifyTake(pdTRUE,0)" in lora_task
 
+# Both LoRa scans use the tested rule for a record from the future, and a clock
+# change drops the record that was chosen before.
+assert main.count("iot::loraPick(from,day,uint8_t(i),") == main.count("if(pick==iot::LoraPick::Wait)") == 2
+assert "if(adaptiveSender.chosenUnderOtherClock(state.clockRevision))adaptiveSender.abandon();" in main
+assert "adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision)" in main
+
 # Owner explicitly freezes the installed dependency versions.
 platform = (ROOT / "firmware/platformio.ini").read_text()
 requirements = (ROOT / "requirements-dev.txt").read_text()

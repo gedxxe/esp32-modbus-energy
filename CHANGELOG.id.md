@@ -2,9 +2,16 @@
 
 [Bahasa Inggris](CHANGELOG.md) · **Bahasa Indonesia**
 
-## 4.2.0-rc.13
+## 4.2.0-rc.14
 
 Versi ini belum pernah berjalan di papan.
+
+- Jalankan papan dengan kartu gas-turbine tanpa mode meter tersimpan dalam mode gas, dengan slave 1 dan 9600 baud. Sebelumnya papan mulai dalam mode daya dan tidak mengirim pembacaan. Pilihan ini tidak disimpan, sehingga penyimpanan pertama operator di Setup yang menentukan. Mode tersimpan selalu menang, juga dari kunci pengaturan lama. Jika tidak cocok dengan kartu, konsol serial mencetak satu baris yang menyebut mode yang harus dipilih. Pengaturan tersimpan yang rusak tetap menghentikan pembacaan sampai mode disimpan.
+<!-- Koordinator: tambahkan perbaikan pengiriman C10 (rekaman yang ditolak disisihkan) dan B1 (penolakan tidak memulai giliran LoRa) di sini. -->
+
+## 4.2.0-rc.13
+
+Diukur di papan uji tanpa meter pada 2026-12-23. [Validasi](docs/id/VALIDATION.md#2026-12-23--client-420-rc13-di-papan-uji)
 
 - Atur sesi HTTPS, halaman dashboard, dan pemindaian Wi-Fi melalui satu pembagian heap dengan batas yang diturunkan dari komponen bernama. Pengiriman dan halaman bergantian jika heap tidak cukup untuk keduanya. Pengiriman yang menunggu atau kehabisan memori tidak lagi dihitung sebagai kegagalan jaringan. Stasiun PEAP tidak melayani halaman selama pengiriman. [Pembagian heap](docs/id/REFERENCE.md#heap-admission)
 - Bebaskan sekitar 38,9 KB memori statis dan antrean, dihitung dari ukuran objek: log diagnostik dialokasikan oleh perintah diagnostik pertama, Meter Lab menyimpan satu salinan laporan, bukan tiga, dan buffer CA stasiun hanya ada saat dipakai. Task LoRa Energy Station v1 beserta antreannya hanya berjalan jika protokol itu diaktifkan.

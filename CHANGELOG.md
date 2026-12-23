@@ -2,9 +2,16 @@
 
 **English** · [Bahasa Indonesia](CHANGELOG.id.md)
 
-## 4.2.0-rc.13
+## 4.2.0-rc.14
 
 This version has not run on a board yet.
+
+- Start a board with a gas-turbine card and no saved meter mode in gas mode, with slave 1 and 9600 baud. Before, it started in power mode and sent no readings. The choice is not saved, so the operator's first save in Setup decides. A saved mode always wins, also from the older settings key. When it does not match the card, the serial console prints one line that names the mode to choose. Damaged saved settings still stop reading until a mode is saved.
+<!-- Coordinator: add the uplink fixes C10 (refused record set aside) and B1 (a refusal starts no LoRa turn) here. -->
+
+## 4.2.0-rc.13
+
+Measured on a bench board without a meter on 2026-12-23. [Validation](docs/VALIDATION.md#2026-12-23--client-420-rc13-on-a-bench-board)
 
 - Admit HTTPS sessions, dashboard pages and Wi-Fi scans through one heap ledger with limits derived from named parts. Uploads and pages take turns when the heap does not cover both. An upload that waits for memory or runs out of it no longer counts as a network failure. A PEAP station serves no page during an upload. [Heap admission](docs/REFERENCE.md#heap-admission)
 - Free about 38.9 KB of static and queue memory, calculated from object sizes: the diagnostic log is allocated by the first diagnostic command, Meter Lab keeps one copy of its report instead of three, and the station CA buffers exist only when they are used. The Energy Station v1 LoRa task and its queues start only when that protocol is enabled.

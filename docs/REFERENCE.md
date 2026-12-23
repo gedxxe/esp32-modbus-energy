@@ -43,7 +43,7 @@ This page describes firmware 4.2.0-rc.15 for the Heltec WiFi LoRa 32 V3.4. The o
 
 ### Ownership
 
-[Fig. 0](MANUAL.md#fig-architecture) shows the parts of the station, [Fig. 0](#fig-memory-cores) the tasks.
+[Fig. 2](MANUAL.md#fig-architecture) shows the parts of the station, [Fig. 23](#fig-memory-cores) the tasks.
 
 | Resource | Owner | Rule |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ A command also carries the mode revision. Core 1 refuses it when the mode change
 
 ### Clock
 
-[Fig. 0](MANUAL.md#fig-clock-source) shows the choice of the clock. The DS3231 stores UTC. Power records use WIB days (UTC+7), gas records use UTC days.
+[Fig. 8](MANUAL.md#fig-clock-source) shows the choice of the clock. The DS3231 stores UTC. Power records use WIB days (UTC+7), gas records use UTC days.
 
 | Rule | Value |
 | --- | --- |
@@ -130,7 +130,7 @@ Counters use `double`. A lower counter is accepted and breaks the interval, beca
 
 <a id="uart-and-transceiver-state"></a>
 
-The ESP32 is the only Modbus master. [Fig. 0](#fig-modbus-frame) shows a request and its response.
+The ESP32 is the only Modbus master. [Fig. 18](#fig-modbus-frame) shows a request and its response.
 
 <a id="fig-modbus-frame"></a>
 
@@ -144,7 +144,7 @@ The ESP32 is the only Modbus master. [Fig. 0](#fig-modbus-frame) shows a request
 
 Address, count and register data are big-endian. The CRC16 (polynomial `0xA001`, start `0xFFFF`) is low byte first. ABCD means that the first register holds the high word, CDAB that it holds the low word.
 
-[Fig. 0](#fig-rs485-timing) shows the direction control.
+[Fig. 19](#fig-rs485-timing) shows the direction control.
 
 <a id="fig-rs485-timing"></a>
 
@@ -185,7 +185,7 @@ UART events: 1 transmission starts, 2 transmission done, 3 first byte received, 
 
 ### Discovery limits
 
-Discovery sends FC03 only and never changes the meter. A finding needs two valid answers to the same request. They need not be equal, and a Modbus exception counts. An answer does not identify a manufacturer. [Fig. 0](MANUAL.md#fig-meter-discovery) shows the flow.
+Discovery sends FC03 only and never changes the meter. A finding needs two valid answers to the same request. They need not be equal, and a Modbus exception counts. An answer does not identify a manufacturer. [Fig. 16](MANUAL.md#fig-meter-discovery) shows the flow.
 
 | Item | Limit |
 | --- | --- |
@@ -201,7 +201,7 @@ A discovery finding, a saved meter and a production profile are three separate s
 
 ## Meter profiles
 
-[MeterProfiles.h](../firmware/lib/FortMeter/src/MeterProfiles.h) holds every descriptor. [Fig. 0](#fig-energy-decode) shows how registers become an accepted reading.
+[MeterProfiles.h](../firmware/lib/FortMeter/src/MeterProfiles.h) holds every descriptor. [Fig. 20](#fig-energy-decode) shows how registers become an accepted reading.
 
 <a id="fig-energy-decode"></a>
 
@@ -414,11 +414,11 @@ Threshold alarms count samples, not time. Only a fresh sample counts.
 
 ### Mode at start
 
-[Fig. 0](MANUAL.md#fig-boot-flow) shows the start. A saved mode always wins. Damaged saved settings stop reading until an operator saves a mode. Without a saved mode the station uses power mode. When its website card is a gas card, it uses gas mode with slave 1 and 9600 baud. It does not save that choice. When the saved mode differs from the card, the station sends heartbeats and no readings.
+[Fig. 5](MANUAL.md#fig-boot-flow) shows the start. A saved mode always wins. Damaged saved settings stop reading until an operator saves a mode. Without a saved mode the station uses power mode. When its website card is a gas card, it uses gas mode with slave 1 and 9600 baud. It does not save that choice. When the saved mode differs from the card, the station sends heartbeats and no readings.
 
 ### Hourly records
 
-[Fig. 0](MANUAL.md#fig-gas-records) shows the way of a record. A record holds the total at a full UTC hour.
+[Fig. 9](MANUAL.md#fig-gas-records) shows the way of a record. A record holds the total at a full UTC hour.
 
 | Rule | Value |
 | --- | --- |
@@ -441,11 +441,11 @@ A trend point is the first fresh valid sample in the first 120 s of a five-minut
 
 ## Record formats
 
-CRC means CRC16 with polynomial `0xA001` and start `0xFFFF` over all bytes before it, unless a table says otherwise. Offsets are decimal and stand in parentheses. [Fig. 0](MANUAL.md#fig-storage-pipeline) shows the write path, [Fig. 0](MANUAL.md#fig-power-recovery) the recovery.
+CRC means CRC16 with polynomial `0xA001` and start `0xFFFF` over all bytes before it, unless a table says otherwise. Offsets are decimal and stand in parentheses. [Fig. 14](MANUAL.md#fig-storage-pipeline) shows the write path, [Fig. 15](MANUAL.md#fig-power-recovery) the recovery.
 
 ### Power day
 
-[checkpoint_log.h](../firmware/include/checkpoint_log.h) encodes one WIB day with ten points at 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 and 19:00. [Fig. 0](MANUAL.md#fig-checkpoint-schedule) shows them. Schema 3 has 446 bytes. Schemas 1 and 2 have 426 bytes and stay readable.
+[checkpoint_log.h](../firmware/include/checkpoint_log.h) encodes one WIB day with ten points at 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 and 19:00. [Fig. 7](MANUAL.md#fig-checkpoint-schedule) shows them. Schema 3 has 446 bytes. Schemas 1 and 2 have 426 bytes and stay readable.
 
 | Offset | Type | Header field |
 | ---: | --- | --- |
@@ -631,7 +631,7 @@ NVS is not encrypted. Whoever holds the board can read the passwords and keys. N
 
 ### Connection
 
-[Fig. 0](MANUAL.md#fig-network-states) shows the states. Core 0 owns the driver, core 1 stores the credentials. The driver itself stores nothing.
+[Fig. 10](MANUAL.md#fig-network-states) shows the states. Core 0 owns the driver, core 1 stores the credentials. The driver itself stores nothing.
 
 | Limit | Value |
 | --- | --- |
@@ -647,7 +647,7 @@ Only an address event of the current attempt confirms a connection. The search u
 
 ### Enterprise login
 
-[Fig. 0](MANUAL.md#fig-enterprise-wifi) shows the check of the server. The firmware supports PEAP with MSCHAPv2 only.
+[Fig. 11](MANUAL.md#fig-enterprise-wifi) shows the check of the server. The firmware supports PEAP with MSCHAPv2 only.
 
 - The public certificate bundle of the SDK is the default. A private CA file has at most 4,096 bytes and is stored under its hash.
 - Certificate dates are always checked. Without a DS3231 or SNTP time the check uses the build date of the firmware. Records never use that date. There is no switch that turns the check off.
@@ -692,7 +692,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 
 ### HTTPS upload
 
-[Fig. 0](MANUAL.md#fig-iot-uplink) shows the order. The manual explains the address and the certificate under [private website](MANUAL.md#private-website-endpoint), and [WEBSITE_CONTRACT_V0_2_0.md](engineering/WEBSITE_CONTRACT_V0_2_0.md) binds the website, Client and Gateway. A body has at most 768 bytes, an answer 512 bytes. Redirects are not followed. The network timeout is 6 s.
+[Fig. 12](MANUAL.md#fig-iot-uplink) shows the order. The manual explains the address and the certificate under [private website](MANUAL.md#private-website-endpoint), and [WEBSITE_CONTRACT_V0_2_0.md](engineering/WEBSITE_CONTRACT_V0_2_0.md) binds the website, Client and Gateway. A body has at most 768 bytes, an answer 512 bytes. Redirects are not followed. The network timeout is 6 s.
 
 | Record | Period | Event ID |
 | --- | --- | --- |
@@ -767,7 +767,7 @@ The board has no external RAM. Program code, caches, meter data, web pages, Wi-F
 
 ### Address map
 
-[Fig. 0](#fig-memory-map) shows the areas. The heap has four of them. One allocation must fit into one area, so the sum of free bytes does not say whether a large block is available. The firmware therefore checks the free heap and the largest block.
+[Fig. 21](#fig-memory-map) shows the areas. The heap has four of them. One allocation must fit into one area, so the sum of free bytes does not say whether a large block is available. The firmware therefore checks the free heap and the largest block.
 
 <a id="fig-memory-map"></a>
 
@@ -790,7 +790,7 @@ The board has no external RAM. Program code, caches, meter data, web pages, Wi-F
 
 ### Blocks
 
-[Fig. 0](#fig-memory-blocks) groups the blocks by owner. The white hatched block is heap in use without a known owner. The Wi-Fi driver is a closed library and does not report its allocations.
+[Fig. 22](#fig-memory-blocks) groups the blocks by owner. The white hatched block is heap in use without a known owner. The Wi-Fi driver is a closed library and does not report its allocations.
 
 <a id="fig-memory-blocks"></a>
 
@@ -819,7 +819,7 @@ Static data exists from start to restart. Objects below 1 KB, the C library and 
 
 ### Tasks and queues
 
-[Fig. 0](#fig-memory-cores) shows the tasks and the memory that both cores use.
+[Fig. 23](#fig-memory-cores) shows the tasks and the memory that both cores use.
 
 <a id="fig-memory-cores"></a>
 
@@ -889,13 +889,13 @@ Only while a function is in use:
 
 ### Temporary users
 
-[Fig. 0](#fig-memory-overlap) compares the temporary users with the free heap. [Heap admission](#heap-admission) holds the limits. An enterprise login during an upload fits into the calculated idle heap with a small margin. That case is not measured.
+[Fig. 24](#fig-memory-overlap) compares the temporary users with the free heap. [Heap admission](#heap-admission) holds the limits. An enterprise login during an upload fits into the calculated idle heap with a small margin. That case is not measured.
 
 <a id="fig-memory-overlap"></a>
 
 ![Fig. 24. Temporary heap users compared with the free heap](assets/memory-overlap.svg)
 
-[Fig. 0](#fig-memory-tls) shows one HTTPS session. The certificate chain of the server decides the peak.
+[Fig. 25](#fig-memory-tls) shows one HTTPS session. The certificate chain of the server decides the peak.
 
 <a id="fig-memory-tls"></a>
 
@@ -956,7 +956,7 @@ The generator stops when a stack, queue or limit differs from the source.
 <a id="lora-wire-protocol"></a>
 <a id="lora-point-to-multipoint"></a>
 
-Wire v1 is the default radio stack and starts disabled. [Fig. 0](#fig-lora-topology) shows its star topology. One Gateway serves several stations on one channel. [lora_protocol.h](../firmware/include/lora_protocol.h) holds the codec, [lora_service.cpp](../firmware/src/lora_service.cpp) the radio task, [wiring-lora.csv](wiring-lora.csv) the radio pins.
+Wire v1 is the default radio stack and starts disabled. [Fig. 26](#fig-lora-topology) shows its star topology. One Gateway serves several stations on one channel. [lora_protocol.h](../firmware/include/lora_protocol.h) holds the codec, [lora_service.cpp](../firmware/src/lora_service.cpp) the radio task, [wiring-lora.csv](wiring-lora.csv) the radio pins.
 
 <a id="fig-lora-topology"></a>
 
@@ -1082,7 +1082,7 @@ Gas live samples and five-minute trend points have no kind. They use HTTPS only.
 <a id="adaptive-lora-protocol"></a>
 <a id="how-it-fits-in-the-firmware"></a>
 
-Adaptive-LoRa is a protocol with time slots. [Fig. 0](MANUAL.md#fig-adaptive-lora-sequence) shows one turn: Beacon, Request, Grant, encrypted DATA and a signed bitmap. The [manual](MANUAL.md#adaptive-lora) covers the setup.
+Adaptive-LoRa is a protocol with time slots. [Fig. 13](MANUAL.md#fig-adaptive-lora-sequence) shows one turn: Beacon, Request, Grant, encrypted DATA and a signed bitmap. The [manual](MANUAL.md#adaptive-lora) covers the setup.
 
 ### Vendored code
 
@@ -1242,6 +1242,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | Upload of a copied archive with cut connections and 503 | Bench board, test website | rc.13 | No meter on the bus. In rc.14 the trend backlog was not sent to its end |
 | HTTPS with a private root CA | Bench board | rc.13 | Heartbeats to the website. The board had no meter |
 | HTTPS with the public bundle | Field station | rc.7 | Connected, but not at every try in the first start. No later measurement is recorded |
+| Hourly gas record of a real meter stored in flash | Field station | rc.14, 23 Dec 2026 | One hour. Its arrival at the website is not recorded |
 | Trend ring over a Wi-Fi outage | Host test, copied archive on a bench board | rc.13 | An outage of 20 min or more with a meter is open |
 | Failing flash, `.bad` files | Host test | rc.13, rc.14 | Not tested on a board |
 | Power cuts while writing, NVS brownout | Host test | | Not tested on a board |

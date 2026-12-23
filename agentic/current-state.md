@@ -22,6 +22,8 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 - One restart by panic on rc.10 after about 125 s. The cause is unknown and it was not seen again. Capture serial output if it returns.
 - Every request opens a new TLS connection. Keeping it open needs a heap measurement first.
 - No long run, no power cuts and no failing flash were tested on hardware. RS485 and clock battery are not fully checked at the stations.
+- For the next firmware change: the help text in `FortDiagnostics.h` prints the old pins TX17, RX18 and DIR16 (Rev.5 has 42, 40 and 41), and `MeterProfiles.h` names the APM terminals A / B instead of 21/A1 and 22/B1.
+- The page bundle is 26 bytes below its limit (`I6`). The next change of the page must also save space.
 - Known and left as it is: the comparison of radio packets for the OLED uses about 52 KB flash.
 
 ## Check this file

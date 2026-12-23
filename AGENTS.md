@@ -43,13 +43,17 @@ A new instruction of the owner wins over this file and `agentic/decisions.md`; t
 
 - Never print, log, commit or paste a key, password, token or certificate. `firmware/include/iot_credentials.local.h` holds a device key and is ignored by Git. An image built with it contains the key: never share it (`S1`, `S2`).
 - The repository is public. No internal address, identity of a unit, MAC address, operational reading or personal data in Git (`S3`).
-- Certificate checks of TLS and Enterprise Wi-Fi stay on (`S4`, `W3`).
+- Certificate checks of TLS and Enterprise Wi-Fi stay on (`S4`, `W3`). Do not repeat a rejected Enterprise login: it can lock the account.
+- The answer of `/api/status` holds a session `token`. Leave it out of reports.
 
 ### Hardware
 
 - Never erase the flash of a station: no `-t erase`, `erase-flash`, `--erase-all`, `-t uploadfs` or factory image. They destroy settings, credentials or records (`H9`).
-- An image belongs to one station. Never flash the private image of another one (`S2`).
-- Only the owner decides when a unit is flashed. Try an image on a bench board first.
+- An image belongs to one station. Never flash the private image of another one (`S2`). A build without the private header has no website access: on a station it stops the uploads.
+- Only the owner decides when a unit is flashed. Try an image on a bench board first. Read [operations](agentic/operations.md#flash) before you run an upload command.
+- No flash and no restart near a full hour (gas) or a checkpoint (power). That reading cannot be taken later.
+- Opening a serial port resets the board, unless DTR and RTS are set to off first.
+- Do not press USER during a start and do not choose Format on a station. After a failed mount both can erase the records (`R8`).
 - Pins are fixed for Rev.5: RS485 DI 42, RO 40, DE and /RE 41. GPIO47 and GPIO48 stay unused (`H2`, `H3`).
 
 ### Needs the owner's approval, each time
@@ -114,13 +118,13 @@ Changes that need a second file:
 
 In a computer terminal at the repository root. Times are from a Windows laptop.
 
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`: host tests, 40 s, exit code 0. Needs `g++`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test.ps1`: host tests, 40 s, exit code 0. Needs `g++`. `SKIP` is not a pass.
 - `python tools/generate_docs.py`: draws figures, writes wiring lists, tables and figure numbers. Seconds.
 - `python tools/check_docs.py`: links, versions, pins, netlists, API tables, figures. Seconds, `PASS`.
 - `python tools/check_web.py`: under 1 s, `PASS`.
 - `python tools/security_audit.py --current`: seconds, `PASS`.
-- `npm ci`, then `npm run test:ui`: browser tests against a mock, minutes.
-- `pio run -d firmware -e heltec_v3`: minutes. The first build and a changed SDK option take 18 to 35 minutes. One build at a time on a computer (`B3`).
+- `npm ci`, once `npx playwright install chromium`, then `npm run test:ui`: browser tests against a mock, minutes.
+- `pio run -d firmware -e heltec_v3`: builds only, minutes. If `pio` is not found, see [operations](agentic/operations.md#build). The first build and a changed SDK option take 18 to 35 minutes. One build at a time on a computer (`B3`).
 
 Flash, serial capture, bench checks, release and CI: [operations](agentic/operations.md).
 

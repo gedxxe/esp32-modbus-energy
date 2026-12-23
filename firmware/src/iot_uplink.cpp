@@ -952,6 +952,7 @@ void worker(void *){
       rawSkewKnown=false;
       lastHeartbeatAttempt=0;
       if(gas)gasLiveUntil=0;
+      durableEvent.size=0;nextArchiveCheck=0; // chosen under the old time
     }
     if(gas){
       // Capture and store trend points before any network check: a Wi-Fi or
@@ -1006,9 +1007,10 @@ void worker(void *){
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
     const bool clockHold=heldForClock(rawSkewKnown,clockSafe);
-    if(clockHold&&status.durableWaiting){
-      status.durableWaiting=false;
-      if(statusQ)xQueueOverwrite(statusQ,&status);
+    if(clockHold){
+      const bool waiting=status.durableWaiting;
+      status.durableWaiting=false;status.lastDurableMs=uptimeMs();
+      if(waiting&&statusQ)xQueueOverwrite(statusQ,&status);
     }
     // Everything above records locally and runs in every upload state.
     if(heartbeatRefusal.waiting(uptimeMs()))continue;
@@ -1033,12 +1035,12 @@ void worker(void *){
       if(gas){
         if(input.utc&&input.flow.archiveReady)selectNextHourly(input.utc,durableEvent,captured);
       }else selectNextCheckpoint(input,durableEvent,captured);
-      if(captured){
+      if(captured&&!fromFuture(captured,input.utc)){
         status.durableWaiting=!clockHold;
         status.durableSinceMs=durableWaitStart(adaptive::durableWaitSince(scanTime,input.utc,captured),status.lastDurableMs);
         if(statusQ)xQueueOverwrite(statusQ,&status);
       }else{
-        durableEvent.size=0;
+        durableEvent.size=0;status.durableWaiting=false;
         nextArchiveCheck=scanTime+15000;
       }
     }

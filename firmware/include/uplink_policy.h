@@ -138,6 +138,11 @@ struct RefusalStreak {
     void accepted() { count = 0; }
 };
 
+// A clock that was ahead can leave a record from the future. It stays unsent until
+// its time has come. The upload position would otherwise pass the records that are
+// captured after the correction, and they would never be sent.
+inline bool fromFuture(uint32_t captured, uint32_t utc) { return utc && captured > utc; }
+
 // A stored record waits for a path to the website from its discovery, or from
 // its next attempt after an answer. Two states are not such a wait, because the
 // other path ends at the same website: the website refused the record, or the

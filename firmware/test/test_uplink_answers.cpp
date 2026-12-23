@@ -1021,6 +1021,44 @@ void pathAfterRefusal() {
     }
 }
 
+// A record from the time of a clock that was ahead. The website refuses it, and
+// the position must not pass the records that are captured after the correction.
+void recordFromTheFuture() {
+    // Tomorrow is already queued when the clock is corrected.
+    newStation(true, "future day");
+    store(3, DAY + 1);
+    station.ahead = 86400 + 7200;
+    const std::string future = recordId(3, DAY + 1);
+    station.decide = [](const std::string &) { return ACCEPT; };
+    station.tick = [] {
+        if (uptimeMs() >= 20 * MINUTE && station.ahead) {
+            station.ahead = 0;
+            ++station.clockRevision;
+        }
+        if (uptimeMs() >= 30 * MINUTE && !hourly[DAY].records[2].captured) store(2);
+    };
+    run(120);
+    CHECK(station.accepted[recordId(2)] == 1);
+    CHECK(!station.offered.count(future) && ack.day == DAY && ack.index == 2 && !published.durableWaiting);
+    // Later the same day: the record goes out when its time has come.
+    for (bool gas : {false, true}) {
+        newStation(gas, "future slot");
+        const unsigned slot = 5; // 05:00 UTC, or 17:00 WIB
+        store(slot);
+        const uint32_t captured = gas ? hourly[DAY].records[slot].captured : station.power.points[slot].capturedUTC;
+        const uint64_t due = uint64_t(captured - START) * 1000;
+        station.ahead = captured - START + 60;
+        station.tick = [] {
+            if (uptimeMs() < 20 * MINUTE || !station.ahead) return;
+            station.ahead = 0;
+            ++station.clockRevision;
+        };
+        run(uint32_t(due / MINUTE) + 30);
+        CHECK(station.offered[recordId(slot)] == 1 && station.accepted[recordId(slot)] == 1);
+        CHECK(station.lastOffer[recordId(slot)] >= due && station.change == adaptive::TransportSwitch::Stay);
+    }
+}
+
 int main() {
 #ifdef _WIN32
     _fmode = _O_BINARY;
@@ -1034,6 +1072,7 @@ int main() {
     readings();
     trends();
     pathAfterRefusal();
+    recordFromTheFuture();
     if (failed) { printf("%u checks failed\n", failed); return 1; }
     puts("Uplink answer tests passed");
 }

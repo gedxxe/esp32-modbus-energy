@@ -174,9 +174,16 @@ Start soon after a full hour (gas) or a checkpoint (power). A missed reading can
 9. **Website.** The correct card must become Connected. Check the table below for 15 minutes.
 10. **One record.** Stay until the next record is on the website. A gas station prints `[Gas history] saved UTC hour`.
 
+Step 4:
+
 ```powershell
 $pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
 & $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+Step 5, in the same window and only when the copy is complete (8,388,608 bytes):
+
+```powershell
 & $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-app.bin
 ```
 

@@ -174,9 +174,16 @@ Mulai segera setelah jam penuh (gas) atau checkpoint (listrik). Pembacaan yang t
 9. **Website.** Kartu yang benar harus menjadi Connected. Periksa tabel di bawah selama 15 menit.
 10. **Satu rekaman.** Tunggu sampai rekaman berikutnya ada di website. Station gas menampilkan `[Gas history] saved UTC hour`.
 
+Langkah 4:
+
 ```powershell
 $pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
 & $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+Langkah 5, di jendela yang sama dan hanya jika salinannya lengkap (8.388.608 byte):
+
+```powershell
 & $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-app.bin
 ```
 

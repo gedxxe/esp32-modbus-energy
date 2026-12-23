@@ -859,6 +859,8 @@ struct Station {
     uint32_t revision = 1;
     std::map<uint32_t, CaptureDay> power;          // the newest day is not in the archive yet
     bool heartbeats = true;                        // the website answers them
+    int saved = -1;                                // meter mode: -1 as the card, 0 the other one, 1 none
+    std::vector<uint64_t> contacts;                // times of the heartbeats
     std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
     std::function<void()> tick;                    // events at the station during a run
     std::map<std::string, unsigned> offered, accepted;
@@ -882,6 +884,7 @@ Answer stationWebsite(const std::string &json) {
     Answer a;
     const std::string id = valueOf(json, "event_id");
     const char *verdict = id.empty() ? station.heartbeats ? ACCEPT : SILENT : station.decide(id);
+    if (id.empty()) station.contacts.push_back(uptimeMs());
     if (!id.empty()) {
         ++station.offered[id];
         station.lastOffer[id] = uptimeMs();
@@ -895,7 +898,10 @@ Answer stationWebsite(const std::string &json) {
         char now[21];
         utcText(websiteUTC(), now);
         a.http = 200;
-        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":0,"
+        // Somebody looks at the page and asks for a reading.
+        const std::string watch = station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
+        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":") + watch +
+                             ",\"refresh_after_utc\":" + (station.saved == 0 ? std::to_string(websiteUTC()) : "0") + std::string(","
                              "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
     } else {
         a.http = station.accepted[id]++ ? 200 : 201;
@@ -922,8 +928,9 @@ BaseType_t testReceive(void *item, unsigned size, uint32_t wait) {
     in.utc = stationUTC();
     if (!station.power.empty()) in.active = station.power.rbegin()->second;
     in.profile = profiles::FORT;
-    in.flow.sourceReady = in.flow.archiveReady = true;
-    in.flow.active = station.gas;
+    in.flow.sourceReady = station.saved != 1;
+    in.flow.archiveReady = true;
+    in.flow.active = station.saved == 0 ? !station.gas : station.gas;
     in.flow.archiveRevision = station.revision;
     in.flow.clockSampleMs = millis();
     in.flow.clockRevision = station.clockRevision;
@@ -1566,12 +1573,111 @@ void waitAfterARefusal() {
     }
 }
 
+// The saved meter mode does not match the card: heartbeats only, and no LoRa turn.
+void otherMeterMode() {
+    for (bool gas : {false, true}) {
+        const char *const REASON = "active_meter_profile_mismatch";
+        newStation(gas, "other meter mode");
+        auto ids = backlog(3);
+        station.saved = 0;
+        station.tick = [&] {
+            if (uptimeMs() < 3000) return;
+            CHECK(!gasLiveUntil && !pendingManualUTC && !hasOutstandingLive && !published.durableWaiting);
+            CHECK(published.profileBlocked && !strcmp(published.error, REASON) && published.phase == 4);
+        };
+        run(45);
+        CHECK(station.offered.empty() && station.contacts.size() >= 40 && station.contacts.size() <= 46);
+        CHECK(station.change == TransportSwitch::Stay && published.heartbeatAccepted == station.contacts.size());
+
+        // The operator selects the mode of the card: everything goes out at once.
+        station.tick = [&] { if (uptimeMs() > 10 * MINUTE) station.saved = -1; };
+        boot();
+        run(20);
+        CHECK(deliveredOnce(ids) && !published.profileBlocked && station.change == TransportSwitch::Stay);
+        CHECK(station.lastOffer[ids[0]] < 11 * MINUTE);
+
+        // The mode is changed while a record waits for an answer.
+        newStation(gas, "mode changed while a record waits");
+        ids = backlog(3);
+        station.decide = [](const std::string &) { return "IOT_NOT_CONFIGURED"; };
+        station.tick = [&] { if (uptimeMs() > 5 * MINUTE) station.saved = 0; };
+        run(45);
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting && station.accepted.empty());
+
+        // The website is away: this is still a reason for the other path.
+        newStation(gas, "other meter mode, no website");
+        station.saved = 0;
+        station.heartbeats = false;
+        run(45);
+        CHECK(station.change != TransportSwitch::Stay && station.changedAt < 11 * MINUTE);
+        CHECK(!strcmp(status.error, REASON) && status.heartbeatError[0]);
+
+        // The wait after a refusal, a rate limit or a lack of memory holds as in the normal state.
+        for (int http : {409, 429, 0}) {
+            newStation(gas, "other meter mode, refused");
+            station.saved = 0;
+            run(1);
+            const unsigned before = requests;
+            website = nullptr;
+            answer = Answer{};
+            answer.http = http;
+            answer.body = http == 409 ? error(CONFLICT) : "";
+            answer.retryAfter = http == 429 ? "600" : nullptr;
+            answer.transport = http ? ESP_OK : ESP_ERR_NO_MEM;
+            const uint64_t start = uptimeMs();
+            CHECK(!transmitHeartbeat(websiteUTC()) && requests == before + 1);
+            station.contacts.clear();
+            website = stationWebsite;
+            station.until = start + 30 * MINUTE;
+            try { worker(nullptr); } catch (const EndOfRun &) {}
+            website = nullptr;
+            CHECK(!station.contacts.empty());
+            const uint64_t wait = station.contacts.empty() ? 0 : station.contacts[0] - start;
+            CHECK(wait >= (http == 409 ? 15 * MINUTE : http == 429 ? 10 * MINUTE : 30000) && wait < 17 * MINUTE);
+        }
+
+        // A LoRa turn sends nothing over HTTPS.
+        newStation(gas, "other meter mode, LoRa turn");
+        station.saved = 0;
+        suspendedForLoRa = true;
+        run(20);
+        suspendedForLoRa = false;
+        CHECK(station.contacts.empty());
+
+        // A new clock revision asks for the time of the website at once and keeps its answer.
+        newStation(gas, "other meter mode, clock change");
+        station.saved = 0;
+        changeClockAt(90 * 1000);
+        run(3);
+        CHECK(station.contacts.size() == 4 && published.clockSkewRevision == 2 && rawSkewKnown);
+
+        // No mode at all: nothing is sent.
+        newStation(gas, "no meter mode");
+        backlog(3);
+        station.saved = 1;
+        run(20);
+        CHECK(station.contacts.empty() && station.offered.empty() && !strcmp(status.error, "waiting_for_meter_mode"));
+
+        // The meter that is read decides which window stays free of uploads.
+        unsigned inside = 0;
+        for (uint32_t shift = 0; shift < 60; shift += 10) {
+            newStation(gas, "other meter mode, window");
+            station.saved = 0;
+            station.booted = captureTarget(DAY, 5) - 120 - shift;
+            run(5);
+            CHECK(station.contacts.size() >= 4);
+            for (uint64_t at : station.contacts) inside += checkpointWindowProtected(station.booted + uint32_t(at / 1000));
+        }
+        CHECK(gas ? !inside : inside > 0);
+    }
+}
+
 // Without an argument all parts run. With a number only that part runs, in a
 // folder of its own, so that several can run at the same time.
 int main(int argc, char **argv) {
     void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
                                setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
-                               listAndItsStation, waitAfterARefusal};
+                               listAndItsStation, waitAfterARefusal, otherMeterMode};
     const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
     if (only >= count) return 2;
     if (only >= 0) testMount += std::to_string(only);

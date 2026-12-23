@@ -1186,8 +1186,9 @@ sumber baru dengan kunci tersebut.
 ### Satu stasiun, satu binding
 
 Satu stasiun mengompilasi tepat satu binding website. Jika mode meter atau profil power yang tersimpan
-berbeda dari `meter_profile` yang dikompilasi, uploader berhenti dengan `active_meter_profile_mismatch`
-dan tidak mengirim apa pun. Ini mencegah data power masuk ke sumber gas atau sebaliknya. Untuk
+berbeda dari `meter_profile` yang dikompilasi, uploader melaporkan `active_meter_profile_mismatch` dan
+hanya mengirim heartbeat. Kartu di website tetap **Connected** tetapi tidak menerima pembacaan. Ini
+mencegah data power masuk ke sumber gas atau sebaliknya. Dashboard menyebutkan mode yang harus dipilih. Untuk
 memindahkan board dari power ke gas, daftarkan sumber kedua dengan `gas-turbine`, unduh headernya, build
 dan flash ulang image, lalu simpan **Gas turbine flow meter** pada **Meter mode**. Arsip power di board
 tetap utuh.
@@ -1281,7 +1282,7 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | Header telah diedit atau terpotong | Unduh header baru dan jangan mengeditnya |
 | `waiting_for_wifi_rtc` | Belum ada koneksi station atau jam belum valid | Periksa pengaturan jaringan dan status jam di dashboard lokal |
 | `waiting_for_meter_mode` | Belum ada mode meter terverifikasi yang tersimpan | Simpan mode meter di stasiun |
-| `active_meter_profile_mismatch` | Mode meter tersimpan berbeda dari profil yang dikompilasi | Simpan mode sesuai header, atau flash image yang dibuat untuk meter ini |
+| `active_meter_profile_mismatch` | Mode meter tersimpan berbeda dari profil yang dikompilasi. Heartbeat tetap berjalan, pembacaan tidak dikirim | Simpan mode sesuai header, atau flash image yang dibuat untuk meter ini |
 | `heartbeat_accepted` | Kontak terautentikasi berjalan | Tidak ada. Pembacaan mengikuti jadwalnya sendiri |
 | `heartbeat_accepted_waiting_for_meter` | Kontak website berjalan tetapi belum ada pembacaan Modbus yang baru | Periksa kabel RS485 dan pengaturan meter |
 | `heartbeat_device_unauthorized` | Website menolak kunci | Kunci telah diganti atau sumber telah dihapus. Unduh header baru lalu flash ulang |

@@ -1178,8 +1178,9 @@ new sources.
 ### One station, one binding
 
 A station compiles exactly one website binding. When the saved meter mode or power profile differs from
-the compiled `meter_profile`, the uploader stops with `active_meter_profile_mismatch` and sends nothing,
-which protects the website from receiving power data under a gas source or the reverse. To move a board
+the compiled `meter_profile`, the uploader reports `active_meter_profile_mismatch` and sends only the
+heartbeat. The card on the website stays **Connected** but receives no readings, which protects the
+website from power data under a gas source or the reverse. The dashboard names the mode to select. To move a board
 from power to gas, register a second source with `gas-turbine`, download its header, rebuild and flash
 the image, and then save **Gas turbine flow meter** under **Meter mode**. The power archives on the
 board stay intact.
@@ -1270,7 +1271,7 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | The header was edited or truncated | Download a fresh header and do not edit it |
 | `waiting_for_wifi_rtc` | No station connection or no valid clock | Check the network settings and the clock status on the local dashboard |
 | `waiting_for_meter_mode` | No verified meter mode is saved | Save the meter mode on the station |
-| `active_meter_profile_mismatch` | Saved meter mode differs from the compiled profile | Save the mode named by the header, or flash an image built for this meter |
+| `active_meter_profile_mismatch` | Saved meter mode differs from the compiled profile. Heartbeats continue, readings are not sent | Save the mode named by the header, or flash an image built for this meter |
 | `heartbeat_accepted` | Authenticated contact works | None. Readings follow on their own schedule |
 | `heartbeat_accepted_waiting_for_meter` | Website contact works but no fresh Modbus reading exists | Check RS485 wiring and meter settings |
 | `heartbeat_device_unauthorized` | The website rejected the key | The key was replaced or the source was removed. Download a new header and reflash |

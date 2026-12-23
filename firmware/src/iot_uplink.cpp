@@ -887,6 +887,21 @@ void finishStored(Sent sent,Event &event){
   if(offeringRefused||sent==Sent::Accepted||sent==Sent::Refused)event.size=0;
 }
 
+// A heartbeat while the saved meter mode does not match the card. The window that
+// stays free of uploads belongs to the meter that is read, not to the card.
+__attribute__((noinline)) bool contactDue(const Input &input){
+  const uint64_t at=uptimeMs();
+  const uint32_t now=uint32_t(at);
+  const bool gas=gasBinding(binding);
+  if(suspendedForLoRa.load(std::memory_order_relaxed)||!input.station||!input.clock||!input.utc)return false;
+  if(heartbeatRefusal.waiting(at)||retryDelayPending(at,heartbeatRetry.at)||
+     retryDelayPending(at,serverRateLimitUntil)||retryDelayPending(at,localRetryAt)||
+     uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))return false;
+  if(!input.flow.active&&checkpointWindowProtected(input.utc))return false;
+  return gas?!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds:
+             heartbeatDue(now,lastHeartbeatAttempt);
+}
+
 void worker(void *){
   Input input{};
   // A failed LittleFS mount must not suppress authenticated presence. Archive
@@ -1087,25 +1102,36 @@ void worker(void *){
       snprintf(status.activeProfile,sizeof(status.activeProfile),"%s",profileBlocked?activeProfile:"");
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
-    if(!activeProfile||profileBlocked){
-      gasLiveUntil=0;
-      if(gas)observeLive(LiveDecision::Profile,0,uptimeMs());
-      hasOutstandingLive=false;outstandingManualUTC=0;pendingManualUTC=0;
-      if(status.phase!=4)
-        report(profileBlocked?"active_meter_profile_mismatch":"waiting_for_meter_mode",
-               profileBlocked?4:1);
-      continue;
-    }
-    if(status.phase==4&&!strcmp(status.error,"active_meter_profile_mismatch")){
-      lastHeartbeatAttempt=lastGasLiveAttempt=0;
-      report("waiting_for_wifi_rtc",1);
-    }
     if(observedClockRevision!=input.flow.clockRevision){
       observedClockRevision=input.flow.clockRevision;
       rawSkewKnown=false;
       lastHeartbeatAttempt=0;
       if(gas)gasLiveUntil=0;
       durableEvent.size=0;nextArchiveCheck=0; // chosen under the old time
+    }
+    if(!activeProfile||profileBlocked){
+      gasLiveUntil=0;
+      if(gas)observeLive(LiveDecision::Profile,0,uptimeMs());
+      hasOutstandingLive=false;outstandingManualUTC=0;pendingManualUTC=0;
+      if(!profileBlocked){
+        if(status.phase!=4)report("waiting_for_meter_mode",1);
+        continue;
+      }
+      // No reading of this meter belongs to the card, so no record waits for a path.
+      durableEvent.size=0;nextArchiveCheck=0;
+      status.durableWaiting=false;status.lastDurableMs=uptimeMs();
+      const bool contact=contactDue(input);
+      if(contact){
+        transmitHeartbeat(input.utc);
+        gasLiveUntil=0;pendingManualUTC=0; // the answer can ask for readings
+      }
+      if(contact||strcmp(status.error,"active_meter_profile_mismatch"))
+        report("active_meter_profile_mismatch",4,status.httpStatus);
+      continue;
+    }
+    if(status.phase==4&&!strcmp(status.error,"active_meter_profile_mismatch")){
+      lastHeartbeatAttempt=lastGasLiveAttempt=0;
+      report("waiting_for_wifi_rtc",1);
     }
     if(gas){
       // Capture and store trend points before any network check: a Wi-Fi or

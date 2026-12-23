@@ -1041,7 +1041,7 @@ Without bit 0 the energy is missing, not zero. Bit 0 needs a sample of at most 1
 | --- | --- |
 | Random wait before the first frame | Below max(5 s, 8 × airtime) for HELLO, max(1.5 s, 3 × airtime) for others, at most 30 s, plus 17 ms × (node ID mod 23) |
 | Airtime limit | The next frame starts at least 100 × airtime after the last start (1 %) |
-| Busy channel | Channel activity check before each frame. Wait airtime + 300 ms, or + 1500 ms above 1200 ms airtime, plus a random time below min(12 s, 1 s × 2<sup>n</sup>), n up to 4 |
+| Busy channel | Channel activity check before each frame. Wait airtime + 300 ms, or 1500 ms when the airtime is above 1200 ms, plus a random time below min(12 s, 1 s × 2<sup>n</sup>), n up to 4 |
 | Reset and BUSY of the radio | 10 ms, at most 100 ms |
 | SPI clock | 2 MHz |
 
@@ -1066,7 +1066,7 @@ Every record starts with u8 `0x4D` (0), u8 version 1 (1) and u8 kind (2).
 | 1 power checkpoint | 17 | u8 profile (3), u8 slot 0 to 9 (4), u16 WIB day (5), u8 start offset (7), u8 capture offset (8), f64 kWh (9) |
 | 2 power reading | 25 or 29 | u8 profile (3), u8 flags (4), u32 boot ID (5), u32 sequence (9), u32 UTC (13), f64 kWh (17), f32 current when flag bit 0 is set (25) |
 | 3 gas hour | 32 | u8 UTC hour (3), u16 UTC day (4), u8 start offset (6), u8 capture offset (7), f64 Nm³ (8), f32 temperature (16), pressure (20), actual flow (24), standard flow (28) |
-| 4 station status | 17, older senders 13 | u8 profile, 0 for no meter, 254 for gas (3), u8 flags (4), u32 boot ID (5), u32 sequence (9), u32 device fingerprint (13) |
+| 4 station status | 17, older senders 13 | u8 profile, 254 for gas, 0 for Fort or without a valid meter mode (3), u8 flags (4), u32 boot ID (5), u32 sequence (9), u32 device fingerprint (13) |
 
 Rules:
 
@@ -1172,14 +1172,14 @@ These checks do not replace a type approval or a site permission.
 - One record is on offer at a time. A stored record is never skipped because of a radio result. A power reading is offered once.
 - Only an accepted bitmap moves the position. It means that the Gateway took the bytes, not that the website has them.
 - A record that can never be packed stays in the archive and counts in `skippedInvalid`.
-- The power scan goes back 30 days, the gas scan 62 days. A position outside this range reports `archive_window_exceeded` and continues with the oldest day.
+- The power scan goes back 30 days, the gas scan 62 days. A position outside this range continues with the oldest day. Only the power scan reports it, as `archive_window_exceeded`.
 - A record from the future ends the scan with `record_time_in_future`. After a change of the clock the station chooses again. Without a clock it chooses nothing.
 - An hour that reaches its day file late is offered as well, also when the scan was already at the next day.
 - The status record goes out when nothing else waits: at first contact, about every 2 min, and 30 s after a failure.
 
 ### Choice of the transport
 
-One boot uses one transport, HTTPS or Adaptive-LoRa, because the radio task and a TLS session do not fit into the memory together. A change is a controlled restart. Wire v1 does not pause HTTPS.
+One boot uses one transport, HTTPS or Adaptive-LoRa, because the radio task and a TLS session do not fit into the memory together. A change is a controlled restart. The rules below need a website card, a stored credential and Adaptive-LoRa as the selected protocol. Wire v1 does not pause HTTPS.
 
 | Rule | Value |
 | --- | --- |

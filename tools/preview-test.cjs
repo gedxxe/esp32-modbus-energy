@@ -732,16 +732,16 @@ async function checkVectors(browser, out) {
     await page.setContent('<body style="margin:0">' + svg + "</body>");
     await page.evaluate(() => document.fonts.ready);
     const overflow = await page.evaluate(() => {
-      const svg = document.querySelector("svg"),
-        v = svg.viewBox.baseVal;
-      return [...svg.querySelectorAll("text")]
+      // Position on the page: getBBox() ignores rotation and nested drawings.
+      const page = document.querySelector("svg").getBoundingClientRect();
+      return [...document.querySelectorAll("svg text")]
         .filter((text) => {
-          const b = text.getBBox();
+          const b = text.getBoundingClientRect();
           return (
-            b.x < -0.5 ||
-            b.y < -0.5 ||
-            b.x + b.width > v.width + 0.5 ||
-            b.y + b.height > v.height + 0.5
+            b.left < page.left - 0.5 ||
+            b.top < page.top - 0.5 ||
+            b.right > page.right + 0.5 ||
+            b.bottom > page.bottom + 0.5
           );
         })
         .map((text) => text.textContent);

@@ -1413,7 +1413,7 @@ lines in the same **OUTPUT** report such cases:
 
 | Line | Meaning |
 | --- | --- |
-| `[Gas history] damaged day file kept under a .bad name` | A damaged hourly day file stood in the place of a new one. It was renamed to the first free name from `.bad` to `.bad9`, and the hour was stored in a new file |
+| `[Gas history] damaged day file kept under a .bad name` | A damaged hourly day file stood in the place of a new one. It was renamed to the first free name from `.bad` to `.bad9`, and the hour was stored in a new file. When all names are taken, the file replaces `.bad9` |
 | `[Gas history] newest stored hour ... is ahead of the clock ...` | An earlier clock error stored a future hour. Capture resumes when the clock reaches it |
 | `[Gas history] UTC hour ... cannot be stored (...)` | The hour was given up for the reason in brackets. An hour that seems to lie in the future is refused only when it is ahead of the station clock, or when the website confirms that the station clock is wrong |
 | `[Adaptive] archive day ... is damaged` | The LoRa delivery passed this day after four attempts. The file stays in place |
@@ -1699,8 +1699,10 @@ alternatives and promotes the new file to `/c<day>.bin` using a backup. The prom
 validated again before its backup is removed. A failed final validation leaves the backup available. A
 valid pending record is rescued before its staging name is opened again. A previously quarantined
 invalid file can stop promotion rather than being overwritten. Invalid `/capture.pending` is now moved
-to the first free bounded `.bad` through `.bad9` name before any new truncating write. Exhausted names
-or failed rename stop the write without erasing forensic evidence. Another verified copy can still
+to the first free bounded `.bad` through `.bad9` name before any new truncating write. When all nine
+names are taken, the new damaged file replaces `.bad9`. The names `.bad` to `.bad8` therefore keep the
+first eight files, and `.bad9` keeps the newest one. A failed remove or rename stops the write, and the
+station tries again. Another verified copy can still
 preserve the capture, while storage remains degraded until recovery succeeds.
 
 A capture is marked durable when at least one current saved copy passes this path. NVS/file status and

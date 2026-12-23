@@ -12,7 +12,7 @@ using namespace fort::flow_meter;
 // In-memory filesystem. Failures affect only the operation, never the bytes.
 struct Disk {
     std::map<std::string, std::vector<uint8_t>> files;
-    bool openFails = false, stateFails = false, shortRead = false, writeFails = false, renameFails = false;
+    bool openFails = false, stateFails = false, shortRead = false, writeFails = false, shortWrite = false, renameFails = false, removeFails = false;
     std::map<std::string, int> errors; // errno of every read of this file
     std::map<std::string, int> stateErrors;
     std::map<std::string, int> wrongReads; // the next reads of this file return one wrong byte
@@ -44,8 +44,8 @@ struct Disk {
     }
     template<class Path> bool write(const Path &path, const uint8_t *bytes, size_t size) {
         if (openFails || writeFails) return false;
-        files[path.c_str()].assign(bytes, bytes + size);
-        return true;
+        files[path.c_str()].assign(bytes, bytes + (shortWrite ? size / 2 : size));
+        return !shortWrite;
     }
     template<class Path> bool rename(const Path &from, const Path &to) {
         const auto it = files.find(from.c_str());
@@ -62,7 +62,7 @@ struct Disk {
         faults.clear(to.c_str());
         return true;
     }
-    template<class Path> bool remove(const Path &path) { return files.erase(path.c_str()) == 1; }
+    template<class Path> bool remove(const Path &path) { return !removeFails && files.erase(path.c_str()) == 1; }
 };
 
 static const uint32_t BASE_DAY = 20800;
@@ -204,18 +204,19 @@ int main() {
         assert(files.day(today, day) == FileRead::Valid && day.records[3].sample.total == 3);
         assert(disk.files[place(today) + ".bad"] == damaged && disk.files.size() == 2);
         assert(files.save(hourOf(today, 4), reading(hourOf(today, 4), 4)) == HourlySave::Saved);
-        // Further damage takes the next names and never replaces earlier bytes.
+        // Further damage takes the next names.
         for (unsigned n = 2; n <= 9; ++n) {
             disk.files[place(today)] = {uint8_t(n)};
             assert(files.save(hourOf(today, 4 + n), reading(hourOf(today, 4 + n), n)) == HourlySave::Saved);
             assert(disk.files[place(today) + ".bad" + std::to_string(n)] == std::vector<uint8_t>{uint8_t(n)});
         }
         assert(disk.files[place(today) + ".bad"] == damaged);
-        // All nine names taken: the hour is reported as before, nothing is overwritten.
+        // All nine names taken: the hour is stored, the first eight files stay, .bad9 is the newest.
         disk.files[place(today)] = {77};
-        const auto before = disk.files;
-        assert(files.save(hourOf(today, 20), reading(hourOf(today, 20), 1)) == HourlySave::Unreadable);
-        assert(disk.files == before);
+        assert(files.save(hourOf(today, 20), reading(hourOf(today, 20), 1)) == HourlySave::Saved);
+        assert(disk.files[place(today) + ".bad"] == damaged && disk.files.size() == 10);
+        for (unsigned n = 2; n <= 8; ++n) assert(disk.files[place(today) + ".bad" + std::to_string(n)] == std::vector<uint8_t>{uint8_t(n)});
+        assert(disk.files[place(today) + ".bad9"] == std::vector<uint8_t>{77});
     }
     { // A damaged file next to a valid copy: the valid one is used.
         Disk disk;
@@ -242,19 +243,69 @@ int main() {
         unsigned saved = 0;
         for (unsigned h = 1; h < 240; ++h)
             saved += files.save(hourOf(BASE_DAY, 0) + h * 3600, reading(hourOf(BASE_DAY, 0) + h * 3600, h)) == HourlySave::Saved;
-        assert(saved == (older < 9 ? 239u : 0u));
-        for (unsigned n = 1; n <= older; ++n) assert(disk.files[name(n)] == std::vector<uint8_t>{uint8_t(n)});
-        if (older < 9) assert(disk.files[name(older + 1)] == damaged);
-        else assert(disk.files[path] == damaged); // nothing is overwritten
+        assert(saved == 239);
+        for (unsigned n = 1; n <= older && n < 9; ++n) assert(disk.files[name(n)] == std::vector<uint8_t>{uint8_t(n)});
+        assert(disk.files[name(older < 9 ? older + 1 : 9)] == damaged);
     }
     { // A name whose state is unknown is not free, and the move is tried again.
         Disk disk;
         disk.files["/x"] = {1};
         disk.stateFails = true;
-        assert(setAside(disk, FilePath("/x")) == Aside::Failed && disk.files.size() == 1);
+        assert(!setAside(disk, FilePath("/x")) && disk.files.size() == 1);
         disk.stateFails = false;
         disk.stateErrors["/x.bad"] = EIO; // damaged metadata: the next name is used
-        assert(setAside(disk, FilePath("/x")) == Aside::Done && disk.files.count("/x.bad2"));
+        assert(setAside(disk, FilePath("/x")) && disk.files.count("/x.bad2"));
+    }
+    { // All names taken and the flash fails at each step: the damaged file stays until it has its name.
+        Disk disk;
+        for (unsigned n = 1; n <= 9; ++n) disk.files["/x.bad" + (n > 1 ? std::to_string(n) : "")] = {uint8_t(n)};
+        disk.files["/x"] = {77};
+        const auto before = disk.files;
+        disk.removeFails = true;
+        assert(!setAside(disk, FilePath("/x")) && disk.files == before);
+        disk.removeFails = false;
+        disk.renameFails = true;
+        assert(!setAside(disk, FilePath("/x")) && disk.files["/x"] == std::vector<uint8_t>{77} && !disk.files.count("/x.bad9"));
+        disk.renameFails = false;
+        assert(setAside(disk, FilePath("/x")) && !disk.files.count("/x") && disk.files["/x.bad9"] == std::vector<uint8_t>{77});
+        assert(disk.files["/x.bad8"] == std::vector<uint8_t>{8});
+    }
+    { // Writes that end short damage the staging file again and again. The gas archive goes on afterwards.
+        Disk disk;
+        PendingHours pending;
+        HourlyDay day;
+        assert(HourlyFiles<Disk>(disk).save(hourOf(BASE_DAY, 0), reading(hourOf(BASE_DAY, 0), 0)) == HourlySave::Saved);
+        assert(pending.push(hourOf(BASE_DAY, 1), reading(hourOf(BASE_DAY, 1), 1)));
+        disk.shortWrite = true;
+        for (unsigned i = 0; i < 200; ++i) {
+            HourlyFiles<Disk> files(disk);
+            assert(pending.result(files.save(pending.hour(), pending.record())) && pending.size() == 1);
+        }
+        disk.shortWrite = false;
+        HourlyFiles<Disk> files(disk); // as after a restart
+        assert(files.promote() && files.save(pending.hour(), pending.record()) == HourlySave::Saved);
+        assert(files.day(BASE_DAY, day) == FileRead::Valid && day.records[0].captured && day.records[1].sample.total == 1);
+    }
+    { // The same for the power archive, with the steps of writeCaptureFile().
+        Disk disk;
+        CaptureDay day, staged;
+        day.number = BASE_DAY;
+        day.revision = 1;
+        uint8_t bytes[CAPTURE_RECORD_SIZE], verify[CAPTURE_RECORD_SIZE];
+        const FilePath temp("/capture.pending"), path("/c20800.bin");
+        const auto read = [&](const FilePath &name, CaptureDay &out) {
+            return readArchiveFile(disk, name, bytes, [](size_t n) { return captureRecordSize(n); },
+                                   [&](const uint8_t *data, size_t n) { return decodeCaptureDay(data, n, out); });
+        };
+        const auto save = [&]() {
+            if (read(temp, staged) == FileRead::Invalid && !preserveCorruptCaptureStaging(disk, temp)) return false;
+            encodeCaptureDay(day, bytes);
+            return writeChecked(disk, temp, bytes, verify, sizeof(bytes)) && promoteCapture(disk, temp, path, path + ".bak", day, read);
+        };
+        disk.shortWrite = true;
+        for (unsigned i = 0; i < 200; ++i) assert(!save());
+        disk.shortWrite = false;
+        assert(save() && read(path, staged) == FileRead::Valid && staged.number == BASE_DAY);
     }
     { // An hour staged before a power cut is finished in a damaged place too.
         Disk disk;

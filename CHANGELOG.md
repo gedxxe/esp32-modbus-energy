@@ -16,6 +16,7 @@ This version has not run on a board yet.
 - Keep sending heartbeats when the saved meter mode does not match the website card. Before, the station sent nothing, the website showed it as offline, and a station with a LoRa credential restarted into a LoRa turn every ten minutes. No reading is sent in this state, and `active_meter_profile_mismatch` stays visible.
 - End a LoRa turn after 10 minutes when no Gateway Beacon was heard. After an outage such a turn could last up to 60 minutes while the website was back.
 - Refuse a dashboard page with 503 `low_memory` when less than 24,576 bytes of heap are free. Before, only the largest block was checked, and a page during an enterprise login in a LoRa turn could leave too little memory for the web server, which stops the firmware.
+- Keep recording after nine damaged files of the same name. Before, writes that ended short for about 20 seconds used up the names `.bad` to `.bad9`, and the station then stored no gas hour and no power checkpoint file any more, also after a restart. The newest damaged file now replaces `.bad9`. An older damaged copy of a Wi-Fi certificate no longer prevents storing that certificate again.
 
 ## 4.2.0-rc.13
 

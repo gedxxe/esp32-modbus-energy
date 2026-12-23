@@ -5,10 +5,10 @@
 #include "iot_archive_path.h"
 namespace fort {
 // Never truncate a damaged /capture.pending. Preserve its bytes for offline
-// recovery and root-cause analysis. Fail closed if rename or space is exhausted.
+// recovery and root-cause analysis. Fail closed if the rename fails.
 template<class FS,class Path>
 bool preserveCorruptCaptureStaging(FS &fs,const Path &pending){
-  return !fs.exists(pending)||setAside(fs,pending)==Aside::Done;
+  return !fs.exists(pending)||setAside(fs,pending);
 }
 inline bool captureExtends(const CaptureDay &next,const CaptureDay &previous){
   if(next.number!=previous.number)return false;

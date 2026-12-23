@@ -1564,7 +1564,7 @@ In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Las
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
 | `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
 | `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK. Each is omitted before the first success on its path |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>

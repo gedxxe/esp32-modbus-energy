@@ -8,6 +8,17 @@
 // must hold. The result depends only on the list, so after a failure the test removes
 // events as long as the same check still fails, and prints the ones that are left.
 //
+// main.cpp is not compiled here. Its captures, its gas queue, the choice for LoRa and the
+// change of the path are modelled by hand, so a later change there is not noticed.
+// Not covered at all:
+//   the time after a start without a usable DS3231 (NTP, the carried clock)
+//   failed reads of the meter and their repetition
+//   NVS writes that fail or that a power cut ends
+//   a file lock that is busy while the station starts
+//   a LoRa position that stays after a new website registration
+//   network time as support for the clock when an hour lies ahead
+//   the radio link and the Gateway, which always delivers what it accepted
+//
 //   test_uplink_soak                    the fixed cases and seeds of the CI
 //   test_uplink_soak fixed              only the fixed cases
 //   test_uplink_soak FIRST COUNT [DAYS] more seeds, each for both kinds of station
@@ -122,6 +133,7 @@ struct Record {
     uint64_t since = 0;           // in the archive since
     unsigned stored = 0;          // registrations that have it
     bool skipped = false;         // passed while the flash did not return its day
+    bool rejected = false;        // the ring gave it up
     bool givenUp = false;         // left the full list of refused records
     int refused = 0;              // status of the last refusal
     bool delivered() const { return stored > 0; }
@@ -132,6 +144,7 @@ struct Totals {
     uint64_t givenUp = 0;
     uint64_t held = 0, overLora = 0, fromFuture = 0, passedStaged = 0;
     unsigned uploadWrites = 0, allWrites = 0, failedWrites = 0, quietWrites = 0;
+    uint64_t future = 0, checkedCaptures = 0, lostInRam = 0;
     double days = 0;
 } totals;
 
@@ -161,6 +174,9 @@ struct Run {
     std::set<std::string> listed;          // set aside, as the files say
     uint32_t listSequence = 0;
     bool listFull = false, filled = false, acceptedSinceRoom = false;
+    std::map<uint32_t, uint64_t> taken;    // hours that the queue has accepted, and when
+    uint64_t lastCaptureCheck = 0;
+    unsigned rejections = 0;               // trends given up since the last accepted one or start
     uint64_t heldTill = 0;                 // the full list held the stream until then
     struct Writes { unsigned uploader = 0, all = 0, failed = 0, reasons = 0; };
     std::map<unsigned, Writes> writes;     // per day
@@ -253,14 +269,17 @@ void inspectDay(const CaptureDay &day) {
 }
 bool passed(const Record &r) { return run.bestDay && !later(r.day, r.index, run.bestDay, run.bestIndex); }
 Run::Writes &writesToday() { return run.writes[unsigned(now() / DAY)]; }
-// The rules let a position pass a day only while the flash reports a fault for it.
+// The rules let a position pass a day only while the flash reports a fault for it, and
+// only after five failed attempts over at least one minute.
 // The next record stays queued during an outage, so the fault can be over by then.
 bool flashFaultSince(uint64_t since) {
-    for (const Happening &e : run.events) if (e.kind == FLASH_FAULT && e.at <= now() && e.at + e.length + HOUR >= since) return true;
+    const uint32_t own = run.gas ? 2 : 4; // the files of the stored records
+    for (const Happening &e : run.events)
+        if (e.kind == FLASH_FAULT && (!e.target || e.target == own) && e.length >= MINUTE && e.at <= now() && e.at + e.length + HOUR >= since) return true;
     return false;
 }
 // A confirmed flash fault can take a day file out of the archive with its records.
-bool inArchive(const Record &r) {
+bool fileHolds(const Record &r) {
     char name[32];
     if (run.gas) snprintf(name, sizeof(name), "/gh%u.bin", unsigned(r.day % flow_meter::RETENTION_DAYS));
     else if (!archivePath(r.day, false, name, sizeof(name))) return false;
@@ -294,7 +313,7 @@ void listChanged() {
     for (const std::string &id : run.listed) {
         Record &r = run.records[STORED][id];
         if (next.count(id) || r.delivered()) continue;
-        if (flashFaultSince(r.since) && !inArchive(r)) { r.skipped = true; continue; }
+        if (flashFaultSince(r.since) && !fileHolds(r)) { r.skipped = true; continue; }
         if (!run.listFull || !run.acceptedSinceRoom || r.refused != 409) broken("only a full list gives up a record, and only a 409", id);
         run.acceptedSinceRoom = false;
         r.givenUp = true;
@@ -343,9 +362,13 @@ void flashChanged(const std::string &name) {
             return;
         }
         gasTrend(p.slot, p.slot, p.sample, binding, e); // for the event ID
-        const Record &r = run.records[TREND][e.id];
+        Record &r = run.records[TREND][e.id];
         if (kind == TrendKind::Accepted && !r.delivered()) broken("a trend is marked as accepted only after a receipt", e.id);
         if (kind == TrendKind::Rejected && !r.refused) broken("a trend is given up only after a refusal", e.id);
+        if (kind == TrendKind::Rejected && !r.rejected) {
+            r.rejected = true;
+            if (++run.rejections > 5) broken("at most five trends in a row are given up", e.id);
+        }
         settledRecord(TREND, e.id);
         ++writesToday().reasons;
     } else if (starts("/gh") && size == flow_meter::HOURLY_DAY_BYTES) {
@@ -574,7 +597,7 @@ void acquireGas() {
             flow_meter::HourlyRecord r;
             r.started = r.captured = core.utc;
             r.sample = core.sample;
-            if (core.hours.push(hour, r)) core.lastStorageTry = 0;
+            if (core.hours.push(hour, r)) { core.lastStorageTry = 0; run.taken[hour] = now(); }
         }
     }
     serviceGasArchive();
@@ -595,6 +618,67 @@ void acquire() {
     core.utc = utc;
     if (run.gas) acquireGas();
     else acquirePower();
+}
+
+// The list of records comes from the files of the station. These checks notice a record
+// that never gets there: what the queue took, and what a calm hour has to give.
+bool storageFault(const Happening &e) { return e.kind == WRITES || e.kind == NO_FILE || e.kind == FLASH_FAULT || e.kind == LOCK; }
+bool inArchive(uint32_t day, unsigned index) {
+    for (const auto &item : run.records[STORED]) if (item.second.day == day && item.second.index == index) return true;
+    return false;
+}
+bool clockWasAhead(uint32_t utc) { // an earlier wrong clock has reached this time
+    for (const Happening &e : run.events)
+        if (e.kind == CLOCK && e.amount > 0 && e.at <= now() &&
+            int64_t(START) + int64_t((e.at + e.length) / 1000) + e.amount >= int64_t(utc)) return true;
+    return false;
+}
+// An hour that the queue took is in the archive, or it was still in RAM at a restart.
+void checkTaken(bool restart) {
+    for (const auto &item : run.taken) {
+        const uint32_t hour = item.first;
+        if (inArchive(hour / 86400, hour / 3600 % 24)) continue;
+        if (!core.hours.empty() && hour >= core.hours.hour()) { totals.lostInRam += restart; continue; }
+        bool excused = false;
+        for (const Happening &e : run.events)
+            excused |= e.at <= now() && (e.kind == CLOCK || (storageFault(e) && e.at + e.length >= item.second));
+        if (!excused) broken("a captured hour reaches the archive", std::to_string(hour));
+    }
+    if (restart) run.taken.clear();
+}
+void checkCaptured() {
+    if (now() - run.lastCaptureCheck < MINUTE) return;
+    run.lastCaptureCheck = now();
+    if (!core.utc) return;
+    // The network plays no part here: a capture during an outage has to be stored as well.
+    uint64_t quiet = std::max(run.clockSince, run.booted);
+    for (const Happening &e : run.events)
+        if ((storageFault(e) || e.kind == CLOCK || e.kind == NO_CLOCK) && e.at <= now()) quiet = std::max(quiet, e.at + e.length + 2 * MINUTE);
+    if (quiet > now()) return;
+    const auto calm = [&](uint32_t target) {
+        return target > START && uint64_t(target - START) * 1000 >= quiet + 3 * MINUTE &&
+               core.utc >= target + 300 && core.utc < target + 3600 && !clockWasAhead(target);
+    };
+    if (run.gas) {
+        const uint32_t hour = (core.utc - 300) / 3600 * 3600, slot = trendSlot(core.utc - 300);
+        if (calm(hour)) {
+            ++totals.checkedCaptures;
+            if (!inArchive(hour / 86400, hour / 3600 % 24)) broken("every hour of a calm time is stored", std::to_string(hour));
+        }
+        if (!run.loraTurn && calm(slot)) {
+            Event e;
+            gasTrend(slot, slot, core.sample, binding, e);
+            ++totals.checkedCaptures;
+            if (!run.records[TREND].count(e.id) && !run.website.count(std::to_string(run.card) + " " + e.id))
+                broken("every trend of a calm time is stored", e.id);
+        }
+    } else {
+        const uint32_t day = (core.utc + LOCAL_OFFSET) / 86400;
+        for (unsigned i = 0; i < CAPTURE_COUNT; ++i) if (calm(captureTarget(day, i))) {
+            ++totals.checkedCaptures;
+            if (!inArchive(day, i)) broken("every checkpoint of a calm time is stored", std::to_string(day) + "/" + std::to_string(i));
+        }
+    }
 }
 
 // ----------------------------------------------------------------- time passes
@@ -644,7 +728,7 @@ bool heldByFullList() {
 constexpr uint64_t PATIENCE = 20 * MINUTE; // more than the longest wait of the uploader, 15 min
 bool due(Stream stream, const Record &r) { // on the correct clock, for some time
     return !r.delivered() && int64_t(websiteUTC()) - r.captured >= int64_t(PATIENCE / 1000) && now() - r.since >= PATIENCE &&
-           (stream == STORED || !r.refused);
+           (stream == STORED || !r.rejected);
 }
 void watchStreams() {
     if (now() - run.lastWatch < MINUTE) return;
@@ -782,7 +866,9 @@ void gatewayAccepts(const uint8_t *bytes, size_t length) {
         Record &r = item.second;
         if (r.day != sent.key || r.index != sent.index) continue;
         checkNotFromFuture(item.first, sent.captured);
-        if (r.captured != sent.captured) broken("a record arrives with its own value", item.first + " over LoRa");
+        Event e;
+        if (!lora_app::toWebsiteEvent(sent, binding, e) || normal(std::string(e.json, e.size)) != r.body)
+            broken("a record arrives with its own value", item.first + " over LoRa");
         run.website[std::to_string(run.card) + " " + item.first] = r.body;
         if (sent.captured > websiteUTC()) ++totals.fromFuture;
         if (!r.stored++) { ++totals.overLora; settledRecord(STORED, item.first); }
@@ -872,6 +958,7 @@ void pass(uint64_t ms) {
         serviceRadio();
         choosePath();
         watchStreams();
+        checkCaptured();
     }
 }
 
@@ -941,6 +1028,7 @@ Reply websiteAnswer(const std::string &json) {
         const bool taken = r.http == 200 || r.http == 201;
         if (stream == STORED && taken && !run.listed.count(id)) run.acceptedSinceRoom = true;
         if (stream == STORED && r.http) writesToday().reasons += taken ? 1 : 2; // the position, and the list
+        if (stream == TREND && taken) run.rejections = 0;
         note(std::string(STREAM[stream]) + " " + id + " -> " + std::to_string(r.http) + " " + what);
         if (stream <= TREND && (r.http == 400 || r.http == 409 || r.http == 413)) {
             const auto found = run.records[stream].find(id);
@@ -1020,6 +1108,7 @@ void boot() { // nothing in RAM survives
     refusedKnown = offeringRefused = false;
     run.lastPath = run.heldSince = 0;
     run.turnGood = false;
+    run.rejections = 0;
     run.cutIn = -1;
     suspendedForLoRa = run.loraTurn;
     note(run.loraTurn ? "start, LoRa turn" : "start");
@@ -1029,11 +1118,13 @@ struct Result { std::string check, detail; uint64_t at; };
 void finalChecks() {
     // Invariant 1. The website was healthy for hours, so everything must be there.
     const bool held = heldByFullList();
+    checkTaken(false);
     if (held) ++totals.held;
-    for (Stream stream : {STORED, TREND}) if (stream == STORED ? !held : !run.loraOnly) for (const auto &item : run.records[stream]) {
+    for (Stream stream : {STORED, TREND}) if (stream == STORED || !run.loraOnly) for (const auto &item : run.records[stream]) {
         const Record &r = item.second;
-        if (stream == TREND && r.refused && !r.delivered()) { ++totals.refusedTrends; continue; }
-        if (!due(stream, r)) continue;
+        if (stream == TREND && r.rejected && !r.delivered()) { ++totals.refusedTrends; continue; }
+        if (!due(stream, r)) { totals.future += !r.delivered() && r.captured > websiteUTC(); continue; }
+        if (stream == STORED && held && !passed(r)) continue;
         if (r.skipped) { ++totals.skipped; continue; }
         if (r.givenUp) { ++totals.givenUp; continue; }
         // The website has changed its mind about the others, so an offer has succeeded.
@@ -1080,7 +1171,10 @@ Result play(bool gas, uint32_t seed, const std::vector<Happening> &events, uint6
         try {
             renewFaults();
             worker(nullptr);
-        } catch (const Restart &) { boot(); }
+        } catch (const Restart &) {
+            try { checkTaken(true); } catch (const Broken &b) { result = {b.check, b.detail, now()}; break; }
+            boot();
+        }
         catch (const Finished &) { running = false; }
         catch (const Broken &b) { result = {b.check, b.detail, now()}; running = false; }
     }
@@ -1255,7 +1349,9 @@ unsigned httpsCases() {
     enum : uint32_t { HTTP_400, HTTP_409, HTTPS_ONLY = 1 };
     const uint64_t back = 40 * HOUR; // the end of the outage
     const Happening away = event(WIFI, HOUR, back - HOUR);
-    const Happening ahead = event(CLOCK, 3 * HOUR, 4 * HOUR, 0, 7200); // over 17:00 WIB, a checkpoint
+    // Captured at 17:00 WIB of a clock that is ahead, and still waiting when it is corrected.
+    const Happening ahead = event(CLOCK, 3 * HOUR, 4 * HOUR, 0, 7200);
+    const Happening offline = event(WIFI, 5 * HOUR, 2 * HOUR + 10 * MINUTE);
     struct Case { const char *what; bool gas; std::vector<Happening> events; bool fillsList, givesUp; };
     const Case cases[] = {
         {"a full list without a 409 holds the stream", true,
@@ -1264,15 +1360,19 @@ unsigned httpsCases() {
          {away, event(REFUSE, back, 20 * HOUR, HTTP_400, 14), event(REFUSE, back + 5 * HOUR, 15 * HOUR, HTTP_409, 4)}, true, true},
         {"a website that refuses everything empties no list", true,
          {away, event(REFUSE, back, 20 * HOUR, HTTP_400, 14), event(REFUSE, back, 20 * HOUR, HTTP_409, 60)}, true, false},
-        {"records from the future", true, {ahead}, false, false},
-        {"records from the future", false, {ahead}, false, false},
+        {"records from the future", true, {ahead, offline}, false, false},
+        {"records from the future", false, {ahead, offline}, false, false},
         {"day files that cannot be opened", true, {away, event(NO_FILE, back - 10 * MINUTE, HOUR, 0, 60, 2)}, false, false},
         {"day files that cannot be opened", false, {away, event(NO_FILE, back - 10 * MINUTE, HOUR, 0, 60, 4)}, false, false},
+        {"a read fault of 59 s", true, {away, event(FLASH_FAULT, back, 59 * SECOND, 0, 100, 2)}, false, false},
+        {"a read fault of 59 s", false, {away, event(FLASH_FAULT, back, 59 * SECOND, 0, 100, 4)}, false, false},
     };
     unsigned failures = 0;
     for (const Case &c : cases) {
         const uint64_t before = totals.givenUp;
-        Result result = play(c.gas, HTTPS_ONLY, c.events, c.events.size() == 1 ? 10 * HOUR : back + 21 * HOUR);
+        uint64_t end = 0;
+        for (const Happening &e : c.events) end = std::max(end, e.at + e.length);
+        Result result = play(c.gas, HTTPS_ONLY, c.events, end + HOUR);
         if (result.check.empty() && c.fillsList && !run.filled) result = {"the list becomes full in this case", "", now()};
         if (result.check.empty() && c.givesUp != (totals.givenUp > before)) result = {"only the case with a 409 gives a record up", "", now()};
         if (result.check.empty()) continue;
@@ -1401,6 +1501,9 @@ int main(int count, char **values) {
     line("runs that end with a full list and a refusal", totals.held);
     line("records on days that the flash did not return", totals.skipped);
     line("known limit, staged hours that LoRa passed", totals.passedStaged);
+    line("captures checked by the clock", totals.checkedCaptures);
+    line("hours lost in RAM at a restart", totals.lostInRam);
+    line("records from the future at the end, not judged", totals.future);
     line("trends that became too old", totals.expired);
     line("flash changes by the uploader, worst day", totals.uploadWrites);
     line("flash changes, worst day", totals.allWrites);

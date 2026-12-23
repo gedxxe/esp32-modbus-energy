@@ -33,7 +33,7 @@ constexpr size_t TREND_FILE_BYTES_MAX = TREND_HEADER_BYTES + TREND_FILE_RECORDS_
 constexpr size_t TREND_BITMAP_BYTES = (TREND_SLOTS_PER_DAY + 7) / 8;
 constexpr unsigned TREND_SCAN_RECORDS = 8; // 256-byte stack chunk per read
 static_assert(86400 % GAS_TREND_SECONDS == 0, "Trend slots must tile a UTC day");
-static_assert(TREND_FILE_BYTES_MAX == 19216, "Storage budget in docs/VALIDATION.md assumes 19,216 bytes");
+static_assert(TREND_FILE_BYTES_MAX == 19216, "Storage budget in docs/REFERENCE.md#storage-budget assumes 19,216 bytes");
 
 enum class TrendKind : uint8_t { Capture = 'C', Accepted = 'A', Rejected = 'R' };
 

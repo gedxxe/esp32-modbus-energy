@@ -16,10 +16,11 @@ from pathlib import Path
 PUBLIC_AP_SHA256 = "1f4890dc282f23771dadf96e7f9d6838b9ed5712b88e41d0544afb833ff5d697"
 AP_SOURCE = "firmware/include/board.h"
 AP_DOCS = frozenset({
-    "README.md", "README.id.md", "docs/MANUAL.md", "docs/id/MANUAL.md",
+    "README.md", "docs/MANUAL.md", "docs/MANUAL.id.md",
 })
 # Preserve the approval for the same published default in historical guide blobs.
 HISTORICAL_AP_DOCS = frozenset({
+    "README.id.md", "docs/id/MANUAL.md",
     "docs/WEB.md", "docs/id/WEB.md",
     "docs/CHECKPOINTS.md", "docs/id/CHECKPOINTS.md",
     "docs/DIAGNOSTICS.md", "docs/id/DIAGNOSTICS.md",

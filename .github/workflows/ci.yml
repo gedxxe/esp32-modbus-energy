@@ -96,7 +96,7 @@ jobs:
         run: |
           python tools/generate_docs.py
           python tools/check_docs.py
-          git diff --exit-code -- docs/assets docs/wiring-netlist.csv docs/MEMORY.md docs/id/MEMORY.md
+          git diff --exit-code -- docs README.md
 
   firmware:
     runs-on: ubuntu-24.04

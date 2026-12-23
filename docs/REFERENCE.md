@@ -714,7 +714,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | No memory for the session | Asks again after 2 s. Not a network failure |
 | Out of memory during the session | Tries again after 30 s. Not a network failure |
 | Heartbeat refused with 400, 409, 413 or 415 | Tries again after 15 min |
-| Station refused with 401 or 403 | Holds readings until a heartbeat is accepted. Heartbeats go on with the waits above |
+| Station refused with 401 or 403 | Holds readings until a heartbeat is accepted. Heartbeats go on |
 | Stored record refused with 400, 409, 413 or 415 | Sets it aside and goes on. Offers it again after every start and every 4 h |
 | List of 16 full | The stream waits. Only an entry with 409 makes room, and only after a normal record was accepted |
 | Trend point refused with 400, 409 or 413 | Marks it. After 5 refusals in a row it keeps the points |

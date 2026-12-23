@@ -2,6 +2,15 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-23 · Client 4.2.0-rc.14, host checks only
+
+No rc.14 image has run on a board yet. The native suites and the document, web and provenance checks of
+`ci.yml` that need no firmware build passed on this branch and on a trial merge with the upload branch,
+where the test of the uploader against every website answer passed as well. The changed `main.cpp` passed
+a syntax check with the ESP32-S3 compiler, which is not a firmware build. Checks 49 to 52 of the
+[board checklist](../agentic/workflows/board-checklist.md) cover the new meter mode and clock behaviour.
+The NTP drift over 72 hours, the clock over a restart and the time server over USB are not measured.
+
 ## 2026-12-23 · Client 4.2.0-rc.13 on a bench board
 
 Two spare Heltec V3.4 boards at a desk ran the rc.13 image built from `e9c51ee`, without a DS3231 and
@@ -21,8 +30,8 @@ trend points and the hourly records queued. With one client on the station acces
 83,640 to 98,456 bytes free, a least value of 75,816 and 36,036 bytes in main RAM, without a memory
 failure or an unplanned restart. With 30 % of the connections cut nothing was lost or refused. After 80
 seconds of `503` and 80 seconds without an answer nothing was dropped and the trend points resumed by
-themselves. At the end the test website held 21 hourly records and 66 trend points, without a gap or a
-duplicate.
+themselves. At the end the test website held all 35 hourly records and 415 trend points of that storage,
+without a gap or a duplicate.
 
 The same image showed two weaknesses that rc.14 addresses. An hourly record answered with `409
 EVENT_CONFLICT` stopped the hourly stream at that record, with the next attempt after 900 seconds, while

@@ -2,6 +2,16 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-23 · Client 4.2.0-rc.14, hanya pemeriksaan di host
+
+Belum ada image rc.14 yang dijalankan di papan. Pengujian native serta pemeriksaan dokumen, web, dan asal
+kode dari `ci.yml` yang tidak memerlukan build firmware lulus pada branch ini dan pada gabungan percobaan
+dengan branch pengiriman. Pada gabungan itu, pengujian uploader terhadap setiap jawaban website juga
+lulus. `main.cpp` yang berubah lulus pemeriksaan sintaks dengan compiler ESP32-S3, yang bukan merupakan
+build firmware. Pemeriksaan 49 sampai 52 pada
+[daftar uji papan](../../agentic/workflows/board-checklist.md) mencakup perilaku baru mode meter dan jam.
+Drift NTP selama 72 jam, jam setelah restart, dan server waktu lewat USB belum diukur.
+
 ## 2026-12-23 · Client 4.2.0-rc.13 di papan uji
 
 Dua papan Heltec V3.4 cadangan di meja menjalankan image rc.13 yang dibangun dari `e9c51ee`, tanpa DS3231
@@ -21,8 +31,8 @@ tren dan rekaman per jam dalam antrean. Dengan satu klien pada access point stas
 83.640 hingga 98.456 byte bebas, nilai terendah 75.816, dan 36.036 byte di RAM utama, tanpa kegagalan
 memori atau restart yang tidak direncanakan. Dengan 30 % koneksi diputus, tidak ada yang hilang atau
 ditolak. Setelah 80 detik `503` dan 80 detik tanpa jawaban, tidak ada yang dibuang dan titik tren
-berlanjut sendiri. Di akhir, website uji menyimpan 21 rekaman per jam dan 66 titik tren, tanpa celah atau
-duplikat.
+berlanjut sendiri. Di akhir, website uji menyimpan seluruh 35 rekaman per jam dan 415 titik tren dari
+penyimpanan itu, tanpa celah atau duplikat.
 
 Image yang sama menunjukkan dua kelemahan yang ditangani rc.14. Rekaman per jam yang dijawab `409
 EVENT_CONFLICT` menghentikan aliran per jam pada rekaman itu, dengan percobaan berikutnya setelah 900

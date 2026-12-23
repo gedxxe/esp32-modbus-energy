@@ -7,7 +7,7 @@
 No rc.14 image has run on a board yet. The native suites and the document, web and provenance checks of
 `ci.yml` that need no firmware build passed on this branch and on a trial merge with the upload branch,
 where the test of the uploader against every website answer passed as well. The changed `main.cpp` passed
-a syntax check with the ESP32-S3 compiler, which is not a firmware build. Checks 49 to 52 of the
+a syntax check with the ESP32-S3 compiler, which is not a firmware build. Checks 49 to 54 of the
 [board checklist](../agentic/workflows/board-checklist.md) cover the new meter mode and clock behaviour.
 The NTP drift over 72 hours, the clock over a restart and the time server over USB are not measured.
 

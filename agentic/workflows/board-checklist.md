@@ -97,12 +97,45 @@ If check 2, 3 or 7 fails, put the old image back: the same command, with the old
 | 25 | LoRa | One damaged archive day | `[Adaptive] archive day ... is damaged`, later days continue |
 | 26 | LoRa and Wi-Fi | Ask for a change of transport 30 s before a full hour | `saved UTC hour` comes before the restart |
 | 49 | Gas card, no saved mode | Image with a gas-turbine card on a board without a saved meter mode | `[Meter] no saved meter mode: gas mode for card gas-turbine, slave 1, 9600 baud`, then gas readings and uploads. After a mode is saved in Setup the line no longer appears |
-| 50 | Saved mode against the card | Save power mode, restart with a gas card | The station stays in power mode and prints one `[Meter] saved power mode does not match card gas-turbine: choose gas mode` line; the page shows the profile warning |
+| 50 | Saved mode against the card | Save power mode, restart with a gas card | The station stays in power mode and prints one `[Meter] saved power mode does not match card gas-turbine: choose gas mode` line; the page names the mode to select. `hb_ok` keeps growing, the website card stays Connected and no reading arrives. With a LoRa credential no LoRa turn follows |
 | 51 | NTP clock over a restart | No DS3231, NTP clock valid, router without internet, then the dashboard restart | `[Clock] NTP clock kept over the restart`, after it `NTP clock carried over the restart` and `source=ntp` at once. The next hour is recorded |
 | 52 | Time server over USB | No DS3231, network without internet, a time server in that network. `time-server` in the serial **INPUT** field, the address, restart | `OUTPUT: time_server=saved`, then `[NTP] time server set over USB` and `[Clock] source=ntp`. An empty line and a restart bring back the fixed servers. With the server not synchronised at first, `[NTP] no answer` appears after 15 min and the clock follows once it is |
+| 53 | LoRa turn without a Gateway | LoRa credential stored, Gateway off, website unreachable until the LoRa turn has started | `[Transport] change requested: no Gateway Beacon within the failure window` 10 minutes after the start of the LoRa turn, also in the second and third turn |
+| 54 | Record from the future, no meter needed | No DS3231, stored hours that are not uploaded yet, a clock set before the newest of them. Steps [below](#check-54-record-from-the-future) | Hours later than the clock stay on the station. The next one is sent when the clock reaches it, the rest after the clock is right |
 
 ## After the checks
 
 Write the measured values with date, image and unit into [VALIDATION.md](../../docs/VALIDATION.md) and the [memory map](../../docs/MEMORY.md). Only then reduce task stacks, change a heap limit, or call an upload problem of an installed unit solved. The last one also needs its own backlog to arrive.
 
 The checks of the Gateway are in its repository, `docs/BOARD_CHECKS.md`.
+
+### Check 54: record from the future
+
+The station gets a clock that is behind its newest stored hours. For the station these hours then lie in
+the future, as after the correction of a clock that was ahead. The numbers below belong to the copy of the
+`flow-02` storage of 22 December, with its upload position restored as well. A board that has already
+delivered these hours shows nothing.
+
+1. Keep the test website stopped, so that no hour leaves before the clock is set. Its certificate must be valid on 22 December.
+2. Run a time server in the bench network that answers 22 December 2026, 15:40 WIB (08:40 UTC). The website keeps the right time. The clock must stay on 22 December WIB, because the station refuses a time before its newest recorded day.
+3. Enter `time-server` in the serial **INPUT** field at 115200 baud, then the address of that server. **OUTPUT** shows `OUTPUT: time_server=saved`. Restart with **RST**. The restart of the dashboard would keep the old clock until the server answers.
+4. **OUTPUT** must show the three lines below. If the second number is not close to 1797928800, the clock is not the test clock: stop.
+5. Start the test website. Once a minute read `ack day= slot=` in the `[Upload]` line. The slot is the UTC hour.
+6. Let the time server answer with the right time and press **RST** again.
+7. Enter `time-server` and an empty line at the end, then restart.
+
+```text
+[NTP] time server set over USB; the fixed servers are the fallback
+[Clock] source=ntp previous=none
+[Gas history] newest stored hour 1797940800 is ahead of the clock 1797928800; no hour is captured until then
+```
+
+| Moment | Pass | Fail |
+| --- | --- | --- |
+| Station clock 15:40 to 16:00 WIB | `ack day=20809 slot=8 waiting=0`, `refused=0`, `set_aside=0`. `trend queued` stops above 0. `hb_ok` grows | `slot` above 8, or `[IoT] stored record refused` |
+| Station clock about 16:01 WIB | `slot=9`, one step only | `slot` stays at 8, or goes above 9 |
+| After step 6 | `slot=12` and `trend queued=0`. The website holds every hour once | An hour is missing |
+
+The upload itself prints no line of its own for a held record. This check needs no meter. With a meter, one
+more fact can be seen: after a clock that was ahead, the station captures no hour until that time is
+reached. The gap is intended, because a stored hour is never replaced.

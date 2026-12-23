@@ -8,7 +8,7 @@ Belum ada image rc.14 yang dijalankan di papan. Pengujian native serta pemeriksa
 kode dari `ci.yml` yang tidak memerlukan build firmware lulus pada branch ini dan pada gabungan percobaan
 dengan branch pengiriman. Pada gabungan itu, pengujian uploader terhadap setiap jawaban website juga
 lulus. `main.cpp` yang berubah lulus pemeriksaan sintaks dengan compiler ESP32-S3, yang bukan merupakan
-build firmware. Pemeriksaan 49 sampai 52 pada
+build firmware. Pemeriksaan 49 sampai 54 pada
 [daftar uji papan](../../agentic/workflows/board-checklist.md) mencakup perilaku baru mode meter dan jam.
 Drift NTP selama 72 jam, jam setelah restart, dan server waktu lewat USB belum diukur.
 

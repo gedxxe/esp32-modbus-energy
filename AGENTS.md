@@ -42,7 +42,7 @@ A new instruction of the owner wins over this file and `agentic/decisions.md`; t
 ### Security
 
 - Never print, log, commit or paste a key, password, token or certificate. `firmware/include/iot_credentials.local.h` holds a device key and is ignored by Git. An image built with it contains the key: never share it (`S1`, `S2`).
-- The repository is public. No internal address, identity of a unit, MAC address, operational reading or personal data in Git (`S3`).
+- The repository is public. No internal address, serial number, MAC address, operational reading or personal data in Git (`S3`).
 - Certificate checks of TLS and Enterprise Wi-Fi stay on (`S4`, `W3`). Do not repeat a rejected Enterprise login: it can lock the account.
 - The answer of `/api/status` holds a session `token`. Leave it out of reports.
 

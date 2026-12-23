@@ -1286,13 +1286,13 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `checkpoint_window_hold` | Uploads pause around a power checkpoint | None. Uploads resume after the window |
 | `clock_ahead_of_website` (4.2.0-rc.2 and later) | The station clock is more than 240 seconds ahead of the website, so readings are held while heartbeats continue | Correct the station clock. Readings resume after the next accepted heartbeat |
 | `clock_reference_unknown` (4.2.0-rc.2 and later) | The station clock changed, or the last accepted heartbeat carried no usable website time | None if it clears after the next heartbeat. Otherwise check the website version |
-| `event_id_conflict` | An event ID already exists with different content | Stop and investigate. This usually means a reused `device_id` |
+| `stored_record_set_aside` | The website refused one stored record. The records behind it go on, and the station offers this one again after a restart and every four hours | Look for `stored record refused` in the serial log and correct the cause on the website |
+| `event_id_conflict` | The list of refused records is full, and the website holds different content for the next record as well | Stop and investigate. This usually means a reused `device_id` |
 | `archive_window_exceeded` | The power cursor is older than the 30-day lookback, so uploads resume with retained checkpoints | Reconcile the older gap with the website operator |
 
 From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each boot and after each
-station clock change. A rejected stored record (`review_binding_or_payload`, `event_id_conflict` and
-similar) sets `iot.readingsBlocked`. The station offers that record again every 15 minutes, while
-heartbeats keep the card **Connected** and the cause stays visible. Gas trends continue meanwhile. A
+station clock change. A stored record that the website refuses is set aside, and the next record follows
+([Refused records](#refused-records)). A
 rejected live sample is dropped and counted, and it does not hold stored records. A confirmed heartbeat
 payload rejection sets `iot.heartbeatBlocked` and pauses uploads, and the heartbeat is repeated every 15
 minutes. Both flags clear with the next accepted request, so a correction on the website takes effect
@@ -1303,6 +1303,33 @@ retries the authenticated heartbeat. They resume after the website accepts that 
 The website rejects readings stamped more than five minutes in the future, so a station clock running
 ahead needs correction before readings can be accepted. Use **Sync RTC from this browser** on a computer
 with correct time.
+
+<a id="refused-records"></a>
+
+#### Refused records
+
+A website can refuse a single power checkpoint or gas hour for good, for example because it holds other
+content under the same event ID (409) or because the content does not pass its check (400, 413 or 415).
+The station then writes the position of that record to a small list in flash and continues with the next
+record. The record itself stays in the archive. The station offers it again after every restart and every
+four hours, once the newer records are delivered, and removes it from the list when the website accepts
+it. No visit is needed after a correction on the website. An answer that says nothing about the record,
+such as 401, 403, 429, a server error or no answer at all, sets nothing aside. The stream then waits and
+tries again.
+
+The dashboard shows how many records are set aside. `iot.recordsSetAside` holds the same number, and
+`iot.setAsideOldestDay` holds the UTC day number of the oldest one, or zero. The list has 16 places. When
+it is full, the stream waits at the next refused record, `iot.readingsBlocked` is set and the station
+offers that record again every 15 minutes, while heartbeats and gas trends continue. This protects the
+archive from a website that refuses everything. Only a 409 makes room in a full list, and only after the
+website has accepted another stored record in the meantime. The oldest entry with a 409 then leaves the
+list, one serial line names it, and it is not offered again.
+
+Three limits follow from this. When the station restarts with a full list and the first new record is
+refused with a 409, the stream waits until the website accepts a record of the list or the waiting one. A
+station that later uses only LoRa does not offer the records of the list, because LoRa starts after the
+HTTPS position. A new website registration keeps the list, so the new card receives those records at the
+next start.
 
 <a id="gas-live-status"></a>
 
@@ -1360,9 +1387,10 @@ each stream:
 | `held=1` | Five trend rejections in a row. The remaining points are kept |
 | `http`, `transport`, `tls` | Result of the last trend request. HTTP zero with a transport code means that no answer arrived |
 | `ack day`, `slot`, `waiting` | Last acknowledged stored record, and whether another one waits for a path to the website |
-| `refused=1` | The website rejected the oldest stored record. It is offered again every 15 minutes |
+| `refused=1` | The list of refused records is full, or cannot be read, and the website refused the next record. The stream waits and offers it again every 15 minutes |
 | `bad_days` | Archive days whose file is damaged. The files stay in place and later days continue. A file that cannot be opened for a passing reason is not counted, because the station tries it again |
 | `live_refused` | Live samples rejected by the website |
+| `set_aside` | Stored records that the website refused and that the station offers again later, 16 at most |
 | `retry_s` | Seconds until the next attempt for heartbeat, readings, trends and all requests, zero when due |
 
 The station treats a file that cannot be opened differently from a damaged one. Opening a file needs

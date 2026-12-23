@@ -1297,14 +1297,14 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `checkpoint_window_hold` | Unggahan berhenti sejenak di sekitar checkpoint power | Tidak ada. Unggahan berlanjut setelah jendela selesai |
 | `clock_ahead_of_website` (4.2.0-rc.2 ke atas) | Jam stasiun lebih cepat lebih dari 240 detik dibanding website, sehingga pembacaan ditahan sementara heartbeat tetap berjalan | Koreksi jam stasiun. Pembacaan berlanjut setelah heartbeat berikutnya diterima |
 | `clock_reference_unknown` (4.2.0-rc.2 ke atas) | Jam stasiun baru berubah, atau heartbeat terakhir yang diterima tidak membawa waktu website yang dapat dipakai | Tidak ada jika hilang setelah heartbeat berikutnya. Jika menetap, periksa versi website |
-| `event_id_conflict` | Event ID sudah ada dengan isi berbeda | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
+| `stored_record_set_aside` | Website menolak satu rekaman tersimpan. Rekaman berikutnya tetap dikirim, dan stasiun menawarkan rekaman ini lagi setelah restart dan setiap empat jam | Cari `stored record refused` di log serial dan perbaiki penyebabnya di website |
+| `event_id_conflict` | Daftar rekaman yang ditolak sudah penuh, dan website juga menyimpan isi berbeda untuk rekaman berikutnya | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
 | `archive_window_exceeded` | Kursor listrik lebih lama dari 30 hari sehingga pengiriman dilanjutkan dari checkpoint yang masih dalam jendela | Rekonsiliasi data lama dengan operator website |
 
 Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setelah setiap boot dan
-setelah setiap perubahan jam stasiun. Penolakan rekaman tersimpan (`review_binding_or_payload`,
-`event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked`. Stasiun menawarkan rekaman itu
-lagi setiap 15 menit, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap
-terlihat. Tren gas tetap berjalan. Sampel live yang ditolak dibuang dan dihitung tanpa menahan rekaman
+setelah setiap perubahan jam stasiun. Rekaman tersimpan yang ditolak website disisihkan, lalu rekaman
+berikutnya dikirim ([Rekaman yang ditolak](#refused-records)).
+Sampel live yang ditolak dibuang dan dihitung tanpa menahan rekaman
 tersimpan. Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan menjeda
 pengiriman, lalu heartbeat diulang setiap 15 menit. Kedua tanda hilang saat permintaan berikutnya
 diterima, sehingga perbaikan di website berlaku tanpa kunjungan atau restart. Jika terjadi respons 401
@@ -1316,6 +1316,33 @@ setelah website menerima heartbeat kembali.
 diterima. Website menolak pembacaan yang bercap waktu lebih dari lima menit di masa depan, jadi jam
 stasiun yang terlalu cepat harus dikoreksi sebelum pembacaan dapat diterima. Gunakan
 **Sync RTC from this browser** dari komputer yang jamnya benar.
+
+<a id="refused-records"></a>
+
+#### Rekaman yang ditolak
+
+Website dapat menolak satu checkpoint listrik atau satu jam gas secara tetap, misalnya karena sudah
+menyimpan isi lain dengan event ID yang sama (409) atau karena isinya tidak lolos pemeriksaan (400, 413,
+atau 415). Stasiun lalu mencatat posisi rekaman itu dalam daftar kecil di flash dan melanjutkan ke rekaman
+berikutnya. Rekamannya tetap ada di arsip. Stasiun menawarkannya lagi setelah setiap restart dan setiap
+empat jam, sesudah rekaman yang lebih baru terkirim, dan menghapusnya dari daftar saat website
+menerimanya. Setelah perbaikan di website, kunjungan ke stasiun tidak diperlukan. Jawaban yang tidak
+menyangkut rekaman itu, seperti 401, 403, 429, galat server, atau tidak ada jawaban, tidak menyisihkan
+apa pun. Aliran kemudian menunggu dan mencoba lagi.
+
+Dashboard menampilkan jumlah rekaman yang disisihkan. `iot.recordsSetAside` berisi angka yang sama, dan
+`iot.setAsideOldestDay` berisi nomor hari UTC rekaman tertua, atau nol. Daftar ini memiliki 16 tempat.
+Jika penuh, aliran menunggu pada rekaman berikutnya yang ditolak, `iot.readingsBlocked` aktif, dan stasiun
+menawarkan rekaman itu lagi setiap 15 menit, sementara heartbeat dan tren gas tetap berjalan. Ini
+melindungi arsip dari website yang menolak semuanya. Hanya 409 yang dapat memberi tempat dalam daftar yang
+penuh, dan hanya setelah website menerima rekaman tersimpan lain sejak pergantian sebelumnya. Entri 409
+tertua lalu keluar dari daftar, satu baris serial menyebutkannya, dan rekaman itu tidak ditawarkan lagi.
+
+Ada tiga batasan. Jika stasiun restart dengan daftar penuh dan rekaman baru pertama ditolak dengan 409,
+aliran menunggu sampai website menerima satu rekaman dari daftar atau rekaman yang menunggu itu. Stasiun
+yang kemudian hanya memakai LoRa tidak menawarkan rekaman dalam daftar, karena LoRa dimulai setelah posisi
+HTTPS. Registrasi website baru mempertahankan daftar, sehingga kartu baru menerima rekaman itu pada start
+berikutnya.
 
 <a id="gas-live-status"></a>
 
@@ -1375,9 +1402,10 @@ detik dan tidak mengubah jeda percobaan jaringan. `[Upload]` menampilkan keadaan
 | `held=1` | Lima penolakan tren berturut-turut. Titik yang tersisa dipertahankan |
 | `http`, `transport`, `tls` | Hasil permintaan tren terakhir. HTTP nol dengan kode transport berarti tidak ada jawaban |
 | `ack day`, `slot`, `waiting` | Rekaman tersimpan terakhir yang dikonfirmasi, dan apakah masih ada yang menunggu jalur ke website |
-| `refused=1` | Website menolak rekaman tersimpan tertua. Rekaman itu ditawarkan lagi setiap 15 menit |
+| `refused=1` | Daftar rekaman yang ditolak sudah penuh, atau tidak dapat dibaca, dan website menolak rekaman berikutnya. Aliran menunggu dan menawarkannya lagi setiap 15 menit |
 | `bad_days` | Hari arsip dengan file yang rusak. Filenya tetap di tempat dan hari berikutnya dilanjutkan. File yang gagal dibuka karena sebab sementara tidak dihitung karena stasiun mencobanya lagi |
 | `live_refused` | Sampel live yang ditolak website |
+| `set_aside` | Rekaman tersimpan yang ditolak website dan akan ditawarkan lagi oleh stasiun, paling banyak 16 |
 | `retry_s` | Detik sampai percobaan berikutnya untuk heartbeat, pembacaan, tren, dan semua permintaan, nol jika sudah waktunya |
 
 Stasiun membedakan file yang gagal dibuka dari file yang rusak. Membuka file memerlukan memori, sehingga

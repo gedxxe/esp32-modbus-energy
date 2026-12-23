@@ -388,6 +388,7 @@ void testStorageBudget() {
         {"gas hourly /gh<n>.bin (62 days)", flow_meter::RETENTION_DAYS, flow_meter::HOURLY_DAY_BYTES},
         {"gas trend /gt<n>.bin (14 days, new)", TREND_RING_DAYS, TREND_FILE_BYTES_MAX},
         {"ACK cursors (HTTPS power/gas, Adaptive-LoRa)", 8, 20},
+        {"Lists of refused records (HTTPS power/gas)", 4, 124},
         {"staging copies (pending.csv, capture/gas-hour .pending)", 3, flow_meter::HOURLY_DAY_BYTES},
         {"quarantine .bad1..9 per staging name (exceptional)", 18, flow_meter::HOURLY_DAY_BYTES},
         {"trend quarantine /gt.bad (exceptional, new)", 1, TREND_FILE_BYTES_MAX},

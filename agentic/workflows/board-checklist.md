@@ -67,7 +67,7 @@ If check 2, 3 or 7 fails, put the old image back: the same command, with the old
 |---|---|---|---|
 | 16 | Wi-Fi off for 30 minutes | Switch the access point off, then on | Everything recorded meanwhile arrives. `dropped=0` |
 | 17 | Power cut during uploads, ten times | Pull the plug | No hour is missing that had the line `saved UTC hour`. Repeats on the website are normal |
-| 18 | Server refuses one hourly record | Bench server answers 400 for one record | `refused=1`, trends continue, next attempt after 15 minutes |
+| 18 | Server refuses one hourly record | Bench server answers 400 for one record | `stored record refused http=400 ... set aside 1/16, the next record follows`, then `refused=0 ... set_aside=1`, and `ack` goes on |
 | 19 | Server refuses everything | Bench server answers 400 for 20 trends | At most 5 are given up, `held=1`, normal again after the first acceptance |
 | 20 | Damaged day file | Damage today's file. Repeat with an older `.bad` file present | `damaged day file kept under a .bad name`, then `saved UTC hour`, both times |
 | 21 | Little memory | Dashboard open during a backlog, 60 days of records | No repeated `damaged`, `cannot be stored` or `cannot be read now` |

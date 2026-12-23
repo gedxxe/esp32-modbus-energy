@@ -6,6 +6,7 @@
 #include "heap_gate.h"
 #include "server_answer.h"
 #include "uplink_cursor.h"
+#include "refused_records.h"
 #include "uplink_policy.h"
 #include "capture_archive.h"
 #include "station_files.h"
@@ -105,6 +106,8 @@ constexpr uint32_t BACKFILL_DAYS=30;
 TaskHandle_t uplinkTask=nullptr; // set once at boot
 constexpr char ACK_A[]="/iot_ack_a.bin",ACK_B[]="/iot_ack_b.bin";
 constexpr char GAS_ACK_A[]="/iot_gas_ack_a.bin",GAS_ACK_B[]="/iot_gas_ack_b.bin";
+constexpr char REFUSED_A[]="/iot_refused_a.bin",REFUSED_B[]="/iot_refused_b.bin";
+constexpr char GAS_REFUSED_A[]="/iot_gas_refused_a.bin",GAS_REFUSED_B[]="/iot_gas_refused_b.bin";
 std::atomic<bool> suspendedForLoRa{false};
 struct Input {
   CaptureDay active{},previous{};
@@ -133,6 +136,9 @@ bool mounted=false,ready=false;
 Binding binding{};
 Status status{};
 Cursor ack{};
+RefusedRecords refusedRecords;
+bool refusedKnown=false;    // the files of refusedRecords were read
+bool offeringRefused=false; // the queued stored record comes from refusedRecords
 uint32_t fingerprint=0;
 uint32_t bootId=0,liveSequence=0,lastSend=0,lastLive=0;
 // 64-bit monotonic deadlines must not revive after millis() wraps or a long
@@ -166,6 +172,10 @@ void reportClockHold(){
 }
 void reportAck(){
   status.lastAckDay=ack.day;status.lastAckSlot=ack.index;
+  if(statusQ)xQueueOverwrite(statusQ,&status);
+}
+void reportRefused(){
+  status.recordsSetAside=refusedRecords.count;status.setAsideOldestDay=refusedRecords.oldestDay();
   if(statusQ)xQueueOverwrite(statusQ,&status);
 }
 // Pure validator shared with native regressions. No secret values are logged.
@@ -206,6 +216,43 @@ bool saveCursor(uint32_t day,uint8_t index){
   xSemaphoreGive(filesystem);
   if(!ok)return false;
   ack=next;status.cursorVerified=true;reportAck();return true;
+}
+const char *refusedPath(bool bank){
+  if(gasBinding(binding))return bank?GAS_REFUSED_B:GAS_REFUSED_A;
+  return bank?REFUSED_B:REFUSED_A;
+}
+// False: ask again. Until then accepted records go on, and a refusal holds the
+// stream, because a new list would replace entries that nobody has read.
+__attribute__((noinline)) bool loadRefused(){
+  if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
+  StationFiles files;
+  const char *const paths[2]={refusedPath(false),refusedPath(true)};
+  const RefusedOrigin origin=findRefused(files,paths,cursorSlots(),refusedRecords);
+  xSemaphoreGive(filesystem);
+  if(origin==RefusedOrigin::Busy)return false;
+  if(origin==RefusedOrigin::Lost)
+    Serial.println("[IoT] the list of refused records is damaged; starting with an empty list");
+  refusedKnown=true;durableRefusal.at=0;
+  if(refusedRecords.count)
+    Serial.printf("[IoT] %u refused records are set aside; they are offered again\n",unsigned(refusedRecords.count));
+  reportRefused();return true;
+}
+// Writes the older file. After a failure the list stays dirty and the newer file is intact.
+__attribute__((noinline)) bool saveRefused(){
+  reportRefused();
+  if(!refusedRecords.dirty)return true;
+  uint32_t sequence=refusedRecords.sequence+1;
+  if(!sequence)sequence=1;
+  const uint8_t bank=refusedRecords.bank^1;
+  uint8_t bytes[REFUSED_SIZE],verified[REFUSED_SIZE];
+  refusedBytes(refusedRecords,sequence,bytes);
+  if(xSemaphoreTake(filesystem,pdMS_TO_TICKS(200))!=pdTRUE)return false;
+  StationFiles files;
+  const bool ok=writeChecked(files,FilePath(refusedPath(bank)),bytes,verified,sizeof(bytes));
+  xSemaphoreGive(filesystem);
+  if(!ok)return false;
+  refusedRecords.sequence=sequence;refusedRecords.bank=bank;refusedRecords.dirty=false;
+  return true;
 }
 FileRead readArchive(uint32_t day,CaptureDay &out){
   if(!mounted||xSemaphoreTake(filesystem,pdMS_TO_TICKS(100))!=pdTRUE)return FileRead::Unreadable;
@@ -536,6 +583,65 @@ bool transmitHeartbeat(uint32_t utc){
   heartbeatBackoff(reason,answer==AnswerClass::RateLimited?response.retrySeconds:0);
   return false;
 }
+// The receipt of a stored record. False: the position is not saved, send again.
+__attribute__((noinline)) bool storedAccepted(const Event &event){
+  if(!offeringRefused){
+    // An offer from the list lies behind the position, which must not go back.
+    if(!saveCursor(event.day,event.index))return false;
+    refusedRecords.accepted=true;
+  }
+  const int at=refusedRecords.find(event.day,event.index);
+  if(at<0)return true;
+  refusedRecords.remove(at);
+  // If this fails, the record is only offered once more after a restart.
+  const bool saved=saveRefused();
+  Serial.printf("[IoT] refused record accepted now id=%s; %u left set aside%s\n",event.id,
+                unsigned(refusedRecords.count),saved?"":", list not saved");
+  return true;
+}
+// The website refused a stored record for good. The list is written before the position.
+__attribute__((noinline)) Sent storedRefused(const Event &event,const char *reason,int code){
+  RefusedRecords &list=refusedRecords;
+  const uint64_t now=uptimeMs();
+  status.durableWaiting=false;status.lastDurableMs=now;
+  const int at=list.find(event.day,event.index);
+  if(at>=0)list.refusedAgain(at,uint16_t(code),now+REFUSED_OFFER_MS);
+  if(offeringRefused){
+    saveRefused(); // writes only when the answer is another one than before
+    Serial.printf("[IoT] refused record refused again http=%d reason=%s id=%s; next offer in %lu h\n",code,reason,event.id,
+                  (unsigned long)(REFUSED_OFFER_MS/3600000UL));
+    report("stored_record_set_aside",3,code);
+    return Sent::Refused;
+  }
+  const RefusedStep step=refusedKnown?list.step(event.day,event.index):RefusedStep::Hold;
+  if(step==RefusedStep::Hold){
+    // The record stays first in its stream and is offered again slowly, so
+    // a correction on the server works without a visit.
+    status.readingFailed=true;
+    durableRefusal.refused(now);status.readingsBlocked=true;
+    Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min, list %s\n",code,reason,event.id,
+                  (unsigned long)(REFUSED_RETRY_MS/60000UL),refusedKnown?"full":"not readable");
+    report(reason,4,code);
+    return Sent::Refused;
+  }
+  if(step==RefusedStep::Replace){
+    const int oldest=list.oldestConflict();
+    Serial.printf("[IoT] list of refused records is full; day=%lu slot=%u leaves it and stays in the archive\n",
+                  (unsigned long)list.items[oldest].day,unsigned(list.items[oldest].index));
+    list.remove(oldest);list.accepted=false;
+  }
+  if(step!=RefusedStep::Listed)list.add(event.day,event.index,uint16_t(code),now+REFUSED_OFFER_MS);
+  const char *failure=!saveRefused()?"refused_list_storage_failed":!saveCursor(event.day,event.index)?"ack_storage_failed":nullptr;
+  if(failure){
+    snprintf(status.archiveError,sizeof(status.archiveError),"%s",failure);
+    backoff(failure);return Sent::Failed;
+  }
+  durableRefusal.accepted();status.readingsBlocked=false;
+  Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; set aside %u/%u, the next record follows\n",code,reason,event.id,
+                unsigned(list.count),unsigned(REFUSED_LIMIT));
+  report("stored_record_set_aside",3,code);
+  return Sent::Refused;
+}
 Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   Response response{};
   if(checkpointEvent){
@@ -563,7 +669,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       status.lastDurableMs=status.lastSuccessMs;
       durableRefusal.accepted();status.readingsBlocked=false;
     }
-    if(checkpointEvent&&!saveCursor(event.day,event.index)){
+    if(checkpointEvent&&!storedAccepted(event)){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
       // than losing all future live telemetry after one transient FS failure.
@@ -594,17 +700,8 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     report(answer==AnswerClass::TlsMemory?reason:"http_no_memory",3);
     return Sent::Failed;
   }
+  if(eventRefused(answer))return storedRefused(event,reason,code);
   status.readingFailed=true;
-  if(eventRefused(answer)){
-    // The record stays first in its stream and is offered again slowly, so
-    // a correction on the server works without a visit.
-    durableRefusal.refused(uptimeMs());status.readingsBlocked=true;
-    status.durableWaiting=false;status.lastDurableMs=uptimeMs();
-    Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min\n",code,reason,event.id,
-                  (unsigned long)(REFUSED_RETRY_MS/60000UL));
-    report(reason,4,code);
-    return Sent::Failed;
-  }
   if(stationRefused(answer)){
     // A card can become active again without changing the compiled identity.
     // Resume readings only after the next authenticated heartbeat.
@@ -736,6 +833,60 @@ void selectNextHourly(uint32_t utc,Event &event,uint32_t &captured){
   snprintf(status.archiveError,sizeof(status.archiveError),"%s",reason);
 }
 
+// A record of the list, built again from the archive. Gone: the archive no
+// longer has it. Unreadable: ask again soon. Unfit: not for this card or clock.
+enum class Rebuilt:uint8_t {Ready,Gone,Unreadable,Unfit};
+Rebuilt rebuilt(FileRead read,bool present){
+  return read==FileRead::Absent||(read==FileRead::Valid&&!present)?Rebuilt::Gone:
+    read==FileRead::Valid?Rebuilt::Unfit:Rebuilt::Unreadable;
+}
+__attribute__((noinline)) Rebuilt rebuildHourly(uint32_t utc,uint32_t day,uint8_t index,Event &event){
+  flow_meter::HourlyDay record;
+  const FileRead read=flow_meter::readHourlyDay(filesystem,day,record);
+  const auto &hour=record.records[index];
+  if(read==FileRead::Valid&&hour.captured&&!fromFuture(hour.captured,utc)&&
+     gasCheckpoint(flow_meter::hourAt(day,index),hour,binding,event))return Rebuilt::Ready;
+  return rebuilt(read,hour.captured!=0);
+}
+__attribute__((noinline)) Rebuilt rebuildCheckpoint(const Input &input,uint32_t day,uint8_t index,Event &event){
+  CaptureDay record{};
+  FileRead read=FileRead::Valid;
+  if(day==input.active.number)record=input.active;
+  else if(day==input.previous.number)record=input.previous;
+  else read=readArchive(day,record);
+  const MeterCapture &point=record.points[index];
+  if(read==FileRead::Valid&&checkpointUpload(record,index,binding.profile)==CheckpointUpload::Ready&&
+     !fromFuture(point.capturedUTC,input.utc)&&checkpoint(record,index,binding,event))return Rebuilt::Ready;
+  // After a start the copy in RAM can be older than the file of the day.
+  if(read==FileRead::Valid&&point.status==CAPTURE_WAITING)return Rebuilt::Unreadable;
+  return rebuilt(read,point.status==CAPTURE_RECORDED);
+}
+// One record that was set aside, once no other stored record waits.
+__attribute__((noinline)) bool selectRefused(const Input &input,bool gas,Event &event){
+  if(!input.utc||!(gas?input.flow.archiveReady:input.active.number&&input.durable))return false;
+  const uint64_t now=uptimeMs();
+  const int at=refusedRecords.next(now);
+  if(at<0)return false;
+  auto &item=refusedRecords.items[at];
+  const Rebuilt result=gas?rebuildHourly(input.utc,item.day,item.index,event):rebuildCheckpoint(input,item.day,item.index,event);
+  if(result==Rebuilt::Ready)return true;
+  if(result==Rebuilt::Gone){
+    Serial.printf("[IoT] refused record day=%lu slot=%u is no longer in the archive\n",(unsigned long)item.day,unsigned(item.index));
+    refusedRecords.remove(at);
+    saveRefused();
+  }else item.due=now+(result==Rebuilt::Unreadable?REFUSED_POSTPONE_MS:REFUSED_OFFER_MS);
+  return false;
+}
+// The queued record after its request. An offer from the list never keeps the
+// queue: records that were not offered yet go first.
+void finishStored(Sent sent,Event &event){
+  if(offeringRefused&&sent==Sent::Failed){
+    const int at=refusedRecords.find(event.day,event.index);
+    if(at>=0)refusedRecords.items[at].due=uptimeMs()+REFUSED_POSTPONE_MS;
+  }
+  if(offeringRefused||sent==Sent::Accepted||sent==Sent::Refused)event.size=0;
+}
+
 void worker(void *){
   Input input{};
   // A failed LittleFS mount must not suppress authenticated presence. Archive
@@ -743,7 +894,7 @@ void worker(void *){
   // Acquisition can own fsMutex during boot archive recovery. A transient
   // lock contention must not permanently delete the HTTPS worker task.
   bool archiveCursorReady=!mounted;
-  uint64_t cursorRetryAt=0,nextArchiveCheck=0;
+  uint64_t cursorRetryAt=0,refusedRetryAt=0,nextArchiveCheck=0;
   Event durableEvent{};
   uint32_t observedDay=0,observedRevision=0;
   uint8_t backfillBurst=0;
@@ -894,8 +1045,8 @@ void worker(void *){
     // Warn locally even while offline. A missing/corrupt cursor is UNKNOWN,
     // not a reason to invent an ACK or advance history to today's date.
     const BackfillHealth archiveHealth=archiveCursorReady?
-      (gas&&input.flow.archiveReady?backfillHealth(input.utc/86400,ack.day,flow_meter::RETENTION_DAYS-1):
-       !gas&&input.durable?backfillHealth(input.active.number,ack.day,BACKFILL_DAYS):BackfillHealth{}):
+      (gas&&input.flow.archiveReady?backfillHealth(input.utc/86400,refusedRecords.openDay(ack.day),flow_meter::RETENTION_DAYS-1):
+       !gas&&input.durable?backfillHealth(input.active.number,refusedRecords.openDay(ack.day),BACKFILL_DAYS):BackfillHealth{}):
       BackfillHealth{};
     status.backfillCursorKnown=archiveHealth.cursorKnown;
     status.backfillDaysBehind=archiveHealth.lagDays;
@@ -924,6 +1075,8 @@ void worker(void *){
         report("archive_lock_busy",3);
       }
     }
+    if(mounted&&archiveCursorReady&&!refusedKnown&&!retryDelayPending(uptimeMs(),refusedRetryAt)&&!loadRefused())
+      refusedRetryAt=uptimeMs()+2000ULL;
     const char *activeProfile=input.flow.sourceReady?
       (input.flow.active?flow_meter::PROFILE_KEY:
        profiles::valid(input.profile)?profiles::get(input.profile).key:nullptr):nullptr;
@@ -1026,19 +1179,25 @@ void worker(void *){
     const uint32_t revision=gas?input.flow.archiveRevision:input.active.revision;
     if(day!=observedDay||revision!=observedRevision){
       observedDay=day;observedRevision=revision;nextArchiveCheck=0;
+      if(offeringRefused)durableEvent.size=0; // the new record goes first
     }
     const bool archiveWindow=input.utc&&(gas?flow_meter::hourWindowProtected(input.utc):
                                              checkpointWindowProtected(input.utc));
     if(!durableEvent.size&&mounted&&archiveCursorReady&&!archiveWindow&&
        !retryDelayPending(scanTime,nextArchiveCheck)){
       uint32_t captured=0;
-      if(gas){
+      offeringRefused=false;
+      if(durableRefusal.waiting(scanTime)){ // only records set aside
+      }else if(gas){
         if(input.utc&&input.flow.archiveReady)selectNextHourly(input.utc,durableEvent,captured);
       }else selectNextCheckpoint(input,durableEvent,captured);
       if(captured&&!fromFuture(captured,input.utc)){
-        status.durableWaiting=!clockHold;
+        // A record that was refused before starts a new wait with its next request.
+        status.durableWaiting=!clockHold&&!durableRefusal.held;
         status.durableSinceMs=durableWaitStart(adaptive::durableWaitSince(scanTime,input.utc,captured),status.lastDurableMs);
         if(statusQ)xQueueOverwrite(statusQ,&status);
+      }else if(selectRefused(input,gas,durableEvent)){
+        offeringRefused=true;status.durableWaiting=false;
       }else{
         durableEvent.size=0;status.durableWaiting=false;
         nextArchiveCheck=scanTime+15000;
@@ -1080,8 +1239,7 @@ void worker(void *){
       const bool hourOpen=flow_meter::hourWindowProtected(utc);
       const bool backlogDue=trendArchiveReady&&status.trendQueued&&!hourOpen&&
         !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt);
-      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&!hourOpen&&
-        !durableRefusal.waiting(monotonic);
+      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&!hourOpen;
       const Durable turn=readingsAllowed?nextDurable(backlogDue,archiveDue,lastDurable):Durable::None;
       const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
         !retryDelayPending(monotonic,heartbeatRetry.at);
@@ -1190,7 +1348,7 @@ void worker(void *){
       if(turn==Durable::Hourly){
         const Sent sent=transmit(durableEvent,true);
         if(sent!=Sent::Deferred){lastDurable=Durable::Hourly;lastWasHeartbeat=false;}
-        if(sent==Sent::Accepted)durableEvent.size=0;
+        finishStored(sent,durableEvent);
       }
       if(heartbeatAcceptedThisBoot&&!clockSafe&&(gasLiveDue||archiveDue))
         reportClockHold();
@@ -1207,10 +1365,10 @@ void worker(void *){
       powerLiveDue(periodic,requested,pendingManualUTC,refusedManualUTC);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatRetry.at);
-    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused&&!durableRefusal.waiting(monotonic);
+    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,(hasOutstandingLive&&!rescueMode)||liveDue,heartbeatReady)){
-      if(transmit(durableEvent,true)==Sent::Accepted)durableEvent.size=0;
+      finishStored(transmit(durableEvent,true),durableEvent);
       if(backfillBurst<BACKFILL_BURST_LIMIT)++backfillBurst;
       continue;
     }

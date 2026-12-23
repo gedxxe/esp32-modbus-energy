@@ -43,7 +43,8 @@ struct Status {
   int32_t heartbeatHttp=0,heartbeatTransportError=0,heartbeatTlsError=0,heartbeatTlsFlags=0;
   char heartbeatError[40]={};
   char archiveError[40]={};
-  uint8_t lastAckSlot=0;
+  uint8_t lastAckSlot=0,recordsSetAside=0; // stored records the website refused, kept for a later offer
+  uint32_t setAsideOldestDay=0; // 0: none
   int32_t httpStatus=0,transportError=0,socketErrno=0,tlsError=0,tlsFlags=0;
   uint32_t freeHeapBeforePost=0,freeHeapBeforeProbe=0;
   // Aggregate free heap is not the largest contiguous TLS allocation.

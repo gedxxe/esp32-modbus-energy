@@ -88,8 +88,8 @@ struct Position {
     bool known = false, gas = false;
 };
 // Where a LoRa scan starts: after the later of the two positions, because HTTPS
-// has finished with every record up to its position: confirmed, or passed for good
-// because it was damaged or cannot be sent. An HTTPS position that is not known, or
+// has finished with every record up to its position: confirmed, passed for good
+// because it was damaged or cannot be sent, or refused (refused_records.h). An HTTPS position that is not known, or
 // that counts the other kind of record, changes nothing.
 // Never use this for HTTPS: a record that LoRa delivered may have reached only
 // the Gateway.

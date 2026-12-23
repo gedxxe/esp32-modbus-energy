@@ -2287,13 +2287,13 @@ void logStackMargins(uint32_t now){
   const uint64_t uptime=uint64_t(esp_timer_get_time()/1000);
   const auto wait=[uptime](uint64_t at){return (unsigned long)(at>uptime?(at-uptime+999)/1000:0);};
   Serial.printf("[Upload] trend sent=%lu queued=%lu oldest=%lu dropped=%lu held=%d http=%ld transport=0x%lx tls=%ld | "
-                "ack day=%lu slot=%u waiting=%d refused=%d bad_days=%lu live_refused=%lu | "
+                "ack day=%lu slot=%u waiting=%d refused=%d bad_days=%lu live_refused=%lu set_aside=%u | "
                 "retry_s heartbeat=%lu readings=%lu trend=%lu all=%lu | rssi=%d\n",
                 (unsigned long)u.trendSent,(unsigned long)u.trendQueued,(unsigned long)u.trendBacklogOldestUTC,
                 (unsigned long)(u.trendDropped+u.trendBacklogDropped),int(u.trendHeld),(long)u.trendHttp,
                 (unsigned long)u.trendTransportError,(long)u.trendTlsError,
                 (unsigned long)u.lastAckDay,unsigned(u.lastAckSlot),int(u.durableWaiting),int(u.readingsBlocked),
-                (unsigned long)u.unreadableDays,(unsigned long)u.liveRejected,
+                (unsigned long)u.unreadableDays,(unsigned long)u.liveRejected,unsigned(u.recordsSetAside),
                 wait(u.heartbeatRetryAtMs),wait(u.readingRetryAtMs),wait(u.trendRetryAtMs),wait(u.localRetryAtMs),
                 stationReady()?int(WiFi.RSSI()):0);
 }

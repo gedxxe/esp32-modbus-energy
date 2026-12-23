@@ -11,4 +11,4 @@ No custom MCP server is used. Agents use these through the shell:
 | Node 24.22.1 | `tools/build-web.cjs` reproducible web assets | Other Node versions are refused by the build script. |
 | Python 3 tools in `tools/` | Docs, web, security, schema checks | See [../hooks/README.md](../hooks/README.md). |
 | GitHub CLI `gh` | PRs, checks, merge | `gedxxe/esp32-modbus-energy`; merge with `--match-head-commit`. |
-| Orca CLI | Worker orchestration | Recipe in the website repository `agentic/skills/orca-orchestration.md`. |
+| Orca CLI | Worker orchestration | Recipe in the website repository `agentic/orchestration.md`. |

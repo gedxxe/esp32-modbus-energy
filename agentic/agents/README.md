@@ -1,6 +1,6 @@
 # Agents
 
-Roles are defined once in the website repository (`gedxxe/Midea-JRE-UNILAND-Waste-Calculator`, `agentic/agents/`): auditor/coordinator (Claude), implementation worker (Codex `gpt-6.2-sol`, medium effort) and the owner profile.
+Roles are defined once in the website repository (`gedxxe/Midea-JRE-UNILAND-Waste-Calculator`, `agentic/README.md`): coordinator, workers, reviewer, the models in use and the owner.
 
 Firmware-specific expectations for workers:
 

@@ -1,6 +1,6 @@
 # Agentic workspace (firmware)
 
-Operating manual for AI agents working on the Energy Station firmware. The team model (Claude as auditor/coordinator, Codex workers through Orca), the owner profile, approval gates, prompt templates (including `agentic/prompts/new-auditor-session.md`) and the cross-repository backlog (`agentic/workflows/backlog.md`) are shared with the website repository and live there: `gedxxe/Midea-JRE-UNILAND-Waste-Calculator`, folder `agentic/` (start with its `README.md` and `workflows/current-state.md`).
+Operating manual for AI agents working on the Energy Station firmware. The shared parts live in the website repository `gedxxe/Midea-JRE-UNILAND-Waste-Calculator`, folder `agentic/`: `README.md` (roles, models, the owner), `orchestration.md` (Orca workers and templates), `guardrails.md` (approvals and limits), `operations.md` (checks, release, firmware hand-off) and `current-state.md` (open work of all three repositories).
 
 `AGENTS.md` in this repository remains the binding firmware decision record and hardware rules. This folder covers how to build, flash, observe and release safely, and where the firmware work stands.
 

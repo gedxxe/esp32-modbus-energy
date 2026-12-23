@@ -406,7 +406,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 
 ### 7.1 Hubungkan ke Wi-Fi
 
-[Gambar 10](#fig-network-states) menunjukkan status koneksi.
+[Gambar 10](#fig-network-states) menunjukkan statusnya.
 
 <a id="fig-network-states"></a>
 
@@ -425,8 +425,8 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 5. Baca alamat baru di hasil atau di halaman OLED `WI-FI / LORA`, sambungkan ke jaringan itu, dan buka `http://` dengan alamat ini.
 
 - Access point menerima empat perangkat. Di mode gabungan, AP memakai kanal router, jadi ponsel mungkin harus tersambung ulang.
-- **Alamat AP / IPv4** boleh alamat privat lain. Jika router memakai subnet yang sama, station memilih alamat lain. OLED menampilkannya.
-- Setelah gagal, station mencoba lagi setelah 30 detik (PEAP 60 detik). Waktunya berlipat dua sampai 5 menit, ditambah bagian acak paling banyak 10 detik.
+- **Alamat AP / IPv4** boleh alamat privat lain. Jika router memakai subnet yang sama, station memilih alamat lain.
+- Setelah gagal, station mencoba lagi setelah 30 detik (PEAP 60 detik). Waktunya berlipat dua sampai 5 menit.
 - Halaman tidak terenkripsi. Pakai hanya di jaringan tepercaya.
 - Error scan `radio_…`: pindai lagi. Jika berulang, salin baris `[WiFi scan]`.
 
@@ -444,10 +444,10 @@ Minta kepada IT nama DNS persis di sertifikat RADIUS dan, untuk CA privat, file 
 
 1. Sambungkan ke access point station. Login enterprise baru hanya diterima di sana. Jam tidak wajib: tanpa jam, tanggal sertifikat diperiksa terhadap tanggal build firmware.
 2. Di **Perangkat & arsip → Koneksi Wi-Fi**, pilih **Client dengan pemulihan AP** atau **Access point + client**, SSID, dan **WPA2-Enterprise · username dan password PEAP**.
-3. Isi username dan password.
-4. Di **Pengaturan Wi-Fi lanjutan**, lakukan salah satu:
-   - Isi **Nama DNS sertifikat RADIUS**. Untuk CA privat, upload juga file PEM-nya, paling besar 4096 byte. Tanpa file, daftar CA publik dipakai.
-   - Centang **Percayai sertifikat server pertama**. Koneksi pertama lalu memercayai server yang menjawab. Lakukan hanya di jaringan yang Anda kenal.
+3. Pilih satu cara memeriksa server:
+   - Di **Pengaturan Wi-Fi lanjutan**, isi **Nama DNS sertifikat RADIUS**. Untuk CA privat, upload juga file PEM-nya, paling besar 4096 byte. Tanpa file, daftar CA publik dipakai.
+   - Di atas kolom username, centang **Percayai sertifikat server pertama**. Koneksi pertama lalu memercayai server yang menjawab. Lakukan hanya di jaringan yang Anda kenal.
+4. Isi username dan password.
 5. Biarkan **Gunakan username sebagai identitas luar**, kecuali IT memberi nilai lain.
 6. Pilih **Simpan pengaturan Wi-Fi** dan baca hasilnya. Login punya waktu 60 detik, alamat 15 detik.
 
@@ -574,6 +574,8 @@ Update aplikasi mempertahankan alamat dan CA. `website-endpoint-clear` menghapus
 | `…tls_out_of_memory`, `…http_no_memory` | Memori kurang. Percobaan berikutnya setelah 30 detik. Jika berulang, salin baris `[Heap…]` |
 | `local_memory_wait` | Menunggu memori, halaman, atau scan. Normal selama beberapa detik |
 | `…rate_limited` | Station menunggu selama yang diminta website, paling lama 15 menit. Pastikan hanya satu station memakai `device_id` ini |
+| `…ack_mismatch`, `receipt_id_mismatch`, `…unverified_http_error`, `…unexpected…` | Bukan jawaban sah dari website. Periksa alamat dan proxy |
+| `ack_storage_failed`, `refused_list_storage_failed` | Kemajuan tidak tersimpan di flash, jadi rekaman dikirim lagi. Jika berulang, periksa penyimpanan |
 | `checkpoint_window_hold` | Jeda upload normal, dari 15 detik sebelum checkpoint listrik sampai 20 detik sesudahnya |
 | `clock_ahead_of_website` | Jam lebih cepat dari 240 detik. Perbaiki. Rekaman menunggu |
 | `clock_reference_unknown` | Normal setelah start sampai heartbeat berikutnya |
@@ -680,7 +682,7 @@ Untuk menghapus credential, simpan **Energy Station wire v1**, restart, lalu pil
 | `record_time_in_future` | Waktu rekaman berikutnya melewati jam station. Periksa jam |
 | `payload_not_admitted` | Gateway menolak ukurannya tiga kali berturut-turut. Pengiriman LoRa berhenti. Pakai batas payload yang sama di kedua sisi, lalu restart |
 | `payload_too_large` | Rekaman tidak muat dalam satu frame. Pengiriman LoRa berhenti. Periksa versinya, lalu restart |
-| `adaptive_start_failed` | Adaptive-LoRa tidak start. Baca kode koneksi |
+| `adaptive_start_failed` | Adaptive-LoRa tidak start. Upload HTTPS tetap berjalan. Baca kode koneksi |
 
 Hasil satu rekaman adalah `accepted`, atau `missing`, `unknown`, atau `inactive` (dikirim lagi setelah 15 detik), atau `not_admitted` atau `too_large`. `skippedInvalid` menghitung rekaman di luar batas website. Rekaman itu tetap di station.
 
@@ -707,7 +709,7 @@ Data gas hanya ada di LittleFS. Jika LittleFS gagal, NVS menyimpan checkpoint ha
 ![Gambar 15. Start setelah mati listrik](assets/power-recovery.svg)
 
 1. Periksa tanggal dan waktu.
-2. Pastikan penyimpanan ter-mount: `FS:OK` di halaman OLED `DIAGNOSTICS`.
+2. Periksa penyimpanan: `FS:OK` di halaman OLED `DIAGNOSTICS`. `FS:ERR` juga dapat berarti rekaman belum tersimpan.
 3. Periksa rekaman terakhir. Baris selama mati listrik berstatus **Terlewat**.
 4. Bandingkan pembacaan live dengan meter.
 
@@ -723,9 +725,9 @@ Halaman awal membuka `/storage-recovery` (berlabel Inggris). Dashboard punya fun
 2. Pilih **Retry mount** (dashboard: **Muat ulang**). Ini tidak menghapus apa pun.
 3. Jika berhasil, pilih **Restart perangkat** dan berhenti di sini.
 4. Jika gagal, pilih **Salin laporan penyimpanan**. Tempel di chat support bersama log boot dan nama sketch terakhir yang di-flash.
-5. Jika rekaman penting, salin seluruh flash dengan `read-flash 0 0x800000`.
+5. Jika rekaman penting, salin seluruh flash seperti langkah 4 di [bagian 3.4](#update-an-installed-station). Rahasiakan filenya.
 6. Hanya jika Anda menerima kehilangan data, pilih **Format…** (halaman pemulihan: **Format LittleFS…**) dan ketik `FORMAT`.
-7. Tunggu hasilnya, lalu pilih **Restart perangkat**.
+7. Tunggu hasilnya, lalu pilih **Restart perangkat**. Jika format gagal, ulangi dari langkah 2.
 
 Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar rekaman ditolak. Pengaturan, password, key, dan checkpoint di NVS tetap ada.
 
@@ -738,7 +740,7 @@ Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar re
 
 Dekat rekaman terjadwal, station menolak restart, mount, atau format. Coba lagi setelah satu menit.
 
-**Tanpa halaman,** hanya setelah mount gagal: reset dengan USER dilepas, tekan USER saat animasi start dan tahan selama lima detik `Hold USER for 5 sec`. Ini menghapus LittleFS. Melepas lebih awal membatalkannya.
+**Tanpa halaman,** hanya setelah mount gagal. **Ini menghapus data yang sama.** Reset dengan USER dilepas, tekan USER saat animasi start dan tahan selama lima detik `Hold USER for 5 sec`. Melepas lebih awal membatalkannya.
 
 ### 10.4 Penyimpanan penuh atau rusak
 
@@ -746,8 +748,8 @@ Station menghapus hari lama sendiri. File rusak diberi nama dari `.bad` sampai `
 
 | Baris di OUTPUT | Arti |
 | --- | --- |
-| `[Gas history] newest stored hour … is ahead of the clock …` | Jam salah atau pernah salah. Tidak ada jam yang disimpan sampai waktu itu tercapai |
-| `[Gas history] UTC hour … cannot be stored (…)` | Jam ini hilang karena alasan dalam kurung |
+| `[Gas history] newest stored hour … is ahead of the clock …` | Jam salah atau pernah salah. Tidak ada rekaman per jam yang disimpan sampai waktu itu tercapai |
+| `[Gas history] UTC hour … cannot be stored (…)` | Rekaman untuk jam ini hilang karena alasan dalam kurung |
 | `[Capture] file of day … cannot be read now, trying again` | File sibuk. Hari kosong tidak dibuat |
 
 `rtc_recovery_ack_cursor_unverified` saat Anda memundurkan jam: posisi upload belum terbaca. Coba lagi nanti.
@@ -803,7 +805,7 @@ Alamat ditulis heksadesimal seperti yang dikirim di bus. Jangan tambahkan 40001.
 | Baca satu alamat, atur probe | `reg 0082 2`, `probe 0058 2` |
 | Baca energi sekali, atau berulang | `read`, `poll` |
 | Bandingkan urutan word, counter ADL400 | `primary`, `adl400` |
-| Profil tes | `profile fort`, atau kunci lain dari [bagian 8.2](#register-a-station) |
+| Profil tes | `profile fort`, atau kunci meter listrik lain dari [bagian 8.2](#register-a-station) |
 | Pengaturan serial | `id 1`, `baud 9600`, `parity N`, `stops 1` |
 | Pin (RX, TX) dan arah | `pins 40 42`, `direction manual`, `direction auto` |
 | Waktu | `timeout 2000` (50 sampai 5000 ms), `interval 2000` (ms), `gap 200` (ms), `settle 100` (µs) |
@@ -816,7 +818,7 @@ Alamat ditulis heksadesimal seperti yang dikirim di bus. Jangan tambahkan 40001.
 
 - `rxcheck` menampilkan `[RX_WEAK_BIAS_FOLLOWING]`, `[RX_HIGH_HELD]`, `[RX_LOW_HELD]`, atau `[RX_VARIABLE]`. Hasil ini menjelaskan level di GPIO40 dan tidak mendeteksi modul.
 - Jalankan `check connected` dengan A dan B terhubung. Lalu lepas hanya A dan B di modul dan jalankan `check isolated`. Byte tanpa A dan B adalah noise lokal.
-- Loopback: lepas kabel TTL modul, hubungkan GPIO42 ke GPIO40, dan jalankan `intermediate`. Echo (`0xE6`, profil Fort) adalah hasil yang diharapkan. Lepas jumper sesudahnya.
+- Loopback: matikan daya, lepas kabel TTL modul, dan hubungkan GPIO42 ke GPIO40. Nyalakan dan jalankan `intermediate`. Echo (`0xE6`, profil Fort) adalah hasil yang diharapkan. Lepas jumper sesudahnya.
 - **Diagnostik TX/RX mentah** di **Koneksi meter** merekam 12 pertukaran tanpa jeda: **Rekam 12 berikutnya**, lalu **Unduh log mentah**.
 
 <a id="install-fortserialdebug"></a>
@@ -832,7 +834,7 @@ Sketch di `examples/FortSerialDebug` menguji bus tanpa firmware utama. Sketch in
 1. Pilih **Sketch → Include Library → Add .ZIP Library** dan pilih `FortMeter-library-v4.2.0-rc.15.zip` dari rilis, atau salin `firmware/lib/FortMeter` ke folder `libraries` di Sketchbook.
 2. Buka `FortSerialDebug.ino`. Pilih board ESP32-S3 dengan flash 8 MB, Arduino ESP32 3.3.11, PSRAM dan **USB CDC On Boot** dinonaktifkan. Upload.
 
-**Jalankan tes.** Pengkabelannya sama dengan [bagian 2.1](#rev-5-wiring). Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `status`. Lalu ketik baris resep dari [`cases/`](../examples/FortSerialDebug/cases) satu per satu, tanpa komentarnya, dan tunggu setiap hasil. Semua perintah di [bagian 11.2](#diagnostic-commands) berfungsi. Resep memakai profil Fort. Salin OUTPUT ke chat support. Di firmware utama, pakai **Input perintah** untuk resep ini.
+**Jalankan tes.** Pengkabelannya sama dengan [bagian 2.1](#rev-5-wiring). Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `status`. Lalu ketik baris resep dari [`cases/`](../examples/FortSerialDebug/cases) satu per satu, tanpa komentarnya, dan tunggu setiap hasil. Perintahnya ada di bagian 11.2. Resep memakai profil Fort.
 
 | Yang terlihat atau diperlukan | Resep |
 | --- | --- |
@@ -885,7 +887,7 @@ Dashboard menampilkan alasan terakhir di **Perangkat & arsip → Restart dan pem
 
 1. Sambungkan ke access point dan buka alamatnya. Lewat jaringan client, station menjawab `ap_required`.
 2. Di **Perangkat & arsip → Catatan crash tersimpan**, pilih **Unduh core dump**.
-3. Rahasiakan filenya. Isinya salinan memori dan dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
+3. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
 4. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
 
 Untuk membacanya Anda perlu `firmware.elf` dari build yang persis sama. Panel menampilkan awal SHA-256-nya. Di **terminal komputer** di folder utama repository:
@@ -911,7 +913,7 @@ Station menampilkan `[Heap]` setiap 60 detik. `min` adalah memori bebas terendah
 | Gejala | Langkah berikutnya |
 | --- | --- |
 | Halaman tidak terbuka | Baca alamat di halaman OLED `WI-FI / LORA`. Pakai `http://`. [Bagian 7.1](#connect-to-wi-fi) |
-| Nilai lama atau HTTP 503 | Memori kurang sesaat. Tunggu dan tutup tab lain |
+| Nilai lama atau HTTP 503 | Memori kurang. Tunggu dan tutup tab lain |
 | OLED gelap | Tekan USER sekali |
 | **Meter offline**, timeout, error CRC, echo | Periksa ID, baud rate, parity, arah, A dan B. Jalankan `intermediate`. [Bagian 11.1](#diagnostic-results) |
 | Meter offline setelah update | Kabel RS485 lama. Ubah ke Rev.5, atau tulis kembali image lama |
@@ -930,7 +932,7 @@ Station menampilkan `[Heap]` setiap 60 detik. `min` adalah memori bebas terendah
 
 ## Lampiran A. API lokal
 
-POST perlu `token` dari jawaban status, yang berubah setiap restart. HTTP 202 berarti perintah masuk antrean. Hasilnya muncul di status.
+POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawaban status, yang berubah setiap restart. HTTP 202 berarti perintah masuk antrean. Hasilnya muncul di status.
 
 <a id="integration-map"></a>
 
@@ -954,7 +956,7 @@ POST perlu `token` dari jawaban status, yang berubah setiap restart. HTTP 202 be
 | `/api/network/approve-peer` | Setujui sertifikat RADIUS yang berubah, hanya lewat access point |
 | `/api/display` | Screensaver OLED dan bunyi start |
 | `/api/time`, `/api/mute` | Atur jam, senyapkan alarm |
-| `/api/led` | LED board lama |
+| `/api/led` | Tidak tersedia di board ini |
 | `/api/lora/config`, `/api/lora/control` | Pengaturan, pairing, dan sampel wire v1 |
 | `/api/lora/stack` | Pilih protokol LoRa |
 | `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Simpan atau hapus credential client |

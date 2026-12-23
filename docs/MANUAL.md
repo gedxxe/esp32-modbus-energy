@@ -406,7 +406,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 
 ### 7.1 Connect to Wi-Fi
 
-[Fig. 10](#fig-network-states) shows the states of the connection.
+[Fig. 10](#fig-network-states) shows the states.
 
 <a id="fig-network-states"></a>
 
@@ -425,8 +425,8 @@ The hysteresis is the distance that the value must return before the alarm ends.
 5. Read the new address in the result or on the OLED page `WI-FI / LORA`, join that network and open `http://` with this address.
 
 - The access point accepts four devices. In combined mode it uses the channel of the router, so a phone may have to join again.
-- **AP address / IPv4** can be another private address. If the router uses the same subnet, the station chooses another one. The OLED shows it.
-- After a failure the station tries again after 30 seconds (PEAP 60 seconds). The time doubles up to 5 minutes, plus a random part of at most 10 seconds.
+- **AP address / IPv4** can be another private address. If the router uses the same subnet, the station chooses another one.
+- After a failure the station tries again after 30 seconds (PEAP 60 seconds). The time doubles up to 5 minutes.
 - The page has no encryption. Use it only in a trusted network.
 - Scan error `radio_…`: scan again. If it repeats, copy the `[WiFi scan]` lines.
 
@@ -444,10 +444,10 @@ Ask IT for the exact DNS name in the RADIUS certificate and, for a private CA, f
 
 1. Join the access point of the station. It accepts new enterprise logins only there. A clock is not required: without one, the station checks the certificate dates against the build date of the firmware.
 2. In **Device & records → Wi-Fi connection**, select **Client with AP recovery** or **Access point + client**, the SSID and **WPA2-Enterprise · PEAP username and password**.
-3. Enter the username and the password.
-4. In **Advanced Wi-Fi settings**, do one of these:
-   - Enter the **RADIUS certificate DNS name**. For a private CA, also upload its PEM file, at most 4096 bytes. Without a file the public CA list is used.
-   - Tick **Trust the first server certificate**. The first connection then trusts the server that answers. Do this only in a network you know.
+3. Choose one check of the server:
+   - In **Advanced Wi-Fi settings**, enter the **RADIUS certificate DNS name**. For a private CA, also upload its PEM file, at most 4096 bytes. Without a file the public CA list is used.
+   - Above the username, tick **Trust the first server certificate**. The first connection then trusts the server that answers. Do this only in a network you know.
+4. Enter the username and the password.
 5. Keep **Use the username as the outer identity**, unless IT gives another value.
 6. Select **Save Wi-Fi settings** and read the result. The login has 60 seconds, the address 15 seconds.
 
@@ -574,6 +574,8 @@ An application update keeps address and CA. `website-endpoint-clear` removes the
 | `…tls_out_of_memory`, `…http_no_memory` | Too little memory. Next attempt after 30 seconds. If it repeats, copy the `[Heap…]` lines |
 | `local_memory_wait` | Waits for memory, a page or a scan. Normal for some seconds |
 | `…rate_limited` | The station waits as long as the website asks, at most 15 minutes. Check that only one station uses this `device_id` |
+| `…ack_mismatch`, `receipt_id_mismatch`, `…unverified_http_error`, `…unexpected…` | Not a valid answer of the website. Check address and proxy |
+| `ack_storage_failed`, `refused_list_storage_failed` | Flash did not save the progress, so the record is sent again. If it repeats, check the storage |
 | `checkpoint_window_hold` | Normal pause of the uploads, from 15 seconds before a power checkpoint to 20 seconds after it |
 | `clock_ahead_of_website` | The clock is more than 240 seconds ahead. Correct it. Records wait |
 | `clock_reference_unknown` | Normal after a start until the next heartbeat |
@@ -634,7 +636,7 @@ The Gateway sends a Beacon and gives each station a time slot, see [Fig. 13](#fi
 
 To erase the credential, save **Energy Station wire v1**, restart, then select **Erase credential**.
 
-**What it sends.** Checkpoints of 30 days or gas hours of 62 days, oldest first. Gas trend points and live samples do not go over LoRa. An accepted record is on the Gateway. Check on the website that it arrived there.
+**What it sends.** Checkpoints of 30 days or gas hours of 62 days, oldest first. Gas trend points and live samples do not go over LoRa. An accepted record is on the Gateway. Check on the website that it arrived.
 
 **Wi-Fi and LoRa.** The station uses one path per start. In a LoRa turn, HTTPS uploads are suspended. With wire v1 they are not. With a website header and a client network it starts with Wi-Fi, otherwise with LoRa. It changes the path when no heartbeat or no Beacon was received, or a record waits, for 10 minutes. After repeated failures of both paths this time grows to 20, 40 and 60 minutes. A LoRa turn without any Beacon always ends after 10 minutes. After 60 minutes of LoRa it tries Wi-Fi. Each change is a controlled restart that waits for a near record and for unsaved gas hours.
 
@@ -680,7 +682,7 @@ To erase the credential, save **Energy Station wire v1**, restart, then select *
 | `record_time_in_future` | The next record lies after the station clock. Check the clock |
 | `payload_not_admitted` | The Gateway refused the size three times in a row. LoRa delivery stops. Use the same payload ceiling on both sides, then restart |
 | `payload_too_large` | The record does not fit into a frame. LoRa delivery stops. Check the versions, then restart |
-| `adaptive_start_failed` | Adaptive-LoRa did not start. Read the link code |
+| `adaptive_start_failed` | Adaptive-LoRa did not start. HTTPS uploads continue. Read the link code |
 
 A record ends as `accepted`, as `missing`, `unknown` or `inactive` (sent again after 15 seconds), or as `not_admitted` or `too_large`. `skippedInvalid` counts records outside the limits of the website. They stay on the station.
 
@@ -707,7 +709,7 @@ Gas data is only in LittleFS. When LittleFS fails, NVS holds the checkpoints of 
 ![Fig. 15. Start after a power cut](assets/power-recovery.svg)
 
 1. Check the date and time.
-2. Check that the storage is mounted: `FS:OK` on the OLED page `DIAGNOSTICS`.
+2. Check the storage: `FS:OK` on the OLED page `DIAGNOSTICS`. `FS:ERR` can also mean unsaved records.
 3. Check the last records. Rows during the cut are **Missed**.
 4. Compare the live reading with the meter.
 
@@ -723,9 +725,9 @@ The home page then opens `/storage-recovery`. The dashboard has the same functio
 2. Select **Retry mount** (dashboard: **Re-mount**). It erases nothing.
 3. If it works, select **Restart device** and stop here.
 4. If it fails, select **Copy storage report**. Paste it into the support chat with the boot log and the last flashed sketch name.
-5. If the records matter, copy the whole flash with `read-flash 0 0x800000`.
+5. If the records matter, copy the whole flash as in step 4 of [section 3.4](#update-an-installed-station). Keep the file private.
 6. Only if you accept the loss, select **Format…** (recovery page: **Format LittleFS…**) and type `FORMAT`.
-7. Wait for the result, then select **Restart device**.
+7. Wait for the result, then select **Restart device**. If the format failed, start again at step 2.
 
 Format erases the power and gas archives, trend points, upload positions and the list of refused records. It keeps settings, passwords, keys and the checkpoints in NVS.
 
@@ -738,7 +740,7 @@ Format erases the power and gas archives, trend points, upload positions and the
 
 Near a scheduled record the station refuses a restart, mount or format. Try again after a minute.
 
-**Without the page,** only after a failed mount: reset with USER released, press USER during the start animation and hold it for the five seconds of `Hold USER for 5 sec`. This erases LittleFS. An earlier release cancels it.
+**Without the page,** only after a failed mount. **This erases the same data.** Reset with USER released, press USER during the start animation and hold it for the five seconds of `Hold USER for 5 sec`. An earlier release cancels it.
 
 ### 10.4 Full or damaged storage
 
@@ -803,7 +805,7 @@ Addresses are hexadecimal as sent on the bus. Do not add 40001. The number after
 | Read an address, set the probe | `reg 0082 2`, `probe 0058 2` |
 | Read energy once, or repeatedly | `read`, `poll` |
 | Compare word orders, ADL400 counters | `primary`, `adl400` |
-| Profile of the test | `profile fort`, or another key of [section 8.2](#register-a-station) |
+| Profile of the test | `profile fort`, or another power meter key of [section 8.2](#register-a-station) |
 | Serial settings | `id 1`, `baud 9600`, `parity N`, `stops 1` |
 | Pins (RX, TX) and direction | `pins 40 42`, `direction manual`, `direction auto` |
 | Times | `timeout 2000` (50 to 5000 ms), `interval 2000` (ms), `gap 200` (ms), `settle 100` (µs) |
@@ -816,7 +818,7 @@ Addresses are hexadecimal as sent on the bus. Do not add 40001. The number after
 
 - `rxcheck` prints `[RX_WEAK_BIAS_FOLLOWING]`, `[RX_HIGH_HELD]`, `[RX_LOW_HELD]` or `[RX_VARIABLE]`. It describes the level at GPIO40 and does not detect the module.
 - Run `check connected` with A and B connected. Then remove only A and B at the module and run `check isolated`. Bytes without A and B are local noise.
-- Loopback: remove the TTL wires of the module, connect GPIO42 to GPIO40 and run `intermediate`. An echo (`0xE6`, Fort profile) is the expected result. Remove the jumper afterwards.
+- Loopback: switch off, remove the TTL wires of the module and connect GPIO42 to GPIO40. Switch on and run `intermediate`. An echo (`0xE6`, Fort profile) is the expected result. Remove the jumper afterwards.
 - **Raw TX/RX diagnostics** in **Meter setup** records 12 exchanges without a pause: **Capture next 12**, then **Download raw log**.
 
 <a id="install-fortserialdebug"></a>
@@ -832,7 +834,7 @@ The sketch in `examples/FortSerialDebug` tests the bus without the main firmware
 1. Select **Sketch → Include Library → Add .ZIP Library** and choose `FortMeter-library-v4.2.0-rc.15.zip` of the release, or copy `firmware/lib/FortMeter` into the `libraries` folder of the Sketchbook.
 2. Open `FortSerialDebug.ino`. Select an ESP32-S3 board with 8 MB flash, Arduino ESP32 3.3.11, PSRAM and **USB CDC On Boot** disabled. Upload it.
 
-**Run a test.** The wiring is the one of [section 2.1](#rev-5-wiring). In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `status`. Then enter the lines of a recipe from [`cases/`](../examples/FortSerialDebug/cases) one by one, without the comments, and wait for each result. All commands of [section 11.2](#diagnostic-commands) work. The recipes use the Fort profile. Copy the OUTPUT to the support chat. In the main firmware, use **Command input** for the recipes.
+**Run a test.** The wiring is the one of [section 2.1](#rev-5-wiring). In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `status`. Then enter the lines of a recipe from [`cases/`](../examples/FortSerialDebug/cases) one by one, without the comments, and wait for each result. The commands are those of section 11.2. The recipes use the Fort profile.
 
 | What you see or want | Recipe |
 | --- | --- |
@@ -885,7 +887,7 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. Keep the file private. It is a copy of the memory and can contain passwords and keys. Give it only to the person who maintains the firmware.
+3. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
 4. Select **Erase crash record**. A new crash replaces the record.
 
 To decode it you need `firmware.elf` of exactly the same build. The panel shows the start of its SHA-256. In a **computer terminal** at the repository root:
@@ -911,7 +913,7 @@ The station prints `[Heap]` every 60 seconds. `min` is the lowest free memory si
 | Symptom | Next step |
 | --- | --- |
 | Page does not open | Read the address on the OLED page `WI-FI / LORA`. Use `http://`. [Section 7.1](#connect-to-wi-fi) |
-| Old values or HTTP 503 | Short of memory for a moment. Wait and close other tabs |
+| Old values or HTTP 503 | Memory is short. Wait and close other tabs |
 | OLED dark | Press USER once |
 | **Meter offline**, timeouts, CRC errors, echo | Check ID, baud rate, parity, direction, A and B. Run `intermediate`. [Section 11.1](#diagnostic-results) |
 | Meter offline after an update | Old RS485 wires. Rewire to Rev.5, or write the old image back |
@@ -930,7 +932,7 @@ The station prints `[Heap]` every 60 seconds. `min` is the lowest free memory si
 
 ## Appendix A. Local API
 
-A POST needs the `token` of the status answer, which changes with each restart. HTTP 202 means that the command is queued. The result appears in the status.
+A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the status answer, which changes with each restart. HTTP 202 means that the command is queued. The result appears in the status.
 
 <a id="integration-map"></a>
 
@@ -954,7 +956,7 @@ A POST needs the `token` of the status answer, which changes with each restart. 
 | `/api/network/approve-peer` | Approve a changed RADIUS certificate, only over the access point |
 | `/api/display` | OLED screensaver and startup sound |
 | `/api/time`, `/api/mute` | Set the clock, mute the alarm |
-| `/api/led` | LED of older boards |
+| `/api/led` | Not available on this board |
 | `/api/lora/config`, `/api/lora/control` | Wire v1 settings, pairing and sample |
 | `/api/lora/stack` | Select the LoRa protocol |
 | `/api/lora/adaptive/credential`, `/api/lora/adaptive/credential/erase` | Store or erase the client credential |

@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.14
 
-Versi ini belum pernah berjalan di papan.
+Diuji sebagian di papan uji tanpa meter pada 2026-12-23. Giliran LoRa, jam yang melewati pergantian jalur kirim, dan flash yang rusak belum diuji di papan. [Validasi](docs/id/VALIDATION.md#2026-12-23--client-420-rc14-di-papan-uji)
 
 - Jalankan papan dengan kartu gas-turbine tanpa mode meter tersimpan dalam mode gas, dengan slave 1 dan 9600 baud. Sebelumnya papan mulai dalam mode daya dan tidak mengirim pembacaan. Pilihan ini tidak disimpan, sehingga penyimpanan pertama operator di Setup yang menentukan. Mode tersimpan selalu menang, juga dari kunci pengaturan lama. Jika tidak cocok dengan kartu, konsol serial mencetak satu baris yang menyebut mode yang harus dipilih. Pengaturan tersimpan yang rusak tetap menghentikan pembacaan sampai mode disimpan.
 - Pertahankan waktu NTP yang sah saat restart terkendali, misalnya pergantian jalur kirim atau restart dari dashboard. Stasiun tanpa DS3231 yang dapat dipakai tetap mencatat jika jaringan tidak menjawab setelah restart. Umur waktu tetap dihitung dari jawaban NTP yang sebenarnya, dan waktu yang dibawa tidak pernah memperbaiki DS3231.

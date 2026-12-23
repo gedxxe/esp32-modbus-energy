@@ -1,12 +1,12 @@
 # Current state (firmware)
 
-Last updated: 2026-12-23, bench of rc.13 and the fixes for rc.14.
+Last updated: 2026-12-23, bench of rc.14.
 
 | Item | State |
 | --- | --- |
 | `main` | `4.2.0-rc.12` plus unreleased changes, last merge #63 (LoraExperimental v0.3.0) |
-| Rework branch `gedxxe/fw-client-rework` | `4.2.0-rc.13`: upload recovery, heap admission, archive reading, a new registration keeps its position, and the [memory map](../../docs/MEMORY.md). Ran on two bench boards without a meter on 2026-12-23 ([result](board-checklist.md#bench-result-of-rc13-2026-12-23)) |
-| Next image `4.2.0-rc.14` | In work, not built yet. Contents are in the [changelog](../../CHANGELOG.md). The upload, clock and transport fixes are joined on `gedxxe/fw-client-rework` |
+| Rework branch `gedxxe/fw-client-rework` | `4.2.0-rc.14`, which contains rc.13: upload recovery, heap admission, archive reading, a new registration keeps its position, and the [memory map](../../docs/MEMORY.md). rc.13 ran on two bench boards without a meter on 2026-12-23 ([result](board-checklist.md#bench-result-of-rc13-2026-12-23)) |
+| Image `4.2.0-rc.14` | Built from `171f09a`. The meter mode, refused records, the time server over USB and records from the future were tested on a bench board without a meter on 2026-12-23 ([result](../../docs/VALIDATION.md#2026-12-23--client-420-rc14-on-a-bench-board)). Not tested there: LoRa turns, the clock over a change of transport, the offer of a full list of refused records and failing flash. Contents are in the [changelog](../../CHANGELOG.md) |
 | Private images of `4.2.0-rc.13` | Exist on the owner's laptop. Each one fits only the station it was built for. Never share them |
 | Installed gas station `flow-02` | A build made on site on 2026-12-22, before the rework. Heartbeats and records were accepted when it was left. Its low heap limit is not proven safe |
 | Installed gas station `flow-01` | Not updated on 2026-12-22. First station for rc.14, because it does not upload to the present server yet. Read its version and look at its RS485 wires first: the notes below say Rev.5, and a build before rc.9 cannot read a meter on that wiring. Do not flash it with the image of `flow-02` |
@@ -14,8 +14,8 @@ Last updated: 2026-12-23, bench of rc.13 and the fixes for rc.14.
 
 ## Next steps, in this order
 
-1. Finish rc.14, pass the audit and get CI green on the exact commit. Then merge the rework.
-2. Test the rc.14 image on a bench unit with the [board checklist](board-checklist.md): checks 1 to 7, 18 and 49 to 54 before an installed station, checks 8 to 15 within 24 hours. The rc.13 bench had no meter, so the meter checks are still open.
+1. Merge the rework when CI is green on its last commit and the owner agrees.
+2. Finish the [board checklist](board-checklist.md) for rc.14 on a bench unit: the open checks of 1 to 7, 18, 51 and 53 before an installed station, checks 8 to 15 within 24 hours. No bench had a meter, so the meter checks are still open.
 3. Update `flow-01` first, as described in [Update an installed station](../../docs/MANUAL.md#update-an-installed-station). Update `flow-02` only after `flow-01` has passed.
 
 The reasons are in [lessons from the field](../policies/lessons.md).
@@ -36,7 +36,7 @@ the SDK fingerprints before flashing. See the [baseline](../../docs/VALIDATION.m
 - rc.11: live-path observability counters and serial lines; core dump attribution against the running ELF.
 - rc.12: five-minute gas trend points are stored in a 14-day LittleFS ring (`/gt<n>.bin`, 32-byte CRC records) and resent oldest first after outages; capture window 120 s; Read now uses the heartbeat clock offset; `/api/status` iot gains `trendQueued`, `trendBacklogOldestUTC`, `trendBacklogDropped`, `trendResent`. Worst-case LittleFS use 245 of 480 blocks (49% free).
 - rc.13: upload and heap rework (see the changelog). Bench run on 2026-12-23 without a meter.
-- rc.14 (in work): gas mode from the card when no mode is saved, refused records are set aside and start no LoRa turn, records from the future are held, shorter LoRa turns without a Gateway, NTP clock kept over a restart and for 72 hours, time server over USB.
+- rc.14: gas mode from the card when no mode is saved, refused records are set aside and start no LoRa turn, records from the future are held, shorter LoRa turns without a Gateway, NTP clock kept over a restart and for 72 hours, time server over USB.
 
 ## Open issue: intermittent gas live upload
 

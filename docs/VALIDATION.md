@@ -2,14 +2,57 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
-## 2026-12-23 · Client 4.2.0-rc.14, host checks only
+## 2026-12-23 · Client 4.2.0-rc.14 on a bench board
 
-No rc.14 image has run on a board yet. The native suites and the document, web and provenance checks of
+One spare Heltec V3.4 board at a desk ran the rc.14 image built from `171f09a`, on a copy of the `flow-02`
+storage of 22 December, without a DS3231 and without an RS485 meter. It used enterprise Wi-Fi and a test
+website on a laptop that uses the validators of the real website. The values were read from the serial
+lines and from the test website. This is bench evidence for this image only.
+
+**Meter mode.** With erased settings the board chose gas mode from its card, with slave 1 and 9600 baud,
+and printed no message about a wrong mode. With power mode saved it named gas mode as the mode to choose.
+In the next 11 minutes the website accepted 45 heartbeats, no reading was sent and the station did not
+change to LoRa. After gas mode was saved again, records arrived without a restart: 3 hourly records and 6
+trend points in 30 seconds. An earlier attempt at this step does not count, because the test website had
+been stopped by mistake.
+
+**Refused records.** The website refused three hourly records with 409, 400 and 413. Each was set aside
+and the next record followed. Answers with 401 and 503, a hanging answer and cut connections set nothing
+aside, and the upload went on by itself after each of them. More than ten minutes after the first refusal
+the station was still on Wi-Fi. The list of three survived a restart, and the website then accepted all
+three. At the end it held all 35 hourly records without a gap or a duplicate, and nothing was dropped. The
+run ended with 84 of 415 trend points delivered, so the complete trend backlog was not shown for this
+image. When the website refused every record, the station set 16 aside, reported a full list and waited at
+the next record.
+
+**Time server and records from the future.** The address set over USB was saved, used after the restart
+and removed again. In a second run the clock was set to 22 December 00:05, before 19 of the 35 stored
+hours. The website received the 16 hours that had passed and none of the others. After the clock was
+right, the other 19 followed, without a duplicate.
+
+**Memory.** The least free heap during uploads was 75,272 bytes. No memory failure, unplanned restart or
+crash occurred in these runs.
+
+**Bench errors.** Three checks of the first run with a wrong clock failed. After its second restart the
+station most likely took the real time from a fixed time server, while the test website was about a day
+behind. It then sent heartbeats and held its records. This is inferred, because no line prints the clock
+value. After the website had the right time, 15 of 35 hours arrived in the 150 seconds that the check
+allowed.
+
+**Not shown on a board.** The offer of a full list of 16 after a restart, the clock carried over a change
+of transport and the end of a LoRa turn after 10 minutes without a Beacon were not tested. The reaction to
+a failing flash, the NTP drift over 72 hours and everything that needs a meter, 24 hours, power cuts or an
+installed station are open as well. See checks 18 and 49 to 54 of the [board
+checklist](../agentic/workflows/board-checklist.md).
+
+## 2026-12-23 · Client 4.2.0-rc.14, host checks
+
+The native suites and the document, web and provenance checks of
 `ci.yml` that need no firmware build passed on this branch and on a trial merge with the upload branch,
 where the test of the uploader against every website answer passed as well. The changed `main.cpp` passed
 a syntax check with the ESP32-S3 compiler, which is not a firmware build. Checks 49 to 54 of the
 [board checklist](../agentic/workflows/board-checklist.md) cover the new meter mode and clock behaviour.
-The NTP drift over 72 hours, the clock over a restart and the time server over USB are not measured.
+The bench entry above gives the results of the image itself.
 
 ## 2026-12-23 · Client 4.2.0-rc.13 on a bench board
 
@@ -41,7 +84,8 @@ Gateway it sent nothing until it returned to Wi-Fi about ten minutes later.
 
 In that LoRa turn, with one access point client, the heap was 54,348 to 54,724 bytes free, the least value
 35,708, the largest block 31,732, the least of main RAM 284 bytes and the largest block of main RAM 13,812
-bytes. Main RAM was therefore nearly exhausted at one moment of the turn. The cause is not measured yet.
+bytes. Main RAM was most likely filled by the 802.1X login, and further requests came from the separate
+SRAM. This is inferred from times and sizes. No allocation failed.
 
 The checks of the [board checklist](../agentic/workflows/board-checklist.md) that need a meter, 24 hours,
 power cuts or an installed station are still open.

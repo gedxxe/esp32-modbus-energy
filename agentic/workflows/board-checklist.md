@@ -1,6 +1,6 @@
 # Board checklist, Client 4.2.0-rc.14
 
-For the day a board is available. Host tests and CI builds are software evidence only. rc.13 ran on a bench board on 2026-12-23, see below; rc.14 has not run on a board.
+For the day a board is available. Host tests and CI builds are software evidence only. rc.13 ran on a bench board on 2026-12-23, see below. rc.14 ran there on the same day without a meter and without LoRa, see the [validation log](../../docs/VALIDATION.md#2026-12-23--client-420-rc14-on-a-bench-board).
 
 Read the serial lines at 115200 baud. Only the owner decides when a unit is flashed.
 

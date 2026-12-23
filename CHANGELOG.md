@@ -4,7 +4,7 @@
 
 ## 4.2.0-rc.14
 
-This version has not run on a board yet.
+Tested in part on a bench board without a meter on 2026-12-23. LoRa turns, the clock over a change of transport and failing flash were not tested on a board. [Validation](docs/VALIDATION.md#2026-12-23--client-420-rc14-on-a-bench-board)
 
 - Start a board with a gas-turbine card and no saved meter mode in gas mode, with slave 1 and 9600 baud. Before, it started in power mode and sent no readings. The choice is not saved, so the operator's first save in Setup decides. A saved mode always wins, also from the older settings key. When it does not match the card, the serial console prints one line that names the mode to choose. Damaged saved settings still stop reading until a mode is saved.
 - Keep a valid NTP clock over a controlled restart, such as a change of transport or the dashboard restart. A station without a usable DS3231 then records on when the network does not answer after the restart. The age of the clock still counts from the real NTP answer, and a carried clock never repairs the DS3231.

@@ -2,6 +2,126 @@
 
 [Bahasa Inggris](../VALIDATION.md) · **Bahasa Indonesia**
 
+## 2026-12-23 · Client 4.2.0-rc.14 di papan uji
+
+Satu papan Heltec V3.4 cadangan di meja menjalankan image rc.14 yang dibangun dari `171f09a`, pada salinan
+penyimpanan `flow-02` tanggal 22 Desember, tanpa DS3231 dan tanpa meter RS485. Papan memakai Wi-Fi
+enterprise dan website uji di laptop yang memakai validator website sebenarnya. Nilai dibaca dari baris
+serial dan dari website uji. Ini bukti papan uji untuk image ini saja.
+
+**Mode meter.** Dengan pengaturan yang dihapus, papan memilih mode gas dari kartunya, dengan slave 1 dan
+9600 baud, dan tidak mencetak pesan mode yang salah. Dengan mode daya tersimpan, papan menyebut mode gas
+sebagai mode yang harus dipilih. Dalam 11 menit berikutnya website menerima 45 heartbeat, tidak ada
+pembacaan yang terkirim, dan stasiun tidak berpindah ke LoRa. Setelah mode gas disimpan lagi, rekaman tiba
+tanpa restart: 3 rekaman per jam dan 6 titik tren dalam 30 detik. Percobaan sebelumnya untuk langkah ini
+tidak dihitung, karena website uji berhenti akibat kesalahan pengujian.
+
+**Rekaman yang ditolak.** Website menolak tiga rekaman per jam dengan 409, 400, dan 413. Masing-masing
+disisihkan dan rekaman berikutnya menyusul. Jawaban 401 dan 503, jawaban yang menggantung, dan koneksi
+yang terputus tidak menyisihkan apa pun, dan pengiriman berlanjut sendiri setelah masing-masing gangguan.
+Lebih dari sepuluh menit setelah penolakan pertama, stasiun masih memakai Wi-Fi. Daftar berisi tiga
+rekaman itu bertahan setelah restart, lalu website menerima ketiganya. Di akhir, website menyimpan seluruh
+35 rekaman per jam tanpa celah atau duplikat, dan tidak ada yang dibuang. Pengujian berakhir dengan 84
+dari 415 titik tren terkirim, sehingga pengiriman seluruh antrean tren belum ditunjukkan untuk image ini.
+Ketika website menolak setiap rekaman, stasiun menyisihkan 16 rekaman, melaporkan daftar penuh, dan
+menunggu pada rekaman berikutnya.
+
+**Server waktu dan rekaman dari masa depan.** Alamat yang disetel lewat USB tersimpan, dipakai setelah
+restart, dan dapat dihapus lagi. Dalam pengujian kedua, jam disetel ke 22 Desember pukul 00.05, sebelum 19
+dari 35 rekaman per jam yang tersimpan. Website menerima 16 rekaman yang waktunya sudah lewat dan tidak
+menerima yang lain. Setelah jam benar, 19 rekaman lainnya menyusul tanpa duplikat.
+
+**Memori.** Heap bebas terendah selama pengiriman adalah 75.272 byte. Tidak ada kegagalan memori, restart
+yang tidak direncanakan, atau crash dalam pengujian ini.
+
+**Kesalahan pengujian.** Tiga pemeriksaan pada pengujian pertama dengan jam yang salah gagal. Setelah
+restart kedua, stasiun kemungkinan besar mengambil waktu sebenarnya dari server waktu bawaan, sedangkan
+website uji tertinggal sekitar satu hari. Stasiun kemudian mengirim heartbeat dan menahan rekamannya. Hal
+ini disimpulkan, karena tidak ada baris yang mencetak nilai jam. Setelah jam website benar, 15 dari 35
+rekaman per jam tiba dalam 150 detik yang disediakan pemeriksaan itu.
+
+**Belum ditunjukkan di papan.** Penawaran ulang daftar penuh berisi 16 rekaman setelah restart, jam yang
+dibawa melewati pergantian jalur kirim, dan akhir giliran LoRa setelah 10 menit tanpa Beacon belum diuji.
+Reaksi terhadap flash yang rusak, drift NTP selama 72 jam, dan semua hal yang memerlukan meter, 24 jam,
+pemadaman listrik, atau stasiun terpasang juga masih terbuka. Lihat pemeriksaan 18 dan 49 sampai 54 pada
+[daftar uji papan](../../agentic/workflows/board-checklist.md).
+
+## 2026-12-23 · Client 4.2.0-rc.14, pemeriksaan di host
+
+Pengujian native serta pemeriksaan dokumen, web, dan asal
+kode dari `ci.yml` yang tidak memerlukan build firmware lulus pada branch ini dan pada gabungan percobaan
+dengan branch pengiriman. Pada gabungan itu, pengujian uploader terhadap setiap jawaban website juga
+lulus. `main.cpp` yang berubah lulus pemeriksaan sintaks dengan compiler ESP32-S3, yang bukan merupakan
+build firmware. Pemeriksaan 49 sampai 54 pada
+[daftar uji papan](../../agentic/workflows/board-checklist.md) mencakup perilaku baru mode meter dan jam.
+Entri papan uji di atas memuat hasil image itu sendiri.
+
+## 2026-12-23 · Client 4.2.0-rc.13 di papan uji
+
+Dua papan Heltec V3.4 cadangan di meja menjalankan image rc.13 yang dibangun dari `e9c51ee`, tanpa DS3231
+dan tanpa meter RS485. Semua nilai di bawah dibaca dari baris serial. Ini bukti papan uji untuk image ini
+saja. Tidak ada yang diukur dengan meter di bus, selama 24 jam, atau di stasiun terpasang.
+
+Image `flow-01` mulai dengan penyimpanan kosong pada website sebenarnya melalui WPA2-Enterprise. Login
+802.1X berhasil pada percobaan pertama, jam berasal dari NTP, root CA privat dipasang lewat USB, dan 24
+dari 24 heartbeat diterima. Heap saat diam 104.020 byte bebas dengan blok terbesar 51.188 byte, di atas
+perhitungan 93.300 hingga 101.200. Selama pengiriman, heap bebas terendah 82.968 byte dan RAM utama
+terendah 43.188 byte, dengan `memory_failures=0`. Papan belum memiliki mode meter tersimpan sehingga
+berjalan dalam mode daya dan tidak mengirim pembacaan sampai mode gas dipilih. rc.14 memperbaiki hal ini.
+
+Image `flow-02` berjalan pada salinan penyimpanan rc.12 tanggal 22 Desember dengan website uji di laptop
+yang memakai validator website sebenarnya. Stasiun memasang dan membaca penyimpanan itu, dengan 415 titik
+tren dan rekaman per jam dalam antrean. Dengan satu klien pada access point stasiun, pengiriman menjaga
+83.640 hingga 98.456 byte bebas, nilai terendah 75.816, dan 36.036 byte di RAM utama, tanpa kegagalan
+memori atau restart yang tidak direncanakan. Dengan 30 % koneksi diputus, tidak ada yang hilang atau
+ditolak. Setelah 80 detik `503` dan 80 detik tanpa jawaban, tidak ada yang dibuang dan titik tren
+berlanjut sendiri. Di akhir, website uji menyimpan seluruh 35 rekaman per jam dan 415 titik tren dari
+penyimpanan itu, tanpa celah atau duplikat.
+
+Image yang sama menunjukkan dua kelemahan yang ditangani rc.14. Rekaman per jam yang dijawab `409
+EVENT_CONFLICT` menghentikan aliran per jam pada rekaman itu, dengan percobaan berikutnya setelah 900
+detik, sedangkan titik tren berlanjut. Rekaman yang ditolak itu juga dihitung sebagai rekaman yang
+menunggu transport, sehingga sekitar sepuluh menit kemudian stasiun restart ke giliran LoRa meskipun
+website sehat. Tanpa Gateway, stasiun tidak mengirim apa pun sampai kembali ke Wi-Fi sekitar sepuluh
+menit kemudian.
+
+Dalam giliran LoRa itu, dengan satu klien access point, heap bebas 54.348 hingga 54.724 byte, nilai
+terendah 35.708, blok terbesar 31.732, RAM utama terendah 284 byte, dan blok terbesar RAM utama 13.812
+byte. RAM utama kemungkinan besar terisi oleh login 802.1X, dan permintaan berikutnya diambil dari SRAM
+terpisah. Hal ini disimpulkan dari waktu dan ukuran. Tidak ada alokasi yang gagal.
+
+Pemeriksaan [daftar papan](../../agentic/workflows/board-checklist.md) yang memerlukan meter, 24 jam,
+pemadaman listrik, atau stasiun terpasang masih terbuka.
+
+## 2026-12-22 · Perbaikan pengiriman dan heap Client, hanya uji host
+
+Rangkaian uji native lulus di Windows dengan GCC, termasuk tiga uji baru untuk pembagian heap, penjadwalan
+pengiriman, dan rekaman per jam yang tertunda. Uji tersebut mencakup tepi setiap batas, 100 putaran
+permintaan bergantian antara pengiriman dan halaman, 20 percobaan tertunda tanpa perubahan jeda, antrean
+209 tren dan 17 rekaman per jam, website yang menolak 50 titik tren, penulisan flash yang gagal, serta
+permintaan restart menjelang pergantian jam. File sumber yang berubah juga lulus pemeriksaan sintaks
+dengan compiler Xtensa yang dipakai proyek, tanpa menghasilkan kode objek.
+
+Pengujian host atas sumber Mbed TLS yang dipakai proyek dengan buffer dinamis menghasilkan puncak
+handshake 14.308 byte untuk rantai RSA-2048 dan 21.948 byte untuk RSA-4096, tanpa konteks TLS, klien HTTP,
+dan socket. Penghematan memori di riwayat rilis dihitung dari ukuran objek.
+
+Putaran kedua menambahkan simulasi satu hari percobaan darurat, dengan 703 dari 1.407 sesi membawa rekaman
+tersimpan, serta uji file dengan kegagalan membuka, kegagalan membaca status, pembacaan yang terpotong,
+kegagalan mengganti nama, dan isi yang rusak. Seratus kegagalan dari setiap jenis pembacaan tidak
+melewati satu hari pun, tidak menghilangkan rekaman jam, tidak memulai hari checkpoint kosong, dan tidak
+mengubah byte yang tersimpan. Aturan yang menentukan rekaman, percobaan ulang, dan izin memori juga
+diganti dengan aturan lama, dan uji terkait kemudian gagal.
+
+Putaran ketiga menyimulasikan gangguan flash. Dengan `EIO` atau `EBADMSG` pada file staging atau file
+harian, file itu dipindahkan setelah satu menit dan seluruh 95 rekaman jam berikutnya tersimpan,
+sedangkan `ENOMEM` dan `EINVAL` tidak melewati apa pun dalam 100 percobaan selama 25 menit. File harian
+yang rusak dengan backup valid tetap menyimpan 239 dari 239 rekaman jam meskipun sudah ada hingga delapan
+file `.bad` lama.
+
+Tidak ada firmware yang ditautkan atau di-flash untuk catatan ini. Catatan papan uji tanggal 23 Desember
+di atas mengukur image rc.13 yang dihasilkan.
+
 ## 2026-12-20 · Baseline pengujian Client LoraExperimental v0.3.0
 
 Client terpasang melaporkan heap bebas 72.692 hingga 72.708 byte di COM8 pada uptime 605 dan 665 detik.

@@ -32,19 +32,9 @@ struct TraceFrame {
   char parity = 'N';
   bool scan = false, diagnostic = false, incomplete = false, overflow = false;
   TraceResult result = TRACE_TIMEOUT;
-};
-// Fixed RAM, first 12 attempts then frozen. Core 1 is the only writer.
-struct TraceCapture {
-  TraceFrame frames[TRACE_CAPACITY] = {};
-  uint32_t generation = 0;
-  uint8_t count = 0;
-  bool active = false;
-  void begin() { ++generation; count = 0; active = true; }
-  void stop() { active = false; }
-  void append(const uint8_t *tx, const uint8_t *rx, size_t size, bool overflow,
+  static TraceFrame make(const uint8_t *tx, const uint8_t *rx, size_t size, bool overflow,
               uint32_t atMs, uint32_t baud, char parity, uint8_t slave,
               uint16_t address, uint8_t words, uint8_t attempt, bool scan, bool diagnostic=false, bool incomplete=false,uint8_t stopBits=1,bool discovery=false,uint8_t profile=0) {
-    if (!active || count >= TRACE_CAPACITY) return;
     TraceFrame frame{};frame.stopBits=stopBits;frame.discovery=discovery;frame.profile=profile;
     frame.atMs = atMs; frame.baud = baud; frame.parity = parity;
     frame.slave = slave; frame.address = address; frame.words = words;
@@ -54,6 +44,19 @@ struct TraceCapture {
     memcpy(frame.tx, tx, sizeof(frame.tx));
     if (frame.size) memcpy(frame.rx, rx, frame.size);
     frame.result = incomplete?TRACE_INVALID:inspectTrace(frame.tx, frame.rx, frame.size, frame.overflow, slave, words);
+    return frame;
+  }
+};
+// Fixed RAM, first 12 attempts then frozen. Core 1 is the only writer.
+struct TraceCapture {
+  TraceFrame frames[TRACE_CAPACITY] = {};
+  uint32_t generation = 0;
+  uint8_t count = 0;
+  bool active = false;
+  void begin() { ++generation; count = 0; active = true; }
+  void stop() { active = false; }
+  void store(const TraceFrame &frame) {
+    if (!active || count >= TRACE_CAPACITY) return;
     frames[count++] = frame;
     if (count == TRACE_CAPACITY) active = false;
   }

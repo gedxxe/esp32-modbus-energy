@@ -6,7 +6,7 @@
 
 ## 0. Cara menggunakan manual ini
 
-<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.12." width="182"></p>
+<p align="center"><img src="../assets/badges/firmware.svg" alt="Versi firmware 4.2.0-rc.14." width="182"></p>
 <p align="center"><sub><b>Gambar 0.1</b> Lencana ini menunjukkan versi firmware saat ini.</sub></p>
 
 
@@ -20,6 +20,7 @@ sama pada kedua edisi.
 | Memahami stasiun dan alur datanya | [Gambaran umum sistem](#system-overview) |
 | Memasang kabel board, meter, atau periferal | [Perangkat keras dan wiring](#hardware-and-wiring) |
 | Build atau memperbarui image | [Build dan flashing](#building-and-flashing) |
+| Memperbarui stasiun yang sedang beroperasi | [Memperbarui stasiun yang sudah terpasang](#update-an-installed-station) |
 | Menyalakan stasiun dan memeriksa hasil baca | [Commissioning awal](#first-commissioning) |
 | Menggunakan dashboard, OLED, dan rekaman kWh | [Pengoperasian harian](#daily-operation) |
 | Mengatur pembacaan, rekaman per jam, atau alarm gas | [Flow meter turbin gas](#gas-flow-operation) |
@@ -40,7 +41,7 @@ sama pada kedua edisi.
 <p align="center"><sub><b>Gambar 1.2</b> Tugas UI dan akuisisi bertukar perintah dan snapshot melalui antrean RTOS.</sub></p>
 
 
-Firmware **4.2.0-rc.12** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
+Firmware **4.2.0-rc.14** berjalan di Heltec WiFi LoRa 32 V3.4, yaitu ESP32-S3FN8 dengan flash 8 MB, RAM
 internal, OLED bawaan, dan SX1262 high-band. Stasiun menjadi satu-satunya master Modbus RTU pada bus
 RS485 dan mengoperasikan satu meter sesuai konfigurasi. Profil listrik mencakup Fort, Acrel ADL400,
 Habuer, Acrel ACR10R-DxxTE, Acrel APM800/801/810, dan Schneider PM5100. Mode gas membaca meter turbin
@@ -177,7 +178,7 @@ pada model lain.
 
 ### Target dan migrasi yang didukung
 
-Firmware **4.2.0-rc.12** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
+Firmware **4.2.0-rc.14** memakai **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 dengan flash QIO 8 MB tanpa
 PSRAM. Layout DevKit sebelumnya melampaui kapasitas Heltec. Ekspor arsip dan catat konfigurasi dari
 board lama sebelum mencabutnya. Lakukan [konfigurasi awal](#first-startup) pada Heltec. MAC pabrik
 menentukan SSID AP dan hostname baru.
@@ -278,6 +279,9 @@ kredensial, dan checkpoint tersimpan. Jika menggunakan tabel partisi bawaan Ardu
 
 #### Flash komponen rilis siap pakai dengan esptool 5
 
+Perintah di bawah menulis empat file dan tidak cocok untuk stasiun yang sedang beroperasi. Untuk kasus itu,
+ikuti [Memperbarui stasiun yang sudah terpasang](#update-an-installed-station).
+
 Jika PlatformIO Upload tidak tersedia, gunakan empat file komponen dari satu paket rilis. Tutup monitor
 serial lalu buka **terminal PowerShell di komputer, di folder yang berisi file `.bin`**
 (`output/firmware` di dalam ZIP rilis yang sudah diekstrak). Ganti `COM5` dengan port CP2102 Heltec.
@@ -320,6 +324,57 @@ LittleFS dimulai di `0xC90000`. Mengganti tabel partisi tidak memindahkan arsip 
 pembaruan Heltec yang didukung tidak menjelaskan kegagalan mount berulang pada volume yang sudah ada.
 Simpan log upload dan status penyimpanan saat boot, lalu ikuti
 [pemulihan penyimpanan](#dashboard-storage-recovery) sebelum memformat.
+
+<a id="update-an-installed-station"></a>
+
+### Memperbarui stasiun yang sudah terpasang
+
+Stasiun yang terpasang menyimpan rekaman, pengaturan, dan wiring yang sesuai dengannya. Ikuti urutan ini
+dan berhenti pada langkah pertama yang gagal. Bawa esptool 5, driver CP2102, image baru, image lama, URL
+endpoint, dan file root CA, karena lokasi mungkin tidak memiliki internet.
+
+Jangan flash atau restart di sekitar jam penuh pada stasiun gas, atau di sekitar checkpoint terjadwal pada
+stasiun listrik. Pembacaan yang terlewat pada saat itu tidak dapat diambil kemudian. Mulailah segera
+setelah satu rekaman tersimpan.
+
+1. **Versi dan kabel.** Baca `[Boot] Energy Station ...` pada OUTPUT Arduino IDE Serial Monitor, 115200 baud. Lalu periksa kabel RS485. Sejak 4.2.0-rc.9 stasiun memakai GPIO40 untuk RO, GPIO42 untuk DI, dan GPIO41 untuk DE dan /RE, dengan pull-down 10 kΩ pada GPIO41. Sebelumnya stasiun memakai GPIO48, GPIO47, dan GPIO4. Papan dengan kabel lama kehilangan meter setelah pembaruan. Ubah kabelnya ke [Rev.5](#rev-5-wiring) pada kunjungan yang sama, atau jangan perbarui stasiun itu.
+2. **Status dan CSV.** Sambungkan ke access point stasiun. Catat `iot.lastAckDay`, `iot.lastAckSlot`, dan `iot.trendQueued` jika ada, dari `/api/status`. Unduh CSV arsip. Tutup halamannya.
+3. **Image lama.** Tutup Serial Monitor. Baca isi lama dari papan dengan perintah pertama di bawah. Salinan ini juga memuat rekaman dan pengaturan, dan stasiun tidak merekam selama perintah berjalan. File ini berisi kunci perangkat dan kata sandi Wi-Fi, jadi simpan secara privat.
+4. **Image baru.** Tulis hanya aplikasi pada `0x10000` dengan perintah kedua.
+5. **Log boot.** Cari `[Storage] LittleFS mount=OK`. Stasiun dengan endpoint privat juga harus menampilkan `[IoT] website endpoint set over USB, trust=private CA`.
+6. **Meter dan jam.** Nilai live dan total pada OLED harus masuk akal, dan waktunya harus benar.
+7. **Wi-Fi.** Halaman jaringan pada OLED harus menampilkan alamat dari jaringan lokasi. Jika PEAP melaporkan sertifikat server berubah, [setujui sertifikat itu](#trust-the-first-server-certificate) melalui access point stasiun.
+8. **Endpoint, jika perlu.** Build sebelum 20 Desember 2026, termasuk rc.7 dan rc.12 yang dirilis, tidak dapat menyimpan endpoint. Setelah build seperti itu, atau jika baris pada langkah 5 tidak ada atau menyatakan endpoint tidak valid, masukkan kembali endpoint sesuai [Endpoint website privat lewat USB](#private-website-endpoint). `website-probe` harus melaporkan `http=405`.
+9. **Pemeriksaan awal.** Jalankan pemeriksaan 1 sampai 7 dari [board checklist](../../agentic/workflows/board-checklist.md). Kartu yang benar di website harus menjadi Connected.
+10. **Satu jam penuh.** Tetap di lokasi sampai konsol menampilkan `saved UTC hour` dan kartu di website menampilkan jam itu. Pada stasiun listrik, tunggu checkpoint terjadwal berikutnya.
+
+Jalankan kedua perintah di **terminal PowerShell di komputer**. Ganti `COM5` dan nama file.
+
+```powershell
+$pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+```powershell
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-private-app.bin
+```
+
+**Gunakan image privat milik stasiun ini.** ID perangkat dan kuncinya dikompilasi ke dalam image, jadi
+setiap stasiun memerlukan file sendiri. Beri label pada file, karena konsol tidak menampilkan ID
+perangkat. File rilis `energy-station-app.bin` tidak memuat header privat, dan stasiun yang
+menjalankannya berhenti mengirim data ke website.
+
+**Jangan gunakan perintah empat file, image factory, atau opsi erase di sini.** Image factory dan
+penghapusan flash merusak pengaturan yang tersimpan.
+
+**Jangan tekan USER saat stasiun mulai menyala.** Jika OLED menampilkan `Storage not ready` dan
+`Hold USER for 5 sec`, jangan tahan tombol itu dan jangan pilih Format di dashboard. Keduanya menghapus
+rekaman yang tersimpan. Pasang kembali image lama dan ikuti
+[pemulihan penyimpanan](#dashboard-storage-recovery).
+
+Untuk kembali, tulis aplikasi lama ke `0x10000`. Jika Anda hanya memiliki salinan penuh, baca aplikasinya
+dari papan sebelum langkah 4 dengan `read-flash 0x10000 0x300000 old-app.bin`. Kembali ke build sebelum
+rc.9 juga memerlukan kabel lama.
 
 <a id="rebuild-a-release"></a>
 
@@ -581,9 +636,27 @@ perangkat dan memperbarui acuan setiap lima menit, saat revisi jam, atau saat te
 **Sinkronkan RTC dari browser** harus dijalankan oleh operator. Gunakan browser dengan waktu yang benar
 dan hindari jendela pengambilan data. [Waktu checkpoint](#what-the-device-saves)
 
-Untuk pencatatan, stasiun mengutamakan DS3231. Sinkronisasi jaringan yang berumur kurang dari enam jam
-menjadi sumber waktu aktif saat RTC tidak tersedia. NTP boleh memperbaiki satu kali per boot jika RTC
-terdeteksi tetapi waktunya tidak sah dan koreksi lolos pemeriksaan tanggal yang dilindungi.
+Untuk pencatatan, stasiun mengutamakan DS3231. Sinkronisasi jaringan yang berumur kurang dari 72 jam
+menjadi sumber waktu aktif saat RTC tidak tersedia. Restart yang terkendali, misalnya pergantian jalur
+kirim atau restart dari dashboard, mempertahankan waktu ini, sehingga stasiun tetap mencatat setelah
+restart meskipun jaringan tidak menjawab. Listrik padam, crash, atau reset watchdog tidak
+mempertahankannya. NTP boleh memperbaiki satu kali per boot jika RTC terdeteksi tetapi waktunya tidak
+sah dan koreksi lolos pemeriksaan tanggal yang dilindungi, tetapi hanya dengan jawaban dari boot ini
+yang berumur kurang dari enam jam.
+
+Ketiga server waktu bawaan berada di internet. Stasiun tanpa DS3231 di jaringan tanpa internet memerlukan
+server waktu di jaringan itu. Tanpa server tersebut stasiun tidak memiliki waktu dan tidak mencatat apa
+pun. Waktu server harus benar, karena stasiun juga memperbaiki DS3231 yang tidak sah darinya. Sambungkan
+lewat USB, buka **Arduino IDE Serial Monitor** pada **115200 baud** dengan **New Line**, lalu gunakan kolom
+**INPUT**:
+
+1. Masukkan `time-server` lalu tekan **Enter/Send**.
+2. Masukkan nama host atau alamat IPv4, misalnya `192.0.2.20`, tanpa port atau `https://`. Baris kosong menghapus server yang tersimpan.
+3. Tunggu `OUTPUT: time_server=saved` atau `time_server=cleared`, lalu mulai ulang stasiun. `time_server=rejected` menyebut alasannya dan server yang tersimpan tidak berubah.
+4. Setelah dimulai ulang, log menampilkan `[NTP] time server set over USB`. Pada stasiun tanpa DS3231, `[Clock] source=ntp` mengonfirmasi jawaban server.
+
+Stasiun lebih dahulu menghubungi server ini, lalu dua server bawaan pertama. Stasiun tetap memakai server
+yang menjawab sampai server itu gagal.
 
 <a id="buzzer"></a>
 
@@ -676,8 +749,11 @@ disimpan agar observasi aktual terlihat. Checkpoint mentah tidak diinterpolasi, 
 gagal, dan tidak diisi belakangan memakai angka di luar jendelanya.
 
 Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif
-dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari enam jam dapat menyediakan waktu
-yang valid saat DS3231 tidak tersedia. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
+dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari 72 jam dapat menyediakan waktu
+yang valid saat DS3231 tidak tersedia. Jawaban jaringan pertama setelah gangguan panjang dapat menggeser
+waktu itu beberapa detik. Jika waktu melompat maju melewati pergantian jam atau waktu checkpoint, satu
+catatan gas atau checkpoint itu tidak ada. Batang konsumsi di kedua sisi jam gas yang hilang tetap kosong.
+Tidak ada nilai tersimpan yang salah, dan pencatatan berlanjut pada waktu berikutnya. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
 sementara pembacaan langsung dapat berlanjut. Data uji diagnostik tidak masuk rekaman produksi. Koreksi
 jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman
 tersimpan ditolak.
@@ -792,7 +868,7 @@ catatan hilang atau terjadi penurunan lain.
 Jika filesystem sedang sibuk saat arsip ditulis, logger mencoba kembali menyimpan catatan tersebut meski
 mode sudah berganti menjadi Power. Catatan yang masih menunggu di RAM dapat hilang sebelum tahap
 penyimpanan ke flash terverifikasi. Pencatatan memerlukan DS3231 yang valid atau sinkronisasi NTP
-berumur kurang dari enam jam. Dashboard melaporkan saat sumber waktu tidak tersedia, sementara pembacaan
+berumur kurang dari 72 jam. Dashboard melaporkan saat sumber waktu tidak tersedia, sementara pembacaan
 langsung masih dapat tampil.
 
 Jika modulus diubah, gunakan nilai yang sama di dashboard dan pada pengaturan deployment situs
@@ -833,9 +909,8 @@ Setiap heartbeat yang diterima membandingkan sumber waktu aktif dengan `server_t
 `/api/status` melaporkan selisihnya sebagai `iot.clockSkewSeconds` (null sebelum heartbeat pertama
 diterima). Jendela live diukur dengan jam situs, sehingga selisih RTC beberapa detik tidak memotongnya.
 Jika selisih lebih dari 10 detik, dashboard menampilkan peringatan. Gunakan
-**Sinkronkan RTC dari browser** pada komputer dengan jam yang benar. NTP hanya dapat memperbaiki RTC
-yang terdeteksi tetapi tidak valid. Percobaan dilakukan sekali per boot dengan perlindungan hari
-rekaman.
+**Sinkronkan RTC dari browser** pada komputer dengan jam yang benar. Bagian [Jam](#clock) menjelaskan
+kapan stasiun mengoreksi RTC sendiri.
 
 Tren mencatat satu pembacaan untuk setiap slot UTC lima menitan, meskipun kartu gas tidak dibuka.
 Titik sebuah slot adalah sampel segar dan valid pertama yang diambil dalam 120 detik pertama slot itu,
@@ -843,17 +918,25 @@ dan titik tersebut memerlukan volume standar kumulatif serta laju aliran standar
 setiap titik ke ring flash 14 hari begitu titik diambil, sehingga gangguan Wi-Fi, TLS, atau website tidak
 lagi meninggalkan celah pada grafik. Titik yang belum dikonfirmasi website dikirim ulang kemudian dengan
 isi dan event ID `gast_` yang sama, lalu website menghapus duplikatnya. Worker memprioritaskan heartbeat
-yang jatuh tempo, disusul titik tren terbaru, sampel live, antrean tren tersimpan dari yang terlama ke
-yang terbaru, lalu pengiriman arsip per jam.
+yang jatuh tempo, disusul titik tren terbaru dan sampel live. Setelah itu giliran rekaman tersimpan. Jika
+antrean tren dan rekaman per jam sama-sama menunggu, keduanya dikirim bergantian sehingga rekaman per jam
+mendapat paling sedikit setiap giliran kedua. Setelah tiga sampel live berturut-turut, satu rekaman
+tersimpan didahulukan. Pengambilan titik tren tidak bergantung pada status pengiriman: penolakan heartbeat
+atau gangguan website hanya menunda pengiriman, sedangkan deret lima menitan di stasiun tetap lengkap.
 
 Titik tersimpan baru dilepas setelah website menerimanya, mengembalikan tanda terima duplikat, atau
 menolak titik itu secara permanen (`EVENT_CONFLICT`, `TREND_EXPIRED`, atau event tidak valid). Batas
 laju, kegagalan autentikasi, redirect, dan tabel tren yang belum tersedia mempertahankan semua titik
-untuk percobaan berikutnya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
+untuk percobaan berikutnya. Setelah lima penolakan berturut-turut tanpa satu pun titik yang diterima,
+stasiun mempertahankan titik yang tersisa dan mencoba lagi setelah jeda tren biasa, yang bertambah hingga
+paling lama lima menit, karena penolakan beruntun
+menunjuk ke masalah di website, bukan pada rekamannya. Saat ring penuh, titik pertama pada hari UTC baru menggantikan hari yang
 disimpan 14 hari sebelumnya, dan titik yang lebih tua dari 14 hari tidak pernah dikirim ulang. Penulisan
 capture dan record pelepasan dilakukan di luar jeda batas jam. Website menyimpan riwayat tren selama 14
 hari dengan migrasi 014. Worker menawarkan setiap sampel live sekali serta memeriksa batas umur lima
 detik dan masa berlaku sesi live sebelum memulai HTTPS.
+
+<a id="five-minute-trend-status"></a>
 
 `/api/status` menampilkan `iot.trendSent` untuk slot yang dikonfirmasi sejak boot, termasuk yang dikirim
 ulang, dan `iot.trendDropped` untuk titik yang dibuang sejak boot: titik yang tidak tersimpan dan tidak
@@ -979,12 +1062,12 @@ scan yang sama dan mempertahankan daftar terakhir. Salin alasan serta kode drive
 
 ### Pengaturan Wi-Fi Enterprise
 
-Pilih Enterprise untuk jaringan PEAP dan gunakan AP perangkat untuk menambah atau mengubah kredensial.
-Ikuti [panduan Wi-Fi Enterprise](#enterprise-wifi) untuk pengaturan kepercayaan server, autentikasi, dan
-DHCP.
+Pilih Enterprise untuk SSID WPA2-Enterprise apa pun yang memakai PEAP/MSCHAPv2, misalnya `CorpWiFi`.
+Gunakan AP stasiun untuk menambah atau mengubah kredensial dan ikuti [langkah koneksi PEAP](#peap-connection-steps).
 
-Sebelum menyiapkan profil Midea di meja pengujian, buka **Arduino IDE Serial Monitor** pada
-**115200 baud** dengan **New Line**. Ketik `wifi-scan-midea` di kolom **INPUT** lalu tekan
+Gunakan pemindaian Wi-Fi di dashboard untuk memeriksa jaringan sebelum provisi. Untuk memindai SSID
+tersimpan secara terperinci, buka **Arduino IDE Serial Monitor** pada **115200 baud** dengan
+**New Line**. Ketik `wifi-scan-ssid` di kolom **INPUT** lalu tekan
 **Enter/Send**. Ulangi setelah setiap pemindaian selesai dengan jeda minimal dua detik. Salin baris
 **OUTPUT** `[WiFi bench]` ke chat bantuan. Laporan mencantumkan rentang kanal radio serta setiap BSSID
 yang cocok dengan kanal, RSSI, kode autentikasi dan cipher pairwise ESP-IDF, dan flag PMF yang
@@ -1040,9 +1123,10 @@ Cocokkan sidik jari pengganti dengan yang diberikan IT. Konfirmasi pemeriksaan i
 mencoba lagi. Rotasi sertifikat atau server RADIUS lain dengan sertifikat berbeda juga memicu
 pemeriksaan ini.
 
-SNTP dimulai setelah station mendapat lease. Pada boot ketika RTC gagal dan belum ada sinkronisasi, PEAP
-memerlukan jam yang valid sebelum terhubung. Gunakan jaringan Personal atau hotspot dengan internet
-untuk mendapatkan sinkronisasi NTP awal, lalu pindah ke Enterprise.
+SNTP dimulai setelah station mendapat lease. Jika RTC gagal dan belum pernah ada sinkronisasi, jam
+sistem untuk TLS dinaikkan ke satu hari sebelum tanggal build firmware, sehingga PEAP dapat memeriksa
+masa berlaku sertifikat. Rekaman tidak pernah memakai nilai awal ini. Rekaman menunggu DS3231 atau SNTP,
+yang menggantikan nilai tersebut setelah PEAP tersambung.
 
 Stasiun memverifikasi sertifikat leaf pertama yang terautentikasi di NVS sebelum menyatakan koneksi
 online. Perubahan leaf ditolak sebelum autentikasi bagian dalam.
@@ -1094,6 +1178,16 @@ Jangan pernah memakai ulang `device_id` untuk stasiun fisik lain, meskipun sumbe
 Website mengenali sebuah event dari `device_id` ditambah `event_id`, sehingga ID yang dipakai ulang
 dapat bertabrakan dengan event lama yang tidak dapat diubah dan menghasilkan `EVENT_CONFLICT`.
 
+Stasiun yang sudah menyimpan rekaman dapat didaftarkan ulang, misalnya setelah kunci profil berubah.
+Posisi upload tetap dipakai. Rekaman yang sudah terkirim lewat HTTPS ke kartu lama tetap berada di sana
+dan tidak dikirim lagi, sedangkan rekaman tersimpan setelah posisi tersebut masuk ke kartu baru. Sebelum
+mem-flash header baru, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` di `/api/status` menunjukkan
+rekaman terbaru. Hal ini penting dalam dua keadaan. Jika kunci profil berubah, rekaman profil lama yang
+masih menunggu tidak dapat masuk ke kartu baru dan tetap tersimpan di stasiun. Jika stasiun dipindahkan
+ke meter lain, rekaman meter lama yang masih menunggu akan muncul di kartu baru. Kartu yang menggantikan
+kartu yang sudah dihapus, atau kartu di website lain, tidak menerima kembali rekaman yang lebih lama.
+Hal ini juga berlaku jika stasiun beralih ke LoRa dan Gateway-nya mengunggah ke website lain.
+
 Kunci profil harus sama dengan mode meter yang tersimpan di stasiun. Firmware mengenali kunci berikut
 untuk sumber baru.
 
@@ -1115,8 +1209,9 @@ sumber baru dengan kunci tersebut.
 ### Satu stasiun, satu binding
 
 Satu stasiun mengompilasi tepat satu binding website. Jika mode meter atau profil power yang tersimpan
-berbeda dari `meter_profile` yang dikompilasi, uploader berhenti dengan `active_meter_profile_mismatch`
-dan tidak mengirim apa pun. Ini mencegah data power masuk ke sumber gas atau sebaliknya. Untuk
+berbeda dari `meter_profile` yang dikompilasi, uploader melaporkan `active_meter_profile_mismatch` dan
+hanya mengirim heartbeat. Kartu di website tetap **Connected** tetapi tidak menerima pembacaan. Ini
+mencegah data power masuk ke sumber gas atau sebaliknya. Dashboard menyebutkan mode yang harus dipilih. Untuk
 memindahkan board dari power ke gas, daftarkan sumber kedua dengan `gas-turbine`, unduh headernya, build
 dan flash ulang image, lalu simpan **Gas turbine flow meter** pada **Meter mode**. Arsip power di board
 tetap utuh.
@@ -1125,14 +1220,15 @@ tetap utuh.
 
 ### Siapkan deployment website
 
-Operator website menyelesaikan langkah ini satu kali per deployment. Periksa setiap butir sebelum
-memprovisi stasiun pertama, karena stasiun tidak dapat membedakan migrasi database yang belum diterapkan
-dari jaringan yang bermasalah.
+Stasiun dapat mengirim catatan ke endpoint website HTTPS mana pun yang dapat dijangkau dan menerapkan
+API ingest IoT. Operator website menyelesaikan langkah ini satu kali per deployment. Periksa setiap
+butir sebelum memprovisi stasiun pertama, karena stasiun tidak dapat membedakan migrasi database yang
+belum diterapkan dari jaringan yang bermasalah.
 
-1. `APP_ORIGIN` dan `IOT_PUBLIC_ORIGIN` berisi origin HTTPS publik yang persis, tanpa path dan tanpa garis miring di akhir. Endpoint ingest adalah origin tersebut ditambah `/api/iot-ingest`.
+1. Untuk website proyek ini, isi `APP_ORIGIN` dan `IOT_PUBLIC_ORIGIN` dengan origin HTTPS yang persis, tanpa path atau garis miring di akhir. Endpoint ingest memakai tambahan `/api/iot-ingest`, seperti `https://server.example/api/iot-ingest`.
 2. `IOT_ENABLED=1`. Sumber gas juga memerlukan `IOT_GAS_ENABLED=1` dan migrasi `013_iot_gas_live.sql`. Tombol **Read now** untuk sumber power memerlukan `IOT_MANUAL_REFRESH_ENABLED=1` dan migrasi `010`. Stasiun membandingkan waktu permintaan dengan jamnya sendiri yang sudah dikoreksi memakai selisih waktu website dari heartbeat terakhir, sehingga jam yang tertinggal beberapa detik tetap melayani permintaan.
-3. Stasiun harus dapat menjangkau endpoint tanpa login interaktif. Preview Vercel yang dilindungi deployment authentication menjawab dengan halaman 401 miliknya sendiri, dan firmware melaporkannya sebagai `heartbeat_401_upstream_protection`. Gunakan domain produksi atau domain development tanpa proteksi untuk perangkat.
-4. Firmware memvalidasi sertifikat server dengan bundle CA publik ESP-IDF dan tidak pernah mengikuti redirect. Daftarkan hostname akhir, bukan domain yang mengalihkan ke hostname tersebut.
+3. Stasiun harus dapat menjangkau endpoint tanpa login interaktif. Lapisan proteksi deployment dapat mengembalikan HTTP 401 sebelum permintaan mencapai API ingest. Firmware melaporkannya sebagai `heartbeat_401_upstream_protection`.
+4. Gunakan URL ingest akhir karena firmware tidak mengikuti pengalihan. Secara bawaan, firmware memakai bundle CA publik ESP-IDF. Untuk endpoint LAN dengan sertifikat yang diterbitkan oleh CA internal, [pasang CA root berumur panjang lewat USB](#private-website-endpoint).
 
 <a id="private-station-build"></a>
 
@@ -1154,6 +1250,24 @@ dari jaringan yang bermasalah.
 6. Hubungkan stasiun ke Wi-Fi melalui pengaturan jaringan di dashboard lokal dan pastikan jam valid. TLS memerlukan waktu yang benar.
 7. Buka `/api/status` atau panel status dashboard dan tunggu sampai `iot.error` bernilai `heartbeat_accepted`. Kartu di website berubah menjadi **Connected** dalam satu heartbeat, biasanya 60 detik.
 8. Tunggu checkpoint berikutnya pada 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 atau 19:00 WIB, atau pembacaan live sepuluh menitan. Bandingkan nilai di website dengan layar meter.
+
+<a id="private-website-endpoint"></a>
+
+### Endpoint website privat lewat USB
+
+Stasiun dapat beralih ke endpoint HTTPS di LAN tanpa build ulang. Gunakan header provisi privat
+yang sama jika server tujuan memiliki registrasi perangkat yang sama. Sambungkan lewat USB dan buka
+**Arduino IDE Serial Monitor** pada **115200 baud** dengan **New Line**. Masukkan setiap perintah
+atau jawaban di bawah ke kolom **INPUT**, lalu tekan **Enter/Send**.
+
+1. Masukkan `website-endpoint`. Saat diminta, masukkan URL ingest lengkap, misalnya `https://192.0.2.10:8443/api/iot-ingest`. Jika URL memakai alamat IP, sertifikat server harus mencantumkan alamat itu di bagian *Subject Alternative Name*.
+2. Pasang **sertifikat root berumur panjang dari CA internal server** agar verifikasi tetap berfungsi saat sertifikat leaf server yang berumur pendek diganti. Tempel CA root berformat PEM dan kirim satu baris yang hanya berisi `.`. Firmware hanya menerima sertifikat CA, menolak PEM non-CA seperti sertifikat leaf server, dan membatasi ukuran PEM hingga 2.048 byte. Jika endpoint sudah dipercaya oleh bundle CA publik, kirim baris kosong saat diminta memasukkan CA.
+3. Tunggu `OUTPUT: website=saved` lalu mulai ulang stasiun. Log saat boot menampilkan `[IoT] website endpoint set over USB`.
+4. Masukkan `website-probe`. Stasiun mengirim satu permintaan GET tanpa kunci atau payload. Jika rute ingest hanya menerima POST, `[IoT] probe ... http=405` mengonfirmasi verifikasi TLS dan bahwa rute dapat dijangkau. Periksa heartbeat terautentikasi secara terpisah. Kegagalan TLS menampilkan `http=0` beserta kode kesalahan TLS.
+
+Masukkan `website-endpoint-clear` di kolom **INPUT** yang sama lalu tekan **Enter/Send**. Stasiun
+kembali memakai endpoint dari build setelah dimulai ulang. Firmware memverifikasi record dengan
+membacanya kembali dari NVS.
 
 <a id="provision-a-gas-flow-meter-station"></a>
 
@@ -1177,13 +1291,9 @@ atau sehat, 2 saat request berjalan, 3 saat menunggu retry dan 4 saat diblokir s
 diperbaiki. `iot.error` menyebut keadaan saat ini dan `iot.heartbeatError` menyimpan kegagalan heartbeat
 terakhir agar tetap terlihat.
 
-Untuk sumber gas, `iot.trendSent` menghitung slot yang dikonfirmasi website dan `iot.trendDropped`
-menghitung titik tren yang dibuang sejak boot. `iot.trendQueued` dan `iot.trendBacklogOldestUTC`
-menunjukkan antrean tersimpan, `iot.trendResent` menghitung titik kiriman ulang yang dikonfirmasi, dan
-`iot.trendBacklogDropped` menghitung titik yang belum dikonfirmasi tetapi hilang karena ring tertimpa atau
-melewati batas 14 hari. `iot.lastTrendUTC` adalah detik Unix UTC terjadwal dari tren terakhir yang
-dikonfirmasi, atau nol sampai konfirmasi pertama. Jika migrasi tren belum diterapkan, titik tetap
-mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
+Kolom `iot.trend...` milik sumber gas dijelaskan bersama [tren lima menitan](#five-minute-trend-status). Jika migrasi tren
+belum diterapkan di website, titik tren tetap mengantre sementara heartbeat, live, dan unggahan per jam
+terus berjalan.
 
 | Status | Arti | Tindakan |
 | --- | --- | --- |
@@ -1191,7 +1301,7 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | Header telah diedit atau terpotong | Unduh header baru dan jangan mengeditnya |
 | `waiting_for_wifi_rtc` | Belum ada koneksi station atau jam belum valid | Periksa pengaturan jaringan dan status jam di dashboard lokal |
 | `waiting_for_meter_mode` | Belum ada mode meter terverifikasi yang tersimpan | Simpan mode meter di stasiun |
-| `active_meter_profile_mismatch` | Mode meter tersimpan berbeda dari profil yang dikompilasi | Simpan mode sesuai header, atau flash image yang dibuat untuk meter ini |
+| `active_meter_profile_mismatch` | Mode meter tersimpan berbeda dari profil yang dikompilasi. Heartbeat tetap berjalan, pembacaan tidak dikirim | Simpan mode sesuai header, atau flash image yang dibuat untuk meter ini |
 | `heartbeat_accepted` | Kontak terautentikasi berjalan | Tidak ada. Pembacaan mengikuti jadwalnya sendiri |
 | `heartbeat_accepted_waiting_for_meter` | Kontak website berjalan tetapi belum ada pembacaan Modbus yang baru | Periksa kabel RS485 dan pengaturan meter |
 | `heartbeat_device_unauthorized` | Website menolak kunci | Kunci telah diganti atau sumber telah dihapus. Unduh header baru lalu flash ulang |
@@ -1201,20 +1311,24 @@ mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
 | `heartbeat_cloud_disabled` | `IOT_ENABLED` mati di website | Minta operator website mengaktifkannya |
 | `gas_website_setup_required` | Website belum memiliki tabel atau grant gas | Terapkan migrasi 013 dan set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Masalah sertifikat atau jam | Periksa jam terlebih dahulu, lalu sertifikat domain |
-| `heartbeat_tls_out_of_memory` | Heap internal yang bersambung tidak cukup untuk TLS | Laporkan nilai heap di `iot` beserta fitur yang aktif |
+| `heartbeat_tls_out_of_memory` | Heap internal yang bersambung tidak cukup untuk TLS. Stasiun mencoba lagi setelah 30 detik | Laporkan nilai heap di `iot` beserta fitur yang aktif |
+| `local_memory_wait` | Pengiriman menunggu heap bebas, atau menunggu halaman dashboard atau pemindaian Wi-Fi selesai. Belum ada data yang dikirim dan jeda percobaan tidak bertambah | Tidak ada jika hilang dalam beberapa detik. Jika menetap, salin baris `[Heap]` dan `[HeapUse]` |
 | `heartbeat_rate_limited`, `http_rate_limited` | Lebih dari 120 request per menit untuk sumber ini | Pastikan hanya satu stasiun yang memakai `device_id` ini |
 | `checkpoint_window_hold` | Unggahan berhenti sejenak di sekitar checkpoint power | Tidak ada. Unggahan berlanjut setelah jendela selesai |
 | `clock_ahead_of_website` (4.2.0-rc.2 ke atas) | Jam stasiun lebih cepat lebih dari 240 detik dibanding website, sehingga pembacaan ditahan sementara heartbeat tetap berjalan | Koreksi jam stasiun. Pembacaan berlanjut setelah heartbeat berikutnya diterima |
 | `clock_reference_unknown` (4.2.0-rc.2 ke atas) | Jam stasiun baru berubah, atau heartbeat terakhir yang diterima tidak membawa waktu website yang dapat dipakai | Tidak ada jika hilang setelah heartbeat berikutnya. Jika menetap, periksa versi website |
-| `event_id_conflict` | Event ID sudah ada dengan isi berbeda | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
+| `stored_record_set_aside` | Website menolak satu rekaman tersimpan. Rekaman berikutnya tetap dikirim, dan stasiun menawarkan rekaman ini lagi setelah restart dan setiap empat jam | Cari `stored record refused` di log serial dan perbaiki penyebabnya di website |
+| `event_id_conflict` | Daftar rekaman yang ditolak sudah penuh, dan website juga menyimpan isi berbeda untuk rekaman berikutnya | Hentikan dan selidiki. Biasanya karena `device_id` dipakai ulang |
 | `archive_window_exceeded` | Kursor listrik lebih lama dari 30 hari sehingga pengiriman dilanjutkan dari checkpoint yang masih dalam jendela | Rekonsiliasi data lama dengan operator website |
 
 Mulai 4.2.0-rc.2, pembacaan juga menunggu heartbeat pertama yang diterima setelah setiap boot dan
-setelah setiap perubahan jam stasiun. Penolakan isi pembacaan (`review_binding_or_payload`,
-`event_id_conflict` dan sejenisnya) mengaktifkan `iot.readingsBlocked` dan menghentikan pembacaan sampai
-reboot, sementara heartbeat menjaga kartu tetap **Connected** sehingga penyebabnya tetap terlihat.
-Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan
-menghentikan HTTPS sampai reboot. Jika terjadi respons 401 atau 403 terkonfirmasi, pengiriman
+setelah setiap perubahan jam stasiun. Rekaman tersimpan yang ditolak website disisihkan, lalu rekaman
+berikutnya dikirim ([Rekaman yang ditolak](#refused-records)).
+Sampel live yang ditolak dibuang dan dihitung tanpa menahan rekaman
+tersimpan. Penolakan payload heartbeat yang terkonfirmasi mengaktifkan `iot.heartbeatBlocked` dan menjeda
+pengiriman, lalu heartbeat diulang setiap 15 menit. Kedua tanda hilang saat permintaan berikutnya
+diterima, sehingga perbaikan di website berlaku tanpa kunjungan atau restart. Jika terjadi respons 401
+atau 403 terkonfirmasi, pengiriman
 pembacaan tertunda sementara stasiun mengulangi heartbeat terautentikasi. Pengiriman dilanjutkan
 setelah website menerima heartbeat kembali.
 
@@ -1222,6 +1336,33 @@ setelah website menerima heartbeat kembali.
 diterima. Website menolak pembacaan yang bercap waktu lebih dari lima menit di masa depan, jadi jam
 stasiun yang terlalu cepat harus dikoreksi sebelum pembacaan dapat diterima. Gunakan
 **Sync RTC from this browser** dari komputer yang jamnya benar.
+
+<a id="refused-records"></a>
+
+#### Rekaman yang ditolak
+
+Website dapat menolak satu checkpoint listrik atau satu jam gas secara tetap, misalnya karena sudah
+menyimpan isi lain dengan event ID yang sama (409) atau karena isinya tidak lolos pemeriksaan (400, 413,
+atau 415). Stasiun lalu mencatat posisi rekaman itu dalam daftar kecil di flash dan melanjutkan ke rekaman
+berikutnya. Rekamannya tetap ada di arsip. Stasiun menawarkannya lagi setelah setiap restart dan setiap
+empat jam, sesudah rekaman yang lebih baru terkirim, dan menghapusnya dari daftar saat website
+menerimanya. Setelah perbaikan di website, kunjungan ke stasiun tidak diperlukan. Jawaban yang tidak
+menyangkut rekaman itu, seperti 401, 403, 429, galat server, atau tidak ada jawaban, tidak menyisihkan
+apa pun. Aliran kemudian menunggu dan mencoba lagi.
+
+Dashboard menampilkan jumlah rekaman yang disisihkan. `iot.recordsSetAside` berisi angka yang sama, dan
+`iot.setAsideOldestDay` berisi nomor hari UTC rekaman tertua, atau nol. Daftar ini memiliki 16 tempat.
+Jika penuh, aliran menunggu pada rekaman berikutnya yang ditolak, `iot.readingsBlocked` aktif, dan stasiun
+menawarkan rekaman itu lagi setiap 15 menit, sementara heartbeat dan tren gas tetap berjalan. Ini
+melindungi arsip dari website yang menolak semuanya. Hanya 409 yang dapat memberi tempat dalam daftar yang
+penuh, dan hanya setelah website menerima rekaman tersimpan lain sejak pergantian sebelumnya. Entri 409
+tertua lalu keluar dari daftar, satu baris serial menyebutkannya, dan rekaman itu tidak ditawarkan lagi.
+
+Ada tiga batasan. Jika stasiun restart dengan daftar penuh dan rekaman baru pertama ditolak dengan 409,
+aliran menunggu sampai website menerima satu rekaman dari daftar atau rekaman yang menunggu itu. Stasiun
+yang kemudian hanya memakai LoRa tidak menawarkan rekaman dalam daftar, karena LoRa dimulai setelah posisi
+HTTPS. Registrasi website baru mempertahankan daftar, sehingga kartu baru menerima rekaman itu pada start
+berikutnya.
 
 <a id="gas-live-status"></a>
 
@@ -1259,15 +1400,41 @@ yang terverifikasi sebelum menyatakan data telah diterima. Ukur heap internal be
 terbesarnya saat Wi-Fi, LoRa, dan browser aktif. Field PSRAM bernilai nol pada Heltec.
 [Uji lapangan](VALIDATION.md)
 
-Saat perangkat menyala dan setelah jam perangkat berubah, pengiriman pembacaan langsung dan arsip
-menunggu heartbeat yang diterima dengan acuan waktu situs yang dapat digunakan. Uplink menampilkan
-status heartbeat hingga situs menerima heartbeat pertama. Setelah itu, `clock_reference_unknown` berarti
-respons heartbeat tidak memberikan acuan waktu yang dapat digunakan atau jam perangkat berubah sejak
-respons itu diterima. Status `clock_ahead_of_website` muncul jika jam perangkat mendahului jam situs
-lebih dari 240 detik. Heartbeat tetap dikirim selama penundaan akibat jam dan setelah penolakan payload
-pembacaan terkonfirmasi. Kedua jalur berhenti sampai perangkat dimulai ulang jika penolakan heartbeat
-terkonfirmasi atau jika pembacaan terkonfirmasi ditolak karena otorisasi atau ketidakcocokan
-konfigurasi.
+[Tabel status](#read-the-station-status) menjelaskan kapan pembacaan menunggu jam atau heartbeat
+berikutnya yang diterima, dan apa yang dilakukan stasiun setelah penolakan.
+
+Stasiun mencetak dua baris pengiriman setiap menit. Baca keduanya di **OUTPUT Arduino IDE Serial
+Monitor** pada **115200 baud**. `[HTTPS]` menampilkan status terakhir, penghitung heartbeat, dan
+`accepted_without_trends`, yaitu jumlah pembacaan diterima selain titik tren. Nilai `memory_failures`
+menghitung permintaan yang kehabisan memori setelah dimulai. Permintaan seperti itu diulang setelah 30
+detik dan tidak mengubah jeda percobaan jaringan. `[Upload]` menampilkan keadaan setiap aliran:
+
+| Bagian `[Upload]` | Arti |
+| --- | --- |
+| `trend sent`, `queued`, `oldest`, `dropped` | Titik tren yang dikonfirmasi sejak boot, yang masih menunggu, slot tertua yang menunggu dalam detik UTC, dan yang dibuang |
+| `held=1` | Lima penolakan tren berturut-turut. Titik yang tersisa dipertahankan |
+| `http`, `transport`, `tls` | Hasil permintaan tren terakhir. HTTP nol dengan kode transport berarti tidak ada jawaban |
+| `ack day`, `slot`, `waiting` | Rekaman tersimpan terakhir yang dikonfirmasi, dan apakah masih ada yang menunggu jalur ke website |
+| `refused=1` | Daftar rekaman yang ditolak sudah penuh, atau tidak dapat dibaca, dan website menolak rekaman berikutnya. Aliran menunggu dan menawarkannya lagi setiap 15 menit |
+| `bad_days` | Hari arsip dengan file yang rusak. Filenya tetap di tempat dan hari berikutnya dilanjutkan. File yang gagal dibuka karena sebab sementara tidak dihitung karena stasiun mencobanya lagi |
+| `live_refused` | Sampel live yang ditolak website |
+| `set_aside` | Rekaman tersimpan yang ditolak website dan akan ditawarkan lagi oleh stasiun, paling banyak 16 |
+| `retry_s` | Detik sampai percobaan berikutnya untuk heartbeat, pembacaan, tren, dan semua permintaan, nol jika sudah waktunya |
+
+Stasiun membedakan file yang gagal dibuka dari file yang rusak. Membuka file memerlukan memori, sehingga
+langkah itu dapat gagal meskipun filenya utuh. Stasiun kemudian mencoba lagi tanpa melepas hari atau jam
+tersebut. File dianggap rusak jika isinya terbaca lengkap tetapi gagal diperiksa, atau jika flash melaporkan
+gangguan untuk file itu sedikitnya lima kali selama sedikitnya satu menit. Baris berikut pada
+**OUTPUT** yang sama melaporkan keadaan itu:
+
+| Baris | Arti |
+| --- | --- |
+| `[Gas history] damaged day file kept under a .bad name` | File harian yang rusak menempati lokasi file baru. File itu diganti namanya ke nama pertama yang tersedia dari `.bad` sampai `.bad9`, lalu rekaman jam disimpan di file baru. Ketika semua nama terpakai, file itu menggantikan `.bad9` |
+| `[Gas history] newest stored hour ... is ahead of the clock ...` | Kesalahan jam sebelumnya menyimpan jam di masa depan. Pengambilan berlanjut saat jam perangkat mencapainya |
+| `[Gas history] UTC hour ... cannot be stored (...)` | Rekaman jam itu dilepas dengan alasan di dalam kurung. Jam yang tampak berada di masa depan hanya ditolak jika mendahului jam stasiun, atau jika website memastikan bahwa jam stasiun salah |
+| `[Adaptive] archive day ... is damaged` | Pengiriman LoRa melewati hari ini setelah empat percobaan. Filenya tetap di tempat |
+| `[Stack] min free bytes: ... uplink=...` | Sisa stack terendah setiap task sejak boot, dicetak setiap menit. `uplink` adalah task HTTPS dan bernilai 0 jika task itu tidak berjalan |
+| `[Capture] file of day ... cannot be read now, trying again` | File checkpoint hari itu gagal dibuka. Stasiun tidak memulai hari kosong sebagai gantinya |
 
 <a id="keep-the-key-private"></a>
 
@@ -1382,21 +1549,11 @@ bertanda tangan. Gateway dikelola dalam repositori Adaptive-LoRa terpisah.
 
 #### Posisinya di firmware
 
-Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca pilihan protokol sebelum membuat task radio. Jika Adaptive dipilih, wire v1 hanya memiliki status nonaktif. Konfigurasi Adaptive yang tidak valid tidak mengaktifkan radio lain. Untuk menghapus credential, simpan Energy Station v1 lalu restart terlebih dahulu. Pengaturan yang baru disimpan belum mengganti task yang aktif.
-
-| Bagian | Core | Tanggung jawab |
-| --- | --- | --- |
-| `adaptive_lora_link.cpp` | 0 | SX1262, interrupt DIO1, pelacakan beacon, timing slot, tanda tangan dan enkripsi melalui `RadioDriver`, `SecureLink` dan `MulticlientLink` dari upstream |
-| Bagian Adaptive di `main.cpp` | 1 | Catatan protokol, penyimpanan credential, pembacaan arsip, pemilihan rekaman, cursor pengiriman |
-| `adaptive_lora_sender.h` | 1 | Aturan penawaran, pengulangan dan penghentian, diuji secara native |
-| `adaptive_lora_web.cpp` | 0 | Route dashboard dan objek status `adaptiveLora` |
-
-Core 0 tidak pernah membuka NVS. Core 1 membaca credential sekali saat boot, memvalidasinya, lalu
-menyerahkan salinannya ke task radio. Di sana adapter penyimpanan di memori menyajikannya ke loader
-`NvsConfigStore` dan `SecureLink` dari upstream, yang tetap menjadi penentu apakah credential dapat
-dipakai. Task radio berjalan pada prioritas 5 agar handshake HTTPS dan pekerjaan dashboard di core 0
-tidak menunda slot, dan task ini memberi giliran setiap milidetik. Waktu selesai interrupt dicatat oleh
-driver upstream, sehingga periode polling ini tidak menggeser timing slot.
+Hanya satu protokol yang dapat memegang SX1262, dan stasiun membaca pilihan tersimpan saat boot. Karena
+itu, pilihan baru berlaku setelah restart. Jika Adaptive dipilih, wire v1 hanya menampilkan status
+nonaktif, dan konfigurasi Adaptive yang tidak valid membuat radio tetap mati. Untuk menghapus credential,
+simpan Energy Station v1 lalu restart terlebih dahulu. [Referensi teknis](REFERENCE.md#how-it-fits-in-the-firmware)
+menjelaskan pembagian task dan tanggung jawabnya.
 
 <a id="set-up-a-station"></a>
 
@@ -1422,7 +1579,7 @@ berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
 - **Mode power** mengirim setiap checkpoint yang terekam setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
 - **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
 - **kWh live** dalam mode power mengikuti jalur yang sedang aktif. Checkpoint yang tersimpan mendapat prioritas. Setiap jalur menyimpan posisi pengirimannya sendiri, sehingga website dapat menerima rekaman melalui salah satu jalur dan mengenali pengiriman ulang.
-- **Jalur bergantian.** Jika kedua jalur sudah disiapkan, Heltec V3 menjalankan satu jalur setiap kali boot. Saat dinyalakan, stasiun mulai dengan Wi-Fi jika firmware sudah memuat header website dan jaringan stasiun sudah dikonfigurasi. Jika salah satunya belum siap, stasiun mulai dengan LoRa. Pada giliran Wi-Fi, heartbeat yang diterima dihitung sebagai keberhasilan selama tidak ada rekaman tersimpan yang menunggu konfirmasi website lebih dari 10 menit. Setelah waktu minimum sejak boot terpenuhi, stasiun restart ke LoRa jika tidak ada heartbeat yang memenuhi syarat atau jika rekaman tertua belum diterima dalam batas waktu tunggu. Heartbeat sebelumnya tidak memperpanjang batas waktu rekaman. Pada giliran LoRa, stasiun restart ke Wi-Fi jika Beacon gateway tidak diterima atau rekaman masih menunggu konfirmasi gateway hingga batas waktu yang sama. Stasiun juga mencoba Wi-Fi setelah 60 menit di LoRa. Jika giliran Wi-Fi gagal dan giliran LoRa berikutnya juga gagal, batas waktu tunggu naik dari 10 ke 20, 40, lalu maksimal 60 menit. Keberhasilan pada salah satu jalur mengembalikan batas ke 10 menit. Mode dan batas waktu tunggu hanya dipakai kembali setelah restart lewat perangkat lunak. Jika Adaptive-LoRa gagal dimulai, stasiun segera melanjutkan HTTPS. Pemilihan Wi-Fi untuk restart berikutnya hanya berlaku jika jaringan stasiun sudah dikonfigurasi. Log serial mencatat mode saat boot dan alasan setiap perpindahan.
+- **Jalur bergantian.** Jika kedua jalur sudah disiapkan, Heltec V3 menjalankan satu jalur setiap kali boot. Saat dinyalakan, stasiun mulai dengan Wi-Fi jika firmware sudah memuat header website dan jaringan stasiun sudah dikonfigurasi. Jika salah satunya belum siap, stasiun mulai dengan LoRa. Pada giliran Wi-Fi, heartbeat yang diterima dihitung sebagai keberhasilan selama tidak ada rekaman tersimpan yang menunggu konfirmasi website lebih dari 10 menit. Setelah waktu minimum sejak boot terpenuhi, stasiun restart ke LoRa jika tidak ada heartbeat yang memenuhi syarat atau jika rekaman tertua belum diterima dalam batas waktu tunggu. Heartbeat sebelumnya tidak memperpanjang batas waktu rekaman, tetapi rekaman tersimpan yang diterima memulai ulang batas itu, sehingga antrean yang masih berkurang tidak memicu perpindahan. Rekaman yang ditolak website, atau yang ditahan karena jam stasiun mendahului jam website, juga tidak memicu perpindahan karena jalur LoRa berakhir di website yang sama. Pada giliran LoRa, stasiun restart ke Wi-Fi jika Beacon gateway tidak diterima atau rekaman masih menunggu konfirmasi gateway hingga batas waktu yang sama. Stasiun juga mencoba Wi-Fi setelah 60 menit di LoRa. Jika giliran Wi-Fi gagal dan giliran LoRa berikutnya juga gagal, batas waktu tunggu naik dari 10 ke 20, 40, lalu maksimal 60 menit. Giliran LoRa yang tidak pernah menerima Beacon gateway berakhir setelah 10 menit, berapa pun batas waktunya. Keberhasilan pada salah satu jalur mengembalikan batas ke 10 menit. Mode dan batas waktu tunggu hanya dipakai kembali setelah restart lewat perangkat lunak. Jika Adaptive-LoRa gagal dimulai, stasiun segera melanjutkan HTTPS. Pemilihan Wi-Fi untuk restart berikutnya hanya berlaku jika jaringan stasiun sudah dikonfigurasi. Log serial mencatat mode saat boot dan alasan setiap perpindahan. Perpindahan ditunda jika pengambilan terjadwal kurang dari satu menit lagi atau jendelanya sedang terbuka. Pada mode gas, perpindahan juga menunggu paling lama 10 menit untuk rekaman per jam yang belum tersimpan di flash.
 
 Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru
 setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi.
@@ -1453,8 +1610,9 @@ Pada panel Adaptive-LoRa, **Jalur aktif** menunjukkan jalur utama. **Berhasil te
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
-| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Jalur utama dan detik sejak keberhasilan terakhir pada tiap jalur |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
+| `delivery.transport` | Jalur utama `HTTPS` atau `LoRa`. Nilai kosong berarti kedua jalur belum siap |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Detik sejak keberhasilan terakhir di website dan ACK bitmap gateway. Kolom muncul setelah jalur itu berhasil untuk pertama kali |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 
 <a id="fixed-radio-settings"></a>
@@ -1473,39 +1631,23 @@ Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNE
 
 #### Batas bukti saat ini
 
-Semua hasil berasal dari host test dan build firmware. Belum ada pertukaran RF antara firmware ini dan
-gateway Adaptive-LoRa fisik yang tercatat, dan penerusan dari gateway ke website adalah langkah terpisah
-di repositori Adaptive-LoRa. NVS bawaan tidak terenkripsi, sehingga siapa pun yang memiliki akses fisik
-ke flash dapat membaca kunci client, sama seperti credential lain di board ini.
+Pertukaran di meja uji antara dua Heltec V3.4 pada 2026-12-15 membuktikan Beacon terautentikasi dan
+penerimaan satu rekaman status di Gateway ([catatan](VALIDATION.md)). Pengiriman rekaman meter melalui
+Gateway sampai ke website, meter sungguhan pada stasiun LoRa, dan beberapa stasiun pada satu Gateway
+belum diukur. NVS bawaan tidak terenkripsi, sehingga siapa pun yang memiliki akses fisik ke flash dapat
+membaca kunci client, sama seperti credential lain di board ini.
 
 <a id="adaptive-station-records"></a>
 
 #### Catatan di stasiun
 
-Tiga catatan kecil menyiapkan stasiun untuk client Adaptive-LoRa. Ketiganya didefinisikan dan diuji di
-[`adaptive_lora_store.h`](../../firmware/include/adaptive_lora_store.h), dan runtime di atas memakainya.
-
-**Pilihan stack.** Dua bank NVS, `lstk_a` dan `lstk_b` di namespace `fort`, menyimpan stack LoRa yang
-dipilih, kebijakan telemetry dan interval telemetry, masing-masing dengan penghitung generasi dan
-checksum. Bank valid yang paling baru dipakai. Jika belum ada catatan, stasiun tetap memakai Energy
-Station wire v1. Jika catatan ada tetapi tidak satu pun dapat dibaca, stasiun juga tetap memakai wire v1
-dan melaporkan kerusakannya, sehingga catatan yang rusak tidak pernah memindahkan radio ke Adaptive-LoRa
-secara tidak sengaja.
-
-| Kolom | Nilai | Bawaan |
-| --- | --- | --- |
-| Stack | wire v1, Adaptive-LoRa v7 | wire v1 |
-| Kebijakan telemetry | mati, hanya saat HTTPS offline, selalu | hanya saat HTTPS offline |
-| Interval telemetry | 10 sampai 1440 menit | 10 menit |
-
-**Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
-
-**Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link
-Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream,
-hari, slot atau jam, nomor urut dan identitas credential, yaitu gabungan network, gateway dan node ID
-dengan generasinya. Cursor yang ditulis dengan credential lain diabaikan, sehingga credential baru
-memulai riwayat pengirimannya dari awal. Website menghapus duplikat event durable yang dikirim ulang
-berdasarkan `device_id` dan `event_id`, sehingga pengulangan tersebut aman.
+Stasiun menyimpan tiga catatan kecil untuk client ini: protokol yang dipilih beserta opsi kWh live,
+credential client, dan cursor pengiriman. Pilihan yang rusak membuat stasiun tetap memakai wire v1 dan
+kerusakannya dilaporkan. Unggah hanya CSV client, jangan pernah CSV gateway. Setelah credential baru
+disimpan, pengiriman dimulai setelah posisi yang lebih akhir antara LoRa dan HTTPS, sehingga rekaman
+yang sudah diterima website lewat HTTPS tidak dikirim lagi. Rekaman yang hanya pernah dikirim lewat LoRa
+dapat terulang, dan website mengenalinya dari event ID. [Referensi teknis](REFERENCE.md#station-records)
+memuat format dan nilai bawaannya.
 
 Cursor gas yang lebih tua dari rentang retensi melanjutkan dari jam tertua yang masih tersedia. Gunakan
 bab 6 untuk merencanakan ekspor sebelum gangguan panjang. Checkpoint listrik di luar batas kontrak tetap
@@ -1574,9 +1716,10 @@ dibandingkan. Record juga ditulis ke `/capture.pending`, di-flush, diperiksa byt
 ke `/c<day>.bin` menggunakan salinan yang telah divalidasi. Berkas utama hasil promosi divalidasi lagi
 sebelum backup dihapus. Bila validasi akhir gagal, backup tetap tersedia. Staging valid diselamatkan
 sebelum namanya dibuka ulang. Staging **rusak** di `/capture.pending` kini dipindahkan ke nama karantina
-`.bad` sampai `.bad9` yang masih tersedia sebelum percobaan tulis dengan truncation. Ketika rename gagal
-atau semua nama penuh, penulisan gagal secara aman tanpa menghapus buktinya. Karantina yang sudah terisi
-dapat membuat promosi berhenti agar bukti tidak ditimpa. Salinan lain yang terverifikasi tetap dapat
+`.bad` sampai `.bad9` yang masih tersedia sebelum percobaan tulis dengan truncation. Ketika kesembilan
+nama sudah terpakai, file rusak yang baru menggantikan `.bad9`. Jadi `.bad` sampai `.bad8` menyimpan
+delapan file pertama dan `.bad9` menyimpan file terbaru. Ketika penghapusan atau rename gagal, penulisan
+berhenti dan stasiun mencobanya lagi. Salinan lain yang terverifikasi tetap dapat
 melindungi capture, sedangkan status storage terganggu sampai pemulihan berhasil.
 
 Penyimpanan NVS interval lima menit kini memverifikasi isi record terlebih dahulu dan tidak menulis
@@ -1697,10 +1840,13 @@ Pengujian software tidak melakukan pemutusan daya fisik, endurance, transien reg
 #### Cursor ACK HTTPS dan perbaikan RTC mundur
 
 Jika uplink HTTPS langsung aktif, perbaikan RTC menuju hari yang lebih awal hanya diizinkan ketika
-`iot.cursorVerified=true`: cursor ACK tersimpan sudah lulus validasi, atau kedua file ACK telah
-dipastikan tidak ada oleh pemindaian boot normal. `archiveReady=true` hanya menandakan filesystem
-berhasil di-mount, bukan bukti cursor ACK sehat. Bila ACK rusak atau gagal dibaca sementara, perbaikan
-diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah DS3231 maupun arsip. Sinkronisasi
+`iot.cursorVerified=true`: pencarian cursor ACK tersimpan setelah boot sudah memberi jawaban.
+Cursor yang ditulis dengan registrasi website sebelumnya juga dianggap sah, begitu pula jika kedua file
+memang tidak ada. `archiveReady=true` hanya menandakan filesystem berhasil di-mount, bukan
+bukti cursor ACK sehat. Jika kedua file cursor rusak, upload dimulai lagi dari rekaman tersimpan tertua,
+sehingga tidak ada rekaman belum terkirim yang tersembunyi dan perbaikan diizinkan. Selama
+file belum dapat dibaca, perbaikan diblokir dengan `rtc_recovery_ack_cursor_unverified` tanpa mengubah
+DS3231 maupun arsip. Sinkronisasi
 hari yang sama atau berikutnya tetap berjalan dengan skema flash dan LoRa yang sama.
 
 <a id="dashboard-storage-recovery"></a>
@@ -1758,8 +1904,9 @@ tidak ada yang diformat otomatis. Penyebab sektor liar tersebut belum diketahui,
 LittleFS yang dipakai tidak menghapus seluruh partisi.
 
 Ketika LittleFS tidak tersedia, firmware tetap dapat menyimpan checkpoint listrik ke NVS dalam batas
-pergantian hari di atas. Riwayat gas tidak bisa disimpan ke flash, dan catatan per jam yang tertunda di
-RAM hilang saat restart. Pengirim HTTPS yang sudah dikonfigurasi tetap dapat mengirim heartbeat
+pergantian hari di atas. Riwayat gas tidak bisa disimpan ke flash. Hingga enam catatan per
+jam menunggu di RAM selama penulisan flash gagal, dan catatan itu hilang saat restart. Saat catatan ketujuh
+tiba, yang tertua dilepas dan log serial menyebutkan jamnya. Pengirim HTTPS yang sudah dikonfigurasi tetap dapat mengirim heartbeat
 terautentikasi selama terhubung, tetapi pengiriman arsip dijeda. Adaptive-LoRa menjeda pengiriman
 riwayat dan pembaruan posisi pengiriman, sementara kebijakan telemetri langsung yang dikonfigurasi tetap
 berlaku.
@@ -1794,7 +1941,7 @@ Untuk scan read-only yang lebih luas atau menyimpan nama instalasi, buka
 [Pencarian meter](#meter-discovery). Contoh di bawah memakai register Fort.
 [Profil meter](REFERENCE.md#meter-profiles) · [Peta Habuer](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.12 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
+Firmware 4.2.0-rc.14 memakai source FortMeter/ModbusMaster yang sama untuk pembacaan normal, probe
 scanner dan sketch mandiri. Konsol menguji jalur pembacaan yang benar-benar dipakai aplikasi, dengan
 default manual pada TX GPIO42, RX GPIO40, dan arah GPIO41, timeout 2000 ms, settling driver/receiver 100
 µs dan jarak request 200 ms.
@@ -1809,7 +1956,7 @@ Lihat [peta API](#integration-map) dan [langkah koneksi](#reach-the-application)
 
 Masukkan setiap contoh melalui **Input perintah + Jalankan perintah** di web, satu perintah per pengiriman.
 
-1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.12. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
+1. Hubungkan HP ke **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, lalu buka **http://192.168.4.1** dan pastikan footer Firmware 4.2.0-rc.14. Samakan ID/baud/parity dengan menu CONi Fort dan pilih Manual direction untuk rangkaian DE-/RE terkonfirmasi.
 2. Buka **Diagnostic console**, ketik `status` pada **Command input web**, lalu pilih **Run command**. Periksa ID, format, direction serta timing yang tercetak sebelum memulai tes. Baris ini merupakan input perangkat, bukan pesan ke chat dukungan.
 3. Ketik `intermediate` sebagai perintah baru dan pilih Run command untuk mengirim contoh arus fasa A pada `0x0058`, dua register. Pada ID 1, TX harus `01 03 00 58 00 02 45 D8`. Output memuat RX mentah dan status ModbusMaster.
 4. Masukkan `diagnose` secara terpisah jika memerlukan catatan lebih luas. Tes mengamati RX pasif tiga detik, mencoba probe dan melanjutkan plan register mentah, termasuk energi/rasio ketika decode aktif. Alamat pertama yang diam tidak menghentikan seluruh plan.
@@ -2131,7 +2278,7 @@ sesuai. Default universal delapan query mempertahankan signature tiga profil seb
 
 ### Memasang dan menjalankan FortSerialDebug
 
-Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.12.zip** melalui
+Pada Arduino IDE, pasang **FortMeter-library-v4.2.0-rc.14.zip** melalui
 **Sketch → Include Library → Add .ZIP Library**, kemudian buka `FortSerialDebug.ino`. ZIP menyertakan
 ModbusMaster 2.0.1+fort.1 dengan hook layanan runtime. Memasang ModbusMaster stok saja belum menyediakan
 hook tersebut. Dari checkout source, salin seluruh [folder FortMeter](../../firmware/lib/FortMeter) ke
@@ -2313,11 +2460,36 @@ dan sebagai `recovery.previousRun` di `/api/status`. Field `lastApiId` disertai 
 nama jalur tetap tanpa parameter kueri. Reset saat daya dinyalakan mengabaikan sampel RTC. Field ini
 juga dapat kosong jika restart terjadi saat startup atau ketika penulisan sampel terputus.
 
-Stasiun juga mencetak `[Heap] free=... min=... largest=... ap_clients=... uptime=...` setiap 60 detik.
-Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
+Stasiun juga mencetak `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
+ap_clients=... uptime=...` setiap 60 detik. Nilai `main_` mencakup dua area RAM utama, sedangkan tiga nilai
+pertama juga mencakup area terpisah yang lebih kecil. Nilai `min` menjumlahkan nilai terendah setiap area,
+padahal setiap area dapat mencapai nilai terendahnya pada waktu berbeda, sehingga minimum sebenarnya sama
+atau lebih tinggi. Nilai `main_min` adalah penjumlahan yang sama untuk dua area. `main_min=0` bukan
+gangguan, karena permintaan berikutnya diambil dari area terpisah. Angka yang perlu diperhatikan adalah
+`min`. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
 dukungan teknis bersama baris reset dan watchdog. Sampel terakhir menggambarkan kondisi heap sebelum
 restart. Ukuran blok terbesar penting karena alokasi dapat gagal meskipun total heap bebas lebih besar
 daripada ukuran blok yang diminta.
+
+Setelah permintaan pertama dari suatu jenis, baris `[HeapUse]` muncul untuk `https` dan `page`. Isinya
+jumlah permintaan, heap bebas dan blok terbesar sebelum dan sesudah permintaan terakhir, heap bebas
+terendah selama permintaan itu (`min`), serta nilai terendah sejak boot (`least`), diikuti dua nilai yang
+sama untuk RAM utama sebagai `main_min` dan `main_least`. `min=0` berarti
+permintaan lain sedang diukur pada saat itu. Baris `[HeapUse] refused` menghitung pengiriman dan halaman
+yang harus menunggu menurut penyebabnya: `_low` karena heap kurang dan `_busy` karena pengguna besar lain.
+`rescue` menghitung percobaan pengiriman dengan cadangan yang lebih kecil. Pengiriman yang membuat heap
+bebas turun di bawah 16 KB juga mencetak satu baris `[HeapTLS]`. Perintah diagnostik pertama mencetak
+`[Heap] diagnostic log allocated`, dan heap bebas tetap sekitar 16 KB lebih rendah sampai restart
+berikutnya. [Pembagian heap](REFERENCE.md#heap-admission) menjelaskan batasnya.
+
+Saat startup, stasiun mencetak satu baris `[HeapBoot] <tahap> free=<byte> used=<byte>` per tahap di
+**OUTPUT Arduino IDE Serial Monitor** yang sama pada **115200 baud**. Nilai `used` adalah heap yang dipakai
+sejak baris sebelumnya, dan nilai negatif berarti heap dilepas. Urutan yang biasa adalah `setup entry`,
+`display`, `queues`, `storage mounted`, `access point`, `web routes`, `uplink task`, `acquisition task`,
+dan `settings loaded`, disusul `station connected` dan `first HTTPS session` saat masing-masing terjadi
+untuk pertama kali. Task terakhir dimulai di kedua core sehingga urutan barisnya dapat bertukar, dan nilai
+`used` kemudian mencakup pemakaian core lain di antaranya. Salin semua baris `[HeapBoot]` ke obrolan
+dukungan teknis saat membandingkan dua versi firmware.
 
 <a id="reading-the-crash-summary"></a>
 
@@ -2387,6 +2559,14 @@ setelah restart yang tidak terduga, lalu hapus agar panel hanya melaporkan fault
 menulis dump. Aplikasi menyimpan sampel heap satu detik secara terpisah, sehingga sampel bisa berasal
 dari sebelum permintaan yang memicu crash. Jika heap terlalu kecil untuk mengurai permintaan atau
 koneksi terputus di tengah transfer, dashboard melaporkan unduhan yang tidak selesai.
+
+Dalam giliran LoRa dengan Wi-Fi enterprise, jangan memakai dashboard selama stasiun login ke Wi-Fi jika
+perintah diagnostik pernah dijalankan sejak start terakhir. Login, halaman, dan log perintah itu bersama-sama
+dapat menghabiskan heap, dan stasiun dapat restart. Hal ini dihitung dari ukurannya dan belum pernah terlihat
+di papan uji. Halaman kemudian berhenti dimuat, dan start berikutnya mencetak alasan reset seperti
+`[Boot] reset=panic` serta nilai `min` yang rendah pada baris `[Boot] Previous run`. Rekaman yang sudah ada
+di flash tetap tersimpan, tetapi pembacaan yang jatuh saat restart dapat terlewat. Restart stasiun
+melepaskan log tersebut.
 
 <a id="troubleshooting-table"></a>
 

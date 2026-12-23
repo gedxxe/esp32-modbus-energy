@@ -34,9 +34,64 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_power_lora.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_meter_mode.cpp') -o (Join-Path $testOut 'test_meter_mode.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_meter_mode.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_ntp_carry.cpp') -o (Join-Path $testOut 'test_ntp_carry.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_ntp_carry.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_clock_step.cpp') -o (Join-Path $testOut 'test_clock_step.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_clock_step.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_ntp_server.cpp') -o (Join-Path $testOut 'test_ntp_server.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_ntp_server.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/network_stub') -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_network.cpp') (Join-Path $taskRoot 'firmware/src/enterprise_station.cpp') -o (Join-Path $testOut 'test_network.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_network.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_heap_admission.cpp') -o (Join-Path $testOut 'test_heap_admission.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_heap_admission.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_uplink_policy.cpp') -o (Join-Path $testOut 'test_uplink_policy.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_uplink_policy.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_pending_hours.cpp') -o (Join-Path $testOut 'test_pending_hours.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_pending_hours.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_hourly_files.cpp') -o (Join-Path $testOut 'test_hourly_files.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_hourly_files.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_uart_history.cpp') -o (Join-Path $testOut 'test_uart_history.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_uart_history.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_uplink_cursor.cpp') -o (Join-Path $testOut 'test_uplink_cursor.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_uplink_cursor.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/.pio/libdeps/heltec_v3/ArduinoJson/src') (Join-Path $taskRoot 'firmware/test/test_server_answer.cpp') -o (Join-Path $testOut 'test_server_answer.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_server_answer.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=gnu++17 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/uplink_stub') -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/lib/FortMeter/src') -isystem (Join-Path $taskRoot 'firmware/.pio/libdeps/heltec_v3/ArduinoJson/src') (Join-Path $taskRoot 'firmware/test/test_uplink_answers.cpp') -o (Join-Path $testOut 'test_uplink_answers.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Push-Location $taskRoot
+& (Join-Path $testOut 'test_uplink_answers.exe')
+$answersExit = $LASTEXITCODE
+Pop-Location
+if ($answersExit -ne 0) { exit $answersExit }
+& g++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/soak_stub') -I (Join-Path $taskRoot 'firmware/test/uplink_stub') -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/lib/FortMeter/src') -isystem (Join-Path $taskRoot 'firmware/.pio/libdeps/heltec_v3/ArduinoJson/src') (Join-Path $taskRoot 'firmware/test/test_uplink_soak.cpp') (Join-Path $taskRoot 'firmware/src/flow_archive.cpp') (Join-Path $taskRoot 'firmware/src/gas_trend_archive.cpp') -o (Join-Path $testOut 'test_uplink_soak.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_uplink_soak.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_iot_contract.cpp') -o (Join-Path $testOut 'test_iot_contract.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

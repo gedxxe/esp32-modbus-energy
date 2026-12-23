@@ -23,13 +23,23 @@ struct MemFS {
     std::map<std::string, std::string> files;
     long appendKeep = -1;
     unsigned appends = 0, creates = 0;
+    unsigned wrongHeaders = 0; // the next opened files return one wrong header byte
+    std::string wrongCopy;
+    std::string broken; // reads of this file end after `brokenAfter` bytes
+    size_t brokenAfter = 0;
+    unsigned goodOpens = 0; // before the fault begins
+    unsigned opens = 0;
+    bool confirmed = false;
+    unsigned cleared = 0;
+    bool faultConfirmed(const char *p) { return confirmed && broken == p; }
+    void faultCleared(const char *) { ++cleared; }
     struct Reader {
         const std::string *data = nullptr;
-        size_t pos = 0;
+        size_t pos = 0, end = SIZE_MAX;
         explicit operator bool() const { return data != nullptr; }
         size_t size() const { return data->size(); }
         size_t read(uint8_t *out, size_t n) {
-            const size_t k = std::min(n, data->size() - pos);
+            const size_t k = std::min(n, std::min(end, data->size()) - std::min(pos, end));
             memcpy(out, data->data() + pos, k);
             pos += k;
             return k;
@@ -64,9 +74,18 @@ struct MemFS {
         return true;
     }
     Reader open(const char *p) {
+        ++opens;
         Reader r;
         auto it = files.find(p);
         if (it != files.end()) r.data = &it->second;
+        if (broken == p && !goodOpens) r.end = brokenAfter;
+        if (goodOpens) --goodOpens;
+        if (r.data && wrongHeaders && r.data->size() > 6) {
+            --wrongHeaders;
+            wrongCopy = *r.data;
+            wrongCopy[6] = char(wrongCopy[6] ^ 1);
+            r.data = &wrongCopy;
+        }
         return r;
     }
 };
@@ -270,11 +289,72 @@ void testDamageAndPowerLoss() {
     assert(hidden.recover() && hidden.counters().queued == 0);
     assert(hidden.capture(point(s3 + 300)) == TrendStore::Stored);
     assert(fs.exists(TREND_QUARANTINE) && hidden.counters().queued == 1);
-    // Another binding's file is never sent.
-    TrendRing<MemFS> foreign(fs, PRINT + 1);
-    assert(foreign.recover() && foreign.counters().queued == 0);
+    // A point that waits under an earlier registration goes to the current card.
+    TrendRing<MemFS> rebound(fs, PRINT + 1);
+    assert(rebound.recover() && rebound.counters().queued == 1);
     TrendPoint out;
-    assert(foreign.next(s3 + 1200, s3 + 1200, out) == TrendNext::Empty);
+    assert(rebound.next(s3 + 1200, s3 + 1200, out) == TrendNext::Found && out.slot == s3 + 300);
+}
+
+// C38: one wrong read of a good header sets no file aside.
+void testWrongHeaderRead() {
+    for (unsigned wrong : {0u, 1u, 2u}) {
+        MemFS fs;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(ring.recover());
+        for (unsigned n = 0; n < 200; ++n) assert(ring.capture(point(BASE + n * GAS_TREND_SECONDS)) == TrendStore::Stored);
+        fs.wrongHeaders = wrong;
+        assert(ring.capture(point(BASE + 200 * GAS_TREND_SECONDS)) == TrendStore::Stored);
+        assert(!fs.wrongHeaders);
+        assert(fs.exists(TREND_QUARANTINE) == (wrong == 2)); // wrong twice in a row is damage
+        assert(ring.recover());
+        const uint32_t end = BASE + 300 * GAS_TREND_SECONDS;
+        unsigned sent = 0;
+        TrendPoint out;
+        while (ring.next(end, end, out) == TrendNext::Found) {
+            ++sent;
+            assert(ring.retire(out.slot, true) == TrendStore::Stored);
+            ring.answered(out.slot);
+        }
+        assert(sent == (wrong == 2 ? 1u : 201u));
+    }
+}
+
+// C36: three days of points, the first ones answered under the old card. After a
+// new registration every waiting point is sent once and no answered one again.
+void testNewRegistration() {
+    for (unsigned answered : {0u, 1u, 100u, 288u, 400u, 814u}) {
+        MemFS fs;
+        const unsigned total = 3 * TREND_SLOTS_PER_DAY - 50;
+        const uint32_t first = DAY0 * 86400UL;
+        TrendRing<MemFS> old(fs, PRINT);
+        assert(old.recover());
+        for (unsigned n = 0; n < total; ++n) {
+            assert(old.capture(point(first + n * 300)) == TrendStore::Stored);
+            if (n < answered) assert(old.retire(first + n * 300, n % 2 == 0) == TrendStore::Stored);
+        }
+        const auto before = fs.files;
+        TrendRing<MemFS> now(fs, PRINT + 1);
+        assert(now.recover() && now.counters().queued == total - answered && !now.counters().dropped);
+        assert(fs.files == before);
+        // The next capture joins the file of the current day.
+        assert(now.capture(point(first + total * 300)) == TrendStore::Stored);
+        assert(!fs.exists(TREND_QUARANTINE) && fs.files.size() == 3);
+        TrendPoint out;
+        const uint32_t end = first + (total + 3) * 300;
+        for (unsigned n = answered; n <= total; ++n) {
+            assert(now.next(end, end, out) == TrendNext::Found && out.slot == first + n * 300);
+            if (n == answered + 5) { // a restart in between
+                now = TrendRing<MemFS>(fs, PRINT + 1);
+                assert(now.recover() && now.next(end, end, out) == TrendNext::Found && out.slot == first + n * 300);
+            }
+            assert(now.retire(out.slot, true) == TrendStore::Stored);
+            now.answered(out.slot);
+        }
+        assert(now.next(end, end, out) == TrendNext::Empty && !now.counters().queued && !now.counters().dropped);
+        TrendRing<MemFS> again(fs, PRINT + 1);
+        assert(again.recover() && !again.counters().queued);
+    }
 }
 
 void testFourteenDayCutoff() {
@@ -319,6 +399,7 @@ void testStorageBudget() {
         {"gas hourly /gh<n>.bin (62 days)", flow_meter::RETENTION_DAYS, flow_meter::HOURLY_DAY_BYTES},
         {"gas trend /gt<n>.bin (14 days, new)", TREND_RING_DAYS, TREND_FILE_BYTES_MAX},
         {"ACK cursors (HTTPS power/gas, Adaptive-LoRa)", 8, 20},
+        {"Lists of refused records (HTTPS power/gas)", 4, 124},
         {"staging copies (pending.csv, capture/gas-hour .pending)", 3, flow_meter::HOURLY_DAY_BYTES},
         {"quarantine .bad1..9 per staging name (exceptional)", 18, flow_meter::HOURLY_DAY_BYTES},
         {"trend quarantine /gt.bad (exceptional, new)", 1, TREND_FILE_BYTES_MAX},
@@ -355,6 +436,76 @@ void testStorageBudget() {
     assert(trendBlocks == (TREND_RING_DAYS + 1) * 5);
     assert(spare * 4 >= BLOCKS); // at least 25% of the partition stays free
 }
+// A file that the flash does not return must not close the ring for the other days.
+void testUnreadableFile() {
+    for (size_t after : {size_t(0), size_t(TREND_HEADER_BYTES), size_t(TREND_HEADER_BYTES + TREND_RECORD_BYTES)}) {
+        MemFS fs;
+        TrendPoint out;
+        {
+            TrendRing<MemFS> ring(fs, PRINT);
+            for (unsigned day = 0; day < 3; ++day) for (unsigned i = 0; i < 2; ++i)
+                assert(ring.capture(point(BASE + day * 86400 + i * 300)) == TrendStore::Stored);
+        }
+        char path[16];
+        trendPath(DAY0 + 1, path);
+        fs.broken = path;
+        fs.brokenAfter = after;
+        const uint32_t now = BASE + 2 * 86400 + 1200;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(!ring.recover()); // not confirmed yet: ask again, nothing changes
+        assert(ring.capture(point(BASE + 86400 + 600)) == TrendStore::Failed && fs.files.size() == 3);
+        fs.confirmed = true;
+        assert(ring.recover() && ring.counters().queued == 4);
+        for (uint32_t slot : {BASE, BASE + 300, BASE + 2 * 86400, BASE + 2 * 86400 + 300}) {
+            assert(ring.next(now, now, out) == TrendNext::Found && out.slot == slot);
+            assert(ring.retire(slot, true) == TrendStore::Stored);
+        }
+        assert(ring.next(now, now, out) == TrendNext::Empty && fs.files.size() == 3); // the file stays in place
+        // The fault passes: its points are back after the next start.
+        fs.confirmed = false;
+        fs.broken.clear();
+        TrendRing<MemFS> again(fs, PRINT);
+        assert(again.recover() && again.counters().queued == 2);
+        assert(again.next(now, now, out) == TrendNext::Found && out.slot == BASE + 86400);
+    }
+    { // The file is neither replaced nor moved, also when a new point belongs into it.
+        MemFS fs;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(ring.capture(point(BASE)) == TrendStore::Stored);
+        const auto before = fs.files;
+        char path[16];
+        trendPath(DAY0, path);
+        fs.broken = path;
+        fs.confirmed = true;
+        assert(ring.capture(point(BASE + 300)) == TrendStore::Failed && fs.files == before);
+        // One wrong header, and the second read ends in the fault: still not damage.
+        TrendRing<MemFS> other(fs, PRINT);
+        fs.goodOpens = fs.wrongHeaders = 1;
+        assert(other.capture(point(BASE + 300)) == TrendStore::Failed && fs.files == before);
+        assert(ring.capture(point(BASE + 86400)) == TrendStore::Stored); // the next day has its own file
+        assert(ring.retire(BASE + 86400, true) == TrendStore::Stored);
+        ring.answered(BASE + 86400);
+        assert(ring.counters().queued == 0);
+        { // A retry for the file at fault reads no other file. Then the file is really
+          // damaged: the earlier fault of its place must not keep it there.
+            MemFS copy = fs;
+            TrendRing<MemFS> again(copy, PRINT);
+            assert(again.recover());
+            const unsigned opened = copy.opens;
+            assert(again.capture(point(BASE + 300)) == TrendStore::Failed && copy.opens - opened == 1);
+            copy.broken.clear();
+            copy.files[path][6] ^= 1;
+            const std::string damaged = copy.files[path];
+            assert(again.capture(point(BASE + 300)) == TrendStore::Stored);
+            assert(copy.files[TREND_QUARANTINE] == damaged && copy.files[path] != damaged);
+        }
+        // The fault passes without a restart: the next capture finds the older point again.
+        fs.broken.clear();
+        assert(ring.capture(point(BASE + 86400 + 300)) == TrendStore::Stored && ring.counters().queued == 2);
+        TrendPoint out;
+        assert(ring.next(BASE + 90000, BASE + 90000, out) == TrendNext::Found && out.slot == BASE);
+    }
+}
 } // namespace
 
 int main() {
@@ -363,6 +514,9 @@ int main() {
     testRetireAfterAck();
     testWraparound();
     testDamageAndPowerLoss();
+    testWrongHeaderRead();
+    testUnreadableFile();
+    testNewRegistration();
     testFourteenDayCutoff();
     testStorageBudget();
     std::cout << "PASS: gas trend ring wraparound, CRC rejection, power-loss tail, retire after ACK, duplicate retire, 14-day cut-off, 0/120/121 s window and LittleFS budget\n";

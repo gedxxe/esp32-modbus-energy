@@ -114,8 +114,9 @@ int main(){
   fs.remaining=-1;
   for(unsigned n=3;n<=9;++n)
     fs.files["/capture.pending.bad"+std::to_string(n)]={uint8_t(n)};
-  assert(!preserveCorruptCaptureStaging(fs,std::string("/capture.pending")));
-  assert(fs.files["/capture.pending"]==std::vector<uint8_t>({0xbe,0xef}));
+  // All names taken: the newest file replaces .bad9, the first eight stay.
+  assert(preserveCorruptCaptureStaging(fs,std::string("/capture.pending"))&&!fs.exists("/capture.pending"));
+  assert(fs.files["/capture.pending.bad9"]==std::vector<uint8_t>({0xbe,0xef})&&fs.files["/capture.pending.bad8"]==std::vector<uint8_t>{8});
  }
  // Directory order, 600 diagnostic files, duplicate backups and saturation.
  {CaptureRecoveryIndex index;

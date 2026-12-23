@@ -2,6 +2,121 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-23 · Client 4.2.0-rc.14 on a bench board
+
+One spare Heltec V3.4 board at a desk ran the rc.14 image built from `171f09a`, on a copy of the `flow-02`
+storage of 22 December, without a DS3231 and without an RS485 meter. It used enterprise Wi-Fi and a test
+website on a laptop that uses the validators of the real website. The values were read from the serial
+lines and from the test website. This is bench evidence for this image only.
+
+**Meter mode.** With erased settings the board chose gas mode from its card, with slave 1 and 9600 baud,
+and printed no message about a wrong mode. With power mode saved it named gas mode as the mode to choose.
+In the next 11 minutes the website accepted 45 heartbeats, no reading was sent and the station did not
+change to LoRa. After gas mode was saved again, records arrived without a restart: 3 hourly records and 6
+trend points in 30 seconds. An earlier attempt at this step does not count, because the test website had
+been stopped by mistake.
+
+**Refused records.** The website refused three hourly records with 409, 400 and 413. Each was set aside
+and the next record followed. Answers with 401 and 503, a hanging answer and cut connections set nothing
+aside, and the upload went on by itself after each of them. More than ten minutes after the first refusal
+the station was still on Wi-Fi. The list of three survived a restart, and the website then accepted all
+three. At the end it held all 35 hourly records without a gap or a duplicate, and nothing was dropped. The
+run ended with 84 of 415 trend points delivered, so the complete trend backlog was not shown for this
+image. When the website refused every record, the station set 16 aside, reported a full list and waited at
+the next record.
+
+**Time server and records from the future.** The address set over USB was saved, used after the restart
+and removed again. In a second run the clock was set to 22 December 00:05, before 19 of the 35 stored
+hours. The website received the 16 hours that had passed and none of the others. After the clock was
+right, the other 19 followed, without a duplicate.
+
+**Memory.** The least free heap during uploads was 75,272 bytes. No memory failure, unplanned restart or
+crash occurred in these runs.
+
+**Bench errors.** Three checks of the first run with a wrong clock failed. After its second restart the
+station most likely took the real time from a fixed time server, while the test website was about a day
+behind. It then sent heartbeats and held its records. This is inferred, because no line prints the clock
+value. After the website had the right time, 15 of 35 hours arrived in the 150 seconds that the check
+allowed.
+
+**Not shown on a board.** The offer of a full list of 16 after a restart, the clock carried over a change
+of transport and the end of a LoRa turn after 10 minutes without a Beacon were not tested. The reaction to
+a failing flash, the NTP drift over 72 hours and everything that needs a meter, 24 hours, power cuts or an
+installed station are open as well. See checks 18 and 49 to 54 of the [board
+checklist](../agentic/workflows/board-checklist.md).
+
+## 2026-12-23 · Client 4.2.0-rc.14, host checks
+
+The native suites and the document, web and provenance checks of
+`ci.yml` that need no firmware build passed on this branch and on a trial merge with the upload branch,
+where the test of the uploader against every website answer passed as well. The changed `main.cpp` passed
+a syntax check with the ESP32-S3 compiler, which is not a firmware build. Checks 49 to 54 of the
+[board checklist](../agentic/workflows/board-checklist.md) cover the new meter mode and clock behaviour.
+The bench entry above gives the results of the image itself.
+
+## 2026-12-23 · Client 4.2.0-rc.13 on a bench board
+
+Two spare Heltec V3.4 boards at a desk ran the rc.13 image built from `e9c51ee`, without a DS3231 and
+without an RS485 meter. Every value below was read from the serial lines. It is bench evidence for this
+image only. Nothing here was measured with a meter on the bus, over 24 hours or on an installed station.
+
+The image of `flow-01` started with empty storage on the real website over WPA2-Enterprise. The 802.1X
+login succeeded on the first attempt, the clock came from NTP, the private root CA was installed over USB
+and 24 of 24 heartbeats were accepted. The idle heap was 104,020 bytes free with a 51,188-byte largest
+block, above the calculated 93,300 to 101,200. During uploads the least free heap was 82,968 bytes and
+the least of main RAM 43,188 bytes, with `memory_failures=0`. The board had no saved meter mode and
+therefore ran in power mode, so it sent no readings until gas mode was chosen. rc.14 fixes this.
+
+The image of `flow-02` ran on a copy of the rc.12 storage of 22 December against a test website on a
+laptop that uses the validators of the real website. The station mounted and read that storage, with 415
+trend points and the hourly records queued. With one client on the station access point, uploads kept
+83,640 to 98,456 bytes free, a least value of 75,816 and 36,036 bytes in main RAM, without a memory
+failure or an unplanned restart. With 30 % of the connections cut nothing was lost or refused. After 80
+seconds of `503` and 80 seconds without an answer nothing was dropped and the trend points resumed by
+themselves. At the end the test website held all 35 hourly records and 415 trend points of that storage,
+without a gap or a duplicate.
+
+The same image showed two weaknesses that rc.14 addresses. An hourly record answered with `409
+EVENT_CONFLICT` stopped the hourly stream at that record, with the next attempt after 900 seconds, while
+the trend points continued. That refused record also counted as a record waiting for transport, so about
+ten minutes later the station restarted into a LoRa turn although the website was healthy. Without a
+Gateway it sent nothing until it returned to Wi-Fi about ten minutes later.
+
+In that LoRa turn, with one access point client, the heap was 54,348 to 54,724 bytes free, the least value
+35,708, the largest block 31,732, the least of main RAM 284 bytes and the largest block of main RAM 13,812
+bytes. Main RAM was most likely filled by the 802.1X login, and further requests came from the separate
+SRAM. This is inferred from times and sizes. No allocation failed.
+
+The checks of the [board checklist](../agentic/workflows/board-checklist.md) that need a meter, 24 hours,
+power cuts or an installed station are still open.
+
+## 2026-12-22 · Client upload and heap rework, host checks only
+
+The native suites passed on Windows with GCC, including three new ones for heap admission, upload
+scheduling and pending hourly records. They cover the edge of each limit, 100 rounds of alternating
+demand between uploads and pages, 20 deferred attempts without a change in the retry delay, a queue of
+209 trends and 17 hourly records, a website that rejects 50 trend points, failed flash writes, and a
+restart request close to an hour boundary. The changed source files also passed a syntax check with the
+pinned Xtensa compiler, which produces no object code.
+
+A host run of the pinned Mbed TLS sources with dynamic buffers gave a handshake peak of 14,308 bytes for
+an RSA-2048 chain and 21,948 bytes for RSA-4096, without the TLS context, HTTP client and socket. The
+memory saving in the changelog is calculated from object sizes.
+
+A second pass added a simulated day of rescue attempts, in which 703 of 1,407 sessions carried stored
+records, and a file test with failing opens, failing status queries, short reads, failing renames and
+damaged content. One hundred failures of each kind skipped no day, lost no hour, started no empty
+checkpoint day and changed no stored byte. The rules that decide about
+records, retries and admission were also replaced by the old ones, and the matching tests then failed.
+
+A third pass simulated flash faults. With `EIO` or `EBADMSG` on a staging or day file, that file was set
+aside after one minute and all 95 later hours were saved, while `ENOMEM` and `EINVAL` skipped nothing in
+100 attempts over 25 minutes. A damaged day file next to a valid backup kept 239 of 239 hours with up to
+eight older `.bad` files present.
+
+No firmware was linked or flashed for this entry. The bench entry of 23 December above measured the
+resulting rc.13 image.
+
 ## 2026-12-20 · LoraExperimental v0.3.0 Client bench baseline
 
 The installed Client reported 72,692 to 72,708 bytes of free heap on COM8 at 605 and 665 seconds of

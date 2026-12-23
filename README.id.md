@@ -2,7 +2,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-![Firmware 4.2.0-rc.12](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.14](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
 
 <p align="center"><img src="docs/assets/system-overview.svg" alt="Meter RS485 terhubung ke Heltec yang melayani dasbor lokal dan dapat mengirim rekaman ke situs web atau gateway LoRa." width="920"></p>
 <p align="center"><sub><b>Gambar 1</b> Satu master Modbus RTU membaca meter yang dipilih dan menyimpan rekamannya secara lokal untuk ditampilkan atau dikirim.</sub></p>
@@ -16,7 +16,7 @@ Midea Energy Station memakai Heltec WiFi LoRa 32 V3.4 sebagai stasiun Modbus RTU
 | Pengukuran daya | Baca kWh kumulatif dari Fort, model Acrel yang didukung, atau meter seri Schneider PM5100. Ekspor sepuluh checkpoint terjadwal setiap hari ke CSV. |
 | Pengukuran gas | Pantau laju alir, tekanan, suhu, dan totalizer pada flow meter turbin yang didukung. Tinjau selisih volume per jam dan atur alarm. |
 | Commissioning meter | Cocokkan pengaturan serial, periksa frame TX/RX yang tertangkap, dan verifikasi binding perangkat bernama dari dasbor. |
-| Akses lokal dan jarak jauh | Gunakan AP stasiun atau jaringan Wi-Fi yang tersedia untuk mengakses dasbor. Siapkan pengiriman HTTPS atau atur SX1262 bawaan untuk gateway LoRa yang kompatibel. |
+| Akses lokal dan jarak jauh | Gunakan AP stasiun, Wi-Fi personal, atau SSID WPA2-Enterprise apa pun yang memakai PEAP/MSCHAPv2. Kirim catatan ke endpoint website HTTPS yang menerapkan API ingest, atau atur SX1262 bawaan untuk gateway LoRa yang kompatibel. |
 | Pemulihan rekaman | Tinjau rekaman yang bertahan dan status penyimpanan setelah restart. Ikuti pemeriksaan pemulihan sebelum memformat penyimpanan. |
 
 ## Mulai di sini
@@ -50,6 +50,7 @@ Build memakai platform pioarduino 55.03.311, pioarduino Core 6.1.19, Arduino ESP
 | --- | --- |
 | Manual operator dan teknisi | Pemasangan, konfigurasi, pengoperasian, dan pemecahan masalah. [English](docs/MANUAL.md) · [Indonesia](docs/id/MANUAL.md) |
 | Referensi teknis | Peta register, format rekaman, protokol radio, dan keputusan desain. [English](docs/REFERENCE.md) · [Indonesia](docs/id/REFERENCE.md) |
+| Peta memori | Pemakaian RAM internal per blok, task, dan core. [English](docs/MEMORY.md) · [Indonesia](docs/id/MEMORY.md) |
 | Catatan validasi | Pemeriksaan software dan bukti pengujian perangkat yang dicatat menurut tanggal. [English](docs/VALIDATION.md) · [Indonesia](docs/id/VALIDATION.md) |
 | FortSerialDebug mandiri | Pemasangan Arduino, Serial Monitor, dan resep uji lapangan. [English](examples/FortSerialDebug/README.md) · [Indonesia](examples/FortSerialDebug/README.id.md) |
 | Pengembangan dan rilis | [Instruksi agen](AGENTS.md) · Panduan kontribusi [EN](CONTRIBUTING.md) / [ID](CONTRIBUTING.id.md) · Riwayat rilis [EN](CHANGELOG.md) / [ID](CHANGELOG.id.md) |

@@ -234,18 +234,19 @@ bool initLoRaService(){
   viewQ=xQueueCreate(1,sizeof(LoRaView));
   return viewQ&&xQueueOverwrite(viewQ,&view)==pdTRUE;
 }
-// Core 1 calls once. A disabled v1 view needs no SPI task or work queues.
-bool startLoRaService(bool ownsRadio,const lora::Settings &settings,bool stored,uint32_t revision){
-  if(!viewQ||worker)return false;
-  if(!ownsRadio){
-    LoRaView disabled;
-    disabled.configured=true;disabled.settings=settings;disabled.settings.enabled=false;
-    disabled.stored=stored;disabled.revision=revision;
-    return xQueueOverwrite(viewQ,&disabled)==pdTRUE;
-  }
+namespace {
+bool mayOwnRadio=false; // Core 1 only, set once at boot.
+bool publishDisabled(const lora::Settings &settings,bool stored,uint32_t revision){
+  LoRaView disabled;
+  disabled.configured=true;disabled.settings=settings;disabled.settings.enabled=false;
+  disabled.stored=stored;disabled.revision=revision;
+  return xQueueOverwrite(viewQ,&disabled)==pdTRUE;
+}
+bool queueSettings(const lora::Settings &s,bool stored,uint32_t revision){Update u;u.revision=revision;u.settings=s;u.stored=stored;return settingsQ&&xQueueSend(settingsQ,&u,0)==pdTRUE;}
+bool startWorker(const lora::Settings &settings,bool stored,uint32_t revision){
   settingsQ=xQueueCreate(2,sizeof(Update));controlQ=xQueueCreate(4,sizeof(uint8_t));telemetryQ=xQueueCreate(1,sizeof(LoRaTelemetry));queryQ=xQueueCreate(1,sizeof(LoRaArchiveQuery));replyQ=xQueueCreate(1,sizeof(LoRaArchiveReply));
   if(settingsQ&&controlQ&&telemetryQ&&queryQ&&replyQ&&
-     updateLoRaSettings(settings,stored,revision)&&
+     queueSettings(settings,stored,revision)&&
      xTaskCreatePinnedToCore(run,"sx1262-link",8192,nullptr,1,&worker,0)==pdPASS){
     publishedWorker.store(worker);
     return true;
@@ -256,8 +257,20 @@ bool startLoRaService(bool ownsRadio,const lora::Settings &settings,bool stored,
   }
   return false;
 }
-bool canQueueLoRaSettings(){return worker&&settingsQ&&uxQueueSpacesAvailable(settingsQ)>0;}
-bool updateLoRaSettings(const lora::Settings &s,bool stored,uint32_t revision){Update u;u.revision=revision;u.settings=s;u.stored=stored;return settingsQ&&xQueueSend(settingsQ,&u,0)==pdTRUE;}
+} // namespace
+// Core 1 calls once. The SPI task, its 8 KB stack and its queues exist only
+// after v1 owns the radio and is enabled. Disabling it later keeps them.
+bool startLoRaService(bool ownsRadio,const lora::Settings &settings,bool stored,uint32_t revision){
+  if(!viewQ||worker)return false;
+  mayOwnRadio=ownsRadio;
+  return ownsRadio&&settings.enabled?startWorker(settings,stored,revision):publishDisabled(settings,stored,revision);
+}
+bool canQueueLoRaSettings(){return worker?settingsQ&&uxQueueSpacesAvailable(settingsQ)>0:viewQ&&mayOwnRadio;}
+bool updateLoRaSettings(const lora::Settings &s,bool stored,uint32_t revision){
+  if(worker)return queueSettings(s,stored,revision);
+  if(!viewQ||!mayOwnRadio)return false;
+  return s.enabled?startWorker(s,stored,revision):publishDisabled(s,stored,revision);
+}
 bool controlLoRa(uint8_t action){LoRaView current=readLoRaView();return current.available&&current.settings.enabled&&controlQ&&(action==1||action==2)&&xQueueSend(controlQ,&action,0)==pdTRUE;}
 void publishLoRaTelemetry(const LoRaTelemetry &s){if(telemetryQ)xQueueOverwrite(telemetryQ,&s);}
 bool takeLoRaArchiveQuery(LoRaArchiveQuery &q){return queryQ&&xQueueReceive(queryQ,&q,0)==pdTRUE;}

@@ -6,7 +6,7 @@
 
 ## 0. How to use this manual
 
-<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.12." width="182"></p>
+<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.14." width="182"></p>
 <p align="center"><sub><b>Figure 0.1</b> The badge identifies the current firmware version.</sub></p>
 
 
@@ -20,6 +20,7 @@ both editions.
 | Understand the station and data flow | [System overview](#system-overview) |
 | Wire a board, meter or peripheral | [Hardware and wiring](#hardware-and-wiring) |
 | Build or update an image | [Building and flashing](#building-and-flashing) |
+| Update a station that is in service | [Update an installed station](#update-an-installed-station) |
 | Start a station and verify its readings | [First commissioning](#first-commissioning) |
 | Use the dashboard, OLED and kWh records | [Daily operation](#daily-operation) |
 | Configure gas readings, hourly records or alarms | [Gas turbine flow meter](#gas-flow-operation) |
@@ -40,7 +41,7 @@ both editions.
 <p align="center"><sub><b>Figure 1.2</b> The UI and acquisition tasks exchange commands and snapshots through RTOS queues.</sub></p>
 
 
-Firmware **4.2.0-rc.12** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
+Firmware **4.2.0-rc.14** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
 RAM, onboard OLED and high-band SX1262. One station is the sole Modbus RTU master on its RS485 bus and
 operates one configured meter at a time. Power profiles cover Fort, Acrel ADL400, Habuer, Acrel
 ACR10R-DxxTE, Acrel APM800/801/810 and Schneider PM5100. Gas mode reads a turbine meter and uses its
@@ -174,7 +175,7 @@ reference for Fort. For other models, open the applicable
 
 ### Compatible target and migration
 
-Firmware **4.2.0-rc.12** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
+Firmware **4.2.0-rc.14** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
 no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and
 record its configuration on the old board before disconnecting it. Commission the new Heltec using the
 [first startup](#first-startup). The new factory MAC determines its own AP and hostname.
@@ -274,6 +275,9 @@ partition table.
 
 #### Flash prebuilt components with esptool 5
 
+The command below writes four files and does not fit a station in service. For that case follow
+[Update an installed station](#update-an-installed-station).
+
 If PlatformIO Upload is unavailable, use the four component files from the same release. Close the
 serial monitor and open a **PowerShell computer terminal in the directory containing the `.bin` files**
 (`output/firmware` inside the extracted release ZIP). Replace `COM5` with the Heltec’s CP2102 port. The
@@ -315,6 +319,54 @@ empty partition until it was initialized. On the earlier 16 MB DevKit layout, Li
 `0xC90000`. Changing the partition table does not migrate those archives. The supported Heltec update
 path does not explain repeated mount failures on an existing volume. Collect the upload log and boot
 storage status and follow [storage recovery](#dashboard-storage-recovery) before formatting.
+
+<a id="update-an-installed-station"></a>
+
+### Update an installed station
+
+An installed station holds records, settings and the only wiring that fits it. Work in this order and stop
+at the first step that fails. Take esptool 5, the CP2102 driver, the new image, the old image, the
+endpoint URL and the root CA file with you, because the site may have no internet.
+
+Do not flash or restart around a full hour on a gas station, or around a scheduled checkpoint on a power
+station. A reading missed at that time cannot be taken later. Start soon after a record is saved.
+
+1. **Version and wires.** Read `[Boot] Energy Station ...` in the Arduino IDE Serial Monitor OUTPUT at 115200 baud. Then look at the RS485 wires. Since 4.2.0-rc.9 the station uses GPIO40 for RO, GPIO42 for DI and GPIO41 for DE and /RE, with a 10 kΩ pull-down on GPIO41. Before, it used GPIO48, GPIO47 and GPIO4. A board with the old wires loses the meter after the update. Rewire it to [Rev.5](#rev-5-wiring) in the same visit, or do not update it.
+2. **Status and CSV.** Join the station's own access point. Write down `iot.lastAckDay`, `iot.lastAckSlot` and, if present, `iot.trendQueued` from `/api/status`. Download the archive CSVs. Close the page.
+3. **Old image.** Close the Serial Monitor. Read the old content from the board with the first command below. It also holds the records and settings, and the station does not record while it runs. The file contains the device key and the Wi-Fi password, so keep it private.
+4. **New image.** Write only the application at `0x10000` with the second command.
+5. **Boot log.** Look for `[Storage] LittleFS mount=OK`. A station with a private endpoint must also show `[IoT] website endpoint set over USB, trust=private CA`.
+6. **Meter and clock.** The live value and the total on the OLED must be plausible, and the time must be right.
+7. **Wi-Fi.** The OLED network page must show an address of the site network. If PEAP reports a changed server certificate, [approve it](#trust-the-first-server-certificate) through the station's access point.
+8. **Endpoint, if needed.** Builds before 20 December 2026, including rc.7 and the released rc.12, cannot store an endpoint. After such a build, or if the line of step 5 is missing or says that the endpoint is invalid, enter it again as described in [Private website endpoint over USB](#private-website-endpoint). `website-probe` must report `http=405`.
+9. **First checks.** Run checks 1 to 7 of the [board checklist](../agentic/workflows/board-checklist.md). The right card on the website must become Connected.
+10. **One full hour.** Stay until the console shows `saved UTC hour` and the website card shows that hour. On a power station, wait for the next scheduled checkpoint.
+
+Run both commands in a **PowerShell computer terminal**. Replace `COM5` and the file names.
+
+```powershell
+$pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 read-flash 0 0x800000 old-full.bin
+```
+
+```powershell
+& $pioPython -m esptool --chip esp32s3 --port COM5 --baud 460800 write-flash --flash-mode keep --flash-freq keep --flash-size keep 0x10000 station-private-app.bin
+```
+
+**Use the private image of this station.** The device ID and key are compiled into it, so every station
+needs its own file. Label the files, because the console does not print the device ID. The released
+`energy-station-app.bin` has no private header, and a station that runs it stops uploading to the website.
+
+**Do not use the four-file command, the factory image or any erase option here.** The factory image and
+an erase destroy saved settings.
+
+**Do not press USER while the station starts.** If the OLED shows `Storage not ready` and
+`Hold USER for 5 sec`, do not hold the button and do not select Format in the dashboard. Both erase the
+stored records. Put the old image back and follow [storage recovery](#dashboard-storage-recovery).
+
+To go back, write the old application to `0x10000`. If you only have the full copy, read the application
+from the board before step 4 with `read-flash 0x10000 0x300000 old-app.bin`. Going back to a build before
+rc.9 also needs the old wires.
 
 <a id="rebuild-a-release"></a>
 
@@ -574,9 +626,25 @@ station's UTC reference and refreshes that reference every five minutes or after
 reconnect. **Sync RTC from this browser** is an explicit action. Use a browser with correct time and
 avoid the capture window. [Checkpoint timing](#what-the-device-saves)
 
-For recording, the station prefers the DS3231. A network sync less than six hours old supplies the
-active clock if the RTC is unavailable. NTP can repair a present, invalid RTC once per boot if the
-correction passes the protected-day checks.
+For recording, the station prefers the DS3231. A network sync less than 72 hours old supplies the
+active clock if the RTC is unavailable. A controlled restart, such as a change of transport or the
+dashboard restart, keeps this clock, so the station records on after the restart even when the network
+does not answer. A power cut, a crash or a watchdog reset does not keep it. NTP can repair a present,
+invalid RTC once per boot if the correction passes the protected-day checks, but only with an answer of
+the present run that is less than six hours old.
+
+The three fixed time servers are on the internet. A station without a DS3231 on a network without
+internet needs a time server of that network, otherwise it has no clock and records nothing. The server
+must show the correct time, because the station also repairs an invalid DS3231 from it. Connect over USB,
+open the **Arduino IDE Serial Monitor** at **115200 baud** with **New Line** and use the **INPUT** field:
+
+1. Enter `time-server` and press **Enter/Send**.
+2. Enter the host name or the IPv4 address, for example `192.0.2.20`, without port or `https://`. An empty line removes the stored server.
+3. Wait for `OUTPUT: time_server=saved` or `time_server=cleared` and restart the station. `time_server=rejected` names the reason and keeps the stored server.
+4. After the restart the log shows `[NTP] time server set over USB`. On a station without a DS3231, `[Clock] source=ntp` confirms an answer.
+
+The station asks this server first and then the first two fixed servers. It stays with the server that
+answered until that one fails.
 
 <a id="buzzer"></a>
 
@@ -672,8 +740,11 @@ checkpoints are never interpolated, filled with zero on failure, or populated la
 outside the window.
 
 Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a
-checkpoint missed. An NTP sync less than six hours old can supply valid time when the DS3231 is
-unavailable. The dashboard reports when recording needs a clock, and live readings can continue.
+checkpoint missed. An NTP sync less than 72 hours old can supply valid time when the DS3231 is
+unavailable. The first network answer after a long outage can move that clock by some seconds. If it jumps
+forward over a full hour or a checkpoint, that one gas record or checkpoint is missing. The consumption
+bars on both sides of a missing gas hour stay empty. No stored value is wrong, and recording continues with
+the next time. The dashboard reports when recording needs a clock, and live readings can continue.
 Diagnostic test values never enter production records. A clock correction cannot overwrite an already
 recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
 
@@ -785,7 +856,7 @@ another decrease leaves the hour empty.
 
 If the archive write encounters a busy filesystem, the logger retries the pending hour even after a
 switch to Power mode. An hour waiting in RAM remains at risk until verified staging on flash. Recording
-needs a usable DS3231 or an NTP sync less than six hours old. The dashboard reports the missing clock
+needs a usable DS3231 or an NTP sync less than 72 hours old. The dashboard reports the missing clock
 while live readings can still be available.
 
 For a non-default modulus, use the same value in the dashboard and the website's `IOT_GAS_ROLLOVER_NM3`
@@ -819,8 +890,7 @@ Each accepted heartbeat compares the active device clock with the website `serve
 reports the difference as `iot.clockSkewSeconds` (null before the first accepted heartbeat). The live
 window is measured on the website clock, so a few seconds of RTC drift do not cut it short. When the
 difference exceeds 10 seconds the dashboard shows a warning. Use **Sync RTC from this browser** on a
-computer with correct time. Only a present, invalid RTC may be repaired from NTP, with a protected-day
-check and one attempt per boot.
+computer with correct time. [Clock](#clock) describes when the station corrects the RTC itself.
 
 If the last verified HTTPS acknowledgement is older than the 62-day ring, the hours in between no longer
 exist on the station. The uploader reports `gas_archive_window_exceeded` and continues from the oldest
@@ -832,16 +902,23 @@ for a slot is the first fresh, valid sample captured in the first 120 seconds of
 cumulative standard volume and standard flow rate. The station stores every point in a 14-day flash ring
 as soon as it is captured, so a Wi-Fi, TLS or website outage no longer leaves a gap in the chart. Points
 that the website has not acknowledged are resent later with the same body and `gast_` event ID, and the
-website deduplicates them. The worker gives due heartbeats priority, followed by the newest trend point,
-live samples, the stored trend backlog from oldest to newest and finally hourly backfill.
+website deduplicates them. The worker gives due heartbeats priority, followed by the newest trend point
+and live samples. Stored records come next. When a trend backlog and hourly records both wait, they take
+turns, so hourly records get at least every second turn. After three live samples in a row, one stored
+record goes first. Capturing a trend point does not depend on the upload state: a rejected heartbeat or a
+website outage delays delivery and leaves the five-minute series complete on the station.
 
 A stored point is retired only after the website accepts it, returns its duplicate receipt or rejects
 that point permanently (`EVENT_CONFLICT`, `TREND_EXPIRED` or an invalid event). Rate limits,
-authentication failures, redirects and a missing trend table keep every point for a later attempt. When
+authentication failures, redirects and a missing trend table keep every point for a later attempt. After
+five rejections in a row without an accepted point, the station keeps the remaining points and tries again
+after the normal trend delay, which grows to at most five minutes, because a series of rejections points to the website rather than to the records. When
 the ring is full, the first point of a new UTC day replaces the day stored 14 days earlier, and points
 older than 14 days are never resent. Captures and retire records are written outside the hourly boundary
 hold. The website holds 14 days of trend history with migration 014. The worker offers each live sample
 once and checks the five-second age limit and watch lease before starting HTTPS.
+
+<a id="five-minute-trend-status"></a>
 
 `/api/status` reports `iot.trendSent` for slots acknowledged since boot, resent ones included, and
 `iot.trendDropped` for points discarded since boot: a point that was neither stored nor acknowledged
@@ -965,11 +1042,12 @@ scan generation and keeps the last list. Copy the scan reason and driver code to
 
 ### Enterprise Wi-Fi setup
 
-Select Enterprise for a PEAP network and use the station AP to add or change credentials. Follow the
-[Wi-Fi Enterprise setup](#enterprise-wifi) for server trust, authentication and DHCP.
+Select Enterprise for any WPA2-Enterprise SSID that uses PEAP/MSCHAPv2, such as `CorpWiFi`. Use
+the station AP to add or change credentials and follow the [PEAP connection steps](#peap-connection-steps).
 
-Before provisioning the Midea profile on the bench, open the **Arduino IDE Serial Monitor** at
-**115200 baud** with **New Line** selected. Enter `wifi-scan-midea` in the **INPUT** field and press
+Use the dashboard Wi-Fi scan to check the network before provisioning. For a detailed scan of the
+saved SSID, open the **Arduino IDE Serial Monitor** at **115200 baud** with **New Line** selected.
+Enter `wifi-scan-ssid` in the **INPUT** field and press
 **Enter/Send**. Repeat after each scan has completed, allowing at least two seconds between scans.
 Copy the resulting `[WiFi bench]` **OUTPUT** lines to the support chat. The report lists the radio's
 channel range and each matching BSSID with channel, RSSI, ESP-IDF authentication and pairwise cipher
@@ -1026,8 +1104,9 @@ before retrying. A certificate rotation or a different RADIUS leaf in a server p
 step.
 
 To pin a known fingerprint before the first connection, use a USB serial terminal at 115200 baud
-with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (Enter keeps `Midea`),
-username, password and the RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
+with logging disabled. Enter `wifi-enterprise` and answer the prompts: SSID (required, 1 to 32 bytes, 2.4 GHz only), outer
+identity (Enter uses the username; some networks expect `anonymous@realm`), username, password and the
+RADIUS leaf SHA-256 as 64 hexadecimal characters. Input is not echoed. The
 device saves the PEAP profile with leaf pinning and the fingerprint together. The first attempt then
 accepts only that leaf, so the login never reaches another server. Take the fingerprint from a client
 that already trusts the network, or from the Gateway's `wifi-enterprise-learn` output, after
@@ -1089,6 +1168,16 @@ Never reuse a `device_id` for a different physical station, even after archiving
 an event by `device_id` plus `event_id`, so a reused ID can collide with old immutable events and return
 `EVENT_CONFLICT`.
 
+A station that already holds records can be registered again, for example after a change of profile key.
+It keeps its upload position. Records delivered over HTTPS under the old card stay there and are not sent
+again, and stored records after that position go to the new card. Before you flash the new header, wait
+until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest record. This matters in two
+cases. If the profile key changes, records of the old profile that are still waiting cannot go to the new
+card and stay on the station. If the station moves to another meter, waiting records of the old meter
+appear under the new card. A card that replaces a deleted one, or a card on another website, does not
+receive the older records again. This also applies when the station changes to LoRa and its Gateway
+uploads to another website.
+
 The profile key must match the meter mode saved on the station. The firmware recognizes these keys for
 new sources.
 
@@ -1109,8 +1198,9 @@ new sources.
 ### One station, one binding
 
 A station compiles exactly one website binding. When the saved meter mode or power profile differs from
-the compiled `meter_profile`, the uploader stops with `active_meter_profile_mismatch` and sends nothing,
-which protects the website from receiving power data under a gas source or the reverse. To move a board
+the compiled `meter_profile`, the uploader reports `active_meter_profile_mismatch` and sends only the
+heartbeat. The card on the website stays **Connected** but receives no readings, which protects the
+website from power data under a gas source or the reverse. The dashboard names the mode to select. To move a board
 from power to gas, register a second source with `gas-turbine`, download its header, rebuild and flash
 the image, and then save **Gas turbine flow meter** under **Meter mode**. The power archives on the
 board stay intact.
@@ -1119,13 +1209,14 @@ board stay intact.
 
 ### Prepare the website deployment
 
-The website operator completes this once per deployment. Check each item before provisioning the first
-station, because a station cannot tell a missing database migration from a broken network.
+The station can send records to any reachable HTTPS website endpoint that implements the IoT ingest API.
+The website operator completes these steps once per deployment. Check each item before provisioning
+the first station, because a station cannot tell a missing database migration from a broken network.
 
-1. `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` hold the exact public HTTPS origin, without a path or trailing slash. The ingest endpoint is that origin followed by `/api/iot-ingest`.
+1. For this project's website, set `APP_ORIGIN` and `IOT_PUBLIC_ORIGIN` to the exact HTTPS origin, omitting the path and trailing slash. The ingest endpoint adds `/api/iot-ingest`, as in `https://server.example/api/iot-ingest`.
 2. `IOT_ENABLED=1`. Gas sources additionally need `IOT_GAS_ENABLED=1` and migration `013_iot_gas_live.sql`. The **Read now** button for power sources needs `IOT_MANUAL_REFRESH_ENABLED=1` and migration `010`. The station compares the request time with its own clock corrected by the website offset measured at the last heartbeat, so a clock a few seconds behind still serves the request.
-3. The station must reach the endpoint without an interactive login. A Vercel preview protected by deployment authentication answers with its own 401 page, which the firmware reports as `heartbeat_401_upstream_protection`. Use a production or unprotected development domain for devices.
-4. The firmware validates the server certificate with the ESP-IDF public CA bundle and never follows redirects. Register the final hostname, not a domain that redirects to it.
+3. The station must reach the endpoint without an interactive login. Deployment access protection can return its own HTTP 401 before the request reaches the ingest API. The firmware reports this as `heartbeat_401_upstream_protection`.
+4. Use the final ingest URL because the firmware never follows redirects. The firmware uses the ESP-IDF public CA bundle by default. For a LAN endpoint signed by an internal CA, [install its long-lived root CA over USB](#private-website-endpoint).
 
 <a id="private-station-build"></a>
 
@@ -1152,14 +1243,18 @@ station, because a station cannot tell a missing database migration from a broke
 
 ### Private website endpoint over USB
 
-A station can post to a private HTTPS server, for example an intranet copy of the website, without rebuilding. Keep the same private header: the device ID and key stay valid when the server holds the same device records. In a USB serial terminal at 115200 baud:
+A station can switch to a LAN HTTPS endpoint without rebuilding. Keep the same private provisioning
+header when the destination server has the same device registration. Connect over USB and open the
+**Arduino IDE Serial Monitor** at **115200 baud** with **New Line** selected. For each command or
+prompt response below, use the **INPUT** field and press **Enter/Send**.
 
-1. Enter `website-endpoint`. Type the URL in the form `https://host[:port]/api/iot-ingest`. An IP address works when the server certificate lists that address.
-2. Paste the server's **root** CA PEM and finish with a line containing only `.`. Use the root, not the server certificate: servers such as Caddy replace their own certificate every few hours. Press Enter alone instead to keep the public CA bundle.
+1. Enter `website-endpoint`. At the URL prompt, enter the full ingest URL, such as `https://192.0.2.10:8443/api/iot-ingest`. If the URL uses an IP address, the server's certificate must list that IP in its subject alternative names.
+2. Install the **long-lived root certificate of the server's internal CA** so trust survives rotation of the short-lived server leaf. Paste the root CA in PEM format and submit a line containing only `.`. The firmware accepts CA certificates only, rejects non-CA PEMs such as the server leaf, and limits the PEM to 2,048 bytes. For an endpoint already trusted by the public CA bundle, submit an empty line at the CA prompt.
 3. Wait for `OUTPUT: website=saved` and restart the station. The boot log shows `[IoT] website endpoint set over USB`.
-4. Enter `website-probe`. The station sends one GET without key or payload and logs `[IoT] probe ... http=405`. A 405 proves trust and routing only; nothing is written. An untrusted certificate shows `http=0` with a TLS error.
+4. Enter `website-probe`. The station sends one GET with no key or payload. For a POST-only ingest route, `[IoT] probe ... http=405` confirms TLS trust and routing. Check the authenticated heartbeat separately. A TLS failure shows `http=0` with a TLS error.
 
-`website-endpoint-clear` restores the compiled endpoint after the next restart. The record is checked and read back from NVS. The CA must contain CA certificates only, at most 2,048 bytes.
+Enter `website-endpoint-clear` in the same **INPUT** field and press **Enter/Send** to restore the
+compiled endpoint after the next restart. The firmware verifies the saved record by reading it back from NVS.
 
 <a id="provision-a-gas-flow-meter-station"></a>
 
@@ -1183,12 +1278,9 @@ healthy, 2 while a request is in progress, 3 while waiting to retry and 4 when b
 fixes the cause. `iot.error` names the current state and `iot.heartbeatError` keeps the last heartbeat
 failure visible.
 
-For gas sources, `iot.trendSent` counts slots acknowledged by the website and `iot.trendDropped` counts
-trend points discarded since boot. `iot.trendQueued` and `iot.trendBacklogOldestUTC` show the stored
-backlog, `iot.trendResent` counts resent points that were acknowledged and `iot.trendBacklogDropped`
-counts unacknowledged points lost to the ring overwrite or the 14-day limit. `iot.lastTrendUTC` is the
-scheduled Unix UTC second of the last acknowledged trend, or zero until the first acknowledgement. An
-absent trend migration keeps points queued while heartbeats, live and hourly uploads continue.
+The `iot.trend...` fields of a gas source are explained with the [five-minute trend](#five-minute-trend-status). Without the
+trend migration on the website, trend points stay queued while heartbeats, live and hourly uploads
+continue.
 
 | Status | Meaning | Action |
 | --- | --- | --- |
@@ -1196,7 +1288,7 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `iot_binding_invalid`, `iot_bearer_length_invalid`, `iot_endpoint_path_invalid` | The header was edited or truncated | Download a fresh header and do not edit it |
 | `waiting_for_wifi_rtc` | No station connection or no valid clock | Check the network settings and the clock status on the local dashboard |
 | `waiting_for_meter_mode` | No verified meter mode is saved | Save the meter mode on the station |
-| `active_meter_profile_mismatch` | Saved meter mode differs from the compiled profile | Save the mode named by the header, or flash an image built for this meter |
+| `active_meter_profile_mismatch` | Saved meter mode differs from the compiled profile. Heartbeats continue, readings are not sent | Save the mode named by the header, or flash an image built for this meter |
 | `heartbeat_accepted` | Authenticated contact works | None. Readings follow on their own schedule |
 | `heartbeat_accepted_waiting_for_meter` | Website contact works but no fresh Modbus reading exists | Check RS485 wiring and meter settings |
 | `heartbeat_device_unauthorized` | The website rejected the key | The key was replaced or the source was removed. Download a new header and reflash |
@@ -1206,25 +1298,56 @@ absent trend migration keeps points queued while heartbeats, live and hourly upl
 | `heartbeat_cloud_disabled` | `IOT_ENABLED` is off on the website | Ask the website operator to enable it |
 | `gas_website_setup_required` | The website lacks the gas tables or grants | Apply migration 013 and set `IOT_GAS_ENABLED=1` |
 | `heartbeat_tls_certificate_rejected` | Certificate or clock problem | Check the clock first, then the domain certificate |
-| `heartbeat_tls_out_of_memory` | Not enough contiguous internal heap for TLS | Report the heap values in `iot` together with the active features |
+| `heartbeat_tls_out_of_memory` | Not enough contiguous internal heap for TLS. The station tries again after 30 seconds | Report the heap values in `iot` together with the active features |
+| `local_memory_wait` | An upload waits for free heap, or for a dashboard page or Wi-Fi scan to finish. Nothing was sent, and no retry delay grows | None if it clears within seconds. If it stays, copy the `[Heap]` and `[HeapUse]` lines |
 | `heartbeat_rate_limited`, `http_rate_limited` | More than 120 requests per minute for this source | Make sure only one station uses this `device_id` |
 | `checkpoint_window_hold` | Uploads pause around a power checkpoint | None. Uploads resume after the window |
 | `clock_ahead_of_website` (4.2.0-rc.2 and later) | The station clock is more than 240 seconds ahead of the website, so readings are held while heartbeats continue | Correct the station clock. Readings resume after the next accepted heartbeat |
 | `clock_reference_unknown` (4.2.0-rc.2 and later) | The station clock changed, or the last accepted heartbeat carried no usable website time | None if it clears after the next heartbeat. Otherwise check the website version |
-| `event_id_conflict` | An event ID already exists with different content | Stop and investigate. This usually means a reused `device_id` |
+| `stored_record_set_aside` | The website refused one stored record. The records behind it go on, and the station offers this one again after a restart and every four hours | Look for `stored record refused` in the serial log and correct the cause on the website |
+| `event_id_conflict` | The list of refused records is full, and the website holds different content for the next record as well | Stop and investigate. This usually means a reused `device_id` |
 | `archive_window_exceeded` | The power cursor is older than the 30-day lookback, so uploads resume with retained checkpoints | Reconcile the older gap with the website operator |
 
 From 4.2.0-rc.2, readings also wait for the first accepted heartbeat after each boot and after each
-station clock change. A payload rejection (`review_binding_or_payload`, `event_id_conflict` and similar)
-sets `iot.readingsBlocked` and stops readings until reboot while heartbeats keep the card **Connected**,
-so the cause stays visible. A confirmed heartbeat payload rejection sets `iot.heartbeatBlocked` and
-stops HTTPS until reboot. For confirmed 401 or 403 responses, readings pause while the station
+station clock change. A stored record that the website refuses is set aside, and the next record follows
+([Refused records](#refused-records)). A
+rejected live sample is dropped and counted, and it does not hold stored records. A confirmed heartbeat
+payload rejection sets `iot.heartbeatBlocked` and pauses uploads, and the heartbeat is repeated every 15
+minutes. Both flags clear with the next accepted request, so a correction on the website takes effect
+without a visit or a restart. For confirmed 401 or 403 responses, readings pause while the station
 retries the authenticated heartbeat. They resume after the website accepts that heartbeat again.
 
 `iot.clockSkewSeconds` is the website time minus the station time, measured on each accepted heartbeat.
 The website rejects readings stamped more than five minutes in the future, so a station clock running
 ahead needs correction before readings can be accepted. Use **Sync RTC from this browser** on a computer
 with correct time.
+
+<a id="refused-records"></a>
+
+#### Refused records
+
+A website can refuse a single power checkpoint or gas hour for good, for example because it holds other
+content under the same event ID (409) or because the content does not pass its check (400, 413 or 415).
+The station then writes the position of that record to a small list in flash and continues with the next
+record. The record itself stays in the archive. The station offers it again after every restart and every
+four hours, once the newer records are delivered, and removes it from the list when the website accepts
+it. No visit is needed after a correction on the website. An answer that says nothing about the record,
+such as 401, 403, 429, a server error or no answer at all, sets nothing aside. The stream then waits and
+tries again.
+
+The dashboard shows how many records are set aside. `iot.recordsSetAside` holds the same number, and
+`iot.setAsideOldestDay` holds the UTC day number of the oldest one, or zero. The list has 16 places. When
+it is full, the stream waits at the next refused record, `iot.readingsBlocked` is set and the station
+offers that record again every 15 minutes, while heartbeats and gas trends continue. This protects the
+archive from a website that refuses everything. Only a 409 makes room in a full list, and only after the
+website has accepted another stored record in the meantime. The oldest entry with a 409 then leaves the
+list, one serial line names it, and it is not offered again.
+
+Three limits follow from this. When the station restarts with a full list and the first new record is
+refused with a 409, the stream waits until the website accepts a record of the list or the waiting one. A
+station that later uses only LoRa does not offer the records of the list, because LoRa starts after the
+HTTPS position. A new website registration keeps the list, so the new card receives those records at the
+next start.
 
 <a id="gas-live-status"></a>
 
@@ -1260,13 +1383,42 @@ heartbeat response before accepting delivery. Measure free internal heap and its
 block with Wi-Fi, LoRa and the browser active. The PSRAM fields report zero on Heltec.
 [Field checks](VALIDATION.md)
 
-At boot and after a station clock change, live and archived uploads wait for an accepted heartbeat with
-usable website time. Before the first accepted heartbeat, the uplink keeps the heartbeat status visible.
-After that, `clock_reference_unknown` means the reply provided no usable time or the station clock has
-changed since that reply. The uplink reports `clock_ahead_of_website` when the station clock is more
-than 240 seconds ahead. Heartbeats continue during either clock hold and after a confirmed reading
-payload rejection. A confirmed authorization or binding rejection on a reading, or a confirmed rejection
-of the heartbeat itself, stops both paths until reboot.
+The [status table](#read-the-station-status) explains when readings wait for the clock or for the next
+accepted heartbeat, and what the station does after a refusal.
+
+The station prints two delivery lines every minute. Read them in the **Arduino IDE Serial Monitor
+OUTPUT** at **115200 baud**. `[HTTPS]` shows the last status, the heartbeat counters and
+`accepted_without_trends`, which counts accepted readings other than trend points. Its
+`memory_failures` counts requests that ran out of memory after they had started. Such a request is
+repeated after 30 seconds and leaves the network retry delays unchanged. `[Upload]` shows the state of
+each stream:
+
+| Part of `[Upload]` | Meaning |
+| --- | --- |
+| `trend sent`, `queued`, `oldest`, `dropped` | Trend points acknowledged since boot, still waiting, the oldest waiting slot in UTC seconds, and discarded |
+| `held=1` | Five trend rejections in a row. The remaining points are kept |
+| `http`, `transport`, `tls` | Result of the last trend request. HTTP zero with a transport code means that no answer arrived |
+| `ack day`, `slot`, `waiting` | Last acknowledged stored record, and whether another one waits for a path to the website |
+| `refused=1` | The list of refused records is full, or cannot be read, and the website refused the next record. The stream waits and offers it again every 15 minutes |
+| `bad_days` | Archive days whose file is damaged. The files stay in place and later days continue. A file that cannot be opened for a passing reason is not counted, because the station tries it again |
+| `live_refused` | Live samples rejected by the website |
+| `set_aside` | Stored records that the website refused and that the station offers again later, 16 at most |
+| `retry_s` | Seconds until the next attempt for heartbeat, readings, trends and all requests, zero when due |
+
+The station treats a file that cannot be opened differently from a damaged one. Opening a file needs
+memory, so it can fail while the file is intact, and the station then tries again without giving up the
+day or the hour. A file counts as damaged when its content was read completely and fails its check, or when
+the flash reports a fault for it in at least five attempts over at least one minute. These
+lines in the same **OUTPUT** report such cases:
+
+| Line | Meaning |
+| --- | --- |
+| `[Gas history] damaged day file kept under a .bad name` | A damaged hourly day file stood in the place of a new one. It was renamed to the first free name from `.bad` to `.bad9`, and the hour was stored in a new file. When all names are taken, the file replaces `.bad9` |
+| `[Gas history] newest stored hour ... is ahead of the clock ...` | An earlier clock error stored a future hour. Capture resumes when the clock reaches it |
+| `[Gas history] UTC hour ... cannot be stored (...)` | The hour was given up for the reason in brackets. An hour that seems to lie in the future is refused only when it is ahead of the station clock, or when the website confirms that the station clock is wrong |
+| `[Adaptive] archive day ... is damaged` | The LoRa delivery passed this day after four attempts. The file stays in place |
+| `[Stack] min free bytes: ... uplink=...` | Lowest free stack of each task since boot, printed every minute. `uplink` is the HTTPS task and is 0 when it does not run |
+| `[Capture] file of day ... cannot be read now, trying again` | The checkpoint file of that day could not be opened. The station does not start an empty day in its place |
 
 <a id="keep-the-key-private"></a>
 
@@ -1379,21 +1531,11 @@ bitmap. The gateway is maintained in the separate Adaptive-LoRa repository.
 
 #### How it fits in the firmware
 
-Only one protocol can own the SX1262. Core 1 reads the saved selection before creating the radio worker. With Adaptive selected, wire v1 exposes only a disabled status view. Invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1 and restart first. Saving the selection alone does not stop a running Client.
-
-| Part | Core | Responsibility |
-| --- | --- | --- |
-| `adaptive_lora_link.cpp` | 0 | SX1262, DIO1 interrupt, beacon tracking, slot timing, signatures and encryption through the upstream `RadioDriver`, `SecureLink` and `MulticlientLink` |
-| Adaptive section of `main.cpp` | 1 | Protocol record, credential storage, archive reads, record selection, delivery cursor |
-| `adaptive_lora_sender.h` | 1 | Offer, retry and stop rules, tested natively |
-| `adaptive_lora_web.cpp` | 0 | Dashboard routes and the `adaptiveLora` status object |
-
-Core 0 never opens NVS. Core 1 reads the credential once at boot, validates it and hands a copy to the
-radio task, where an in-memory storage adapter serves it to the upstream `NvsConfigStore` and
-`SecureLink` loaders. Those loaders remain the authority on whether the credential is usable. The radio
-task runs at priority 5 so that HTTPS handshakes and dashboard work on core 0 cannot delay a slot, and
-it yields every millisecond. Interrupt completion times are latched by the upstream driver, so this
-polling period does not move slot timing.
+Only one protocol can own the SX1262, and the station reads the saved selection at boot. Saving another
+selection therefore takes effect after a restart. With Adaptive selected, wire v1 shows only a disabled
+status, and invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1
+and restart first. The [technical reference](REFERENCE.md#how-it-fits-in-the-firmware) describes the
+tasks and their responsibilities.
 
 <a id="set-up-a-station"></a>
 
@@ -1419,7 +1561,7 @@ most 32 bytes, the per-client ceiling of the upstream build.
 - **Power mode** sends every recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
 - **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
 - **Live kWh** follows the active path in power mode. Durable checkpoints take priority. Each path keeps its own delivery cursor, so the website can receive a stored record through either one and deduplicate it.
-- **Alternating transports.** The Heltec V3 runs one path per boot when both are provisioned. On power-up it starts with Wi-Fi if the website header is compiled in and a station network is configured. Otherwise it starts with LoRa. On Wi-Fi, an accepted heartbeat counts as success while no durable record has waited more than 10 minutes for website acceptance. The station switches to LoRa when it has been up for the failure window and either no healthy heartbeat or the oldest unaccepted durable record reaches that window. An earlier heartbeat does not extend the record's deadline. On LoRa, a missing Gateway Beacon or a durable record still waiting for Gateway acceptance triggers a Wi-Fi turn at the failure window. The station also tries Wi-Fi after 60 minutes on LoRa. After a failed Wi-Fi turn followed by a failed LoRa turn, the failure window advances from 10 to 20, 40 and at most 60 minutes. A successful turn resets it to 10 minutes. Only a software restart reuses the retained mode and backoff. If Adaptive-LoRa fails to start, HTTPS resumes immediately. The station selects Wi-Fi for the next software restart only when a station network is configured. The serial log records the boot mode and switch reasons.
+- **Alternating transports.** The Heltec V3 runs one path per boot when both are provisioned. On power-up it starts with Wi-Fi if the website header is compiled in and a station network is configured. Otherwise it starts with LoRa. On Wi-Fi, an accepted heartbeat counts as success while no durable record has waited more than 10 minutes for website acceptance. The station switches to LoRa when it has been up for the failure window and either no healthy heartbeat or the oldest unaccepted durable record reaches that window. An earlier heartbeat does not extend the record's deadline, but an accepted durable record restarts it, so a backlog that is still draining does not cause a switch. A record that the website refused, or that is held because the station clock is ahead of the website, does not cause a switch either, because LoRa ends at the same website. On LoRa, a missing Gateway Beacon or a durable record still waiting for Gateway acceptance triggers a Wi-Fi turn at the failure window. The station also tries Wi-Fi after 60 minutes on LoRa. After a failed Wi-Fi turn followed by a failed LoRa turn, the failure window advances from 10 to 20, 40 and at most 60 minutes. A LoRa turn in which no Gateway Beacon was heard ends after 10 minutes whatever the window. A successful turn resets it to 10 minutes. Only a software restart reuses the retained mode and backoff. If Adaptive-LoRa fails to start, HTTPS resumes immediately. The station selects Wi-Fi for the next software restart only when a station network is configured. The serial log records the boot mode and switch reasons. A switch waits while a scheduled capture is less than a minute away or its window is open. In gas mode it also waits up to 10 minutes for an hourly record that is not yet in flash.
 
 A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the
 station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result
@@ -1449,8 +1591,9 @@ In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Las
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
-| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Preferred path and seconds since the last success on each path |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
+| `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK. Each is omitted before the first success on its path |
+| `delivery.error` | `archive_read_retry`, `record_time_in_future`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
 <a id="fixed-radio-settings"></a>
@@ -1469,38 +1612,22 @@ This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS
 
 #### Limits of the current evidence
 
-All results come from host tests and the firmware build. No RF exchange between this firmware and a
-physical Adaptive-LoRa gateway has been recorded yet, and gateway forwarding to the website is a
-separate step in the Adaptive-LoRa repository. Stock NVS is not encrypted, so anyone with physical flash
-access can read the client key, as with the other credentials on this board.
+A bench exchange between two Heltec V3.4 boards on 2026-12-15 proved authenticated Beacons and the
+delivery of one status record to the Gateway ([record](VALIDATION.md)). Delivery of meter records
+through the Gateway to the website, a real meter on a LoRa station and several stations on one Gateway
+have not been measured. Stock NVS is not encrypted, so anyone with physical flash access can read the
+client key, as with the other credentials on this board.
 
 <a id="adaptive-station-records"></a>
 
 #### Station records
 
-Three small records prepare the station for the Adaptive-LoRa client. They are defined and tested in
-[`adaptive_lora_store.h`](../firmware/include/adaptive_lora_store.h), and the runtime above uses them.
-
-**Stack selection.** Two NVS banks, `lstk_a` and `lstk_b` in the `fort` namespace, store the selected
-LoRa stack, the telemetry policy and the telemetry interval, each with a generation counter and
-checksum. The newest valid bank wins. When no record exists the station keeps Energy Station wire v1.
-When records exist but none is readable, the station also keeps wire v1 and reports the damage, so a
-corrupted record can never switch the radio to Adaptive-LoRa by accident.
-
-| Field | Values | Default |
-| --- | --- | --- |
-| Stack | wire v1, Adaptive-LoRa v7 | wire v1 |
-| Telemetry policy | off, only while HTTPS is offline, always | only while HTTPS is offline |
-| Telemetry interval | 10 to 1440 minutes | 10 minutes |
-
-**Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
-
-**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link
-accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or
-hour, a sequence number and the credential identity, which combines the network, gateway and node IDs
-with the generation. A cursor written under a different credential is ignored, so a new credential
-starts its delivery history again. The website deduplicates re-sent durable events by `device_id` and
-`event_id`, which makes that repetition safe.
+The station keeps three small records for this client: the selected protocol with its live kWh option,
+the client credential and the delivery cursor. A damaged selection leaves the station on wire v1 and is
+reported. Upload only the Client CSV, never the Gateway CSV. After a new credential, delivery begins
+after the later of the LoRa and the HTTPS position, so records that the website accepted over HTTPS are
+not sent again. Records that went only over LoRa can be repeated, and the website recognises them by
+their event ID. The [technical reference](REFERENCE.md#station-records) lists the formats and defaults.
 
 A gas cursor older than the retained window resumes from the oldest available hour. Use chapter 6 to
 plan an export before an extended outage. An out-of-contract power checkpoint stays local and increments
@@ -1572,8 +1699,10 @@ alternatives and promotes the new file to `/c<day>.bin` using a backup. The prom
 validated again before its backup is removed. A failed final validation leaves the backup available. A
 valid pending record is rescued before its staging name is opened again. A previously quarantined
 invalid file can stop promotion rather than being overwritten. Invalid `/capture.pending` is now moved
-to the first free bounded `.bad` through `.bad9` name before any new truncating write. Exhausted names
-or failed rename stop the write without erasing forensic evidence. Another verified copy can still
+to the first free bounded `.bad` through `.bad9` name before any new truncating write. When all nine
+names are taken, the new damaged file replaces `.bad9`. The names `.bad` to `.bad8` therefore keep the
+first eight files, and `.bad9` keeps the newest one. A failed remove or rename stops the write, and the
+station tries again. Another verified copy can still
 preserve the capture, while storage remains degraded until recovery succeeds.
 
 A capture is marked durable when at least one current saved copy passes this path. NVS/file status and
@@ -1690,12 +1819,14 @@ No physical power-cut, endurance, regulator-transient or RF test was performed b
 #### Cloud ACK cursor and RTC backward-day repair
 
 When direct HTTPS uplink is enabled, a backward-day RTC repair now requires the uploader to report
-`iot.cursorVerified=true`: the existing persisted ACK cursor must validate, or the normal boot scan must
-prove both ACK files absent. `archiveReady=true` alone only means LittleFS mounted, not that the ACK was
-verified. If the cursor is corrupt or temporarily unavailable, the repair fails with
+`iot.cursorVerified=true`: the search for the persisted ACK cursor after boot must have an answer.
+A cursor written under an earlier website registration counts as well, and so do two absent files.
+`archiveReady=true` alone only means LittleFS mounted, not that the ACK was verified. If both cursor
+files are damaged, uploads start again with the oldest stored record, so no unsent record can be hidden
+and the repair is allowed. While a file cannot be read, the repair fails with
 `rtc_recovery_ack_cursor_unverified`, preserving RTC and archives. Normal forward or same-day sync
 and data acquisition are unaffected. The guard prevents an unverified cloud ACK from being interpreted
-as day zero. It does not change any on-flash schema or radio protocol.
+as day zero while the real one may still be readable. It does not change any on-flash schema or radio protocol.
 
 <a id="dashboard-storage-recovery"></a>
 
@@ -1750,7 +1881,9 @@ cause of the stray sector is unknown, because the pinned LittleFS formatter does
 partition.
 
 When LittleFS is unavailable, power checkpoint writes to NVS can continue subject to the rollover limits
-above. Gas history cannot be saved to flash, and a pending hourly record held in RAM is lost on reboot.
+above. Gas history cannot be saved to flash. Up to six hourly records wait in RAM while a flash write
+fails, and they are lost on reboot. When a seventh arrives, the oldest is given up and the serial log
+names the hour.
 A configured HTTPS uploader can still report authenticated presence when connected, with archive
 delivery paused. Adaptive-LoRa pauses durable history and cursor updates while its configured live
 telemetry policy still applies.
@@ -1785,7 +1918,7 @@ wider read-only survey or a named installation record, use [Meter discovery](#me
 examples below use Fort registers. [Meter profiles](REFERENCE.md#meter-profiles) ·
 [Habuer field map](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.12 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
+Firmware 4.2.0-rc.14 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
 the standalone sketch. The diagnostic console exercises the same reading path as production. Its default connection is manual direction on TX GPIO42, RX GPIO40 and direction
 GPIO41, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
 
@@ -1799,7 +1932,7 @@ available to the standalone sketch. Use the [API map](#integration-map) and [con
 
 Enter each example through the **web Command input + Run command**, one command per submission.
 
-1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.12 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
+1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.14 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
 2. Open **Diagnostic console**. Type `status` into the web **Command input**, then choose **Run command**. Read the printed ID, format, direction and timings before starting a test. These command lines are device input, not messages for a support chat.
 3. Enter `intermediate` as a new command and choose Run command. This sends the manual's phase-A current request at `0x0058`, two registers, and prints TX/RX plus the ModbusMaster result. At ID 1 the request bytes are `01 03 00 58 00 02 45 D8`.
 4. Enter `diagnose` separately when a wider record is needed. It first observes RX without TX for three seconds, then tries the selected probe and the configured raw register plan, including energy/ratio decoding when enabled. A silent first address does not prevent the later plan entries from running.
@@ -2128,7 +2261,7 @@ signatures. See [ACR/APM commissioning](REFERENCE.md#acrel-acr-and-apm).
 
 ### Install and run FortSerialDebug
 
-In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.12.zip** through
+In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.14.zip** through
 **Sketch → Include Library → Add .ZIP Library**, then open `FortSerialDebug.ino`. The ZIP includes the
 documented ModbusMaster 2.0.1+fort.1 source. Installing only the stock ModbusMaster library does not
 supply its runtime service hooks. From a source checkout, copying the entire
@@ -2312,11 +2445,34 @@ with valid retained data, the Device tab shows the last sample and the station p
 without query parameters. A power-on reset discards the RTC sample, and a restart during startup or an
 interrupted sample write can leave this field absent.
 
-The station also prints `[Heap] free=... min=... largest=... ap_clients=... uptime=...` every 60
-seconds. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
+The station also prints `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
+ap_clients=... uptime=...` every 60 seconds. The `main_` values cover the two areas of main RAM, while the
+first three also include the smaller separate areas. `min` adds the lowest value of each area, and the areas
+can reach their lowest values at different times, so the real minimum is equal or higher. `main_min` is the
+same kind of sum over two areas. `main_min=0` is not a fault, because the next request then comes from a
+separate area. The number to watch is `min`. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
 the support chat along with any reset and watchdog lines. The last sample describes heap state before
 the restart. The largest block matters because an allocation can fail even when the total free space is
 larger than the requested block.
+
+After the first request of a kind, a `[HeapUse]` line follows for `https` and for `page`. It gives the
+number of requests, free heap and largest block before and after the last one, the least free heap during
+it (`min`) and the smallest value since boot (`least`), then the same two values for main RAM as
+`main_min` and `main_least`. `min=0` means that another request was being
+measured at that moment. A `[HeapUse] refused` line counts uploads and pages that had to wait, by cause:
+`_low` for too little heap and `_busy` for another large user. `rescue` counts upload attempts with the
+smaller reserve. An upload during which free heap falls below 16 KB also prints one `[HeapTLS]` line.
+The first diagnostic command prints `[Heap] diagnostic log allocated`, and free heap stays about 16 KB
+lower until the next restart. [Heap admission](REFERENCE.md#heap-admission) explains the limits.
+
+During start, the station prints one `[HeapBoot] <stage> free=<bytes> used=<bytes>` line per stage in the
+same **Arduino IDE Serial Monitor OUTPUT** at **115200 baud**. `used` is the heap taken since the previous
+line, and a negative value means that heap was released. The usual order is `setup entry`, `display`,
+`queues`, `storage mounted`, `access point`, `web routes`, `uplink task`, `acquisition task` and
+`settings loaded`, followed by `station connected` and `first HTTPS session` when each happens for the
+first time. The last tasks start on both cores, so their lines can change places, and `used` then
+includes what the other core took in between. Copy all `[HeapBoot]` lines into the support chat when you
+compare two firmware versions.
 
 <a id="reading-the-crash-summary"></a>
 
@@ -2384,6 +2540,13 @@ restart, then erase it so the panel only reports new faults. The SDK panic handl
 application keeps the one-second heap sample separately, so the sample can predate the request that
 triggered a crash. If the server cannot reserve enough heap to parse the request, or the connection
 drops partway through the transfer, the dashboard reports an incomplete download.
+
+In a LoRa turn on enterprise Wi-Fi, do not use the dashboard while the station logs in to Wi-Fi if a
+diagnostic command was run since the last start. The login, the page and the log of that command can
+together use up the heap, and the station can restart. This is calculated from the sizes and was not seen
+on a bench. The page then stops loading, and the next start prints a reset reason such as
+`[Boot] reset=panic` and a low `min` in the `[Boot] Previous run` line. Records already in flash stay, but
+a reading that falls into the restart can be missed. A restart of the station releases the log.
 
 <a id="troubleshooting-table"></a>
 

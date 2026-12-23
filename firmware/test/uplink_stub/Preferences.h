@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <cstddef>
+struct Preferences { // empty storage
+    bool begin(const char *, bool) { return false; }
+    void end() {}
+    bool isKey(const char *) { return false; }
+    bool remove(const char *) { return false; }
+    size_t getBytesLength(const char *) { return 0; }
+    size_t getBytes(const char *, void *, size_t) { return 0; }
+    size_t putBytes(const char *, const void *, size_t) { return 0; }
+};

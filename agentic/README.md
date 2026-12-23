@@ -6,7 +6,7 @@ Operating manual for AI agents working on the Energy Station firmware. The team 
 
 ## Read in this order
 
-1. [policies/guardrails.md](policies/guardrails.md): firmware-specific never/always rules.
+1. [policies/guardrails.md](policies/guardrails.md): firmware-specific never/always rules, and [policies/lessons.md](policies/lessons.md): rules from the upload incident of 2026-12-22.
 2. [workflows/current-state.md](workflows/current-state.md): release on `main`, what the installed station runs, open issues.
 3. [skills/build-and-flash.md](skills/build-and-flash.md): PlatformIO, SDK cache, upload, recovery.
 4. [skills/serial-and-status.md](skills/serial-and-status.md): passive serial capture, `/api/status`, crash decoding.
@@ -20,7 +20,7 @@ Operating manual for AI agents working on the Energy Station firmware. The team 
 | [agents/](agents/README.md) | Pointer to the shared role definitions and firmware-specific worker expectations. |
 | [skills/](skills/build-and-flash.md) | [Build and flash](skills/build-and-flash.md), [serial and status](skills/serial-and-status.md), [release](skills/release.md). |
 | [prompts/](prompts/worker-spec-firmware.md) | [Firmware worker spec](prompts/worker-spec-firmware.md) and [hardware session](prompts/hardware-session.md) templates. |
-| [policies/](policies/guardrails.md) | Firmware guardrails. |
+| [policies/](policies/guardrails.md) | [Firmware guardrails](policies/guardrails.md) and [lessons from the field](policies/lessons.md). |
 | [workflows/](workflows/current-state.md) | [Current state](workflows/current-state.md) and the [gas live upload investigation](workflows/iot-gas-live.md). |
 | [mcp/](mcp/README.md) | Tools agents use (PlatformIO, esptool, pyserial, addr2line, Node, gh, Orca). |
 | [hooks/](hooks/README.md) | Local checks and the CI jobs. |

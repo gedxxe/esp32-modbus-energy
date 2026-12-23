@@ -616,7 +616,7 @@ s.save('meter-profile-matrix.svg')
 s=SVG(1120,552,'Clock selection and RTC repair')
 s.heading('DS3231-first clock selection','Core 1 selects the recording clock. The DS3231 stores UTC and the station displays WIB.')
 panel(s,40,128,312,144,'1 · Is RTC usable?',['Valid oscillator and calendar','UTC protects retained WIB day'],CORE_1)
-panel(s,404,128,312,144,'2 · Is SNTP usable?',['Sample age under 6 hours','Extrapolated UTC protects day'],NETWORK)
+panel(s,404,128,312,144,'2 · Is SNTP usable?',['Sample age under 72 hours','Extrapolated UTC protects day'],NETWORK)
 panel(s,768,128,312,144,'3 · No valid source',['Pause timed recording','Keep completed records'],WARNING)
 s.arrow([(352,200),(404,200)])
 s.arrow([(716,200),(768,200)])
@@ -765,5 +765,8 @@ for i,(symptom,action) in enumerate(branches):
 strip(s,600,'Interpret serial silence carefully',[
     'UART silence does not prove the transceiver is absent, unpowered or damaged.'],WARNING)
 s.save('troubleshooting-tree.svg')
+
+import memory_docs
+memory_docs.main()
 
 print(f'Generated {len(list(ASSETS.rglob("*.svg")))} SVG assets for firmware {version}')

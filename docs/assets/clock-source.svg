@@ -11,7 +11,7 @@
 <rect x="404" y="128" width="312" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
 <polyline points="420,144 444,144" fill="none" stroke="#165ca6" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="420" y="171" fill="#165ca6" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="650" text-anchor="start">2 · Is SNTP usable?</text>
-<text x="420" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Sample age under 6 hours</text>
+<text x="420" y="200" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Sample age under 72 hours</text>
 <text x="420" y="224" fill="#142338" font-family="Inter, Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Extrapolated UTC protects day</text>
 <rect x="768" y="128" width="312" height="144" rx="16" fill="#ffffff" stroke="#c6d1df" stroke-width="1.25"/>
 <polyline points="784,144 808,144" fill="none" stroke="#854a13" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>

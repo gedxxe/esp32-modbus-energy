@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_stack import Graph, worst_chain
+from check_stack import Graph, opaque, worst_chain
 
 
 class StackTest(unittest.TestCase):
@@ -41,6 +41,14 @@ class StackTest(unittest.TestCase):
         self.assertEqual(issues, [])
         self.assertEqual(peak.chain, ("void entry()", "void remote()", "void local()", "fopen"))
         self.assertEqual((peak.frames, peak.margin, peak.total), (1050, 2304, 3354))
+
+    def test_posix_file_calls_use_the_littlefs_allowance(self):
+        self.unit("task.cpp", [("entry", "void entry()", 100, "static")],
+                  [("entry", "open"), ("entry", "read"), ("entry", "close")])
+        peak, _ = worst_chain(graph := Graph.load(self.build), graph.select("void entry("))
+        self.assertEqual((peak.chain[-1], peak.margin), ("open", 2304))
+        for symbol in ("read", "close"):
+            self.assertEqual(opaque((None, symbol), symbol, "")[0], 1024)
 
     def test_checks_nonwinning_branches_for_invalid_frames_and_cycles(self):
         self.unit("task.cpp", [

@@ -2,6 +2,7 @@
 #include "bounded_web_server.h"
 #include "bounded_write.h"
 #include "crash_report.h"
+#include "heap_gate.h"
 #include <Arduino.h>
 #include <lwip/sockets.h>
 #include <errno.h>
@@ -104,11 +105,12 @@ void BoundedWebServer::handleClient(){
     // with the request path, so the owner can paste one line instead of a dump.
     const size_t freeBefore=heap_caps_get_free_size(MALLOC_CAP_8BIT);
     char path[40];snprintf(path,sizeof(path),"%s",_currentUri.c_str());
-    const bool monitored=heap_caps_monitor_local_minimum_free_size_start()==ESP_OK;
+    const bool monitored=heap::beginMinimum();
     _handleRequest();
     if(monitored){
-      const size_t localMin=heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT);
-      heap_caps_monitor_local_minimum_free_size_stop();
+      const heap::Minimum lowest=heap::endMinimum();
+      const size_t localMin=lowest.all;
+      heap::noteWebMinimum(lowest);
       if(localMin<HEAP_REQ_LOG_BELOW)Serial.printf("[HeapReq] %s before=%u min=%u ms=%lu\n",path,
         unsigned(freeBefore),unsigned(localMin),(unsigned long)(millis()-requestStarted_));
     }

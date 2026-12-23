@@ -42,6 +42,7 @@
 #include "verified_record.h"
 #include "settings_bank.h"
 #include "capture_archive.h"
+#include "station_files.h"
 #include "archive_retention.h"
 #include "capture_recovery_scan.h"
 #include <esp_timer.h>
@@ -55,9 +56,15 @@
 #include "meter_registry_store.h"
 #include "meter_lab_web.h"
 #include "led.h"
-#include "trace.h"
-#include "flow.h"
+#include "heap_gate.h"
+#include "uplink_cursor.h"
+#include "uplink_policy.h"
+#include "uart_history.h"
 #include "flow_meter.h"
+#include "meter_mode.h"
+#include "ntp_carry.h"
+#include "ntp_server.h"
+#include "esp_rtc_time.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
 #include "adaptive_lora_link.h"
@@ -122,6 +129,13 @@ bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
+// The mailbox carries an owning pointer, so its 4 KB exist only while a
+// certificate is being provisioned.
+std::unique_ptr<NetworkCAInput> takeNetworkCA(){
+  NetworkCAInput *staged=nullptr;
+  if(xQueueReceive(networkCAQueue,&staged,0)!=pdTRUE)staged=nullptr;
+  return std::unique_ptr<NetworkCAInput>(staged);
+}
 struct NetworkEvent {WiFiEvent_t type;uint32_t at=0;uint16_t reason=0;char ssid[33]={};};
 std::atomic<uint32_t> networkEventDrops{0};
 uint32_t networkEventOverflowCount=0; // Core-0 aggregate of callback queue overflow.
@@ -131,7 +145,9 @@ EnterpriseWiFi stationDriver;
 struct NetworkClockCopy {uint32_t utc=0,sampled=0,revision=0;bool valid=false;};
 NetworkClockCopy networkClockCopy;
 uint32_t systemClockRevision=UINT32_MAX;
-char stationCA[NETWORK_CA_MAX+1]={};uint32_t networkCAToken=0;
+// Allocated by the first login with an uploaded CA and then kept, because the
+// EAP client holds the pointer for as long as the login exists.
+char *stationCA=nullptr;uint32_t networkCAToken=0;
 bool networkClock(uint32_t &utc);
 void syncSystemClock();
 void tickSntp();
@@ -176,13 +192,16 @@ void beginStation(){
     return;
   }
   bool certificate=true;
-  memset(stationCA,0,sizeof(stationCA));
-  if(activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork)){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
+  const bool customCA=activeNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(activeNetwork);
+  if(customCA&&!stationCA)stationCA=static_cast<char*>(malloc(NETWORK_CA_MAX+1));
+  if(stationCA)memset(stationCA,0,NETWORK_CA_MAX+1);
+  if(customCA&&!stationCA){networkAttempt.fail(millis(),"enterprise_heap_wait");return;}
+  if(customCA){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
   // PEAP runs a TLS handshake inside EAP: a 16.7 KB record buffer plus about
   // 28 KB in total (Gateway bench on Midea: 73.5 KB free, 45.5 KB minimum).
-  // During a LoRa turn the Adaptive stack leaves about 25 KB free and a 15 KB
-  // block; a handshake started there failed at the AP (reasons 8, 8, 23) and
-  // drove the heap to 384 bytes. Defer without contacting RADIUS instead, so
+  // A LoRa turn also holds the Adaptive runtime and its stack (docs/MEMORY.md).
+  // A handshake started with too little heap failed at the AP (reasons 8, 8,
+  // 23) and drove the heap to 384 bytes. Defer without contacting RADIUS instead, so
   // a memory shortfall can never count as a rejected login.
   if(activeNetwork.auth==NETWORK_PEAP){
     const uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
@@ -197,7 +216,7 @@ void beginStation(){
   uint32_t utc=0;bool clock=networkClock(utc);
   if(!clock&&activeNetwork.auth==NETWORK_PEAP&&raiseTlsClockFloor()){utc=BUILD_DATE_FLOOR_UTC;clock=true;}
   const PeerCertificate *peer=activeNetwork.pinServer?&activePeer.certificate:nullptr;
-  bool started=stationDriver.begin(activeNetwork,certificate?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
+  bool started=stationDriver.begin(activeNetwork,certificate&&stationCA?stationCA:nullptr,clock,utc,peer,networkAttempt.id);
   if(!started)networkAttempt.fail(millis(),stationDriver.error,0,stationDriver.apiCode);
   Serial.printf("[WiFi] attempt=%lu auth=%s result=%s step=%s code=%ld\n",(unsigned long)networkAttempt.id,networkAuthName(activeNetwork.auth),started?"started":stationDriver.error,stationDriver.apiStep,(long)stationDriver.apiCode);
 }
@@ -236,6 +255,8 @@ bool wifiScanRunning();
 bool resumeStationAfterScan=false;
 void confirmStationOnline(){
   networkAttempt.online();stationDriver.online();
+  static bool first=true;
+  if(first){first=false;heap::bootStage("station connected");}
   Serial.printf("[WiFi] attempt=%lu result=online ip=%s\n",(unsigned long)networkAttempt.id,WiFi.localIP().toString().c_str());
 }
 void failStationPeer(const char *error){
@@ -349,7 +370,10 @@ struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
 WiFiScanView wifiScan;
 std::atomic<bool> wifiBenchRequested{false};
-WiFiBenchScan wifiBench("Midea");
+// Bench RF scan target: "Midea" for wifi-scan-midea, the saved SSID for wifi-scan-ssid.
+char wifiBenchSsid[33]="Midea";
+std::atomic<bool> wifiBenchSaved{false};
+WiFiBenchScan wifiBench(wifiBenchSsid);
 bool wifiBenchRunning=false; // Core 0, only for an explicit serial scan.
 struct WiFiScanDone {uint32_t status=0,atMs=0;};
 QueueHandle_t wifiScanDoneQueue;
@@ -377,7 +401,12 @@ bool startWiFiScan(){
 }
 void tickWiFiScan(){
   if(wifiBenchRequested.exchange(false)){
-    if(wifiScan.running||!startWiFiScan()||!wifiScan.running){
+    const bool saved=wifiBenchSaved.exchange(false);
+    // The promiscuous observer reads wifiBenchSsid: change it only while idle.
+    if(!wifiBenchRunning)strlcpy(wifiBenchSsid,saved?activeNetwork.ssid:"Midea",sizeof(wifiBenchSsid));
+    if(!wifiBenchSsid[0]||wifiBenchRunning){
+      Serial.println("[WiFi bench] result=unavailable");
+    }else if(wifiScan.running||!startWiFiScan()||!wifiScan.running){
       Serial.println("[WiFi bench] result=unavailable");
     }else{
       wifiBenchRunning=true;
@@ -396,6 +425,9 @@ void tickWiFiScan(){
     clearWiFiScanRadio();finishWiFiScan(false,"radio_timeout");return;
   }
   if(wifiScan.due(now)){
+    // An HTTPS session keeps the heap to itself for a moment. New sessions
+    // already wait for this scan.
+    if(heap::tlsActive()&&uint32_t(now-wifiScan.started)<3000)return;
     xQueueReset(wifiScanDoneQueue);
     wifiScan.driverCode=startWiFiScanRadio();wifiScan.attempt(now,wifiScan.driverCode==ESP_OK);
     if(!wifiScan.running)finishWiFiScan(false,"radio_start");
@@ -425,6 +457,7 @@ void tickWiFiScan(){
 String preferredAddress(){return stationReady()?WiFi.localIP().toString():apOK?WiFi.softAPIP().toString():String();}
 
 struct Command { adaptive::StackSettings stack{};uint8_t adaptiveDevice[adaptive::PROFILE_SIZE]={};uint8_t adaptiveRecord[adaptive::BOUND_SIZE]={};uint32_t caToken=0,radioRevision=0;MeterLabRequest lab{};CommandType type; uint32_t epoch=0,id=0,queuedAt=0,modeRevision=0; Settings config{}; LedSettings led{}; NetworkSettings network{}; lora::Settings radio{}; DisplaySettings display{}; flow_meter::Settings source{}; uint8_t first=1,last=247; uint16_t address=meter::CURRENT_A;uint8_t words=2;bool currentOnly=false,startupSoundSupplied=false; };
+constexpr uint8_t COMMAND_QUEUE_DEPTH=4; // one Command is 1.3 KB; a full queue answers queue_busy
 struct CommandResult { uint32_t id=0;char error[80]={}; };
 constexpr uint8_t COMMAND_RESULTS=8;
 uint32_t acceptedCommand=0; // Core 0 only. Results are core 1 queue copies.
@@ -439,7 +472,7 @@ struct Snapshot {
   flow_meter::HourlyHistory gasHistory{};
   uint32_t gasHistoryRevision=0;
   uint8_t gasAlarms=0;
-  bool gasArchiveOK=false;
+  bool gasArchiveOK=false,gasArchiveUsable=false; // usable: storage works, although a day may be damaged
   bool sourceReady=false,sourceDegraded=false;
   bool meterConfigured=false,meterSettingsDegraded=false,networkSettingsDegraded=false;uint32_t meterConfigGeneration=0,networkConfigGeneration=0;
   uint32_t modeRevision=0,completedCommand=0,rejectedCommand=0;
@@ -448,7 +481,7 @@ struct Snapshot {
   uint32_t storageRetryAttempts=0;bool storageRetrySucceeded=false,storageFormatting=false;char storageRetryResult[32]="not_requested";
   char captureRecovery[16]="none";bool captureNVSVerified=false;
   CaptureDay captures{},capturePending{};bool captureDurable=false,captureArchiveOK=false,captureBacklog=false;
-  Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; TraceCapture trace{}; UartFlow flow{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
+  Day day{}; Settings config{}; ScanProgress scan{}; LedSettings led{}; bool diagnosticActive=false,diagnosticManual=true; uint16_t scanAddress=meter::CURRENT_A;uint8_t scanWords=2;bool scanException=false;
   bool ledStored=false,ledStorageOK=false;DisplaySettings display{};bool displayStored=false,displayStorageOK=false,displaySettingsLoaded=false;
   uint32_t acquisitionCycleMs=0,utc=0,lastGoodMs=0,lastEnergyUTC=0,crcErrors=0,timeouts=0,rejected=0,busBusy=0;
   double energy=0,power=NAN,ratio=0,meterEnergy=NAN,currentA=NAN,voltageA=NAN,frequency=NAN,powerFactor=NAN,reactiveEnergy=NAN;
@@ -479,13 +512,22 @@ void setBuzzerTone(uint16_t hz){
 }
 void serviceHTTP(){esp_task_wdt_reset();vTaskDelay(1);}
 constexpr size_t DIAGNOSTIC_LOG_SIZE=8192;
-char diagnosticLog[DIAGNOSTIC_LOG_SIZE]{};
-DiagnosticEngine normalReader(bus),diagnostic(bus,diagnosticLog,sizeof(diagnosticLog));
+DiagnosticEngine normalReader(bus),diagnostic(bus);
 MeterRegistryStore meterRegistry;
-MeterLabSnapshot labOwnerView{},labWebView{};QueueHandle_t meterLabQueue;
+// One shared view. Core 1 replaces it under the lock and never waits. Core 0
+// holds the lock only while it copies fields out, never while it sends.
+MeterLabSnapshot meterLabView{};SemaphoreHandle_t meterLabMutex;
+char meterLabError[sizeof(MeterLabSnapshot::error)]={}; // Core 1 only.
 bool meterLabActive=false;uint16_t selectedMeterId=0;std::atomic<uint32_t> meterLabStopRun{0};
-void publishMeterLab(){labOwnerView.discovery=normalReader.discovery;labOwnerView.registry=meterRegistry.registry;labOwnerView.activeId=selectedMeterId;labOwnerView.storageOK=meterRegistry.healthy;labOwnerView.ready=true;xQueueOverwrite(meterLabQueue,&labOwnerView);}
-const MeterLabSnapshot &readMeterLab(){xQueuePeek(meterLabQueue,&labWebView,0);return labWebView;}
+void publishMeterLab(){
+  if(xSemaphoreTake(meterLabMutex,0)!=pdTRUE)return; // publish() runs at least every 50 ms
+  meterLabView.discovery=normalReader.discovery;meterLabView.registry=meterRegistry.registry;
+  meterLabView.activeId=selectedMeterId;meterLabView.storageOK=meterRegistry.healthy;meterLabView.ready=true;
+  memcpy(meterLabView.error,meterLabError,sizeof(meterLabView.error));
+  xSemaphoreGive(meterLabMutex);
+}
+const MeterLabSnapshot &lockMeterLab(){xSemaphoreTake(meterLabMutex,portMAX_DELAY);return meterLabView;}
+void unlockMeterLab(){xSemaphoreGive(meterLabMutex);}
 
 struct DiagnosticInput { uint32_t generation=0;char line[96]={}; };
 struct DiagnosticStop { uint32_t generation=0;uint8_t action=0; };
@@ -502,7 +544,31 @@ DiagnosticView diagnosticView{}; // Core 1 writer; core 0 reads queue copies onl
 // Core 1 writes it with the queue update under diagnosticViewMutex and never
 // waits; core 0 holds the lock only while ArduinoJson copies the text.
 SemaphoreHandle_t diagnosticViewMutex;
-char diagnosticLogView[DIAGNOSTIC_LOG_SIZE+1]={};
+// The engine log and its copy are allocated by the first diagnostic command
+// and then kept until reboot, so a station that never opens diagnostics has
+// this 16 KB as heap. Either core may reserve; only core 1 attaches.
+char *diagnosticLog=nullptr,*diagnosticLogView=nullptr;
+bool reserveDiagnosticLog(){
+  if(xSemaphoreTake(diagnosticViewMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
+  if(!diagnosticLogView){
+    char *log=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE,1));
+    char *copy=static_cast<char*>(calloc(DIAGNOSTIC_LOG_SIZE+1,1));
+    if(log&&copy){
+      diagnosticLog=log;diagnosticLogView=copy;
+      Serial.printf("[Heap] diagnostic log allocated, %u bytes until the next restart\n",unsigned(2*DIAGNOSTIC_LOG_SIZE+1));
+    }else{free(log);free(copy);}
+  }
+  const bool reserved=diagnosticLogView!=nullptr;
+  xSemaphoreGive(diagnosticViewMutex);
+  return reserved;
+}
+// Core 1 only.
+bool attachDiagnosticLog(){
+  if(diagnostic.logStorage)return true;
+  if(!reserveDiagnosticLog())return false;
+  diagnostic.attachLog(diagnosticLog,DIAGNOSTIC_LOG_SIZE);
+  return true;
+}
 bool diagnosticPublishDue=false; // Core 1 only: a publish skipped while core 0 held the lock.
 bool diagnosticActive=false,resumeRequested=false,entryRequested=false;
 uint32_t lastDiagnosticPublish=0,lastFlowPublish=0;
@@ -512,17 +578,24 @@ Snapshot state{}; // UI reads queue copies. Only acquisition task mutates state.
 // The loopTask owns this queue copy. HTTP handlers use it during synchronous
 // dispatch, then loop() refreshes it before using it for the rest of the cycle.
 Snapshot webRequestSnapshot{};
+portMUX_TYPE uartHistoryMux=portMUX_INITIALIZER_UNLOCKED;
+struct UartHistoryLock {
+  UartHistoryLock(){portENTER_CRITICAL(&uartHistoryMux);}
+  ~UartHistoryLock(){portEXIT_CRITICAL(&uartHistoryMux);}
+};
+UartHistory<UartHistoryLock> uartHistory; // written by core 1, copied entry by entry on core 0
 Tracker tracker;
 CaptureTracker captureLog;
 CaptureDay capturePending{};
 flow_meter::HourGate gasHourGate;
 flow_meter::Alarms gasAlarmTracker;
-flow_meter::HourlyRecord gasPending;
-uint32_t gasPendingHour=0,lastGasStorageTry=0,gasLatestCapturedHour=0;
+flow_meter::PendingHours gasHours; // read from the meter, not yet in flash
+uint32_t lastGasStorageTry=0,gasLatestCapturedHour=0;
 bool legacySourceDegraded=false,gasArchiveIndexed=false;
 bool captureNVSOK=false,captureFSOK=false,captureBacklog=false;
 const char *captureRecoverySource="none";
 uint32_t lastCaptureSave=0,lastCaptureAdvanceTry=0,blockedCaptureDay=0;
+uint32_t captureUnreadDay=0; // its file exists but could not be read yet
 uint32_t captureNVSDate=0,captureNVSRevision=0,captureNVSGeneration=0;
 uint32_t captureFSDate=0,captureFSRevision=0,captureFSGeneration=0;
 void interruptRecording(){tracker.interrupt();captureLog.interrupt();gasHourGate.interrupt();state.gas.capturedUTC=0;}
@@ -586,7 +659,8 @@ void servicePeerSave(){
 bool readSnapshot(Snapshot &s) {if(xQueuePeek(snapshotQueue,&s,0)!=pdTRUE)return false;networkClockCopy.utc=s.utc;networkClockCopy.sampled=s.utcSampleMs;networkClockCopy.revision=s.clockRevision;networkClockCopy.valid=s.rtc;return true;}
 void syncNetworkCommandResult(){
   if(!networkAwaitingSave||!networkCommand)return;
-  Snapshot snapshot{};if(!readSnapshot(snapshot)||int32_t(snapshot.completedCommand-networkCommand)<0)return;
+  // loop() refreshes this copy directly before tickNetwork(), the only caller.
+  const Snapshot &snapshot=webRequestSnapshot;if(int32_t(snapshot.completedCommand-networkCommand)<0)return;
   for(const auto &result:snapshot.commandResults)if(result.id==networkCommand&&result.error[0]){networkAwaitingSave=false;networkNotice("Wi-Fi save failed");}
 }
 
@@ -645,9 +719,9 @@ void uartEvent(uint8_t kind,const DiagnosticEngine::Link &link,uint16_t address,
   TraceResult result=kind==6?TRACE_TIMEOUT:TRACE_INVALID;
   if(kind==4&&tx)result=inspectTrace(tx,rx,size,overflow,link.id,words);
   if(kind==4||kind==5||kind==6){
-    if(tx)state.trace.append(tx,rx,size,overflow,millis(),link.baud,link.parity,link.id,address,words,currentAttempt,scanner.running(),diagnosticActive,kind==5,link.stops,meterLabActive,observedProfile);
+    if(tx&&uartHistory.tracing())uartHistory.add(TraceFrame::make(tx,rx,size,overflow,millis(),link.baud,link.parity,link.id,address,words,currentAttempt,scanner.running(),diagnosticActive,kind==5,link.stops,meterLabActive,observedProfile));
   }
-  state.flow.append(kind,micros(),link.baud,link.parity,link.id,address,words,kind==1?tx:rx,kind==1?8:size,overflow,diagnosticActive,result,diagnosticActive?diagnostic.options.rx:normalReader.options.rx,diagnosticActive?diagnostic.options.tx:normalReader.options.tx,diagnosticActive?(diagnostic.options.manualDirection?diagnostic.options.dir:-1):(normalReader.options.manualDirection?normalReader.options.dir:-1),observedProfile,link.stops);
+  uartHistory.add(FlowEvent::make(kind,micros(),link.baud,link.parity,link.id,address,words,kind==1?tx:rx,kind==1?8:size,overflow,diagnosticActive,result,diagnosticActive?diagnostic.options.rx:normalReader.options.rx,diagnosticActive?diagnostic.options.tx:normalReader.options.tx,diagnosticActive?(diagnostic.options.manualDirection?diagnostic.options.dir:-1):(normalReader.options.manualDirection?normalReader.options.dir:-1),observedProfile,link.stops));
 }
 // Production polling and diagnostics use the identical strict FC03 transport.
 // Echoes and extra bytes remain visible and are rejected within a transaction.
@@ -740,18 +814,29 @@ void pollFlowMeter(uint32_t utc){
   state.gas.accept(sample,received,startedMs,captured);
   updateGasAlarms(&sample,false);
   setError("Reading valid","acquisition_ok");
-  if(hour>gasLatestCapturedHour&&!gasPendingHour&&flow_meter::admitted(hour,started,captured)&&
+  if(hour>gasLatestCapturedHour&&flow_meter::admitted(hour,started,captured)&&
       uint32_t(received-startedMs)<=flow_meter::REQUEST_WINDOW_SECONDS*1000){
-    gasPendingHour=hour;
-    gasPending.started=started;gasPending.captured=captured;gasPending.sample=sample;
-    lastGasStorageTry=0;
+    flow_meter::HourlyRecord record;
+    record.started=started;record.captured=captured;record.sample=sample;
+    const uint32_t lost=gasHours.lost();
+    if(gasHours.push(hour,record))lastGasStorageTry=0;
+    if(gasHours.lost()!=lost)Serial.printf("[Gas history] flash still fails; the oldest unsaved hour is lost, total=%lu\n",(unsigned long)gasHours.lost());
   }
 }
 
+// Its own frame: the status copy must not add to the stack of the flash write.
+// The website offset counts only for the clock setting it was measured with.
+__attribute__((noinline)) bool gasHourAhead(uint32_t hour,uint32_t utc){
+  uint32_t networkUTC=0;
+  if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
+  const auto cloud=iot::readStatus();
+  return flow_meter::hourAhead(hour,utc,networkUTC,
+    cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,cloud.rawClockSkewSeconds);
+}
 void serviceGasArchive(uint32_t utc){
   if(!fsOK)return;
   const uint32_t end=flow_meter::wholeHour(utc);
-  if(!gasPendingHour&&state.gasArchiveOK&&(!utc||state.gasHistory.end==end))return;
+  if(gasHours.empty()&&state.gasArchiveOK&&(!utc||state.gasHistory.end==end))return;
   constexpr uint32_t retryMs=2000;
   const uint32_t now=millis();
   if(lastGasStorageTry&&uint32_t(now-lastGasStorageTry)<retryMs)return;
@@ -760,16 +845,32 @@ void serviceGasArchive(uint32_t utc){
     gasArchiveIndexed=flow_meter::recoverHourlyArchive(fsMutex,&gasLatestCapturedHour);
     if(!gasArchiveIndexed)return;
   }
-  if(gasPendingHour&&gasPendingHour<=gasLatestCapturedHour)gasPendingHour=0;
-  const bool durable=gasPendingHour?flow_meter::saveHourlyRecord(fsMutex,gasPendingHour,gasPending):
-                                      flow_meter::recoverHourlyArchive(fsMutex);
-  const bool recorded=durable&&gasPendingHour;
-  if(recorded){
-    Serial.printf("[Gas history] saved UTC hour %lu\n",(unsigned long)gasPendingHour);
-    gasLatestCapturedHour=gasPendingHour;
-    gasPendingHour=0;
-    ++state.gasHistoryRevision;
+  static bool newestChecked=false;
+  if(utc&&!newestChecked){
+    newestChecked=true;
+    if(gasLatestCapturedHour>utc+flow_meter::CAPTURE_WINDOW_SECONDS)
+      Serial.printf("[Gas history] newest stored hour %lu is ahead of the clock %lu; no hour is captured until then\n",
+                    (unsigned long)gasLatestCapturedHour,(unsigned long)utc);
   }
+  gasHours.skipArchived(gasLatestCapturedHour);
+  bool durable;
+  if(gasHours.empty())durable=flow_meter::recoverHourlyArchive(fsMutex);
+  else{
+    const uint32_t hour=gasHours.hour();
+    const auto saved=gasHourAhead(hour,utc)?flow_meter::HourlySave::Refused:
+      flow_meter::saveHourlyRecord(fsMutex,hour,gasHours.record());
+    durable=saved==flow_meter::HourlySave::Saved;
+    if(!gasHours.result(saved))
+      Serial.printf("[Gas history] UTC hour %lu cannot be stored (%s), lost=%lu\n",(unsigned long)hour,
+        saved==flow_meter::HourlySave::Unreadable?"day file unreadable":"clock or archive conflict",(unsigned long)gasHours.lost());
+    if(durable){
+      Serial.printf("[Gas history] saved UTC hour %lu\n",(unsigned long)hour);
+      gasLatestCapturedHour=hour;
+      ++state.gasHistoryRevision;
+    }
+  }
+  // One damaged day makes the history incomplete. It must not stop uploads.
+  state.gasArchiveUsable=durable;
   state.gasArchiveOK=durable&&(!utc||flow_meter::loadHourlyHistory(fsMutex,end,state.source.rollover,state.gasHistory));
 }
 void restoreAfterScan() {
@@ -955,27 +1056,34 @@ void saveArchive() {
 }
 
 String capturePath(uint32_t day){return "/c"+String(day)+".bin";}
-bool readCaptureFile(uint32_t day,CaptureDay &out){
-  if(!fsOK||!day||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  uint8_t bytes[CAPTURE_RECORD_SIZE];bool ok=false;CaptureDay candidate;
-  for(unsigned attempt=0;attempt<2;++attempt){
-    String path=capturePath(day)+(attempt?".bak":"");File f=LittleFS.open(path,"r");
-    if(f&&captureRecordSize(f.size())){size_t size=f.size();if(f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,candidate)&&candidate.number==day&&(!ok||newerCaptureDay(candidate,out))){out=candidate;ok=true;}}
-    if(f)f.close();
-  }
-  xSemaphoreGive(fsMutex);return ok;
-}
 // Acquisition-only archive scratch. HTTP uses readCaptureFile() with its own buffers.
 static uint8_t captureArchiveReadBytes[CAPTURE_RECORD_SIZE];
 static uint8_t captureArchiveWriteBytes[CAPTURE_RECORD_SIZE];
 static CaptureDay captureArchiveStaged;
 
 // Caller owns fsMutex. Callers validate the decoded day against their expected day.
-bool readCapturePathLocked(const String &path,CaptureDay &day){
-  File f=LittleFS.open(path,"r");size_t size=f?f.size():0;
-  auto &bytes=captureArchiveReadBytes;
-  bool ok=f&&captureRecordSize(size)&&f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,day);
-  if(f)f.close();return ok;
+StationFiles stationFiles;
+FileRead readCapturePathLocked(const String &path,CaptureDay &day){
+  return readArchiveFile(stationFiles,path,captureArchiveReadBytes,[](size_t size){return captureRecordSize(size);},
+    [&](const uint8_t *bytes,size_t size){return decodeCaptureDay(bytes,size,day);});
+}
+// For displays, from both cores. False also when the day cannot be read now.
+bool readCaptureFile(uint32_t day,CaptureDay &out){
+  if(!fsOK||!day||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
+  uint8_t bytes[CAPTURE_RECORD_SIZE];
+  const FileRead result=readCaptureArchive(stationFiles,day,bytes,out);
+  xSemaphoreGive(fsMutex);return result==FileRead::Valid;
+}
+// Acquisition only. Unreadable, also while the lock is busy: ask again.
+FileRead readCaptureDay(uint32_t day,CaptureDay &out){
+  if(!fsOK)return FileRead::Absent; // the day is then kept in NVS
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE)return FileRead::Unreadable;
+  const FileRead result=readCaptureCopies(stationFiles,day,captureArchiveReadBytes,captureArchiveStaged,out);
+  xSemaphoreGive(fsMutex);return result;
+}
+void noteUnreadCapture(uint32_t day){
+  if(captureUnreadDay!=day)Serial.printf("[Capture] file of day %lu cannot be read now, trying again\n",(unsigned long)day);
+  captureUnreadDay=day;
 }
 bool writeCaptureFile(const CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
@@ -985,32 +1093,25 @@ bool writeCaptureFile(const CaptureDay &day){
   // Rescue a fully flushed staging record before opening that name with truncation.
   auto &staged=captureArchiveStaged;
   auto &verify=captureArchiveReadBytes;
-  bool stagedOK;
-  {
-    File pending=LittleFS.open("/capture.pending","r");
-    const size_t stagedSize=pending?pending.size():0;
-    stagedOK=pending&&captureRecordSize(stagedSize)&&pending.read(verify,stagedSize)==stagedSize&&
-        decodeCaptureDay(verify,stagedSize,staged);
-    if(pending)pending.close();
-  }
-  if(!stagedOK&&LittleFS.exists("/capture.pending")){
+  const FileRead stagedRead=readCapturePathLocked("/capture.pending",staged);
+  const bool stagedOK=stagedRead==FileRead::Valid;
+  if(stagedRead==FileRead::Unreadable){xSemaphoreGive(fsMutex);return false;} // it may be good, try again
+  if(stagedRead==FileRead::Invalid){
     // Corrupt staging may contain partial measurements from a brownout.
     // Preserve it before opening the same name with truncation.
-    if(!preserveCorruptCaptureStaging(LittleFS,String("/capture.pending"))){
+    if(!preserveCorruptCaptureStaging(stationFiles,String("/capture.pending"))){
       xSemaphoreGive(fsMutex);return false;
     }
   }
   if(stagedOK){
     if(newerCaptureDay(staged,day)){xSemaphoreGive(fsMutex);return false;}
     String target=capturePath(staged.number),backup=target+".bak";
-    if(!promoteCapture(LittleFS,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
+    if(!promoteCapture(stationFiles,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
   }
   auto &bytes=captureArchiveWriteBytes;
   encodeCaptureDay(day,bytes);
-  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";File f=LittleFS.open(temp,"w");bool ok=bool(f);
-  if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
-  if(ok){f=LittleFS.open(temp,"r");ok=f&&f.size()==sizeof(bytes)&&f.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(f)f.close();}
-  if(ok)ok=promoteCapture(LittleFS,temp,path,backup,day,readCapturePathLocked);
+  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";
+  const bool ok=writeChecked(stationFiles,temp,bytes,verify,sizeof(bytes))&&promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));
@@ -1070,15 +1171,12 @@ void loadCaptures(){
       setError("Archive directory scan incomplete. Preserve flash and inspect files",
                "capture_recovery_scan_limit");
     }
-    for(unsigned i=0;i<index.count;++i){
-      CaptureDay archived;
-      if(readCaptureFile(index.days[i],archived)){
-        if(!found||newerCaptureDay(archived,saved)){
-          saved=archived;found=true;captureRecoverySource="filesystem";
-        }
-        break;
-      }
+    CaptureDay archived;uint32_t archivedDay=0;
+    const FileRead latest=latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+    if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
+      saved=archived;found=true;captureRecoverySource="filesystem";
     }
+    if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
    }else{
      captureRecoveryScanComplete=false;
      setError("Capture recovery scan cannot acquire filesystem lock",
@@ -1087,10 +1185,11 @@ void loadCaptures(){
   }
   // A flushed temporary record can survive power loss before its final rename.
   if(fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){
-    uint8_t bytes[CAPTURE_RECORD_SIZE];CaptureDay pendingFile;File f=LittleFS.open("/capture.pending","r");
-    size_t size=f?f.size():0;bool recovered=f&&captureRecordSize(size)&&f.read(bytes,size)==size&&decodeCaptureDay(bytes,size,pendingFile);if(f)f.close();
+    auto &pendingFile=captureArchiveStaged;
+    const FileRead staging=readCapturePathLocked("/capture.pending",pendingFile);
     xSemaphoreGive(fsMutex);
-    if(recovered&&(!found||newerCaptureDay(pendingFile,saved))){saved=pendingFile;found=true;captureRecoverySource="staging";}
+    if(staging==FileRead::Unreadable&&found&&!captureUnreadDay)noteUnreadCapture(saved.number); // it may hold more of this day
+    if(staging==FileRead::Valid&&(!found||newerCaptureDay(pendingFile,saved))){saved=pendingFile;found=true;captureRecoverySource="staging";}
   }
   bool hasPending=readCaptureNVS("capture_prev",capturePending);
   if(hasPending&&(!found||newerCaptureDay(capturePending,saved))){saved=capturePending;found=true;captureRecoverySource="previous-day";}
@@ -1122,7 +1221,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
     bool candidate=clockRecoveryCaptureFilename(name.c_str(),day)&&day>wantedDay;
     if(name=="/capture.pending"){
       CaptureDay staged{};
-      if(!readCapturePathLocked(name,staged)){issue="rtc_recovery_pending_corrupt";break;}
+      if(!fileValid(readCapturePathLocked(name,staged))){issue="rtc_recovery_pending_corrupt";break;}
       if(staged.number>wantedDay){
         if(!clockRecoveryEmptyCapture(staged,wantedDay)){issue="rtc_recovery_pending_has_reading";break;}
         candidate=true;day=staged.number;
@@ -1131,7 +1230,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
     if(candidate){
       if(count>=72){issue="rtc_recovery_too_many_archives";break;}
       CaptureDay archived{};
-      if(!readCapturePathLocked(name,archived)||archived.number!=day){
+      if(!fileValid(readCapturePathLocked(name,archived))||archived.number!=day){
         issue="rtc_recovery_archive_invalid";break;
       }
       if(!clockRecoveryEmptyCapture(archived,wantedDay)){
@@ -1190,7 +1289,7 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
         issue="rtc_recovery_archive_quarantine_failed";break;
       }
       CaptureDay checked{};
-      if(!readCapturePathLocked(String(candidates[i].to),checked)||
+      if(!fileValid(readCapturePathLocked(String(candidates[i].to),checked))||
          !clockRecoveryEmptyCapture(checked,wantedDay)){
         issue="rtc_recovery_quarantine_verify_failed";break;
       }
@@ -1206,15 +1305,10 @@ const char *quarantineEmptyFutureCaptures(uint32_t wantedDay){
 // A valid already-recorded target day must survive clock recovery; invalid
 // existing target archives fail closed rather than being overwritten.
 const char *readClockRecoveryTarget(uint32_t wantedDay,CaptureDay &existing,bool &hasExisting){
-  hasExisting=false;
-  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))!=pdTRUE)return "rtc_recovery_fs_busy";
-  const String base=capturePath(wantedDay);
-  const bool present=LittleFS.exists(base)||LittleFS.exists(base+".bak");
-  xSemaphoreGive(fsMutex);
-  if(!present)return nullptr;
-  if(!readCaptureFile(wantedDay,existing))
-    return "rtc_recovery_target_archive_invalid";
-  hasExisting=true;return nullptr;
+  const FileRead result=readCaptureDay(wantedDay,existing);
+  hasExisting=result==FileRead::Valid;
+  return result==FileRead::Unreadable?"rtc_recovery_fs_busy":
+    result==FileRead::Invalid?"rtc_recovery_target_archive_invalid":nullptr;
 }
 // The old current-day CSV can have legitimate historical intervals. Preserve
 // both copies before writing a replacement; never delete or truncate them.
@@ -1245,7 +1339,13 @@ const char *quarantineTargetLegacyDay(uint32_t wantedDay){
 
 bool advanceCaptureDay(uint32_t number){
   if(!captureRecoveryScanComplete)return false;
-  if(captureLog.day.number==number)return true;
+  if(captureLog.day.number==number){
+    if(captureUnreadDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)>=1000){
+      lastCaptureAdvanceTry=millis();CaptureDay saved;
+      if(openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved))captureUnreadDay=0;
+    }
+    return true;
+  }
   if(captureLog.day.number>number||!validCaptureDayNumber(number))return false;
   if(blockedCaptureDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)<5000)return false;
   blockedCaptureDay=number;lastCaptureAdvanceTry=millis();
@@ -1260,8 +1360,8 @@ bool advanceCaptureDay(uint32_t number){
     }
   }
   CaptureDay saved;
-  if(readCaptureFile(number,saved))captureLog.restore(saved);else captureLog.newDay(number);
-  saveCaptures();blockedCaptureDay=0;return true;
+  if(!openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved)){noteUnreadCapture(number);return false;}
+  captureUnreadDay=0;saveCaptures();blockedCaptureDay=0;return true;
 }
 void addCaptureJSON(JsonObject d,const CaptureDay &day,bool durable,bool archived,bool backlog){
   d["day"]=day.number;d["date"]=day.number?dateForDay(day.number):"";d["windowSeconds"]=CAPTURE_WINDOW;
@@ -1304,8 +1404,9 @@ adaptive::Cursor adaptiveCursor;
 bool adaptiveCursorKnown=false;
 uint8_t adaptiveCursorBank=0,adaptiveStream=0;
 bool adaptiveCursorLoaded=false;
+uint32_t adaptiveCursorTry=0; // last attempt to load it, 0 to try at once
 uint32_t adaptiveScanDay=0;
-uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0;
+uint32_t adaptiveBootId=0,adaptiveSequence=0,adaptiveLastScan=0,adaptiveObservedRevision=0,adaptiveObservedDay=0,adaptiveObservedClock=0;
 uint32_t adaptiveLastTelemetry=0;bool adaptiveTelemetryEver=false;
 // Identity of the credential the radio task runs with. A credential stored or
 // erased later applies after reset, so the cursor keeps this boot's identity.
@@ -1470,22 +1571,20 @@ const char *adaptiveCursorPath(uint8_t stream,uint8_t bank){
   if(stream==adaptive::STREAM_GAS)return bank?"/alora_ack_gas_b.bin":"/alora_ack_gas_a.bin";
   return bank?"/alora_ack_power_b.bin":"/alora_ack_power_a.bin";
 }
-bool readAdaptiveCursorFile(const char *path,uint8_t stream,adaptive::Cursor &out){
-  File f=LittleFS.open(path,"r");if(!f)return false;
-  uint8_t bytes[adaptive::CURSOR_SIZE];
-  const bool ok=f.size()==sizeof(bytes)&&f.read(bytes,sizeof(bytes))==sizeof(bytes);f.close();
-  return ok&&adaptive::decodeCursor(bytes,sizeof(bytes),stream,adaptiveBootIdentity,out);
-}
-// A cursor for another credential, or an unreadable one, means "nothing
-// confirmed yet": durable records are offered again and the website keeps
-// one copy per event ID.
+// A cursor for another credential, or a damaged one, means "nothing confirmed
+// yet": durable records are offered again and the website keeps one copy per
+// event ID. False: a file cannot be read now, ask again.
 bool loadAdaptiveCursor(uint8_t stream){
   adaptiveCursorKnown=false;adaptiveCursor=adaptive::Cursor{};adaptiveCursorBank=0;
   if(!fsOK||xSemaphoreTake(fsMutex,0)!=pdTRUE)return false;
-  adaptive::Cursor a,b;
-  const bool hasA=readAdaptiveCursorFile(adaptiveCursorPath(stream,0),stream,a);
-  const bool hasB=readAdaptiveCursorFile(adaptiveCursorPath(stream,1),stream,b);
+  const char *const paths[2]={adaptiveCursorPath(stream,0),adaptiveCursorPath(stream,1)};
+  adaptive::Cursor banks[2];FileRead result[2];
+  const bool readable=readCursorBanks<adaptive::CURSOR_SIZE>(stationFiles,paths,[stream](const uint8_t *bytes,adaptive::Cursor &out){
+    return adaptive::decodeCursor(bytes,adaptive::CURSOR_SIZE,stream,adaptiveBootIdentity,out);},banks,result);
   xSemaphoreGive(fsMutex);
+  if(!readable)return false;
+  const adaptive::Cursor &a=banks[0],&b=banks[1];
+  const bool hasA=result[0]==FileRead::Valid,hasB=result[1]==FileRead::Valid;
   if(hasA&&(!hasB||int32_t(a.sequence-b.sequence)>=0)){adaptiveCursor=a;adaptiveCursorBank=0;adaptiveCursorKnown=true;}
   else if(hasB){adaptiveCursor=b;adaptiveCursorBank=1;adaptiveCursorKnown=true;}
   return true;
@@ -1497,114 +1596,122 @@ bool saveAdaptiveCursor(uint8_t stream,uint32_t day,uint8_t index){
   uint8_t bytes[adaptive::CURSOR_SIZE],verify[adaptive::CURSOR_SIZE];
   if(!adaptive::encodeCursor(next,bytes)||!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   const char *path=adaptiveCursorPath(stream,bank);
-  File f=LittleFS.open(path,"w");bool ok=bool(f);
-  if(ok){ok=f.write(bytes,sizeof(bytes))==sizeof(bytes);f.flush();f.close();}
-  if(ok){File r=LittleFS.open(path,"r");ok=r&&r.size()==sizeof(verify)&&r.read(verify,sizeof(verify))==sizeof(verify)&&!memcmp(bytes,verify,sizeof(bytes));if(r)r.close();}
+  const bool ok=writeChecked(stationFiles,FilePath(path),bytes,verify,sizeof(bytes));
   xSemaphoreGive(fsMutex);
   if(!ok)return false;
   adaptiveCursor=next;adaptiveCursorBank=bank;adaptiveCursorKnown=true;
   return true;
 }
 
-// Tri-state archive read: unlike readCaptureFile(), a busy lock or an
-// unreadable existing file is never mistaken for "no captures that day".
-enum class AdaptiveArchive:uint8_t{Absent,Ready,Busy,Corrupt};
-AdaptiveArchive readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
-  if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return AdaptiveArchive::Ready;}
-  if(day==capturePending.number&&capturePending.number){out=capturePending;return AdaptiveArchive::Ready;}
-  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return AdaptiveArchive::Busy;
-  const String path=capturePath(day);
-  bool present=false,found=false;
-  for(unsigned attempt=0;attempt<2;++attempt){
-    const String candidatePath=path+(attempt?".bak":"");
-    if(!LittleFS.exists(candidatePath))continue;
-    present=true;CaptureDay candidate;
-    if(readCapturePathLocked(candidatePath,candidate)&&candidate.number==day&&(!found||newerCaptureDay(candidate,out))){out=candidate;found=true;}
-  }
+// Unlike readCaptureFile(), a busy lock or an unreadable existing file is never
+// mistaken for "no captures that day".
+FileRead readAdaptiveCaptureDay(uint32_t day,CaptureDay &out){
+  if(day==captureLog.day.number&&(captureNVSOK||captureFSOK)){out=captureLog.day;return FileRead::Valid;}
+  if(day==capturePending.number&&capturePending.number){out=capturePending;return FileRead::Valid;}
+  if(!fsOK||xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return FileRead::Unreadable;
+  const FileRead result=readCaptureArchive(stationFiles,day,captureArchiveReadBytes,out);
   xSemaphoreGive(fsMutex);
-  return found?AdaptiveArchive::Ready:present?AdaptiveArchive::Corrupt:AdaptiveArchive::Absent;
+  return result;
 }
 
 struct AdaptiveDurable {
   uint64_t sinceMs=0;
-  uint32_t day=0;
+  uint32_t day=0,clockRevision=0;
   uint8_t index=0,length=0;
   uint8_t bytes[lora_app::MAX_BYTES]={};
 } adaptiveDurable;
 uint64_t monotonicMs(){return uint64_t(esp_timer_get_time()/1000);}
+uint64_t adaptiveProgressMs=0; // last durable record accepted over LoRa on this boot
 constexpr uint32_t ADAPTIVE_POWER_WINDOW_DAYS=30; // same backfill window as the HTTPS uploader
 constexpr uint32_t ADAPTIVE_IDLE_SCAN_MS=15000;
+iot::UnreadableDays adaptiveUnreadable;
+// False: nothing to send from this day in this call. A damaged file stays in
+// place, and later days continue after repeated scans.
+bool useAdaptiveDay(FileRead result,uint32_t day,uint32_t latest,const char *absent,const char *damaged){
+  bool skipped=false;
+  const iot::DayStep step=iot::dayStep(result,day,adaptiveUnreadable,skipped);
+  if(skipped)Serial.printf("[Adaptive] archive day %lu is damaged; kept for review, later days continue, total=%lu\n",
+                         (unsigned long)day,(unsigned long)adaptiveUnreadable.count);
+  if(step==iot::DayStep::Use)return true;
+  adaptiveDeliveryError=result==FileRead::Absent?absent:result==FileRead::Unreadable?"archive_read_retry":damaged;
+  if(step==iot::DayStep::Next)adaptiveScanDay=iot::nextScanDay(day,latest);
+  return false;
+}
+// Kept out of the scan, because the status copy is large.
+__attribute__((noinline)) iot::Position httpsPosition(){
+  const iot::Status uplink=iot::readStatus();
+  const char *profile=iot::compiledMeterProfile();
+  iot::Position p;
+  p.day=uplink.lastAckDay;p.index=uplink.lastAckSlot;
+  p.known=profile&&uplink.cursorVerified;p.gas=profile&&!strcmp(profile,flow_meter::PROFILE_KEY);
+  return p;
+}
 // Find the oldest durable record even while a status offer is awaiting a Grant.
 // Only the existing sender owns the on-air offer and advances the cursor.
 void selectAdaptiveDurable(){
+  if(!state.utc)return; // without a clock a record from the future is not recognised
   auto &recordOffer=adaptiveDurable;
+  recordOffer.clockRevision=state.clockRevision;
   const char *boundProfile=iot::compiledMeterProfile();
+  iot::Position own;
+  own.day=adaptiveCursor.day;own.index=adaptiveCursor.index;
+  own.known=adaptiveCursorKnown;own.gas=adaptiveStream==adaptive::STREAM_GAS;
+  const iot::Position from=iot::loraStart(own,httpsPosition());
   if(adaptiveStream==adaptive::STREAM_POWER){
     const uint32_t latest=captureLog.day.number;
     if(!latest)return;
     const uint32_t retained=latest>ADAPTIVE_POWER_WINDOW_DAYS?latest-ADAPTIVE_POWER_WINDOW_DAYS:1;
-    const uint32_t earliest=adaptiveCursorKnown?std::max(adaptiveCursor.day,retained):retained;
-    const char *windowError=adaptiveCursorKnown&&adaptiveCursor.day<retained?"archive_window_exceeded":"";
+    const uint32_t earliest=from.known?std::max(from.day,retained):retained;
+    const char *windowError=from.known&&from.day<retained?"archive_window_exceeded":"";
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
     adaptiveScanDay=0;
     {
       CaptureDay record;
-      const AdaptiveArchive read=readAdaptiveCaptureDay(day,record);
-      if(read==AdaptiveArchive::Absent){
-        adaptiveDeliveryError=windowError;
-        if(day<latest)adaptiveScanDay=day+1;
-        return;
-      }
-      if(read==AdaptiveArchive::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read==AdaptiveArchive::Corrupt){adaptiveDeliveryError="archive_corrupt_needs_review";return;}
+      if(!useAdaptiveDay(readAdaptiveCaptureDay(day,record),day,latest,windowError,"archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<CAPTURE_COUNT;++i){
-        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
+        const auto pick=iot::loraPick(from,day,uint8_t(i),record.points[i].capturedUTC,state.utc);
+        if(pick==iot::LoraPick::Next)continue;
         const auto candidate=iot::checkpointUpload(record,i,boundProfile);
         if(candidate==iot::CheckpointUpload::Skip)continue;
         if(candidate==iot::CheckpointUpload::Blocked){++state.adaptive.skippedInvalid;continue;} // the website rejects it permanently
+        if(pick==iot::LoraPick::Wait){adaptiveDeliveryError="record_time_in_future";return;}
         const MeterCapture &p=record.points[i];
         lora_app::Record r;r.kind=lora_app::POWER_CHECKPOINT;r.profile=p.source.profile;r.index=uint8_t(i);
         r.key=day;r.started=p.startedUTC;r.captured=p.capturedUTC;r.energy=p.energy;
         const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
         recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
-        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,p.capturedUTC);
+        recordOffer.sinceMs=iot::durableWaitStart(adaptive::durableWaitSince(monotonicMs(),state.utc,p.capturedUTC),adaptiveProgressMs);
         adaptiveDeliveryError=windowError;return;
       }
     }
-    if(day<latest)adaptiveScanDay=day+1;
+    adaptiveScanDay=iot::nextScanDay(day,latest);
     adaptiveDeliveryError=windowError;
     return;
   }else if(adaptiveStream==adaptive::STREAM_GAS){
-    if(!state.utc||(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY)))return;
+    if(boundProfile&&strcmp(boundProfile,flow_meter::PROFILE_KEY))return;
     const uint32_t latest=state.utc/86400,retained=latest-flow_meter::RETENTION_DAYS+1;
-    const uint32_t earliest=adaptiveCursorKnown&&adaptiveCursor.day>retained?adaptiveCursor.day:retained;
+    const uint32_t earliest=from.known&&from.day>retained?from.day:retained;
     const uint32_t day=adaptiveScanDay>=earliest&&adaptiveScanDay<=latest?adaptiveScanDay:earliest;
     adaptiveScanDay=0;
     {
       flow_meter::HourlyDay record;
-      const auto read=flow_meter::readHourlyDay(fsMutex,day,record);
-      if(read==flow_meter::HourlyRead::Absent){
-        adaptiveDeliveryError="";
-        if(day<latest)adaptiveScanDay=day+1;
-        return;
-      }
-      if(read==flow_meter::HourlyRead::Busy){adaptiveDeliveryError="archive_read_retry";return;}
-      if(read!=flow_meter::HourlyRead::Ready){adaptiveDeliveryError="gas_archive_corrupt_needs_review";return;}
+      if(!useAdaptiveDay(flow_meter::readHourlyDay(fsMutex,day,record),day,latest,"","gas_archive_corrupt_needs_review"))return;
       for(unsigned i=0;i<flow_meter::HOURS_PER_DAY;++i){
-        if(adaptiveCursorKnown&&!iot::later(day,i,adaptiveCursor.day,adaptiveCursor.index))continue;
         const auto &h=record.records[i];
-        if(!h.captured)continue;
+        const auto pick=iot::loraPick(from,day,uint8_t(i),h.captured,state.utc);
+        if(pick==iot::LoraPick::Next)continue;
+        if(pick==iot::LoraPick::Wait){adaptiveDeliveryError="record_time_in_future";return;}
         lora_app::Record r;r.kind=lora_app::GAS_HOURLY;r.profile=lora_app::GAS_PROFILE;r.index=uint8_t(i);
         r.key=day;r.started=h.started;r.captured=h.captured;r.gas=h.sample;
         const size_t length=lora_app::encode(r,recordOffer.bytes);
         if(!length){++state.adaptive.skippedInvalid;continue;}
         recordOffer.day=day;recordOffer.index=uint8_t(i);recordOffer.length=uint8_t(length);
-        recordOffer.sinceMs=adaptive::durableWaitSince(monotonicMs(),state.utc,h.captured);
+        recordOffer.sinceMs=iot::durableWaitStart(adaptive::durableWaitSince(monotonicMs(),state.utc,h.captured),adaptiveProgressMs);
         adaptiveDeliveryError="";return;
       }
     }
-    if(day<latest)adaptiveScanDay=day+1;
+    adaptiveScanDay=iot::nextScanDay(day,latest);
   }
   adaptiveDeliveryError="";
 }
@@ -1678,6 +1785,7 @@ void publishAdaptiveStatus(){
 }
 // Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+RTC_NOINIT_ATTR ntp_carry::Record ntpCarry; // core 0: written before a controlled restart, read once in setup()
 RTC_NOINIT_ATTR adaptive::OfflineBackoff transportBackoff;
 bool transportSucceeded=false;
 bool transportStartupFallback=false;
@@ -1736,7 +1844,7 @@ void serviceAdaptiveLoRa(){
   }
   if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
-    if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
+    if(saveAdaptiveCursor(p.stream,p.day,p.index)){adaptiveSender.cursorSaved();adaptiveProgressMs=monotonicMs();++state.adaptive.cursorWrites;adaptiveLastScan=0;}
     else{adaptiveSender.cursorSaveFailed(now);++state.adaptive.cursorWriteFailures;}
   }
   // Follow the active meter mode. An unaccepted record is abandoned, not lost:
@@ -1747,9 +1855,15 @@ void serviceAdaptiveLoRa(){
     if(!adaptiveSender.idle())return;
     adaptiveStream=stream;
     adaptiveDurable.length=0;
-    adaptiveCursorLoaded=false;adaptiveCursorKnown=false;
+    adaptiveCursorLoaded=false;adaptiveCursorKnown=false;adaptiveCursorTry=0;
     adaptiveLastScan=adaptiveScanDay=0;
     adaptiveDeliveryError="";
+  }
+  // Choose again after a clock change. The cursor did not advance, so nothing is lost.
+  if(adaptiveSender.chosenUnderOtherClock(state.clockRevision))adaptiveSender.abandon();
+  if(adaptiveObservedClock!=state.clockRevision){
+    adaptiveObservedClock=state.clockRevision;
+    adaptiveDurable.length=0;adaptiveLastScan=adaptiveScanDay=0;
   }
   if(!adaptiveStream||diagnosticActive||meterLabActive){
     if(!diagnosticActive&&!meterLabActive)selectAdaptiveStatus(now,link);
@@ -1763,7 +1877,8 @@ void serviceAdaptiveLoRa(){
   }
   // Keep archive reads away from the capture windows, as the HTTPS uploader does.
   if(preferred==adaptive::Transport::Https)adaptiveLastScan=adaptiveScanDay=0;
-  if(!window&&fsOK&&!adaptiveCursorLoaded){
+  if(!window&&fsOK&&!adaptiveCursorLoaded&&(!adaptiveCursorTry||uint32_t(now-adaptiveCursorTry)>=1000)){
+    adaptiveCursorTry=now?now:1;
     adaptiveCursorLoaded=loadAdaptiveCursor(adaptiveStream);
     adaptiveDeliveryError=adaptiveCursorLoaded?"":"cursor_read_retry";
   }
@@ -1791,7 +1906,7 @@ void serviceAdaptiveLoRa(){
   }
   if(preferred==adaptive::Transport::LoRa&&!statusPending&&!window&&adaptiveDurable.length&&
      adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
-                          adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length))
+                          adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision))
     adaptiveDurable.length=0;
   if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)
     selectAdaptiveTelemetry(telemetryEnabled);
@@ -1883,7 +1998,7 @@ void publishDiagnostic(){
   diagnosticPublishDue=false;
   diagnosticView.active=diagnosticActive;diagnosticView.busy=diagnostic.busy();diagnosticView.evidence=diagnostic.evidence;
   diagnosticView.link=diagnosticActive?diagnostic.current:diagnosticLink(state.config);diagnosticView.options=diagnosticActive?diagnostic.options:normalReader.options;diagnosticView.status=diagnosticActive?diagnostic.lastStatus:normalReader.lastStatus;
-  diagnosticView.discarded=diagnostic.logDiscarded;diagnostic.copyLog(diagnosticLogView,sizeof(diagnosticLogView));
+  diagnosticView.discarded=diagnostic.logDiscarded;if(diagnosticLogView&&diagnostic.logStorage)diagnostic.copyLog(diagnosticLogView,DIAGNOSTIC_LOG_SIZE+1);
   xQueueOverwrite(diagnosticViewQueue,&diagnosticView);xSemaphoreGive(diagnosticViewMutex);lastDiagnosticPublish=millis();
 }
 void serviceDiagnosticStop(){
@@ -1907,6 +2022,7 @@ void serviceDiagnostic(){
 }
 void enterDiagnostic(){
   if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
+  if(!attachDiagnosticLog()){entryRequested=false;Serial.println("[Diagnostic] not enough memory for the log. Close dashboard tabs and retry.");return;}
   ++state.modeRevision;diagnosticActive=true;state.diagnosticActive=true;publish();
   interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
@@ -1936,7 +2052,7 @@ void leaveDiagnostic(){
 struct SerialEnterprise {uint8_t step=0;uint32_t at=0;NetworkSettings net{};PeerCertificate pin{};char line[130]={};uint8_t used=0;bool afterCR=false;};
 SerialEnterprise serialEap;
 constexpr uint32_t SERIAL_EAP_TIMEOUT_MS=90000;
-const char *const SERIAL_EAP_PROMPTS[]={"SSID [Midea]","Username","Password","RADIUS leaf SHA-256 (64 hex)"};
+const char *const SERIAL_EAP_PROMPTS[]={"SSID","Outer identity (Enter = username)","Username","Password","RADIUS leaf SHA-256 (64 hex)"};
 void wipeSerialEnterprise(){
   volatile uint8_t *bytes=reinterpret_cast<volatile uint8_t *>(&serialEap);
   for(size_t i=0;i<sizeof(serialEap);++i)bytes[i]=0;
@@ -1976,10 +2092,11 @@ void serialEnterpriseLine(){
   char *v=serialEap.line;const size_t n=serialEap.used;
   const char *error="";
   switch(serialEap.step){
-    case 1: if(n>32)error="invalid_ssid";else strlcpy(serialEap.net.ssid,n?v:"Midea",sizeof(serialEap.net.ssid));break;
-    case 2: if(!n||n>127)error="invalid_username";else strlcpy(serialEap.net.username,v,sizeof(serialEap.net.username));break;
-    case 3: if(!n||n>127)error="invalid_password";else strlcpy(serialEap.net.eapPassword,v,sizeof(serialEap.net.eapPassword));break;
-    case 4:{
+    case 1: if(!n||n>32)error="invalid_ssid";else strlcpy(serialEap.net.ssid,v,sizeof(serialEap.net.ssid));break;
+    case 2: if(n>127)error="invalid_identity";else strlcpy(serialEap.net.identity,v,sizeof(serialEap.net.identity));break;
+    case 3: if(!n||n>127)error="invalid_username";else strlcpy(serialEap.net.username,v,sizeof(serialEap.net.username));break;
+    case 4: if(!n||n>127)error="invalid_password";else strlcpy(serialEap.net.eapPassword,v,sizeof(serialEap.net.eapPassword));break;
+    case 5:{
       if(n!=64){error="invalid_pin";break;}
       auto hex=[](char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:c>='A'&&c<='F'?c-'A'+10:-1;};
       for(unsigned i=0;i<32&&!error[0];++i){
@@ -1992,7 +2109,7 @@ void serialEnterpriseLine(){
   }
   memset(serialEap.line,0,sizeof(serialEap.line));serialEap.used=0;serialEap.at=millis();
   if(error[0]){finishSerialEnterprise(error);return;}
-  if(serialEap.step==4){finishSerialEnterprise(storeSerialEnterprise(serialEap.net,serialEap.pin));return;}
+  if(serialEap.step==5){finishSerialEnterprise(storeSerialEnterprise(serialEap.net,serialEap.pin));return;}
   Serial.printf("INPUT: %s\n",SERIAL_EAP_PROMPTS[serialEap.step++]);
 }
 bool pollSerialEnterprise(){
@@ -2055,17 +2172,44 @@ bool pollSerialSite(){
   }
   return true;
 }
+// USB-console time server: one line, Enter alone removes the stored server.
+struct SerialTimeServer {bool open=false;uint32_t at=0;char line[ntp_server::NAME_BYTES+2]={};size_t used=0;};
+SerialTimeServer serialTime;
+void finishSerialTimeServer(const char *error){
+  if(error[0])Serial.printf("OUTPUT: time_server=rejected error=%s\n",error);
+  else Serial.printf("OUTPUT: time_server=%s restart_required=1\n",serialTime.used?"saved":"cleared");
+  serialTime=SerialTimeServer{};
+}
+void startSerialTimeServer(){
+  serialTime=SerialTimeServer{};serialTime.open=true;serialTime.at=millis();
+  Serial.println("INPUT: Time server (host name or IPv4 address; Enter alone removes it)");
+}
+bool pollSerialTimeServer(){
+  if(!serialTime.open)return false;
+  if(millis()-serialTime.at>SERIAL_EAP_TIMEOUT_MS){finishSerialTimeServer("timeout");return true;}
+  for(unsigned i=0;i<128&&Serial.available()&&serialTime.open;++i){
+    const char ch=char(Serial.read());
+    if(ch=='\r'||ch=='\n'){
+      finishSerialTimeServer(strlen(serialTime.line)!=serialTime.used?"time_server_invalid":
+                             nvsOK?ntp_server::save(prefs,serialTime.line):"time_server_storage_failed");
+    }else if(serialTime.used<sizeof(serialTime.line)-1)serialTime.line[serialTime.used++]=ch;
+    else finishSerialTimeServer("time_server_too_long");
+  }
+  return true;
+}
 char serialControl[24]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
-  if(pollSerialEnterprise()||pollSerialSite())return;
+  if(pollSerialEnterprise()||pollSerialSite()||pollSerialTimeServer())return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
     if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
         Serial.println("Select Power meter before entering UART maintenance.");
       }else if(!strcmp(serialControl,"wifi-scan-midea"))wifiBenchRequested.store(true);
+      else if(!strcmp(serialControl,"wifi-scan-ssid")){wifiBenchSaved.store(true);wifiBenchRequested.store(true);}
       else if(!strcmp(serialControl,"wifi-enterprise")){serialControlUsed=0;startSerialEnterprise();break;}
       else if(!strcmp(serialControl,"website-endpoint")){serialControlUsed=0;startSerialSite();break;}
+      else if(!strcmp(serialControl,"time-server")){serialControlUsed=0;startSerialTimeServer();break;}
       else if(!strcmp(serialControl,"website-probe")){iot::requestProbe();Serial.println("OUTPUT: website_probe=queued");}
       else if(!strcmp(serialControl,"website-endpoint-clear"))
         Serial.printf("OUTPUT: website=%s restart_required=1\n",iot::clearSiteOverride()?"cleared":"clear_failed");
@@ -2077,7 +2221,7 @@ void pollDebugEntry(){
 // Runs only at core-1 transaction boundaries, never from the UART service hook.
 // 202 acknowledges admission; each completion/rejection is visible in status.
 void completeCommand(const Command &cmd,const char *error=""){
-  if(cmd.type==SET_NETWORK&&cmd.caToken)xQueueReset(networkCAQueue);
+  if(cmd.type==SET_NETWORK&&cmd.caToken)takeNetworkCA(); // drop an unused certificate
   if(!cmd.id)return; // Physical buttons do not have an HTTP acknowledgement.
   state.completedCommand=cmd.id;
   if(*error){state.rejectedCommand=cmd.id;strlcpy(state.commandError,error,sizeof(state.commandError));}
@@ -2152,9 +2296,9 @@ const char *processMeterLab(const MeterLabRequest &request,uint32_t commandId){
   auto &discovery=normalReader.discovery;auto &registry=meterRegistry.registry;
   if(request.operation==LAB_START){
     DiscoveryConfig config=request.config;config.preferred.baud=state.config.baud;config.preferred.parity=state.config.parity;config.preferred.slave=state.config.slave;config.direction=state.config.direction;
-    if(!discovery.begin(config,commandId,millis(),state.flow.boot))return "Invalid discovery plan";
+    if(!discovery.begin(config,commandId,millis(),uartHistory.boot))return "Invalid discovery plan";
     ++state.modeRevision;meterLabActive=true;interruptRecording();saveCheckpoint(true);resetMeterMeasurements();normalReader.abortRequested=false;normalReader.options.manualDirection=config.direction==DIRECTION_MANUAL;
-    strlcpy(labOwnerView.error,"",sizeof(labOwnerView.error));setError("Generic discovery running. Recording paused","discovery_running");return "";
+    meterLabError[0]=0;setError("Generic discovery running. Recording paused","discovery_running");return "";
   }
   if(request.operation==LAB_SELECT){
     const auto *saved=registry.find(request.meterId);Settings settings;
@@ -2171,16 +2315,29 @@ void logStackMargins(uint32_t now){
   if(uint32_t(now-last)<60000)return;
   last=now;
   const auto free=[](TaskHandle_t t){return t?unsigned(uxTaskGetStackHighWaterMark(t)):0u;};
-  Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu adaptive=%u heap_min=%u\n",
+  Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu uplink=%u adaptive=%u heap_min=%u\n",
                 free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
-                free(adaptive::adaptiveTaskHandle()),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+                free(iot::uplinkTaskHandle()),free(adaptive::adaptiveTaskHandle()),unsigned(heap::lifetimeMinimum()));
   // Website (HTTPS) path in the same minute: phase, last error and heartbeat
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
-  Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted=%lu "
-                "largest_before_post=%lu tls_heap_skips=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
+  Serial.printf("[HTTPS] enabled=%d phase=%u http=%d tls=%ld error=%s hb_ok=%lu hb_fail=%lu hb_error=%s accepted_without_trends=%lu "
+                "largest_before_post=%lu tls_heap_skips=%lu memory_failures=%lu\n",int(u.enabled),unsigned(u.phase),int(u.httpStatus),(long)u.tlsError,u.error,
                 (unsigned long)u.heartbeatAccepted,(unsigned long)u.heartbeatFailures,u.heartbeatError,
-                (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost,(unsigned long)u.tlsHeapSkips);
+                (unsigned long)u.accepted,(unsigned long)u.internalLargestBeforePost,(unsigned long)u.tlsHeapSkips,(unsigned long)u.memoryFailures);
+  // Delivery state per stream. Retry times are seconds from now, 0 when due.
+  const uint64_t uptime=uint64_t(esp_timer_get_time()/1000);
+  const auto wait=[uptime](uint64_t at){return (unsigned long)(at>uptime?(at-uptime+999)/1000:0);};
+  Serial.printf("[Upload] trend sent=%lu queued=%lu oldest=%lu dropped=%lu held=%d http=%ld transport=0x%lx tls=%ld | "
+                "ack day=%lu slot=%u waiting=%d refused=%d bad_days=%lu live_refused=%lu set_aside=%u | "
+                "retry_s heartbeat=%lu readings=%lu trend=%lu all=%lu | rssi=%d\n",
+                (unsigned long)u.trendSent,(unsigned long)u.trendQueued,(unsigned long)u.trendBacklogOldestUTC,
+                (unsigned long)(u.trendDropped+u.trendBacklogDropped),int(u.trendHeld),(long)u.trendHttp,
+                (unsigned long)u.trendTransportError,(long)u.trendTlsError,
+                (unsigned long)u.lastAckDay,unsigned(u.lastAckSlot),int(u.durableWaiting),int(u.readingsBlocked),
+                (unsigned long)u.unreadableDays,(unsigned long)u.liveRejected,unsigned(u.recordsSetAside),
+                wait(u.heartbeatRetryAtMs),wait(u.readingRetryAtMs),wait(u.trendRetryAtMs),wait(u.localRetryAtMs),
+                stationReady()?int(WiFi.RSSI()):0);
 }
 // Boot-only: decode the stored Wi-Fi record and hand it to core 0. A separate
 // non-inlined function, so its 2-3 KB of settings, peer data and temporaries
@@ -2227,6 +2384,19 @@ void serviceTransport(){
      a.bootStack!=adaptive::STACK_ADAPTIVE||a.storedStack!=adaptive::STACK_ADAPTIVE)return;
   using adaptive::Transport;
   using adaptive::TransportSwitch;
+  // The restart that changes the path waits for a close capture and for hours
+  // that exist only in RAM. The decision is made again every five seconds.
+  static uint64_t heldSince=0,lastRequest=0;
+  const auto change=[now](Transport turn,Transport next,const char *reason){
+    if(!heldSince||now-lastRequest>15000){
+      heldSince=now; // a new request, not the continuation of an old one
+      Serial.printf("[Transport] change requested: %s\n",reason);
+    }
+    lastRequest=now;
+    if(flow_meter::restartHeld(flowReader(state),state.utc,!gasHours.empty(),now-heldSince))return;
+    heldSince=0;
+    switchTransport(turn,next,reason);
+  };
   const auto recordSuccess=[](){
     transportSucceeded=true;
     transportBackoff={};
@@ -2242,9 +2412,9 @@ void serviceTransport(){
     const auto action=adaptive::leaveLoRa(now,link.lastBeaconMs,waiting,since,
                                           transportWifiCapable(),adaptive::transportFailureWindow(transportBackoff));
     switch(action){
-      case TransportSwitch::BeaconMissing: switchTransport(Transport::LoRa,Transport::Https,"no Gateway Beacon within the failure window");break;
-      case TransportSwitch::DurableWaiting: switchTransport(Transport::LoRa,Transport::Https,"durable record waiting for Gateway acceptance");break;
-      case TransportSwitch::WifiTrial: switchTransport(Transport::LoRa,Transport::Https,"60 min LoRa turn complete");break;
+      case TransportSwitch::BeaconMissing: change(Transport::LoRa,Transport::Https,"no Gateway Beacon within the failure window");break;
+      case TransportSwitch::DurableWaiting: change(Transport::LoRa,Transport::Https,"durable record waiting for Gateway acceptance");break;
+      case TransportSwitch::WifiTrial: change(Transport::LoRa,Transport::Https,"60 min LoRa turn complete");break;
       default: break;
     }
   }else if(a.wifiTurn||transportStartupFallback){
@@ -2254,16 +2424,16 @@ void serviceTransport(){
     const auto action=adaptive::leaveWifi(now,u.lastTransportSuccessMs,true,u.durableWaiting,
                                           u.durableSinceMs,adaptive::transportFailureWindow(transportBackoff));
     if(action==TransportSwitch::WifiUnhealthy)
-      switchTransport(Transport::Https,Transport::LoRa,"no healthy website heartbeat within the failure window");
+      change(Transport::Https,Transport::LoRa,"no healthy website heartbeat within the failure window");
     else if(action==TransportSwitch::DurableWaiting)
-      switchTransport(Transport::Https,Transport::LoRa,"durable record waiting for website acceptance");
+      change(Transport::Https,Transport::LoRa,"durable record waiting for website acceptance");
   }
 }
 void processCommands(){
   // Only the acquisition task consumes the queue. Command is several KB, so it
   // lives here instead of on that task's 12 KB stack.
   static Command cmd;
-  for(uint8_t handled=0;handled<6&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
+  for(uint8_t handled=0;handled<COMMAND_QUEUE_DEPTH&&xQueueReceive(commandQueue,&cmd,0)==pdTRUE;++handled){
     esp_task_wdt_reset();
     if(needsPowerReader(cmd.type)&&!powerReader(state)){completeCommand(cmd,"power_reader_required");continue;}
     if(!commandContextValid(cmd.type,cmd.modeRevision,state.modeRevision,cmd.queuedAt,millis(),diagnosticActive,scanner.running()||meterLabActive,scanner.progress.phase==SCAN_FOUND)){
@@ -2274,7 +2444,7 @@ void processCommands(){
       case SET_METER_SOURCE:
         if(!saveMeterSource(cmd.source))error="meter_source_storage_failed";
         break;
-      case METER_LAB:error=processMeterLab(cmd.lab,cmd.id);strlcpy(labOwnerView.error,error,sizeof(labOwnerView.error));break;
+      case METER_LAB:error=processMeterLab(cmd.lab,cmd.id);strlcpy(meterLabError,error,sizeof(meterLabError));break;
       case RETRY_STORAGE:{
         // Probe on the core-1 owner only. Never format or mutate an archive.
         // On success, release the mount and require a normal reboot, so startup
@@ -2336,8 +2506,8 @@ void processCommands(){
       }
       case TOGGLE_MUTE:muted=!muted;break;
       case START_TRACE:
-        if(state.trace.active)error="A raw capture is already running";else state.trace.begin();break;
-      case STOP_TRACE:state.trace.stop();break;
+        if(!uartHistory.beginTrace())error="A raw capture is already running";break;
+      case STOP_TRACE:uartHistory.stopTrace();break;
       case SET_LED:{
         if(!validLed(cmd.led)){error="Invalid or unavailable LED configuration";break;}
         state.led=cmd.led;uint8_t bytes[LED_RECORD_SIZE];encodeLed(state.led,bytes);
@@ -2377,13 +2547,17 @@ void processCommands(){
         publishAdaptiveStatus();break;
       }
       case SET_NETWORK:{
-        // 4 KB certificate buffer, borrowed from the heap only for this rare command.
-        std::unique_ptr<NetworkCAInput> caHolder(new (std::nothrow) NetworkCAInput());
-        if(!caHolder){if(cmd.caToken)xQueueReset(networkCAQueue);error="low_memory";break;}
-        NetworkCAInput &caInput=*caHolder;
-        if(cmd.caToken&&(xQueueReceive(networkCAQueue,&caInput,0)!=pdTRUE||caInput.token!=cmd.caToken)){error="enterprise_ca_queue_failed";break;}
+        std::unique_ptr<NetworkCAInput> caHolder;
+        if(cmd.caToken){
+          caHolder=takeNetworkCA();
+          if(!caHolder||caHolder->token!=cmd.caToken){error="enterprise_ca_queue_failed";break;}
+        }
         if(!validNetwork(cmd.network)){error="invalid_network";break;}
         if(cmd.network.mode!=NETWORK_AP&&cmd.network.auth==NETWORK_PEAP&&hasCustomNetworkCA(cmd.network)){
+          // 4 KB certificate buffer, borrowed from the heap only for this rare command.
+          if(!caHolder)caHolder.reset(new (std::nothrow) NetworkCAInput());
+          if(!caHolder){error="low_memory";break;}
+          NetworkCAInput &caInput=*caHolder;
           bool ready=false;
           if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(250))==pdTRUE){
             if(cmd.caToken)ready=fsOK&&storeNetworkCA(LittleFS,caInput.pem,cmd.network.caHash);
@@ -2413,8 +2587,8 @@ void processCommands(){
           }
           const iot::Status cloud=iot::readStatus();
           if(!iot::rtcRepairAckSafe(cloud.enabled,cloud.cursorVerified)){
-            // Never treat an unverified or corrupt persisted cloud ACK as
-            // day zero. The operator can retry after boot cursor recovery.
+            // The last confirmed day is unknown while a position file cannot
+            // be read. The operator can retry when the search has an answer.
             error="rtc_recovery_ack_cursor_unverified";break;
           }
           if(!clockRecoveryAllowed(cmd.epoch,LOCAL_OFFSET,tracker.day,
@@ -2503,9 +2677,8 @@ void processCommands(){
   }
 }
 
-void acquisition(void *) {
-  startRtcBus();
-  esp_task_wdt_add(nullptr);
+// A frame of its own: inlined, these buffers would lie below the task loop for good.
+__attribute__((noinline)) void loadAcquisitionState(){
   nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
   recordBootHistory();
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
@@ -2550,10 +2723,30 @@ void acquisition(void *) {
     else checkpointOK=false;
   }
   loadCaptures();
-  if(nvsOK)state.sourceReady=flow_meter::loadSettings(prefs,sourceBank,state.source,legacySourceDegraded);
+  if(nvsOK){
+    flow_meter::Settings stored;
+    const auto saved=flow_meter::loadSavedMode(prefs,sourceBank,stored,legacySourceDegraded);
+    const char *card=iot::compiledMeterProfile();
+    const auto choice=flow_meter::chooseMode(saved,stored,flow_meter::cardMode(card));
+    state.sourceReady=choice.ready;
+    if(choice.ready)state.source=choice.settings;
+    // The card's choice is not written to NVS: a saved mode stays the operator's.
+    if(choice.fromCard)
+      Serial.printf("[Meter] no saved meter mode: gas mode for card %s, slave %u, %lu baud. Save the mode in Setup to keep it\n",
+        card,unsigned(choice.settings.slave),(unsigned long)choice.settings.baud);
+    if(choice.mismatch)
+      Serial.printf("[Meter] saved %s mode does not match card %s: choose %s mode in Setup, or install the header of this meter\n",
+        choice.settings.source==flow_meter::FLOW?"gas":"power",card,choice.settings.source==flow_meter::FLOW?"power":"gas");
+  }
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
+}
+void acquisition(void *) {
+  startRtcBus();
+  esp_task_wdt_add(nullptr);
+  loadAcquisitionState();
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
+  heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;
   while(true) {
     LoRaArchiveQuery query;
@@ -2569,6 +2762,7 @@ void acquisition(void *) {
         if(next.generation!=diagnosticActiveGeneration)continue;
         bool passive=!strcmp(next.line,"report")||!strcmp(next.line,"status")||!strcmp(next.line,"help")||!strcmp(next.line,"compare")||!strcmp(next.line,"plan show")||!strcmp(next.line,"discoveryreport");
         if(passive){
+          if(!attachDiagnosticLog())continue; // the HTTP handler reserves before it queues
           if(!diagnosticView.generation){diagnostic.selectProfile(state.config.profile);diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;diagnostic.current=diagnosticLink(state.config);diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;}
           diagnostic.logf("[PRODUCTION_SETTINGS] ID=%u baud=%lu 8%c1 RX=%d TX=%d. Test settings below are RAM only\n",state.config.slave,(unsigned long)state.config.baud,state.config.parity,PIN_RX,PIN_TX);
           if(!strcmp(next.line,"discoveryreport"))diagnostic.showDiscovery(&normalReader.discovery);else diagnostic.command(next.line);publishDiagnostic();
@@ -2603,7 +2797,7 @@ void acquisition(void *) {
     state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(ntpOK&&canRepairRtc(rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
       rtcRepairAttempted=true;
       const bool repaired=rtcWrite(ntpUTC);
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
@@ -2648,10 +2842,11 @@ void acquisition(void *) {
           setError("Checkpoint storage is full. Earlier records protected",
                    "capture_storage_blocked");
       }
-      if(captureLog.tick(utc))saveCaptures();
+      // No point is declared missed while a fuller copy of the day may exist.
+      if(captureUnreadDay!=captureLog.day.number&&captureLog.tick(utc))saveCaptures();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
-    if(flow_meter::retryPendingHourOutsideFlow(gasPendingHour,flowReader(state),iot::checkpointWindowProtected(state.utc)))
+    if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))
       serviceGasArchive(state.utc);
     if(diagnosticActive){if(resumeRequested)leaveDiagnostic();else{readingNormally=false;diagnostic.tick();publishDiagnostic();publish();vTaskDelay(pdMS_TO_TICKS(5));continue;}}
     if(meterLabActive){
@@ -2804,11 +2999,11 @@ void sendJson(int code,const JsonDocument &d,bool noStore=true){
   server.send(code,"application/json","");
   JsonResponseWriter writer;serializeJson(d,writer);writer.flush();
 }
-// Large GET documents need contiguous heap for ArduinoJson pools and lwIP
-// buffers. Refuse early with a tiny reply instead of aborting on allocation.
-constexpr uint32_t WEB_JSON_MIN_BLOCK=12288;
+// Large documents, uploads and exports take a turn at the shared heap
+// admission. It waits briefly for an HTTPS session and refuses with a tiny
+// reply when the heap is too low. loop() ends the turn after the request.
 bool webMemoryReady(){
-  if(ESP.getMaxAllocHeap()>=WEB_JSON_MIN_BLOCK)return true;
+  if(heap::enterWeb(serviceHTTP))return true;
   server.sendHeader("Retry-After","2");
   server.send(503,"application/json","{\"code\":\"low_memory\",\"message\":\"low_memory\"}");
   return false;
@@ -2937,22 +3132,40 @@ extern "C" void sntp_sync_time(struct timeval *time){
   sample.utc=uint32_t(time->tv_sec);
   xQueueOverwrite(ntpClockQueue,&sample);
 }
+// Set over USB; read once in setup() before the tasks start. lwIP keeps the pointer.
+char ntpServerName[ntp_server::NAME_BYTES+1]={};
+void loadNtpServer(){
+  Preferences store;
+  if(!store.begin("fort",true))return; // a new board has no namespace yet
+  const auto loaded=ntp_server::load(store,ntpServerName);
+  store.end();
+  if(loaded==ntp_server::Load::Set)Serial.println("[NTP] time server set over USB; the fixed servers are the fallback");
+  else if(loaded==ntp_server::Load::Invalid)Serial.println("[NTP] stored time server is invalid; using the fixed servers");
+}
 void tickSntp(){
   static bool running=false,attempted=false;
   static uint32_t attemptedAt=0;
+  static uint64_t startedMs=0;
   if(!stationReady()){
     if(running)esp_netif_sntp_deinit();
     running=false;attempted=false;return;
   }
   const uint32_t now=millis();
+  if(running&&ntpServerName[0]){
+    NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
+    if(ntp_server::restartDue(true,startedMs,last.utc?last.receivedMs:0,esp_timer_get_time()/1000,CONFIG_LWIP_SNTP_UPDATE_DELAY)){
+      Serial.println("[NTP] no answer; starting the time requests again");
+      esp_netif_sntp_deinit();running=false;
+    }
+  }
   if(running||(attempted&&uint32_t(now-attemptedAt)<NETWORK_RETRY_MS))return;
   attempted=true;attemptedAt=now;
-  constexpr size_t serverCount=sizeof(NTP_SERVERS)/sizeof(NTP_SERVERS[0]);
-  static_assert(serverCount<=CONFIG_LWIP_SNTP_MAX_SERVERS,"The SDK must support all configured NTP servers");
+  static_assert(sizeof(NTP_SERVERS)/sizeof(NTP_SERVERS[0])<=CONFIG_LWIP_SNTP_MAX_SERVERS,"The SDK must support all configured NTP servers");
   static_assert(CONFIG_LWIP_TCPIP_TASK_AFFINITY==0,"SNTP callbacks must run on core 0");
   esp_sntp_config_t cfg{};
-  cfg.start=true;cfg.num_of_servers=serverCount;
-  for(size_t i=0;i<serverCount;++i)cfg.servers[i]=NTP_SERVERS[i];
+  cfg.start=true;
+  cfg.num_of_servers=ntp_server::list(ntpServerName,cfg.servers,CONFIG_LWIP_SNTP_MAX_SERVERS);
+  startedMs=esp_timer_get_time()/1000;
   const esp_err_t err=esp_netif_sntp_init(&cfg);
   running=err==ESP_OK;
   if(!running)Serial.printf("[NTP] start failed: %s\n",esp_err_to_name(err));
@@ -3055,9 +3268,10 @@ void webSetup() {
     setupAdaptiveLoRaWeb(server,hooks);
   }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
-  MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.read=readMeterLab;
+  MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.lock=lockMeterLab;labHooks.unlock=unlockMeterLab;
+  labHooks.admit=webMemoryReady;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
-  labHooks.stop=[](uint32_t run){const auto &view=readMeterLab();if(view.discovery.run!=run){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
+  labHooks.stop=[](uint32_t run){const bool current=lockMeterLab().discovery.run==run;unlockMeterLab();if(!current){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
   registerMeterLabWeb(server,labHooks);
   server.on("/",HTTP_GET,[]{
     if(!fsOK){
@@ -3229,9 +3443,9 @@ void webSetup() {
     scan["slave"]=s.scan.candidate.slave;scan["baud"]=s.scan.candidate.baud;scan["parity"]=String(s.scan.candidate.parity);
     scan["busBusy"]=s.scan.busBusy;scan["exceptions"]=s.scan.exceptions;scan["timeouts"]=s.scan.timeouts;scan["crcErrors"]=s.scan.crcErrors;scan["rejected"]=s.scan.rejected;
     if(s.scan.phase==SCAN_FOUND){JsonObject result=scan["result"].to<JsonObject>();result["profile"]=profiles::get(s.scan.result.profile).key;result["slave"]=s.scan.result.slave;result["baud"]=s.scan.result.baud;result["parity"]=String(s.scan.result.parity);result["direction"]=s.scan.result.direction==DIRECTION_MANUAL?"manual":"auto";}
-    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
+    d["busBusy"]=s.busBusy;d["crcErrors"]=s.crcErrors;d["timeouts"]=s.timeouts;d["rejected"]=s.rejected;d["heap"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["error"]=jsonText(s.error);d["error_code"]=jsonText(s.errorCode);
     d["clockSource"]=clockSourceName(s.clockSource);
-    if(s.lastNtp.utc)d["ntpSyncAgeMs"]=esp_timer_get_time()/1000-s.lastNtp.receivedMs;else d["ntpSyncAgeMs"]=nullptr;
+    if(s.lastNtp.utc)d["ntpSyncAgeMs"]=s.lastNtp.ageMs(esp_timer_get_time()/1000);else d["ntpSyncAgeMs"]=nullptr;
     d["clockRevision"]=s.clockRevision;
     if(s.rtc){d["clockEpoch"]=s.utc;d["clockSampleAgeMs"]=uint32_t(millis()-s.utcSampleMs);DateTime t(s.utc+LOCAL_OFFSET);char h[12];snprintf(h,sizeof(h),"%02u:%02u:%02u",t.hour(),t.minute(),t.second());d["clock"]=h;d["date"]=dateForDay((s.utc+LOCAL_OFFSET)/86400);}
     status.flush(d);
@@ -3258,12 +3472,12 @@ void webSetup() {
   server.on("/api/system",HTTP_GET,[]{
     if(!webMemoryReady())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=ESP.getMinFreeHeap();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
+    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
     d["commandQueue"]=uxQueueMessagesWaiting(commandQueue);d["diagnosticQueue"]=uxQueueMessagesWaiting(diagnosticInputQueue);
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}
     JsonArray tasks=d["tasks"].to<JsonArray>();
-    TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle(),adaptive::adaptiveTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI","adaptive-lora / SPI"};const uint8_t pinned[]={0,1,0,1,0,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
+    TaskHandle_t handles[]={uiTask,acquisitionTask,idleHandles[0],idleHandles[1],loRaTaskHandle(),adaptive::adaptiveTaskHandle(),iot::uplinkTaskHandle()};const char *names[]={"loopTask / HTTP + UI","fort-acquisition / UART","IDLE0","IDLE1","sx1262-link / SPI","adaptive-lora / SPI","iot-https-uplink / HTTPS"};const uint8_t pinned[]={0,1,0,1,0,0,0};const char *states[]={"running","ready","blocked","suspended","deleted","invalid"};
     // ESP-IDF reports the high-water mark in bytes.
     for(unsigned i=0;i<sizeof(handles)/sizeof(handles[0]);++i)if(handles[i]){JsonObject task=tasks.add<JsonObject>();task["name"]=names[i];task["core"]=pinned[i];task["priority"]=uxTaskPriorityGet(handles[i]);task["stackFreeMin"]=uxTaskGetStackHighWaterMark(handles[i]);unsigned state=unsigned(eTaskGetState(handles[i]));task["state"]=states[state<6?state:5];}
     d["taskListScope"]="owned_and_idle";
@@ -3273,21 +3487,21 @@ void webSetup() {
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
-    JsonDocument d;d["boot"]=s.flow.boot;d["sequence"]=s.flow.sequence;d["nowUs"]=micros();d["diagnosticActive"]=s.diagnosticActive;
-    d["autoDirection"]=s.diagnosticActive?!s.diagnosticManual:s.config.direction==DIRECTION_AUTO;d["capacity"]=FLOW_CAPACITY;d["oldest"]=s.flow.count?s.flow.at(0).seq:0;
-    d["gap"]=s.flow.count&&after&&int32_t(s.flow.at(0).seq-after)>1;
-    uint8_t emitted=0;bool more=false;JsonArray rows=d["events"].to<JsonArray>();
-    for(uint8_t i=0;i<s.flow.count;++i){const FlowEvent &e=s.flow.at(i);if(after&&int32_t(e.seq-after)<=0)continue;
-      if(emitted++>=8){more=true;break;}
+    const FlowRange range=uartHistory.flowRange();
+    JsonDocument d;d["boot"]=uartHistory.boot;d["sequence"]=range.sequence;d["nowUs"]=micros();d["diagnosticActive"]=s.diagnosticActive;
+    d["autoDirection"]=s.diagnosticActive?!s.diagnosticManual:s.config.direction==DIRECTION_AUTO;d["capacity"]=FLOW_CAPACITY;d["oldest"]=range.oldest;
+    d["gap"]=false;JsonArray rows=d["events"].to<JsonArray>(); // gap keeps its place before events
+    const FlowPage page=uartHistory.readFlow(range,after,[&](const FlowEvent &e){
       JsonObject row=rows.add<JsonObject>();row["stopBits"]=e.stopBits;row["profile"]=observedProfileKey(e.profile);row["dirPin"]=e.dirPin;row["rxPin"]=e.rxPin;row["txPin"]=e.txPin;row["seq"]=e.seq;row["atUs"]=e.atUs;row["kind"]=e.kind;row["baud"]=e.baud;row["parity"]=String(e.parity);row["slave"]=e.slave;row["address"]=e.address;row["words"]=e.words;row["diagnostic"]=e.diagnostic;row["overflow"]=e.overflow;row["result"]=traceResultName(e.result);row["bytes"]=hexFrame(e.bytes,e.size);
-    }
-    d["more"]=more;
+    });
+    d["gap"]=page.gap;d["more"]=page.more;
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     DiagnosticView view;JsonDocument d;
-    xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // const char* values are copied into d.
-    if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView);else{view.active=false;view.busy=false;d["log"]="";}
+    xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // jsonText values are copied into d.
+    if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView?diagnosticLogView:"");else{view.active=false;view.busy=false;d["log"]="";}
     xSemaphoreGive(diagnosticViewMutex);
     d["pendingCommands"]=uxQueueMessagesWaiting(diagnosticInputQueue);d["version"]=FIRMWARE_VERSION;d["active"]=view.active;d["busy"]=view.busy;d["generation"]=view.generation;d["discardedBytes"]=view.discarded;
     Snapshot &production=webRequestSnapshot;readSnapshot(production);
@@ -3421,28 +3635,30 @@ void webSetup() {
       DiagnosticStop stop;stop.action=line=="resume"?2:1;stop.generation=++diagnosticInputGeneration;xQueueOverwrite(diagnosticStopQueue,&stop);jsonReply(202,"Stop/resume queued","accepted");return;
     }
     if((s.scan.phase==SCAN_RUNNING||s.discoveryRunning)&&line!="status"&&line!="report"&&line!="help"&&line!="discoveryreport"&&line!="plan show"&&line!="compare"){jsonReply(409,"Cancel active discovery or scan first","scan_busy");return;}
+    if(!reserveDiagnosticLog()){jsonReply(503,"Not enough memory for the diagnostic log. Close other dashboard tabs and retry.","low_memory");return;}
     DiagnosticInput input;input.generation=diagnosticInputGeneration;strlcpy(input.line,line.c_str(),sizeof(input.line));
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
   server.on("/api/trace",HTTP_GET,[]{
     if(!webMemoryReady())return;
-    Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["version"]=FIRMWARE_VERSION;d["generation"]=s.trace.generation;d["active"]=s.trace.active;
-    d["count"]=s.trace.count;d["capacity"]=TRACE_CAPACITY;d["txPin"]=PIN_TX;d["rxPin"]=PIN_RX;
-    JsonArray frames=d["frames"].to<JsonArray>();
-    for(uint8_t i=0;i<s.trace.count&&i<TRACE_CAPACITY;++i){
-      const TraceFrame &frame=s.trace.frames[i];JsonObject row=frames.add<JsonObject>();
+    JsonDocument d;JsonArray frames;
+    uartHistory.readTrace([&](const TraceInfo &trace){
+      d.clear();d["version"]=FIRMWARE_VERSION;d["generation"]=trace.generation;d["active"]=trace.active;
+      d["count"]=trace.count;d["capacity"]=TRACE_CAPACITY;d["txPin"]=PIN_TX;d["rxPin"]=PIN_RX;
+      frames=d["frames"].to<JsonArray>();
+    },[&](const TraceFrame &frame){
+      JsonObject row=frames.add<JsonObject>();
       row["atMs"]=frame.atMs;row["baud"]=frame.baud;row["parity"]=String(frame.parity);
       row["slave"]=frame.slave;row["address"]=frame.address;row["words"]=frame.words;row["attempt"]=frame.attempt;
       row["diagnostic"]=frame.diagnostic;row["incomplete"]=frame.incomplete;row["stopBits"]=frame.stopBits;row["discovery"]=frame.discovery;row["profile"]=observedProfileKey(frame.profile);row["scan"]=frame.scan;row["overflow"]=frame.overflow;row["result"]=traceResultName(frame.result);
       row["tx"]=hexFrame(frame.tx,sizeof(frame.tx));row["rx"]=hexFrame(frame.rx,frame.size);
       row["rxBytes"]=frame.size;
-    }
+    });
     sendJson(200,d);
   });
   server.on("/api/trace/start",HTTP_POST,[]{
-    if(!authorizePost())return;Snapshot &s=webRequestSnapshot;readSnapshot(s);
-    if(s.trace.active){jsonReply(409,"A raw capture is already running","trace_busy");return;}
+    if(!authorizePost())return;
+    if(uartHistory.tracing()){jsonReply(409,"A raw capture is already running","trace_busy");return;}
     Command c{};c.type=START_TRACE;enqueueCommand(c);
   });
   server.on("/api/trace/stop",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=STOP_TRACE;enqueueCommand(c);});
@@ -3473,15 +3689,13 @@ void webSetup() {
     jsonReply(202,"Wi-Fi scan started","wifi_scanning");
   });
   server.on("/api/network",HTTP_POST,[]{
-    if(!authorizePost())return;
+    if(!authorizePost()||!webMemoryReady())return;
     if(networkPending||networkAwaitingSave||peerSavePending||wifiScan.running){jsonReply(409,"Network change is still pending","network_pending");return;}
     String mode=server.arg("mode"),ssid=server.arg("ssid"),password=server.arg("password");
     if(mode!="ap"&&mode!="client"&&mode!="dual"){jsonReply(400,"Choose an available Wi-Fi mode","invalid_network");return;}
     Command c{};c.type=SET_NETWORK;c.network=activeNetwork;
     String ap=server.arg("apIP");if(ap.length()&&(strlen(ap.c_str())!=ap.length()||!parseAPAddress(ap.c_str(),c.network.apIP))){jsonReply(400,"Choose a private IPv4 host address for the AP","invalid_ap_ip");return;}c.network.mode=mode=="ap"?NETWORK_AP:mode=="client"?NETWORK_CLIENT:NETWORK_DUAL;
-    std::unique_ptr<NetworkCAInput> caStageHolder(new (std::nothrow) NetworkCAInput());
-    if(!caStageHolder){jsonReply(503,"Not enough memory. Close other dashboard tabs and retry.","low_memory");return;}
-    NetworkCAInput &caStage=*caStageHolder;
+    std::unique_ptr<NetworkCAInput> caStage; // allocated only for an uploaded certificate
     if(c.network.mode!=NETWORK_AP){
       if(ssid.length()>32||strlen(ssid.c_str())!=ssid.length()||password.length()>64||strlen(password.c_str())!=password.length()){jsonReply(400,"SSID or password length is invalid","invalid_network");return;}
       String auth=server.arg("auth");if(!auth.length())auth=server.arg("open")=="1"?"open":"personal";
@@ -3511,7 +3725,9 @@ void webSetup() {
         }
         if(ca.length()){
           if(ca.length()>NETWORK_CA_MAX||strlen(ca.c_str())!=ca.length()||!validateEnterpriseCA(ca.c_str(),c.network.caHash)){jsonReply(400,"Upload a valid PEM CA certificate or chain up to 4096 bytes","invalid_enterprise_ca");return;}
-          ++networkCAToken;if(!networkCAToken)++networkCAToken;c.caToken=networkCAToken;caStage.token=c.caToken;memcpy(caStage.pem,ca.c_str(),ca.length()+1);
+          caStage.reset(new (std::nothrow) NetworkCAInput());
+          if(!caStage){jsonReply(503,"Not enough memory. Close other dashboard tabs and retry.","low_memory");return;}
+          ++networkCAToken;if(!networkCAToken)++networkCAToken;c.caToken=networkCAToken;caStage->token=c.caToken;memcpy(caStage->pem,ca.c_str(),ca.length()+1);
         }else if(server.arg("keepCA")=="1"){
           if(activeNetwork.auth!=NETWORK_PEAP||ssid!=activeNetwork.ssid||!hasCustomNetworkCA(activeNetwork)){jsonReply(400,"There is no saved CA for this SSID","invalid_enterprise_ca");return;}
         }else memset(c.network.caHash,0,sizeof(c.network.caHash)); // SDK public CA bundle.
@@ -3534,11 +3750,14 @@ void webSetup() {
       return;
     }
     if(!validNetwork(c.network)){jsonReply(400,"Check the selected network authentication fields","invalid_network");return;}
-    if(c.caToken&&xQueueSend(networkCAQueue,&caStage,0)!=pdTRUE){memset(&caStage,0,sizeof(caStage));jsonReply(409,"Certificate provisioning is still pending","network_pending");return;}
-    memset(&caStage,0,sizeof(caStage));
+    if(c.caToken){
+      NetworkCAInput *staged=caStage.get();
+      if(xQueueSend(networkCAQueue,&staged,0)!=pdTRUE){jsonReply(409,"Certificate provisioning is still pending","network_pending");return;}
+      caStage.release(); // the mailbox owns it now
+    }
     uint32_t previous=acceptedCommand;enqueueCommand(c);
     if(acceptedCommand!=previous){networkAwaitingSave=true;networkCommand=acceptedCommand;}
-    else if(c.caToken){xQueueReceive(networkCAQueue,&caStage,0);memset(&caStage,0,sizeof(caStage));}
+    else if(c.caToken)takeNetworkCA();
   });
   server.on("/api/network/approve-peer",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3645,6 +3864,7 @@ void webSetup() {
     JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
+    if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid archive date","invalid_archive_date");return;}
     if(!day||day>s.day.number||s.day.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Archive is not available","archive_missing");return;}
@@ -3780,16 +4000,32 @@ static void sampleRunHeap(){
   crash::PreviousRun run;
   run.uptime=uint32_t(esp_timer_get_time()/1000000);
   run.heapFree=ESP.getFreeHeap();
-  run.heapMin=ESP.getMinFreeHeap();
+  run.heapMin=heap::lifetimeMinimum();
   run.heapLargest=ESP.getMaxAllocHeap();
   run.apClients=apOK?WiFi.softAPgetStationNum():0;
   run.lastApiId=server.lastApiId();
   crash::encodeRun(run,retainedRun);
   if(uint32_t(now-lastLog)>=60000){
     lastLog=now;
-    Serial.printf("[Heap] free=%lu min=%lu largest=%lu ap_clients=%u uptime=%lu\n",
+    const heap::Room main=heap::mainRam();
+    const heap::Counters heavy=heap::counters();
+    Serial.printf("[Heap] free=%lu min=%lu largest=%lu main_free=%lu main_min=%lu main_largest=%lu ap_clients=%u uptime=%lu\n",
                   (unsigned long)run.heapFree,(unsigned long)run.heapMin,(unsigned long)run.heapLargest,
+                  (unsigned long)main.free,(unsigned long)heap::lifetimeMainMinimum(),(unsigned long)main.largest,
                   unsigned(run.apClients),(unsigned long)run.uptime);
+    // Free heap and largest block around the last request of each class. min=0
+    // means that another request was being observed at the time.
+    const auto footprint=[](const char *name,const heap::Footprint &f){
+      if(f.count)Serial.printf("[HeapUse] %s count=%lu free=%lu->%lu largest=%lu->%lu min=%lu least=%lu main_min=%lu main_least=%lu\n",name,
+        (unsigned long)f.count,(unsigned long)f.before.free,(unsigned long)f.after.free,
+        (unsigned long)f.before.largest,(unsigned long)f.after.largest,(unsigned long)f.lowest,(unsigned long)f.least,
+        (unsigned long)f.mainLowest,(unsigned long)f.mainLeast);
+    };
+    footprint("https",heavy.tls);footprint("page",heavy.web);
+    if(heavy.tlsLowHeap||heavy.tlsBusy||heavy.tlsRescue||heavy.webLowHeap||heavy.webBusy)
+      Serial.printf("[HeapUse] refused https_low=%lu https_busy=%lu page_low=%lu page_busy=%lu rescue=%lu\n",
+        (unsigned long)heavy.tlsLowHeap,(unsigned long)heavy.tlsBusy,(unsigned long)heavy.webLowHeap,
+        (unsigned long)heavy.webBusy,(unsigned long)heavy.tlsRescue);
   }
 }
 void readCrashSummary(){
@@ -3875,9 +4111,14 @@ void setup() {
   pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,buzzerSilentLevel()?HIGH:LOW);
   Serial.begin(115200); // UART0 via the CP2102. Never wait for a PC.
   Serial.printf("[Boot] Energy Station %s target=%s\n",FIRMWARE_VERSION,HARDWARE_TARGET);
+  heap::bootStage("setup entry");
   bootResetReason=uint8_t(esp_reset_reason());
   previousRunPresent=crash::decodeRun(retainedRun,bootResetReason==ESP_RST_POWERON,previousRun);
   retainedRun.bytes[0]=0; // Do not attribute this sample to another boot if setup fails.
+  // Every boot clears the record, so it is used at most once.
+  NtpSync carriedNtp{};
+  const bool ntpCarried=ntp_carry::take(ntpCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
+                                        esp_timer_get_time()/1000,LOCAL_OFFSET,carriedNtp);
   readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
   if(crashSummary.present)Serial.printf("[Boot] Stored dump task=%s pc=0x%08lx elf=%s match=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.elfSha,crash::elfMatchName(crashSummary.elfMatch));
@@ -3914,12 +4155,19 @@ void setup() {
   }
   if(oledOK)oled.setRotation(OLED_ROTATE_180?2:0);
   uint32_t artworkStarted=showBootArtwork();
+  heap::bootStage("display");
   i2cMutex=xSemaphoreCreateMutex();fsMutex=xSemaphoreCreateMutex();diagnosticViewMutex=xSemaphoreCreateMutex();
-  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(6,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
+  snapshotQueue=xQueueCreate(1,sizeof(Snapshot));commandQueue=xQueueCreate(COMMAND_QUEUE_DEPTH,sizeof(Command));networkQueue=xQueueCreate(1,sizeof(NetworkUpdate));networkCAQueue=xQueueCreate(1,sizeof(NetworkCAInput*));networkEventQueue=xQueueCreate(16,sizeof(NetworkEvent));ntpClockQueue=xQueueCreate(1,sizeof(NtpSync));
   peerSaveQueue=xQueueCreate(1,sizeof(PeerSave));peerResultQueue=xQueueCreate(1,sizeof(PeerSaveResult));
-  diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabQueue=xQueueCreate(1,sizeof(MeterLabSnapshot));
-  state.flow.boot=esp_random();
-  if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabQueue){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  diagnosticInputQueue=xQueueCreate(16,sizeof(DiagnosticInput));diagnosticStopQueue=xQueueCreate(1,sizeof(DiagnosticStop));diagnosticViewQueue=xQueueCreate(1,sizeof(DiagnosticView));meterLabMutex=xSemaphoreCreateMutex();
+  uartHistory.boot=esp_random();
+  if(!i2cMutex||!fsMutex||!diagnosticViewMutex||!snapshotQueue||!commandQueue||!networkQueue||!networkCAQueue||!networkEventQueue||!ntpClockQueue||!peerSaveQueue||!peerResultQueue||!diagnosticInputQueue||!diagnosticStopQueue||!diagnosticViewQueue||!meterLabMutex){Serial.println("FATAL: RTOS allocation failed");delay(2000);ESP.restart();}
+  heap::bootStage("queues");
+  if(ntpCarried){
+    xQueueOverwrite(ntpClockQueue,&carriedNtp);
+    Serial.printf("[Clock] NTP clock carried over the restart, answer age=%lu s\n",
+                  (unsigned long)(carriedNtp.ageMs(esp_timer_get_time()/1000)/1000));
+  }
   holdBootArtwork(artworkStarted);bootAnimation();
   // Arduino starts loopTask unsubscribed. Both boot format paths run before
   // setup subscribes it below, so only the wrapper's IDLE0 handling is needed here.
@@ -3987,6 +4235,7 @@ void setup() {
     }else Serial.println("[Storage] Erase cancelled: no archive was formatted.");
   }
   if(!fsOK)Serial.println("[Storage] LittleFS history and delivery cursors unavailable. Headless recovery page remains available.");
+  heap::bootStage("storage mounted");
   wifiScanDoneQueue=xQueueCreate(1,sizeof(WiFiScanDone));
   if(!wifiScanDoneQueue){Serial.println("FATAL: cannot allocate Wi-Fi scan mailbox");delay(1000);ESP.restart();}
   WiFi.onEvent([](WiFiEvent_t type,WiFiEventInfo_t info){
@@ -4014,12 +4263,15 @@ void setup() {
     const esp_err_t wifiInitResult=esp_wifi_init(&wifiInit);
     Serial.printf("[WiFi] driver init dynamic RX %d: %s\n",wifiInit.dynamic_rx_buf_num,esp_err_to_name(wifiInitResult));
   }else Serial.println("[WiFi] network init failed; Arduino defaults apply");
+  loadNtpServer();
   WiFi.persistent(false);
   if(!WiFi.setHostname(unitIdentity.hostname))Serial.println("[WiFi] Could not set station hostname");
   applyNetwork(NetworkSettings{});
+  heap::bootStage("access point");
   char token[33];snprintf(token,sizeof(token),"%08lx%08lx%08lx%08lx",(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random(),(unsigned long)esp_random());apiToken=token;
   state.led=defaultLed();state.power=NAN;xQueueOverwrite(snapshotQueue,&state);
   initProcessMonitor();webSetup();
+  heap::bootStage("web routes");
 #if defined(STATION_STRESS)
   startStressHarness();
 #endif
@@ -4028,19 +4280,25 @@ void setup() {
   if(!adaptive::initAdaptiveLoRa())Serial.println("[Adaptive-LoRa] queue allocation failed");
   iot::setSuspended(iot::websiteHeaderPresent()); // acquisition selects the boot path
   if(!iot::start(fsMutex,fsOK))Serial.println("[IoT] development uplink inactive: see /api/status");
+  heap::bootStage("uplink task");
   if(xTaskCreatePinnedToCore(acquisition,"meter-acquisition",ACQUISITION_STACK,nullptr,2,&acquisitionTask,1)!=pdPASS){Serial.println("FATAL: cannot create acquisition task");delay(1000);ESP.restart();}
+  heap::bootStage("acquisition task");
   Serial.printf("Midea Energy Station initialized. Unit: %s, AP: %s (%s), IP: %s, UI core: %d\n",unitIdentity.id,unitIdentity.apSSID,apOK?"ready":"retrying",WiFi.softAPIP().toString().c_str(),xPortGetCoreID());
 }
 void loop() {
   static uint32_t previousCycle=millis();uiCycleMs=millis()-previousCycle;previousCycle=millis();
   Snapshot &s=webRequestSnapshot;
   sampleRunHeap();
-  esp_task_wdt_reset();server.handleClient();readSnapshot(s);tickNetwork();uint32_t now=millis();
+  esp_task_wdt_reset();server.handleClient();heap::leaveWeb();readSnapshot(s);tickNetwork();heap::setScanning(wifiScan.running);heap::setPeap(activeNetwork.mode!=NETWORK_AP&&activeNetwork.auth==NETWORK_PEAP);uint32_t now=millis();
   logStackMargins(now);
   if(transportRestartPending.load(std::memory_order_acquire)&&!restartRequested){
     restartRequestedAt=millis();restartRequested=true;
   }
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
+    NtpSync ntp{};xQueuePeek(ntpClockQueue,&ntp,0);
+    const uint64_t nowMs=esp_timer_get_time()/1000;
+    if(ntp_carry::store(ntp,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCarry))
+      Serial.printf("[Clock] NTP clock kept over the restart, answer age=%lu s\n",(unsigned long)(ntp.ageMs(nowMs)/1000));
     Serial.println("[Boot] Controlled restart");ESP.restart();
   }
   digitalWrite(PIN_LED,(apOK||networkAttempt.stage==NetworkAttempt::ONLINE)?HIGH:LOW);
@@ -4067,7 +4325,7 @@ void loop() {
         flow.capturedUTC=s.gas.capturedUTC;
         if(s.utc&&uint32_t(now-s.utcSampleMs)<5000)flow.queuedUTC=s.utc+uint32_t(now-s.utcSampleMs)/1000;
       }
-      flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveOK;
+      flow.archiveRevision=s.gasHistoryRevision;flow.archiveReady=s.gasArchiveUsable;
       flow.alarms=s.gasAlarms;
     }
     uint32_t tlsUTC=0;

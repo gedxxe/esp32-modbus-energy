@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-![Firmware 4.2.0-rc.12](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
+![Firmware 4.2.0-rc.14](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)
 
 <p align="center"><img src="docs/assets/system-overview.svg" alt="An RS485 meter connects to the Heltec station, which serves a local dashboard and can send records to a website or LoRa gateway." width="920"></p>
 <p align="center"><sub><b>Figure 1</b> A single Modbus RTU master reads the selected meter and stores records locally for viewing and delivery.</sub></p>
@@ -16,7 +16,7 @@ Midea Energy Station turns a Heltec WiFi LoRa 32 V3.4 into a read-only Modbus RT
 | Power measurement | Read cumulative kWh from a Fort, supported Acrel model or Schneider PM5100 series meter. Export ten scheduled checkpoints per day as CSV. |
 | Gas measurement | View flow, pressure, temperature and totalizer values from a supported turbine flow meter. Review hourly volume changes and set operating alarms. |
 | Meter commissioning | Match the installed serial settings, inspect captured TX/RX frames and verify named meter bindings from the dashboard. |
-| Local and remote access | Use the station AP or an existing Wi-Fi network for the dashboard. Provision HTTPS delivery or configure the onboard SX1262 for a compatible LoRa gateway. |
+| Local and remote access | Use the station AP, personal Wi-Fi or any WPA2-Enterprise SSID using PEAP/MSCHAPv2. Send records to any HTTPS website endpoint that implements the ingest API, or configure the onboard SX1262 for a compatible LoRa gateway. |
 | Record recovery | Review retained records and storage health after a restart. Use the documented recovery checks before formatting storage. |
 
 ## Start here
@@ -50,6 +50,7 @@ The build pins pioarduino platform 55.03.311, pioarduino Core 6.1.19, Arduino ES
 | --- | --- |
 | Operator and engineering manual | Installation, configuration, operation and troubleshooting. [English](docs/MANUAL.md) · [Indonesia](docs/id/MANUAL.md) |
 | Technical reference | Register maps, record formats, radio protocols and design decisions. [English](docs/REFERENCE.md) · [Indonesia](docs/id/REFERENCE.md) |
+| Memory map | Use of the internal RAM by block, task and core. [English](docs/MEMORY.md) · [Indonesia](docs/id/MEMORY.md) |
 | Validation log | Dated software checks and physical evidence. [English](docs/VALIDATION.md) · [Indonesia](docs/id/VALIDATION.md) |
 | Standalone FortSerialDebug | Arduino installation, Serial Monitor and field recipes. [English](examples/FortSerialDebug/README.md) · [Indonesia](examples/FortSerialDebug/README.id.md) |
 | Development and releases | [Agent instructions](AGENTS.md) · Contribution guide [EN](CONTRIBUTING.md) / [ID](CONTRIBUTING.id.md) · Changelog [EN](CHANGELOG.md) / [ID](CHANGELOG.id.md) |

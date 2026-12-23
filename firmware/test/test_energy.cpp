@@ -406,12 +406,12 @@ int main(){
   uint8_t exception[]={1,0x83,2,0,0};uint16_t ec=crc16(exception,3);exception[3]=ec;exception[4]=ec>>8;
   assert(inspectTrace(traceQuery,exception,5,false,1,2)==TRACE_EXCEPTION);
   goodTrace[3]^=1;assert(inspectTrace(traceQuery,goodTrace,9,false,1,2)==TRACE_CRC);goodTrace[3]^=1;
-  TraceCapture capture;capture.append(traceQuery,goodTrace,9,false,1,9600,'N',1,0x82,2,1,false);assert(capture.count==0);
-  capture.begin();for(int n=0;n<TRACE_CAPACITY+3;++n)capture.append(traceQuery,traceQuery,8,false,n,9600,'N',1,0x82,2,1,true);
+  TraceCapture capture;capture.store(TraceFrame::make(traceQuery,goodTrace,9,false,1,9600,'N',1,0x82,2,1,false));assert(capture.count==0);
+  capture.begin();for(int n=0;n<TRACE_CAPACITY+3;++n)capture.store(TraceFrame::make(traceQuery,traceQuery,8,false,n,9600,'N',1,0x82,2,1,true));
   assert(capture.count==TRACE_CAPACITY&&!capture.active&&capture.frames[0].atMs==0&&capture.frames[11].atMs==11);
   assert(capture.frames[0].scan&&capture.frames[0].result==TRACE_ECHO&&capture.frames[0].address==0x82);
   capture.begin();assert(capture.count==0&&capture.generation==2);capture.stop();
-  capture.append(traceQuery,goodTrace,9,false,99,9600,'N',1,0x82,2,1,false);assert(capture.count==0);
+  capture.store(TraceFrame::make(traceQuery,goodTrace,9,false,99,9600,'N',1,0x82,2,1,false));assert(capture.count==0);
 
   LedSettings light{};assert(validLed(light));assert(light.brightness==128);
   uint8_t bytes[LED_RECORD_SIZE];encodeLed(light,bytes);LedSettings restored{};

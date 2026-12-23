@@ -7,7 +7,7 @@ import re
 
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 KEY = re.compile(r"[A-Za-z0-9_-]{43}\Z")
-ENDPOINT = re.compile(r"https://[A-Za-z0-9.-]+(?::443)?/api/iot-ingest\Z")
+ENDPOINT = re.compile(r"https://[A-Za-z0-9.-]+(?::([1-9][0-9]{0,4}))?/api/iot-ingest\Z")
 
 def validate_header(path):
     path = Path(path)
@@ -39,7 +39,8 @@ def validate_header(path):
         if not quoted:
             raise ValueError(key + " must be a single quoted string macro")
         values[key] = quoted.group(1)
-    if not ENDPOINT.fullmatch(values["IOT_DEV_ENDPOINT"]):
+    endpoint = ENDPOINT.fullmatch(values["IOT_DEV_ENDPOINT"])
+    if not endpoint or (endpoint.group(1) and int(endpoint.group(1)) > 65535):
         raise ValueError("IoT endpoint must be strict HTTPS ending /api/iot-ingest")
     for key in ("IOT_DEV_DEVICE_ID", "IOT_DEV_METER_ID", "IOT_DEV_METER_PROFILE"):
         if not ID.fullmatch(values[key]):
@@ -78,6 +79,16 @@ def self_test():
             raise AssertionError("HTTP endpoint accepted")
         except ValueError:
             pass
+        private.write_text(header("A"*43, "https://192.0.2.10:8443/api/iot-ingest"), encoding="utf-8")
+        assert validate_header(private)
+        for bad in ("https://192.0.2.10:0/api/iot-ingest", "https://192.0.2.10:65536/api/iot-ingest",
+                    "https://192.0.2.10:08443/api/iot-ingest", "https://192.0.2.10:/api/iot-ingest"):
+            private.write_text(header("A"*43, bad), encoding="utf-8")
+            try:
+                validate_header(private)
+                raise AssertionError("bad port accepted")
+            except ValueError:
+                pass
         private.write_text(header("", enabled="0"), encoding="utf-8")
         assert validate_header(private)
     print("PASS: local IoT provisioning checks; no secrets emitted")

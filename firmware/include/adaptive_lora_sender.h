@@ -73,6 +73,7 @@ struct Pending {
     uint32_t id = 0, retryAt = 0;
     uint8_t kind = KIND_DURABLE, stream = 0, index = 0, length = 0;
     uint32_t day = 0;
+    uint32_t clockRevision = 0; // of the station clock when the record was chosen
     uint8_t bytes[lora_app::MAX_BYTES] = {};
 };
 
@@ -91,12 +92,13 @@ class Sender {
     // beacon outage. The radio task finishes any already committed turn.
     bool canSelect() const { return !stop && (idle() || pending.kind == KIND_TELEMETRY); }
     bool begin(uint8_t kind, uint8_t stream, uint32_t day, uint8_t index,
-               const uint8_t *bytes, size_t length) {
+               const uint8_t *bytes, size_t length, uint32_t clockRevision = 0) {
         if (!canSelect() || !bytes || !length || length > lora_app::MAX_BYTES) return false;
         if (pending.active) ++droppedTelemetry;
         Pending p;
         p.active = true; p.kind = kind; p.stream = stream; p.day = day; p.index = index;
         p.length = uint8_t(length);
+        p.clockRevision = clockRevision;
         memcpy(p.bytes, bytes, length);
         p.id = takeId();
         pending = p;
@@ -139,6 +141,12 @@ class Sender {
     void cursorSaveFailed(uint32_t now) {
         if (!pending.saving) return;
         pending.retryArmed = true; pending.retryAt = now + CURSOR_RETRY_MS;
+    }
+    // A durable record that was chosen under another clock can be from the future
+    // now. An offer that the radio has, and an accepted record, are left alone.
+    bool chosenUnderOtherClock(uint32_t clockRevision) const {
+        return pending.active && pending.kind == KIND_DURABLE && !pending.waiting && !pending.saving &&
+               pending.clockRevision != clockRevision;
     }
     // A meter mode or credential change abandons an unaccepted record. Its cursor
     // was not advanced, so the record is offered again later from storage.
@@ -235,6 +243,9 @@ inline TransportSwitch leaveLoRa(uint64_t now, uint64_t lastBeacon, bool durable
                                  uint64_t durableSince, bool wifiCapable,
                                  uint64_t failureWindow = TRANSPORT_FAIL_MS) {
     if (!wifiCapable) return TransportSwitch::Stay;
+    // No Gateway heard in this turn: the longer window of an outage would only
+    // keep the station listening while the website may be back.
+    if (!lastBeacon) failureWindow = TRANSPORT_FAIL_MS;
     if (transportAge(now, lastBeacon) >= failureWindow) return TransportSwitch::BeaconMissing;
     if (durablePending && transportAge(now, durableSince) >= failureWindow)
         return TransportSwitch::DurableWaiting;

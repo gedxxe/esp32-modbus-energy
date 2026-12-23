@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "gas_trend_archive.h"
-#include <LittleFS.h>
+#include "station_files.h"
 
 namespace fort { namespace iot {
 namespace {
@@ -25,7 +25,12 @@ struct LittleFsTrendAdapter {
         size_t read(uint8_t *out, size_t n) { return file.read(out, n); }
         bool seek(size_t at) { return file.seek(uint32_t(at)); }
     };
-    bool exists(const char *path) { return LittleFS.exists(path); }
+    bool exists(const char *path) { return StationFiles().exists(FilePath(path)); }
+    bool faultConfirmed(const char *path) {
+        const FilePath name(path);
+        return StationFiles().faulty(name) && StationFiles().faultConfirmed(name);
+    }
+    void faultCleared(const char *path) { StationFiles().faultCleared(FilePath(path)); }
     bool remove(const char *path) { return LittleFS.remove(path); }
     bool rename(const char *from, const char *to) { return LittleFS.rename(from, to); }
     bool create(const char *path, const uint8_t *data, size_t size) { return write(path, "w", data, size); }

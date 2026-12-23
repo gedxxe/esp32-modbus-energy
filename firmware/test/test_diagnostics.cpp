@@ -485,5 +485,10 @@ int main(){
    engine.selectProfile(profiles::FORT);engine.openLink(engine.current);
    assert(!engine.transport.options.rawFC03); // No Fort/Habuer/ACR/APM regression.
  }
+ {// An engine without storage stays usable, then logs after attachment.
+   HardwareSerial port(1);FortDiagnostics engine(port);engine.logf("lost");char copy[33];engine.copyLog(copy,sizeof(copy));assert(!copy[0]&&!engine.logUsed);
+   char log[32];engine.attachLog(log,sizeof(log));engine.logf("kept");engine.copyLog(copy,sizeof(copy));assert(!strcmp(copy,"kept"));
+   engine.attachLog(nullptr,32);engine.logf("lost");engine.copyLog(copy,sizeof(copy));assert(!copy[0]&&!engine.logCapacity);
+ }
  std::cout<<"PASS: real ModbusMaster FC03 reference bytes, manual callback order, immediate length completion, CRC/ID/function/count/echo/overflow/exception rejection, timeout/cancel, UART recovery and decoding\n";
 }

@@ -55,9 +55,15 @@ int main(){
       assert(backoff.wifiFailed&&transportFailureWindow(backoff)==window);
       assert(leaveWifi(window-1,0,true,true,0,window)==S::Stay);
       assert(leaveWifi(window,window-1,true,true,0,window)==S::DurableWaiting);
-      assert(leaveLoRa(window-1,0,false,0,true,window)==S::Stay);
-      assert(leaveLoRa(window,0,false,0,true,window)==S::BeaconMissing);
+      // A turn with a Beacon keeps the growing window.
+      const uint64_t heard=1;
+      assert(leaveLoRa(window,heard,false,0,true,window)==(window<LORA_MAX_TURN_MS?S::Stay:S::WifiTrial));
+      assert(leaveLoRa(window+heard,heard,false,0,true,window)==S::BeaconMissing);
       assert(leaveLoRa(window,window-1,true,0,true,window)==S::DurableWaiting);
+      // A turn without any Beacon gives up after 10 minutes, whatever the window.
+      assert(leaveLoRa(TRANSPORT_FAIL_MS-1,0,false,0,true,window)==S::Stay);
+      assert(leaveLoRa(TRANSPORT_FAIL_MS,0,false,0,true,window)==S::BeaconMissing);
+      assert(leaveLoRa(TRANSPORT_FAIL_MS,0,true,0,true,window)==S::BeaconMissing);
       backoff=finishTransportTurn(backoff,T::LoRa,false);
       assert(!backoff.wifiFailed);
     }
@@ -205,6 +211,25 @@ int main(){
     assert(!s.stop&&s.notAdmittedStreak==2);
     s.abandon();
     assert(!s.notAdmittedStreak);
+  }
+  // ---- clock change ------------------------------------------------------------
+  {
+    Sender s;
+    assert(!s.chosenUnderOtherClock(8));
+    assert(s.begin(KIND_DURABLE,STREAM_GAS,20700,3,bytes,sizeof(bytes),7));
+    assert(!s.chosenUnderOtherClock(7)&&s.chosenUnderOtherClock(8));
+    // The radio has the offer: it may finish. Without an acceptance it is not offered again.
+    s.offeredNow();assert(!s.chosenUnderOtherClock(8));
+    s.onResult(s.pending.id,RESULT_MISSING,0);
+    assert(!s.chosenUnderOtherClock(7)&&s.chosenUnderOtherClock(8));
+    s.abandon();assert(s.idle()&&!s.chosenUnderOtherClock(8)&&!s.readyToOffer(0xffffffffu));
+    // An accepted record keeps its receipt until the position is saved.
+    assert(s.begin(KIND_DURABLE,STREAM_GAS,20700,3,bytes,sizeof(bytes),8));
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,0)==EVENT_SAVE_CURSOR);
+    assert(!s.chosenUnderOtherClock(9)&&s.cursorSaveDue(0));
+    s.cursorSaved();
+    // A live value has no position.
+    assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,sizeof(bytes))&&!s.chosenUnderOtherClock(9));
   }
   // ---- input bounds ------------------------------------------------------------
   {

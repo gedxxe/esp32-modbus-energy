@@ -46,7 +46,13 @@ module.exports = async function testFlowMeter({ page, origin, state, calls, out 
   assert.equal(await page.locator("#checkpoints").count(), 0);
   state.iot = { error: "active_meter_profile_mismatch", bindingProfile: "fort", activeProfile: "gas-turbine" };
   await refresh();
-  await page.getByText(/The header is for fort and the active profile is gas-turbine/).waitFor();
+  await page.getByText(/saved mode gas-turbine\. Select Power meter · fort in Meter setup/).waitFor();
+  state.iot = { bindingProfile: "gas-turbine", activeProfile: "fort" };
+  await refresh();
+  await page.getByText(/Select Gas turbine flow meter in Meter setup/).waitFor();
+  state.iot = { recordsSetAside: 3 };
+  await refresh();
+  await page.getByText(/The website refused records: 3\/16\./).waitFor();
   state.iot = { clockSkewSeconds: -73 };
   await refresh();
   await page.getByText(/differs from the website by -73 s/).waitFor();

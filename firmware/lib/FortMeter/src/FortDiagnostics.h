@@ -386,7 +386,7 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 4.2.0-rc.12 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.2.0-rc.14 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");
@@ -507,6 +507,9 @@ void serialInput(){
     out[count]=0;
   }
   void clearLog(){logStart=logUsed=0;logDiscarded=serialOffset=0;}
+  // Give an engine constructed without storage its log. The owner of the
+  // engine calls this from the task that runs it; the storage must outlive it.
+  void attachLog(char *storage,size_t capacity){clearLog();logStorage=storage;logCapacity=storage?capacity:0;}
   void drainSerial(){
     if(!serialOutput||!Serial||!logStorage)return;
     if(serialOffset<logDiscarded)serialOffset=logDiscarded;

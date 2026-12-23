@@ -6,7 +6,7 @@
 
 ## Cara membaca referensi ini
 
-Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.12**. Gunakan profil meter yang terpasang untuk menafsirkan register dan gunakan protokol radio yang dipilih untuk integrasi gateway. Bukti pengujian pada setiap bagian berlaku untuk sumber dan pengaturan yang disebutkan. Penomoran halaman PDF menghitung sampul sebagai halaman 1. [Gambaran proyek](../../README.id.md) · [Validasi software dan hardware](VALIDATION.md)
+Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.14**. Gunakan profil meter yang terpasang untuk menafsirkan register dan gunakan protokol radio yang dipilih untuk integrasi gateway. Bukti pengujian pada setiap bagian berlaku untuk sumber dan pengaturan yang disebutkan. Penomoran halaman PDF menghitung sampul sebagai halaman 1. [Gambaran proyek](../../README.id.md) · [Validasi software dan hardware](VALIDATION.md)
 
 [Keputusan desain dan batasan](#design-decisions-and-limitations) · [Profil meter](#meter-profiles) · [Peta register flow meter gas](#gas-flow-meter-register-map) · [Format rekaman](#record-formats) · [Protokol wire LoRa](#lora-wire-protocol) · [LoRa titik ke banyak titik](#lora-point-to-multipoint) · [Payload aplikasi LoRa](#lora-application-payload) · [Protokol Adaptive-LoRa](#adaptive-lora-protocol) · [Serah terima ke pengembang gateway C3](#c3-gateway-handoff)
 
@@ -14,7 +14,7 @@ Referensi ini menjelaskan firmware stasiun Heltec **4.2.0-rc.12**. Gunakan profi
 
 ## Keputusan desain dan batasan
 
-Firmware 4.2.0-rc.12 hanya menargetkan `heltec_v3`, yaitu Heltec WiFi LoRa 32 V3.4 dengan ESP32-S3FN8, flash 8 MB, RAM internal, OLED onboard, dan SX1262 high-band. UART1 Rev.5 menggunakan GPIO42 untuk DI, GPIO40 untuk RO, serta GPIO41 untuk DE dan /RE yang disatukan. GPIO47 dan GPIO48 tidak dipakai. DS3231 menggunakan GPIO6 untuk SDA dan GPIO7 untuk SCL. GPIO5 dimulai dalam keadaan HIGH dan memakai LEDC terbalik untuk buzzer aktif-rendah. Boot tidak menunggu USB Serial dan akuisisi dapat berjalan tanpa OLED. [Pin board](../../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Netlist sinyal](../wiring-netlist.csv)
+Firmware 4.2.0-rc.14 hanya menargetkan `heltec_v3`, yaitu Heltec WiFi LoRa 32 V3.4 dengan ESP32-S3FN8, flash 8 MB, RAM internal, OLED onboard, dan SX1262 high-band. UART1 Rev.5 menggunakan GPIO42 untuk DI, GPIO40 untuk RO, serta GPIO41 untuk DE dan /RE yang disatukan. GPIO47 dan GPIO48 tidak dipakai. DS3231 menggunakan GPIO6 untuk SDA dan GPIO7 untuk SCL. GPIO5 dimulai dalam keadaan HIGH dan memakai LEDC terbalik untuk buzzer aktif-rendah. Boot tidak menunggu USB Serial dan akuisisi dapat berjalan tanpa OLED. [Pin board](../../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Netlist sinyal](../wiring-netlist.csv)
 
 Heltec membaca satu sumber RS485 yang dipilih. Core 1 menangani UART, akuisisi, dan penyimpanan. Core 0 melayani dashboard dan menangani OLED, buzzer, serta driver Wi-Fi dan LoRa. Kedua core bertukar snapshot dan perintah lewat antrean. Listrik dan gas memakai catatan penyimpanan dan pengiriman yang terpisah. [Profil meter](#meter-profiles) · [Flow meter](#gas-flow-meter-register-map)
 
@@ -94,9 +94,11 @@ Pasangan timestamp dari sumber waktu aktif membatasi request energi yang sebenar
 <p align="center"><sub><b>Gambar 1.6</b> Profil menentukan cara dekode dan penskalaan, dan hanya set pembacaan wajib yang lengkap yang menggantikan snapshot yang telah diterima.</sub></p>
 
 
-DS3231 yang valid menjadi sumber waktu utama. Setelah station mendapat alamat IP, SNTP ESP-IDF menghubungi server yang ditetapkan di [clock_source.h](../../firmware/include/clock_source.h). Sampel SNTP harus lolos pemeriksaan kalender dan perlindungan hari rekaman. Sampel terakhir maju mengikuti waktu monotonik hingga enam jam, termasuk selama jaringan putus. Jika kedua sumber tidak tersedia, pencatatan dan unggahan HTTPS yang membutuhkan waktu menunggu.
+DS3231 yang valid menjadi sumber waktu utama. Setelah station mendapat alamat IP, SNTP ESP-IDF menghubungi server yang ditetapkan di [clock_source.h](../../firmware/include/clock_source.h). Sampel SNTP harus lolos pemeriksaan kalender dan perlindungan hari rekaman. Sampel terakhir maju mengikuti waktu monotonik hingga 72 jam, termasuk selama jaringan putus. Waktu itu menghitung kristal; dengan asumsi 40 ppm selisihnya sekitar 10 detik dalam 72 jam, dan ini belum diukur. Saat jawaban berikutnya menggeser waktu, tidak ada catatan gas per jam, slot lima menit, atau checkpoint power yang tersimpan dua kali. Lompatan maju dapat melewatkan satu waktu yang dilompatinya: catatan gas per jam pada lompatan lebih dari dua detik, checkpoint power pada lompatan lebih dari lima detik. Dalam tes host, lompatan 15 detik melewatkan catatan gas pada 16 dari 3.600 detik dalam satu jam, dan lompatan 10 detik pada 11 detik. Restart perangkat lunak yang terkendali, misalnya pergantian jalur kirim atau restart dari dashboard, mempertahankan waktu itu: tepat sebelum restart stasiun menyimpan UTC, umur jawaban NTP, dan timer RTC di memori RTC dengan checksum (`ntp_carry.h`). Start berikutnya memakainya satu kali, hanya setelah reset perangkat lunak yang berlangsung kurang dari lima menit, dan umurnya tetap dihitung dari jawaban NTP yang sebenarnya. DS3231 hanya diperbaiki dari jawaban pada proses yang sedang berjalan dan berumur kurang dari enam jam, tidak pernah dari jawaban yang dibawa. Setelah listrik padam, crash, atau reset watchdog, stasiun menunggu jawaban NTP baru. Jika kedua sumber tidak tersedia, pencatatan dan unggahan HTTPS yang membutuhkan waktu menunggu.
 
 Core 0 menyalin sampel SNTP ke core 1 dan mengatur jam sistem TLS dari sumber yang dipilih. Core 1 dapat memperbaiki DS3231 yang terdeteksi tetapi gagal dalam pemeriksaan osilator atau kalender. Percobaan penulisan hanya dilakukan sekali per boot dengan perlindungan hari rekaman. Hasilnya dicatat dalam log. RTC yang dapat dibaca tetapi mendahului hari terlindungi dibiarkan utuh. Perpindahan sumber menaikkan revisi jam dan memutus pencatatan yang sedang berjalan. Halaman status OLED dan `/api/status` menunjukkan sumber aktif. API juga menampilkan `ntpSyncAgeMs` dengan nilai awal null. Format checkpoint dan catatan per jam tetap berlaku. Server waktu SNTP tidak diautentikasi.
+
+Operator dapat menyimpan satu server waktu tambahan lewat USB ([langkah](MANUAL.md#clock)). `ntp_server.h` menerima nama host atau alamat IPv4 bertitik hingga 63 karakter dan menyimpannya sebagai teks biasa dengan kunci NVS `ntp_server` di namespace `fort`. Jika kunci itu tidak ada, server tidak pernah disetel. SDK menampung tiga server SNTP (`CONFIG_LWIP_SNTP_MAX_SERVERS`), sehingga server yang tersimpan menempati urutan pertama dan server bawaan ketiga tidak dipakai. lwIP tidak menghubungi lagi server yang pernah menjawab dengan stratum 0, yaitu jawaban server yang belum tersinkron. Karena itu, dengan server tersimpan, stasiun memulai ulang SNTP setelah 15 menit tanpa jawaban pertama, atau 15 menit setelah jadwal tiga jam terlewat.
 
 `clock_guard.h` melindungi hari rekaman terlepas dari kesehatan RTC. Timestamp HP antre dikompensasi dalam detik penuh, dibatasi umur sepuluh detik dan diperiksa lagi sebelum ditulis. Rollover otomatis menolak tanggal sebelum hari yang dipertahankan. Rotasi OLED diterapkan sebelum gambar boot dan tidak memengaruhi perhitungan waktu.
 
@@ -127,6 +129,38 @@ Discovery dapat mencoba enam baud rate untuk Fort dan lima untuk revisi ADL400 y
 `fort::jsonText()` menyalin array karakter ke dokumen ArduinoJson. Pemilik HTTP memeriksa blok heap bebas terbesar setelah membentuk JSON dan menutup socket bila bloknya di bawah 4 KB. Handler menyiarkan `/api/status` melalui chunked transfer dan mengirim array besar seperti `meterProfiles` satu elemen setiap kali. Dashboard gzip terpasang dan writer terbatas turut menjaga ruang heap. [Provenance bundle web](../../web/bundle.json)
 
 HTTP 202 berarti perintah diterima antrean. Browser menunggu hasil ID yang tepat dari ring delapan completion, sementara Stop/Resume memiliki jalur prioritas. Skema payload melindungi tabel arsip/proses, trace dan event agar respons rusak tidak menjatuhkan halaman. Animasi hanya mengelompokkan event yang teramati dengan jeda polling/jaringan dan memutarnya pada linimasa presentasi terpisah, bukan mengukur waveform A/B. Persentase core mengambil sampel non-idle pada tick, sedangkan stack high-water merupakan minimum historis.
+
+<a id="heap-admission"></a>
+
+### Pembagian heap
+
+[Peta memori](MEMORY.md) menunjukkan setiap blok RAM internal dan sisanya untuk permintaan berikut.
+
+Sesi HTTPS, permintaan dashboard yang menyusun JSON atau memeriksa sertifikat, dan pemindaian Wi-Fi adalah pengguna sementara terbesar RAM internal. Masing-masing meminta izin ke `heap_gate.h` sebelum mulai, dan batasnya berupa konstanta di `heap_admission.h`. Sesi dengan CA root privat dapat memakai 27.648 byte, yaitu handshake RSA-4096 ditambah konteks TLS dan klien HTTP. Satu halaman dapat memakai 16.384 byte, dan angka ini masih perkiraan. Halaman hanya dimulai jika 24.576 byte bebas, yaitu puncaknya ditambah satu blok parsing dan 4 KB, karena server web Arduino mengalokasikan dengan `new` dan menghentikan firmware jika gagal. Cadangan 23.296 byte tetap bebas untuk 12 buffer penerima Wi-Fi dinamis dan satu blok parsing server web, karena keduanya tidak dapat meminta izin lebih dulu.
+
+| Permintaan | Heap bebas yang diperlukan | Blok terbesar yang diperlukan |
+| --- | --- | --- |
+| HTTPS dengan CA root privat | 50.944 | 17.396 |
+| HTTPS dengan bundle publik | 53.248 | 28.672 |
+| Halaman dashboard saat tidak ada pengiriman | 24.576 | 12.276 |
+| Pengiriman CA privat bersama halaman | 67.328 | kedua blok di atas |
+| Percobaan darurat, hanya CA root privat | 40.960 | 5.108 |
+
+Jika heap tidak cukup untuk keduanya, pengiriman dan halaman bergantian, dan pihak yang menunggu mendapat giliran berikutnya. Pengiriman tidak dimulai selama pemindaian. Pemindaian menunggu paling lama tiga detik sampai pengiriman yang sedang berjalan selesai lalu dimulai, sehingga pengiriman yang lambat masih dapat bertumpuk sebentar dengan pemindaian. Pengiriman yang belum mendapat izin tidak mengirim apa pun, menunggu dua detik, dan tidak mengubah jeda percobaan jaringan. Setelah 10 menit ditolak, stasiun dengan CA privat mencoba sekali per menit dengan cadangan darurat yang lebih kecil. Selama rekaman tersimpan menunggu, heartbeat memakai paling banyak setiap percobaan kedua, sehingga rekaman tetap terkirim dan kartu tetap **Connected**. Percobaan pertama setelah boot diberikan kepada heartbeat, dan sampel live berhenti sementara sampai izin normal kembali.
+
+Batas heap bebas melindungi task lain. Batas blok hanya mencegah percobaan yang akan berakhir dengan kegagalan alokasi. Allocator melaporkan blok terbesar yang dibulatkan ke bawah ke kelas ukurannya lalu dikurangi 12 byte, sehingga batas blok memakai angka yang tidak bulat. Login PEAP yang dimulai access point saat pengiriman berlangsung tidak dapat meminta izin dan dapat memakai heap pada waktu yang sama. Karena itu, stasiun yang memakai PEAP tidak melayani halaman dashboard selama pengiriman, berapa pun heap yang bebas, dan keduanya bergantian.
+
+Permintaan yang sudah mendapat izin tetapi tetap kehabisan memori diulang setelah 30 detik. Kejadian itu tidak dihitung sebagai kegagalan jaringan karena server tidak terlibat.
+
+Membuka satu file LittleFS dengan fungsi Arduino atau pustaka C memerlukan sekitar 4,7 KB untuk buffernya, dan `LittleFS.exists()` dari Arduino juga membuka file tersebut. Saat heap bebas sedikit, file yang utuh dapat terlihat tidak ada. Karena itu, kode arsip menanyakan status file (`station_files.h`) dan membedakan empat hasil di `archive_file.h`: tidak ada, valid, tidak valid, dan tidak dapat dibaca. File arsip dan kursor pengiriman dibaca dengan fungsi POSIX, yang tidak memerlukan buffer 4.096 byte dan mempertahankan kode galatnya. Hanya file yang tidak valid yang boleh membuat hari dilewati, rekaman jam ditolak, atau file diganti namanya. Jika pemeriksaan isi gagal, file dibaca sekali lagi, karena satu pembacaan dapat mengembalikan byte yang salah tanpa galat.
+
+File yang tidak dapat dibaca dicoba lagi tanpa batas karena penyebabnya dapat hilang sendiri. Satu-satunya pengecualian adalah gangguan flash, yang dilaporkan LittleFS sebagai `EIO` atau `EBADMSG`, atau dengan mengembalikan byte lebih sedikit daripada ukuran file. File yang gagal dengan cara ini sedikitnya lima kali selama sedikitnya satu menit, tanpa pembacaan yang berhasil di antaranya, dianggap tidak valid. Tanpa aturan ini, file tersebut menahan semua rekaman berikutnya dalam alirannya. Saat blok bebas terbesar kurang dari 4.096 byte, kegagalan itu tidak dihitung, karena driver flash dapat memerlukan buffer sementara dan LittleFS juga melaporkan ketiadaannya sebagai `EIO`.
+
+Upload HTTPS menyimpan posisinya dalam dua file 20 byte yang ditulis bergantian (`uplink_cursor.h`). Setiap file berisi hari, slot, nomor urut, hash registrasi website, dan checksum. File dengan nomor urut tertinggi dipakai, meskipun ditulis dengan registrasi sebelumnya, karena rekaman yang sudah terkirim lewat HTTPS ke satu kartu tidak dikirim ke kartu lain. Posisi ini tidak mengetahui rekaman yang dikirim lewat LoRa, sehingga kartu baru juga dapat menerima rekaman tersebut. Sebaliknya, LoRa memakai posisi HTTPS: pemindaiannya melewati setiap checkpoint daya atau rekaman gas per jam yang sudah dikonfirmasi website lewat HTTPS. Penyimpanan berikutnya menulis registrasi yang sekarang. Upload hanya dimulai dari rekaman tersimpan tertua jika tidak ada file dengan posisi yang sah, dan website menjawab rekaman yang sudah dimilikinya dengan 200. Jika hanya file yang lebih baru yang rusak, posisi mundur satu rekaman. Setelah registrasi baru, satu rekaman itu dapat muncul di kedua kartu.
+
+Posisi ini juga melewati rekaman tersimpan yang ditolak website secara tetap. `refused_records.h` mencatat paling banyak 16 rekaman dalam sebuah daftar, terpisah untuk checkpoint listrik dan jam gas. Setiap daftar memiliki dua file yang ditulis bergantian: `/iot_refused_a.bin` dan `/iot_refused_b.bin`, atau `/iot_gas_refused_a.bin` dan `/iot_gas_refused_b.bin`. Satu file berukuran 124 byte: teks `IREF`, versi 1, jumlah entri, nomor urut 32-bit, 16 entri masing-masing 7 byte, dan CRC16. Satu entri berisi hari 32-bit, slot, dan status HTTP 16-bit. Semua angka memakai urutan little endian. File sah dengan nomor urut tertinggi dipakai.
+
+Daftar ditulis sebelum posisi. Karena itu, listrik padam di antara kedua penulisan hanya mengulang satu rekaman dan tidak menghilangkannya. Pasangan file yang rusak dianggap sebagai daftar kosong. Pasangan yang sedang tidak dapat dibaca dicoba lagi setiap dua detik: rekaman yang diterima tetap berjalan, sedangkan penolakan menahan aliran, karena daftar baru akan menggantikan entri yang belum terbaca. Waktu penawaran berikutnya hanya ada di RAM, sehingga setiap entri ditawarkan satu kali setelah start. Entri keluar dari daftar saat website menerima rekamannya, saat arsip tidak lagi menyimpannya, atau saat penolakan yang lebih baru mengambil tempatnya dalam daftar yang penuh. Firmware sebelum 4.2.0-rc.14 mengabaikan file ini, dan daftar dipakai lagi setelah pembaruan berikutnya.
 
 <a id="standalone-arduino-diagnostic"></a>
 
@@ -750,7 +784,7 @@ Sepuluh slot berada pada 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00,
 
 Kedua jenis record mewajibkan request dimulai pada atau setelah target. Capture paling lambat dua detik setelah request dan paling lambat target + 5 detik. Listrik juga membatasi durasi monotonik grup menjadi 2,5 detik. Dekoder gas menerima jam kosong hanya jika seluruh 32 byte bernilai nol. Jam terisi memerlukan total finite dan nonnegatif. Konsumsi per jam memakai dua total berurutan, dengan rollover hanya saat melewati batas atas 90% dan batas bawah 10%. Jam yang tertahan oleh staging flash tetap menunggu di RAM dan dicoba lagi meskipun mode beralih ke Power. Sumber waktu yang tidak tersedia dapat meninggalkan celah. LittleFS mempertahankan gas selama 62 hari dan listrik dalam rentang 31 hari termasuk hari aktif.
 
-Tren gas lima menitan memakai ring simpan-lalu-kirim tersendiri ([penyimpanan tren](../../firmware/include/gas_trend_store.h)). Setiap hari UTC memiliki satu file yang hanya ditambah di akhir, `/gt<hari mod 14>.bin`, berukuran paling besar 16 + 600 × 32 = 19.216 byte: 288 capture, 288 record pelepasan, dan ruang untuk 24 record pengisi setelah listrik padam. Empat belas file menampung 4.032 slot. Record capture ditambahkan dan dibaca ulang begitu titik diambil, sedangkan record pelepasan baru menyusul setelah website menjawab. Record pelepasan menyimpan byte 1 serta byte 6 sampai 29 bernilai nol. Record yang gagal CRC diabaikan, record yang terpotong karena listrik padam diisi sampai batas record berikutnya pada penambahan berikutnya, header yang rusak memindahkan file ke `/gt.bad` (satu salinan disimpan), dan file milik binding lain tidak pernah dikirim. Capture pertama pada hari UTC baru menggantikan file pada posisi yang sama, yaitu hari 14 hari sebelumnya, dan menghitung record yang belum dikonfirmasi sebagai dibuang. Record yang lebih tua dari 14 hari tidak pernah dikirim ulang. Pengunggah membaca satu potongan 256 byte setiap kali dan hanya menyimpan titik terbaru di RAM.
+Tren gas lima menitan memakai ring simpan-lalu-kirim tersendiri ([penyimpanan tren](../../firmware/include/gas_trend_store.h)). Setiap hari UTC memiliki satu file yang hanya ditambah di akhir, `/gt<hari mod 14>.bin`, berukuran paling besar 16 + 600 × 32 = 19.216 byte: 288 capture, 288 record pelepasan, dan ruang untuk 24 record pengisi setelah listrik padam. Empat belas file menampung 4.032 slot. Record capture ditambahkan dan dibaca ulang begitu titik diambil, sedangkan record pelepasan baru menyusul setelah website menjawab. Record pelepasan menyimpan byte 1 serta byte 6 sampai 29 bernilai nol. Record yang gagal CRC diabaikan, record yang terpotong karena listrik padam diisi sampai batas record berikutnya pada penambahan berikutnya, header yang rusak memindahkan file ke `/gt.bad` (satu salinan disimpan). Ketika flash tidak mengembalikan sebuah file dalam lima percobaan selama sedikitnya satu menit, hari lain tetap berjalan tanpanya. File itu tetap di tempatnya, dan titiknya dikirim ketika file dapat dibaca lagi. File yang dimulai dengan registrasi website sebelumnya dipakai seperti file lain: titik tanpa jawaban dikirim ke kartu yang sekarang, dan titik yang sudah dijawab tidak dikirim lagi. Capture pertama pada hari UTC baru menggantikan file pada posisi yang sama, yaitu hari 14 hari sebelumnya, dan menghitung record yang belum dikonfirmasi sebagai dibuang. Record yang lebih tua dari 14 hari tidak pernah dikirim ulang. Pengunggah membaca satu potongan 256 byte setiap kali dan hanya menyimpan titik terbaru di RAM.
 
 Validasi sumber listrik mewajibkan slave 1 sampai 247, baud positif hingga 1.000.000, parity ASCII N/E/O, dan arah 0 atau 1. Rasio berada dalam 1 sampai 9999, dengan penyebut 1 kecuali rasio pecahan Fort dan rasio identitas untuk total langsung. Pembacaan listrik menjadi prioritas dua detik sebelum checkpoint. Selama jendela lima detik, retry yang memenuhi syarat menargetkan 250 ms dengan tetap mengikuti jeda transport. Request batas jam gas yang gagal dicoba lagi setelah 500 ms dalam jendela yang sama. Untuk melindungi penyimpanan cursor ACK gas, upload arsip dijeda sejak 15 detik sebelum hingga 20 detik sesudah pergantian jam. Penyimpanan flash mempertahankan salinan staging yang sah sebelum mengganti record utama. Hari listrik yang belum diarsipkan harus diamankan sebelum rollover. Jika kedua slot pemulihan terisi, rollover dijeda.
 
@@ -1046,64 +1080,10 @@ Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca piliha
 
 Core 0 tidak pernah membuka NVS. Core 1 membaca credential sekali saat boot, memvalidasinya, lalu menyerahkan salinannya ke task radio. Di sana adapter penyimpanan di memori menyajikannya ke loader `NvsConfigStore` dan `SecureLink` dari upstream, yang tetap menjadi penentu apakah credential dapat dipakai. Task radio berjalan pada prioritas 5 agar handshake HTTPS dan pekerjaan dashboard di core 0 tidak menunda slot, dan task ini memberi giliran setiap milidetik. Waktu selesai interrupt dicatat oleh driver upstream, sehingga periode polling ini tidak menggeser timing slot.
 
-<a id="what-the-station-sends"></a>
-
-### Apa yang dikirim stasiun
-
-
 <p align="center"><img src="../assets/adaptive-lora-sequence.svg" alt="Pertukaran beacon, permintaan slot, grant, data terenkripsi, dan bitmap dengan profil yang sama." width="920"></p>
 <p align="center"><sub><b>Gambar 8.1</b> Bitmap bertanda tangan dari gateway mengonfirmasi penerimaan sebelum stasiun menyimpan kursor pengiriman persisten.</sub></p>
 
-
-Setiap slot DATA LoRa membawa satu [payload aplikasi v1](#lora-application-payload) berukuran paling besar 32 byte, yaitu batas per client pada build upstream.
-
-- **Mode power** mengirim setiap checkpoint yang memenuhi kontrak pengiriman setelah cursor pengiriman, mulai dari yang tertua, dalam jendela 30 hari yang sama dengan uploader HTTPS.
-- **Mode gas** mengirim setiap rekaman gas per jam setelah cursor, dalam masa simpan gas 62 hari.
-- **kWh live** pada mode power memakai alih jalur otomatis secara bawaan. HTTPS diutamakan selama Wi-Fi, jam pengiriman dan website siap. Saat Wi-Fi putus atau pengiriman HTTPS gagal, stasiun memakai Adaptive-LoRa jika tersinkron. HTTPS terus mencoba dan kembali diutamakan setelah berhasil. Rekaman durable didahulukan dan boleh dikirim lewat kedua jalur. Opsi `always` dan `off` hanya mengatur kWh live lewat LoRa.
-
-Setelah gangguan melampaui jendela 30 hari untuk listrik, kedua pengunggah melanjutkan pemindaian dari hari tertua dalam jendela. Kursor maju setelah ACK untuk rekaman yang benar-benar dikirim.
-
-Rekaman durable tetap dalam proses sampai bitmap bertanda tangan dari gateway menandainya diterima. Baru setelah itu stasiun menulis cursor pengiriman dengan penulisan LittleFS dua bank yang diverifikasi. Hasil missing atau unknown membuat byte yang sama ditawarkan lagi setelah 15 detik, sehingga rekaman tidak pernah terlewat karena hasil radio. Tiga penolakan `NOT_ADMITTED` berturut-turut menghentikan pengiriman dengan `payload_not_admitted`, yang berarti build gateway mengumumkan budget payload lebih kecil dari yang diharapkan stasiun. kWh live adalah snapshot dan dibuang alih-alih diulang.
-
-Rekaman yang diterima berarti callback penerima di gateway sudah mengambilnya. Hal itu belum membuktikan website sudah menyimpannya, sehingga gateway harus menyimpan dan meneruskan rekaman secara idempoten. JSON checkpoint dan gas per jam yang dibangun dari payload identik byte demi byte dengan body HTTPS milik stasiun, sehingga rekaman yang sampai ke website lewat kedua jalur tetap tersimpan satu kali. Event ID kWh live berbeda menurut jalurnya: boot ID LoRa memiliki bit teratas bernilai 1 dan boot ID HTTPS bernilai 0.
-
-<a id="read-the-status"></a>
-
-### Membaca status
-
-`/api/status` melaporkan `adaptiveLora`. Kolom yang paling berguna tercantum di bawah.
-
-| Kolom | Arti |
-| --- | --- |
-| `activeStack`, `storedStack`, `rebootRequired` | Protokol yang sedang dipakai, protokol setelah reset berikutnya, dan apakah keduanya berbeda |
-| `credential.stored`, `credential.error` | Apakah credential client yang valid tersimpan, dan alasannya jika tidak |
-| `link.phase` | `off`, `config_error`, `radio_error`, `searching`, `online` atau `stale` |
-| `link.error` | Error loader upstream, misalnya `security_invalid_record` |
-| `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
-| `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
-| `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
-| `delivery.transport` | Jalur utama `HTTPS` atau `LoRa`. Nilai kosong berarti kedua jalur belum siap. |
-| `delivery.httpsAgeS`, `delivery.loraAgeS` | Detik sejak keberhasilan terakhir di website dan ACK bitmap gateway. Kolom muncul setelah jalur itu berhasil untuk pertama kali. |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
-| `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
-
-<a id="fixed-radio-settings"></a>
-
-### Profil radio
-
-Kedua sisi harus memakai profil RF yang sama, BW 125 kHz, kontrol SF9, DATA SF7 sampai SF10, CR 4/5, preamble 8, sync 0x12 dan CRC dua byte. Profil yang tidak lengkap menonaktifkan radio.
-
-<a id="build-dependency"></a>
-
-### Dependensi build
-
-Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNESS / ROTATION](../engineering/LORA_EXPERIMENTAL_V0_1_0.md).
-
-<a id="limits-of-the-current-evidence"></a>
-
-### Batas bukti saat ini
-
-Semua hasil berasal dari host test dan build firmware. Belum ada pertukaran RF antara firmware ini dan gateway Adaptive-LoRa fisik yang tercatat, dan penerusan dari gateway ke website adalah langkah terpisah di repositori Adaptive-LoRa. NVS bawaan tidak terenkripsi, sehingga siapa pun yang memiliki akses fisik ke flash dapat membaca kunci client, sama seperti credential lain di board ini.
+Panduan menjelaskan [apa yang dikirim stasiun](MANUAL.md#what-the-station-sends), [kolom status](MANUAL.md#read-adaptive-lora-status), [profil radio](MANUAL.md#fixed-radio-settings), dan [batas bukti saat ini](MANUAL.md#adaptive-evidence-and-limits). Build upstream yang dipatok tercatat di [FRESHNESS / ROTATION](../engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="station-records"></a>
 
@@ -1121,7 +1101,7 @@ Tiga catatan kecil menyiapkan stasiun untuk client Adaptive-LoRa. Ketiganya dide
 
 **Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
 
-**Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream, hari, slot atau jam, nomor urut dan identitas credential, yaitu gabungan network, gateway dan node ID dengan generasinya. Cursor yang ditulis dengan credential lain diabaikan, sehingga credential baru memulai riwayat pengirimannya dari awal. Website menghapus duplikat event durable yang dikirim ulang berdasarkan `device_id` dan `event_id`, sehingga pengulangan tersebut aman.
+**Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream, hari, slot atau jam, nomor urut dan identitas credential, yaitu gabungan network, gateway dan node ID dengan generasinya. Cursor yang ditulis dengan credential lain diabaikan, sehingga credential baru memulai riwayat LoRa dari awal. Pengiriman kemudian dimulai setelah posisi yang lebih akhir antara LoRa dan HTTPS untuk aliran yang sama, sehingga rekaman yang sudah diterima website lewat HTTPS tidak dikirim lagi. Rekaman yang hanya pernah dikirim lewat LoRa dapat terulang, dan website mengenali duplikatnya dari `device_id` dan `event_id`.
 
 Cursor diserialisasi dalam little-endian. Record yang sah harus memakai stream serta identitas credential yang sama, nomor urut bukan nol, dan pasangan hari serta indeks yang valid.
 
@@ -1138,7 +1118,7 @@ Cursor diserialisasi dalam little-endian. Record yang sah harus memakai stream s
 | 20 sampai 21 | Nol cadangan |
 | 22 sampai 23 | u16 CRC atas byte 0 sampai 21 |
 
-Pemindaian pengiriman melewati file yang tidak ada, titik yang belum tercatat, serta record yang gagal dienkode atau gagal permanen terhadap kontrak payload. Record yang tidak dapat dikirim tetap tersimpan lokal dan menambah `skippedInvalid`. File sibuk menghasilkan `archive_read_retry`, sedangkan arsip listrik atau gas yang korup menghasilkan `archive_corrupt_needs_review` atau `gas_archive_corrupt_needs_review`. Listrik memakai jendela 30 hari mundur dari hari terbaru (31 tanggal termasuk hari terbaru) dan melaporkan `archive_window_exceeded` jika cursor keluar dari jendela. Gas melanjutkan dari hari tersimpan tertua jika cursor berada di luar ring 62 hari. Kondisi tersebut tidak membuat ACK semu atau menulis ulang histori.
+Pemindaian pengiriman melewati file yang tidak ada, titik yang belum tercatat, serta record yang gagal dienkode atau gagal permanen terhadap kontrak payload. Record yang tidak dapat dikirim tetap tersimpan lokal dan menambah `skippedInvalid`. File sibuk menghasilkan `archive_read_retry`, sedangkan arsip listrik atau gas yang korup menghasilkan `archive_corrupt_needs_review` atau `gas_archive_corrupt_needs_review`. Listrik memakai jendela 30 hari mundur dari hari terbaru (31 tanggal termasuk hari terbaru) dan melaporkan `archive_window_exceeded` jika cursor keluar dari jendela. Gas melanjutkan dari hari tersimpan tertua jika cursor berada di luar ring 62 hari. Kondisi tersebut tidak membuat ACK semu atau menulis ulang histori. Record dengan waktu capture yang lebih lambat dari jam sekarang mengakhiri pemindaian dengan `record_time_in_future`. Stasiun menawarkannya setelah waktunya tiba. Setelah jam yang terlalu cepat dikoreksi, tidak ada rekaman gas per jam baru sampai waktu rekaman terbaru yang tersimpan tercapai, dan checkpoint yang sudah dilewati jam tetap ditandai terlewat. Setiap kali jam berubah, stasiun juga melepas record yang sudah dipilih sebelumnya lalu memilih lagi. Penawaran yang sudah diterima radio boleh selesai. Tanpa jam yang sah, tidak ada record tersimpan yang dipilih.
 
 Provisi menghasilkan `gateway-1.csv` dan satu `client-<id>.csv` per stasiun. Jika gateway bernomor 1, ID klien dimulai dari 2. Simpan file gateway dan klien secara privat, lalu ikat tiap klien terautentikasi ke pengenal website yang dijelaskan di atas. Record gateway dan stasiun memiliki role berbeda dan stasiun hanya menerima role klien.
 

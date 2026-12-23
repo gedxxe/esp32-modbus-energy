@@ -6,7 +6,7 @@
 
 ## How to read this reference
 
-This reference describes the Heltec station firmware **4.2.0-rc.12**. Start with the installed meter profile for register interpretation and with the selected radio protocol for gateway integration. Read the test evidence in each section as specific to its source and configuration. PDF page numbers count the cover as page 1. [Project overview](../README.md) · [Software and hardware validation](VALIDATION.md)
+This reference describes the Heltec station firmware **4.2.0-rc.14**. Start with the installed meter profile for register interpretation and with the selected radio protocol for gateway integration. Read the test evidence in each section as specific to its source and configuration. PDF page numbers count the cover as page 1. [Project overview](../README.md) · [Software and hardware validation](VALIDATION.md)
 
 [Design decisions and limitations](#design-decisions-and-limitations) · [Meter profiles](#meter-profiles) · [Gas flow meter register map](#gas-flow-meter-register-map) · [Record formats](#record-formats) · [LoRa wire protocol](#lora-wire-protocol) · [LoRa point to multipoint](#lora-point-to-multipoint) · [LoRa application payload](#lora-application-payload) · [Adaptive-LoRa protocol](#adaptive-lora-protocol) · [C3 gateway handoff](#c3-gateway-handoff)
 
@@ -14,7 +14,7 @@ This reference describes the Heltec station firmware **4.2.0-rc.12**. Start with
 
 ## Design decisions and limitations
 
-Firmware 4.2.0-rc.12 targets `heltec_v3` only: Heltec WiFi LoRa 32 V3.4, ESP32-S3FN8, 8 MB flash, internal RAM, onboard OLED and high-band SX1262. UART1 Rev.5 uses GPIO42 for DI, GPIO40 for RO and GPIO41 for tied DE and /RE. GPIO47 and GPIO48 remain unused. DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 starts HIGH and uses inverted LEDC for the active-low buzzer. Boot does not wait for USB Serial and acquisition starts without an OLED. [Board pins](../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Signal netlist](wiring-netlist.csv)
+Firmware 4.2.0-rc.14 targets `heltec_v3` only: Heltec WiFi LoRa 32 V3.4, ESP32-S3FN8, 8 MB flash, internal RAM, onboard OLED and high-band SX1262. UART1 Rev.5 uses GPIO42 for DI, GPIO40 for RO and GPIO41 for tied DE and /RE. GPIO47 and GPIO48 remain unused. DS3231 uses GPIO6 SDA and GPIO7 SCL. GPIO5 starts HIGH and uses inverted LEDC for the active-low buzzer. Boot does not wait for USB Serial and acquisition starts without an OLED. [Board pins](../firmware/lib/FortMeter/src/HeltecBoardPins.h) · [Signal netlist](wiring-netlist.csv)
 
 The Heltec reads one configured RS485 source. Core 1 owns UART, acquisition and storage, while core 0 serves the dashboard and owns the OLED, buzzer and Wi-Fi and LoRa drivers. The cores exchange snapshots and commands through queues. Power and gas use separate storage and upload records. [Meter profiles](#meter-profiles) · [Flow meter](#gas-flow-meter-register-map)
 
@@ -100,9 +100,11 @@ The timestamp pair brackets the actual energy request within the four-query grou
 
 The DS3231 stores UTC. WIB determines display, local day selection and both the ten checkpoint times and the nine legacy interval windows. The Fort production counter is `uint32_secondary × 0.001 × PT_num / PT_den × CT`, evaluated in double precision with validated nonzero ratios. Changes to ratios, raw-counter decreases, excessive increases, loss or change of the active clock, reboot and sample gaps beyond 15 seconds all break continuity. Completed intervals survive that interruption. Only the legacy interval tracker interpolates, using accepted neighboring samples inside the gap limit.
 
-A valid DS3231 supplies the clock first. After the station obtains an IP address, ESP-IDF SNTP uses the servers in [clock_source.h](../firmware/include/clock_source.h). A successful response must pass the calendar and retained-day checks before it can supply timestamps. The last accepted sync advances using monotonic time for up to six hours, including during an outage. With neither source available, timed recording and HTTPS upload wait.
+A valid DS3231 supplies the clock first. After the station obtains an IP address, ESP-IDF SNTP uses the servers in [clock_source.h](../firmware/include/clock_source.h). A successful response must pass the calendar and retained-day checks before it can supply timestamps. The last accepted sync advances using monotonic time for up to 72 hours, including during an outage. That time counts the crystal; at an assumed 40 ppm it drifts about 10 seconds in 72 hours, which was not measured. When the next answer moves the clock, no gas hour, five-minute slot or power checkpoint is stored twice. A forward step can skip the one time it jumps over: a gas hour with a step of more than two seconds, a power checkpoint with more than five. In the host test a step of 15 seconds skips the gas hour at 16 of the 3,600 seconds of an hour, and a step of 10 seconds at 11. A controlled software restart, such as a change of transport or the dashboard restart, keeps that clock: directly before the restart the station stores the UTC, the age of the NTP answer and the RTC timer in RTC memory with a checksum (`ntp_carry.h`). The next start uses it once, only after a software reset that took less than five minutes, and the age keeps counting from the real NTP answer. The DS3231 is repaired only from an answer of the present run that is less than six hours old, never from a carried one. After a power cut, a crash or a watchdog reset the station waits for a new NTP answer. With neither source available, timed recording and HTTPS upload wait.
 
 Core 0 copies each SNTP sample to core 1 and sets the TLS system clock from the selected source. Core 1 may repair a present DS3231 that fails oscillator or calendar validation. It makes one guarded write attempt per boot and logs the outcome. A readable RTC earlier than the protected day remains unchanged. A source switch increments the clock revision and interrupts ongoing record admission. The OLED status page and `/api/status` report the active source. The API also reports `ntpSyncAgeMs`, which starts as null. Checkpoint and hourly record formats are unchanged. SNTP uses unauthenticated time servers.
+
+An operator can store one more time server over USB ([steps](MANUAL.md#clock)). `ntp_server.h` accepts a host name or a dotted IPv4 address of up to 63 characters and keeps it as plain text under the NVS key `ntp_server` in the namespace `fort`. An absent key means that no server was set. The SDK holds three SNTP servers (`CONFIG_LWIP_SNTP_MAX_SERVERS`), so a stored server takes the first place and the third fixed server is left out. lwIP does not ask a server again after an answer with stratum 0, which a server that is not synchronised gives. With a stored server the station therefore starts SNTP again after 15 minutes without a first answer, or 15 minutes after a missed three-hour poll.
 
 `clock_guard.h` validates calendar bounds and protects the retained day even when RTC health is false. A queued phone timestamp is compensated for whole seconds spent waiting, bounded to ten seconds, then checked again before writing. Automatic rollover also refuses a day earlier than the retained records. The OLED rotation flag applies before any boot/recovery drawing and does not affect timekeeping.
 
@@ -137,6 +139,38 @@ Dashboard format requires a failed mount probe, a present partition, typed `FORM
 The API publishes transport identity, direction, last Modbus status, primary/secondary energy and direct comparison registers. HTTP 202 only acknowledges queue admission. The browser waits for the exact result in the last-eight completion ring before treating ordinary controls as executed, while Stop/Resume remains available through its priority path. Input and payload schemas prevent malformed rows from crashing the device, archive, trace or process views.
 
 The communication view groups observed events with polling/network delay and replays them on a separate presentation timeline. It represents queued TX, completed UART transmission, received bytes and transaction outcome, not measured propagation or A/B voltage. Process percentages sample non-idle task state at tick boundaries over roughly one second. ISR work is attributed to the interrupted task and stack high-water values are historical minima. Neither animation nor a process table substitutes for on-target acceptance.
+
+<a id="heap-admission"></a>
+
+### Heap admission
+
+The [memory map](MEMORY.md) shows every block of the internal RAM and what remains for these requests.
+
+An HTTPS session, a dashboard request that builds JSON or parses a certificate, and a Wi-Fi scan are the large temporary users of internal RAM. Each asks `heap_gate.h` before it starts, and the limits are constants in `heap_admission.h`. A session with a private root CA may take 27,648 bytes, which is an RSA-4096 handshake plus the TLS context and HTTP client. A page may take 16,384 bytes, which is an estimate. It starts only with 24,576 bytes free, its own peak plus one parse block and 4 KB, because the Arduino web server allocates with `new` and stops the firmware when that fails. A reserve of 23,296 bytes stays free for 12 dynamic Wi-Fi receive buffers and one web server parse block, because those cannot ask first.
+
+| Request | Free heap needed | Largest block needed |
+| --- | --- | --- |
+| HTTPS with a private root CA | 50,944 | 17,396 |
+| HTTPS with the public bundle | 53,248 | 28,672 |
+| Dashboard page while no upload runs | 24,576 | 12,276 |
+| Private-CA upload and page together | 67,328 | both blocks above |
+| Rescue attempt, private root CA only | 40,960 | 5,108 |
+
+When the heap does not cover both, an upload and a page take turns, and the side that waited goes next. An upload does not start during a scan. A scan waits up to three seconds for an active upload and then starts, so a slow upload and a scan can still overlap briefly. An upload that is not admitted sends nothing, waits two seconds and leaves the network retry delays unchanged. After 10 minutes of refusals, a private-CA station makes one attempt a minute with the smaller rescue reserve. While stored records wait, heartbeats take at most every second of these attempts, so records continue to leave the station and the card stays **Connected**. The first attempt after a boot belongs to the heartbeat, and live samples pause until normal admission returns.
+
+The free-heap limit protects the other tasks. The block limit only avoids attempts that would end with an allocation error. The allocator reports the largest block rounded down to its size class less 12 bytes, which is why the block limits end in unusual digits. A PEAP login that the access point starts during an upload cannot ask for admission and may use heap at the same time. A station that uses PEAP therefore serves no dashboard page during an upload, whatever the free heap, and the two take turns.
+
+A request that is admitted and still runs out of memory is repeated after 30 seconds. It does not count as a network failure, because the server had no part in it.
+
+Opening a LittleFS file with the Arduino or C library calls takes about 4.7 KB for its buffers, and Arduino's `LittleFS.exists()` opens the file as well. With little free heap, an intact file can therefore look absent. The archive code asks for the file status instead (`station_files.h`) and separates four results in `archive_file.h`: absent, valid, invalid and unreadable. Archive files and delivery cursors are read with the POSIX calls, which need no 4,096-byte buffer and keep the error code. Only an invalid file may lead to a skipped day, a refused hour or a renamed file. If the check of the content fails, the file is read a second time, because a single read can return wrong bytes without an error.
+
+An unreadable file is tried again without a limit, because the cause can pass. The one exception is a flash fault, which LittleFS reports as `EIO` or `EBADMSG`, or by returning fewer bytes than the file holds. A file that fails this way in at least five attempts over at least one minute, without a good read in between, counts as invalid. Otherwise it would hold every later record of its stream. While the largest free block is below 4,096 bytes such a failure is not counted, because the flash driver may need a temporary buffer and LittleFS reports its absence as `EIO` too.
+
+The HTTPS upload keeps its position in two 20-byte files that it writes in turn (`uplink_cursor.h`). Each holds the day, the slot, a sequence number, a hash of the website registration and a checksum. The file with the highest sequence wins, even if an earlier registration wrote it, because a record that HTTPS delivered under one card is not sent to another one. The position does not know the records that went over LoRa, so a new card can receive those as well. LoRa does use the HTTPS position: its scan skips every power checkpoint or hourly gas record that the website has already confirmed over HTTPS. The next save writes the current registration. Only if neither file holds a valid position does the upload start with the oldest retained record, and the website answers a record that it already has with 200. If the newer file alone is damaged, the position moves back by one record. After a new registration, that one record can then appear under both cards.
+
+The position also passes a stored record that the website refused for good. `refused_records.h` remembers up to 16 of them in a list, separately for power checkpoints and gas hours. Each list has two files that are written in turn: `/iot_refused_a.bin` and `/iot_refused_b.bin`, or `/iot_gas_refused_a.bin` and `/iot_gas_refused_b.bin`. A file has 124 bytes: the text `IREF`, version 1, the number of entries, a 32-bit sequence number, 16 entries of 7 bytes and a CRC16. An entry holds the 32-bit day, the slot and the 16-bit HTTP status. All numbers are little endian. The file with the highest valid sequence wins.
+
+The list is written before the position. A power cut between the two writes therefore repeats a record and loses none. A damaged pair of files counts as an empty list. A pair that cannot be read now is tried again every two seconds: accepted records go on meanwhile, while a refusal holds the stream, because a new list would replace entries that nobody has read. The time of the next offer is only in RAM, so every entry is offered once after a start. An entry leaves the list when the website accepts the record, when the archive no longer holds it, or when a newer refusal takes its place in a full list. Firmware before 4.2.0-rc.14 ignores the files, and after a later update the list is used again.
 
 <a id="standalone-arduino-diagnostic"></a>
 
@@ -763,7 +797,7 @@ The ten slots are 06:00, 06:30, 07:00, 07:30, 08:00, 17:00, 17:30, 18:00, 18:30 
 
 Both record types require the request to start at or after its target, with capture no more than two seconds after the request and no later than target + 5 seconds. Power also bounds the actual monotonic group time to 2.5 seconds. The gas decoder accepts a missing hour only when all 32 bytes are zero. A populated hour requires a finite nonnegative total. An hour’s consumption uses consecutive totals, allowing rollover only across the documented upper 90% and lower 10% bands. A gas hour whose flash staging is busy remains pending in RAM and is retried even after switching to Power. An unavailable clock can leave a gap. LittleFS retains gas for 62 days and power for a rolling 31-day range including the active day.
 
-The five-minute gas trend uses a separate store-and-forward ring ([trend store](../firmware/include/gas_trend_store.h)). Each UTC day has one append-only file, `/gt<day mod 14>.bin`, of at most 16 + 600 × 32 = 19,216 bytes: 288 captures, 288 retire records and room for 24 records padded after a power cut. 14 files hold 4,032 slots. A capture record is appended and read back as soon as the point is taken, and a retire record follows only after the website has answered. Retire records keep bytes 1 and 6 to 29 zero. A record that fails its CRC is ignored, a record cut short by a power loss is padded to the next record boundary on the next append, a damaged header moves its file to `/gt.bad` (one copy is kept) and a file written for another binding is never sent. The first capture of a new UTC day replaces the file in the same position, which holds the day 14 days earlier, and counts its unacknowledged records as dropped. Records older than 14 days are never resent. The uploader reads one 256-byte chunk at a time and holds only the newest point in RAM.
+The five-minute gas trend uses a separate store-and-forward ring ([trend store](../firmware/include/gas_trend_store.h)). Each UTC day has one append-only file, `/gt<day mod 14>.bin`, of at most 16 + 600 × 32 = 19,216 bytes: 288 captures, 288 retire records and room for 24 records padded after a power cut. 14 files hold 4,032 slots. A capture record is appended and read back as soon as the point is taken, and a retire record follows only after the website has answered. Retire records keep bytes 1 and 6 to 29 zero. A record that fails its CRC is ignored, a record cut short by a power loss is padded to the next record boundary on the next append, a damaged header moves its file to `/gt.bad` (one copy is kept). When the flash does not return a file in five attempts over at least one minute, the other days go on without it. The file stays in place, and its points are sent when it can be read again. A file that was started under an earlier website registration is used like any other: points without an answer go to the current card, and answered points are not sent again. The first capture of a new UTC day replaces the file in the same position, which holds the day 14 days earlier, and counts its unacknowledged records as dropped. Records older than 14 days are never resent. The uploader reads one 256-byte chunk at a time and holds only the newest point in RAM.
 
 Power source validation requires slave 1 to 247, a positive baud at most 1,000,000, ASCII parity N/E/O and direction 0 or 1. Ratios are 1 to 9999, with denominator 1 except for the Fort fraction, and identity ratios for direct totals. Power samples become urgent two seconds before the checkpoint. During its five-second window, an eligible retry targets 250 ms subject to transport spacing. A failed hourly gas boundary request instead retries after 500 ms within the same five-second window. The hourly ACK cursor write holds archive uploads between 15 seconds before and 20 seconds after each whole hour. Flash storage retains valid staged copies before replacing canonical records. An unarchived power day must be protected before rollover, and if both recovery slots are occupied rollover pauses.
 
@@ -1057,62 +1091,10 @@ Only one protocol can own the SX1262. Core 1 reads the saved selection before cr
 
 Core 0 never opens NVS. Core 1 reads the credential once at boot, validates it and hands a copy to the radio task, where an in-memory storage adapter serves it to the upstream `NvsConfigStore` and `SecureLink` loaders. Those loaders remain the authority on whether the credential is usable. The radio task runs at priority 5 so that HTTPS handshakes and dashboard work on core 0 cannot delay a slot, and it yields every millisecond. Interrupt completion times are latched by the upstream driver, so this polling period does not move slot timing.
 
-<a id="what-the-station-sends"></a>
-
-### What the station sends
-
-
 <p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap using a matched profile." width="920"></p>
 <p align="center"><sub><b>Figure 8.1</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
 
-
-Each LoRa DATA slot carries one [application payload v1](#lora-application-payload) of at most 32 bytes, the per-client ceiling of the upstream build.
-
-- **Power mode** sends every eligible recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
-- **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
-- **Live kWh** in power mode defaults to automatic fallback. HTTPS is preferred while Wi-Fi, the upload clock and the authenticated website path are ready. Losing Wi-Fi or an upload failure enables Adaptive-LoRa when synchronised. HTTPS continues to probe and retry in the background, and resumes preference after successful direct delivery. Durable records have priority over live kWh and may use both paths independently. The `always` and `off` policies affect LoRa live kWh only.
-
-A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result re-offers the same bytes after 15 seconds, so a record is never skipped because of a radio outcome. Three consecutive `NOT_ADMITTED` refusals stop delivery with `payload_not_admitted`, which means the gateway build announces a smaller payload budget than the station expects. Live kWh is a snapshot and is dropped instead of retried.
-
-An accepted record means that the gateway's receive callback took it. It does not prove that the website stored it, so the gateway must persist and forward records idempotently. Checkpoint and hourly gas JSON built from the payload is byte-identical to the station's own HTTPS body, so a record that reaches the website both ways is stored once. Live kWh event IDs differ by path: LoRa boot IDs have the top bit set and HTTPS boot IDs have it clear.
-
-<a id="read-the-status"></a>
-
-### Read the status
-
-`/api/status` reports `adaptiveLora`. The most useful fields are listed below.
-
-| Field | Meaning |
-| --- | --- |
-| `activeStack`, `storedStack`, `rebootRequired` | The protocol in use, the protocol after the next reset, and whether they differ |
-| `credential.stored`, `credential.error` | Whether a valid client credential is stored, and why not |
-| `link.phase` | `off`, `config_error`, `radio_error`, `searching`, `online` or `stale` |
-| `link.error` | The upstream loader error, such as `security_invalid_record` |
-| `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
-| `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
-| `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
-| `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
-| `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK, respectively. Each is omitted before the first success on its path. |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
-| `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
-
-<a id="fixed-radio-settings"></a>
-
-### Radio profile
-
-Match both RF profiles, BW 125 kHz, SF9 control, SF7 through SF10 DATA, CR 4/5, preamble 8, sync 0x12 and two-byte CRC. Missing site settings keep the radio off.
-
-<a id="build-dependency"></a>
-
-### Build dependency
-
-This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
-
-<a id="limits-of-the-current-evidence"></a>
-
-### Limits of the current evidence
-
-All results come from host tests and the firmware build. No RF exchange between this firmware and a physical Adaptive-LoRa gateway has been recorded yet, and gateway forwarding to the website is a separate step in the Adaptive-LoRa repository. Stock NVS is not encrypted, so anyone with physical flash access can read the client key, as with the other credentials on this board.
+The manual describes [what the station sends](MANUAL.md#what-the-station-sends), the [status fields](MANUAL.md#read-adaptive-lora-status), the [radio profile](MANUAL.md#fixed-radio-settings) and the [limits of the current evidence](MANUAL.md#adaptive-evidence-and-limits). The pinned upstream build is recorded in [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="station-records"></a>
 
@@ -1130,7 +1112,7 @@ Three small records prepare the station for the Adaptive-LoRa client. They are d
 
 **Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
 
-**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or hour, a sequence number and the credential identity, which combines the network, gateway and node IDs with the generation. A cursor written under a different credential is ignored, so a new credential starts its delivery history again. The website deduplicates re-sent durable events by `device_id` and `event_id`, which makes that repetition safe.
+**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or hour, a sequence number and the credential identity, which combines the network, gateway and node IDs with the generation. A cursor written under a different credential is ignored, so a new credential starts its LoRa history again. Delivery then begins after the later of the LoRa and the HTTPS position of the same stream, so records that the website already accepted over HTTPS are not sent again. Records that went only over LoRa can be repeated, and the website deduplicates them by `device_id` and `event_id`.
 
 The serialized cursor is little-endian. A valid record requires a matching stream and credential identity, a nonzero sequence and a valid day/index combination.
 
@@ -1147,7 +1129,7 @@ The serialized cursor is little-endian. A valid record requires a matching strea
 | 20 to 21 | Reserved zero |
 | 22 to 23 | u16 CRC of bytes 0 to 21 |
 
-Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. Both power uploaders report `archive_window_exceeded` when a cursor falls outside the 30-day lookback (31 dates inclusive), then resume at the oldest day in the window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. Cursors advance only on an ACK for an actual record.
+Delivery scans past absent files, unrecorded points and stored records that cannot be encoded or fail the payload contract permanently. Unsendable records remain local and increment `skippedInvalid`. A busy file reports `archive_read_retry`. Corrupt power/gas archives instead report `archive_corrupt_needs_review` or `gas_archive_corrupt_needs_review`. Both power uploaders report `archive_window_exceeded` when a cursor falls outside the 30-day lookback (31 dates inclusive), then resume at the oldest day in the window. Gas resumes at the oldest retained day if its cursor fell outside the 62-day ring. Cursors advance only on an ACK for an actual record. A record whose capture time is later than the present clock ends the scan with `record_time_in_future`. The station offers it when its time has come. After a clock that was ahead is corrected, no new gas hour is recorded until the time of the newest stored one is reached, and the checkpoints that the clock passed stay marked as missed. After every change of the clock it also drops a record that it had chosen before and chooses again. An offer that the radio already has may finish. Without a valid clock no stored record is chosen.
 
 Provisioning produces `gateway-1.csv` and one `client-<id>.csv` per station. With gateway 1, client IDs begin at 2. Keep the gateway and client files private and bind each authenticated client to the explicit website identifiers described above. The gateway and station records provide different roles and the station accepts only the client role.
 

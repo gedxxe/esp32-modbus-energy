@@ -4,7 +4,11 @@
 
 namespace fort {
 constexpr const char *NTP_SERVERS[]={"pool.ntp.org","time.google.com","time.cloudflare.com"};
-constexpr uint64_t NTP_MAX_AGE_MS=6ULL*60*60*1000;
+// The last NTP answer runs on with esp_timer, which counts the crystal. At an
+// assumed 40 ppm that is about 10 s in 72 h; the drift was not measured.
+constexpr uint64_t NTP_MAX_AGE_MS=72ULL*60*60*1000;
+// The DS3231 is written only from a younger answer.
+constexpr uint64_t NTP_REPAIR_MAX_AGE_MS=6ULL*60*60*1000;
 constexpr uint32_t SYSTEM_CLOCK_REFRESH_MS=5UL*60*1000;
 constexpr uint32_t CLOCK_SNAPSHOT_MAX_AGE_MS=5000;
 
@@ -35,11 +39,12 @@ inline bool canRepairRtc(bool present,bool rtcReadable,bool attempted,
                          uint32_t ntpUTC,uint32_t offset,uint32_t retainedDay){
   return present&&!rtcReadable&&!attempted&&protectsRecordedDay(ntpUTC,offset,retainedDay);
 }
-// The DS3231 then rules the clock for months, so only an answer received in
-// this run may be written into it, never one carried over a restart.
-inline bool canRepairRtcFrom(const NtpSync &sync,bool present,bool rtcReadable,bool attempted,
+// The DS3231 then rules the clock for months, so only a young answer received
+// in this run may be written into it, never one carried over a restart.
+inline bool canRepairRtcFrom(const NtpSync &sync,uint64_t now,bool present,bool rtcReadable,bool attempted,
                              uint32_t ntpUTC,uint32_t offset,uint32_t retainedDay){
-  return sync.priorAgeMs==0&&canRepairRtc(present,rtcReadable,attempted,ntpUTC,offset,retainedDay);
+  return sync.priorAgeMs==0&&sync.ageMs(now)<NTP_REPAIR_MAX_AGE_MS&&
+         canRepairRtc(present,rtcReadable,attempted,ntpUTC,offset,retainedDay);
 }
 inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision){
   if(current==next)return false;

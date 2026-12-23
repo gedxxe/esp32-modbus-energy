@@ -2759,7 +2759,7 @@ void acquisition(void *) {
     state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(ntpOK&&canRepairRtcFrom(state.lastNtp,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
       rtcRepairAttempted=true;
       const bool repaired=rtcWrite(ntpUTC);
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",

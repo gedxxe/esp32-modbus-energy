@@ -8,6 +8,7 @@ This version has not run on a board yet.
 
 - Start a board with a gas-turbine card and no saved meter mode in gas mode, with slave 1 and 9600 baud. Before, it started in power mode and sent no readings. The choice is not saved, so the operator's first save in Setup decides. A saved mode always wins, also from the older settings key. When it does not match the card, the serial console prints one line that names the mode to choose. Damaged saved settings still stop reading until a mode is saved.
 - Keep a valid NTP clock over a controlled restart, such as a change of transport or the dashboard restart. A station without a usable DS3231 then records on when the network does not answer after the restart. The age of the clock still counts from the real NTP answer, and a carried clock never repairs the DS3231.
+- Use the last NTP answer for 72 hours instead of 6. A station without a usable DS3231 records through a network outage of up to three days. At an assumed 40 ppm the clock drifts about 10 seconds in that time; this was not measured. The DS3231 is still repaired only from an answer less than six hours old. A forward clock correction can leave the one hourly record empty that it jumps over.
 <!-- Coordinator: add the uplink fixes C10 (refused record set aside) and B1 (a refusal starts no LoRa turn) here. -->
 
 ## 4.2.0-rc.13

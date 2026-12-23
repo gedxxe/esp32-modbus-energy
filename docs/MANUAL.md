@@ -626,7 +626,7 @@ station's UTC reference and refreshes that reference every five minutes or after
 reconnect. **Sync RTC from this browser** is an explicit action. Use a browser with correct time and
 avoid the capture window. [Checkpoint timing](#what-the-device-saves)
 
-For recording, the station prefers the DS3231. A network sync less than six hours old supplies the
+For recording, the station prefers the DS3231. A network sync less than 72 hours old supplies the
 active clock if the RTC is unavailable. A controlled restart, such as a change of transport or the
 dashboard restart, keeps this clock, so the station records on after the restart even when the network
 does not answer. A power cut, a crash or a watchdog reset does not keep it. NTP can repair a present,
@@ -727,8 +727,10 @@ checkpoints are never interpolated, filled with zero on failure, or populated la
 outside the window.
 
 Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a
-checkpoint missed. An NTP sync less than six hours old can supply valid time when the DS3231 is
-unavailable. The dashboard reports when recording needs a clock, and live readings can continue.
+checkpoint missed. An NTP sync less than 72 hours old can supply valid time when the DS3231 is
+unavailable. The first network answer after a long outage can move that clock by some seconds. If it jumps
+forward over a full hour, that one hourly gas record stays empty; no value is wrong and the next hour is
+recorded. The dashboard reports when recording needs a clock, and live readings can continue.
 Diagnostic test values never enter production records. A clock correction cannot overwrite an already
 recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
 
@@ -840,7 +842,7 @@ another decrease leaves the hour empty.
 
 If the archive write encounters a busy filesystem, the logger retries the pending hour even after a
 switch to Power mode. An hour waiting in RAM remains at risk until verified staging on flash. Recording
-needs a usable DS3231 or an NTP sync less than six hours old. The dashboard reports the missing clock
+needs a usable DS3231 or an NTP sync less than 72 hours old. The dashboard reports the missing clock
 while live readings can still be available.
 
 For a non-default modulus, use the same value in the dashboard and the website's `IOT_GAS_ROLLOVER_NM3`

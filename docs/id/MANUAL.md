@@ -636,7 +636,7 @@ perangkat dan memperbarui acuan setiap lima menit, saat revisi jam, atau saat te
 **Sinkronkan RTC dari browser** harus dijalankan oleh operator. Gunakan browser dengan waktu yang benar
 dan hindari jendela pengambilan data. [Waktu checkpoint](#what-the-device-saves)
 
-Untuk pencatatan, stasiun mengutamakan DS3231. Sinkronisasi jaringan yang berumur kurang dari enam jam
+Untuk pencatatan, stasiun mengutamakan DS3231. Sinkronisasi jaringan yang berumur kurang dari 72 jam
 menjadi sumber waktu aktif saat RTC tidak tersedia. Restart yang terkendali, misalnya pergantian jalur
 kirim atau restart dari dashboard, mempertahankan waktu ini, sehingga stasiun tetap mencatat setelah
 restart meskipun jaringan tidak menjawab. Listrik padam, crash, atau reset watchdog tidak
@@ -734,8 +734,10 @@ disimpan agar observasi aktual terlihat. Checkpoint mentah tidak diinterpolasi, 
 gagal, dan tidak diisi belakangan memakai angka di luar jendelanya.
 
 Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif
-dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari enam jam dapat menyediakan waktu
-yang valid saat DS3231 tidak tersedia. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
+dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari 72 jam dapat menyediakan waktu
+yang valid saat DS3231 tidak tersedia. Jawaban jaringan pertama setelah gangguan panjang dapat menggeser
+waktu itu beberapa detik. Jika waktu melompat maju melewati pergantian jam, satu catatan gas per jam itu
+kosong; tidak ada nilai yang salah dan jam berikutnya tercatat. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
 sementara pembacaan langsung dapat berlanjut. Data uji diagnostik tidak masuk rekaman produksi. Koreksi
 jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman
 tersimpan ditolak.
@@ -850,7 +852,7 @@ catatan hilang atau terjadi penurunan lain.
 Jika filesystem sedang sibuk saat arsip ditulis, logger mencoba kembali menyimpan catatan tersebut meski
 mode sudah berganti menjadi Power. Catatan yang masih menunggu di RAM dapat hilang sebelum tahap
 penyimpanan ke flash terverifikasi. Pencatatan memerlukan DS3231 yang valid atau sinkronisasi NTP
-berumur kurang dari enam jam. Dashboard melaporkan saat sumber waktu tidak tersedia, sementara pembacaan
+berumur kurang dari 72 jam. Dashboard melaporkan saat sumber waktu tidak tersedia, sementara pembacaan
 langsung masih dapat tampil.
 
 Jika modulus diubah, gunakan nilai yang sama di dashboard dan pada pengaturan deployment situs

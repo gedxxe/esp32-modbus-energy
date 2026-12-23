@@ -127,8 +127,8 @@ int main() {
         CHECK(answer(1000, BASE_UTC).priorAgeMs == 0);
         // It never repairs the DS3231; an answer of this run still can.
         const uint32_t day = (BASE_UTC + OFFSET) / 86400;
-        CHECK(!canRepairRtcFrom(after, true, false, false, BASE_UTC, OFFSET, day));
-        CHECK(canRepairRtcFrom(answer(1000, BASE_UTC), true, false, false, BASE_UTC, OFFSET, day));
+        CHECK(!canRepairRtcFrom(after, 300, true, false, false, BASE_UTC, OFFSET, day));
+        CHECK(canRepairRtcFrom(answer(1000, BASE_UTC), 1000, true, false, false, BASE_UTC, OFFSET, day));
     }
     std::puts("PASS: NTP clock carried over a controlled restart: age adds up, at most 5 min of restart, used once, only after a software reset, checksum and NTP limit enforced");
     return 0;

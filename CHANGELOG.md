@@ -17,6 +17,7 @@ This version has not run on a board yet.
 - End a LoRa turn after 10 minutes when no Gateway Beacon was heard. After an outage such a turn could last up to 60 minutes while the website was back.
 - Refuse a dashboard page with 503 `low_memory` when less than 24,576 bytes of heap are free. Before, only the largest block was checked, and a page during an enterprise login in a LoRa turn could leave too little memory for the web server, which stops the firmware.
 - Keep recording after nine damaged files of the same name. Before, writes that ended short for about 20 seconds used up the names `.bad` to `.bad9`, and the station then stored no gas hour and no power checkpoint file any more, also after a restart. The newest damaged file now replaces `.bad9`. An older damaged copy of a Wi-Fi certificate no longer prevents storing that certificate again.
+- Keep storing trend points when the flash does not return one day file of the trend ring. Before, that file kept the whole ring closed after a restart, and points were only sent while the website could be reached. After five failed attempts over at least one minute the other days now go on. The file stays in place, and its points are sent when the flash returns it again.
 
 ## 4.2.0-rc.13
 

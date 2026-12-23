@@ -17,6 +17,7 @@ Versi ini belum pernah berjalan di papan.
 - Akhiri giliran LoRa setelah 10 menit jika tidak ada Beacon gateway yang diterima. Setelah gangguan, giliran seperti itu dapat berlangsung sampai 60 menit meskipun website sudah kembali.
 - Tolak halaman dashboard dengan 503 `low_memory` jika heap bebas kurang dari 24.576 byte. Sebelumnya hanya blok terbesar yang diperiksa, dan halaman saat login enterprise pada giliran LoRa dapat menyisakan terlalu sedikit memori untuk server web, yang menghentikan firmware.
 - Lanjutkan pencatatan setelah ada sembilan file rusak dengan nama yang sama. Sebelumnya penulisan yang terpotong selama sekitar 20 detik menghabiskan nama `.bad` sampai `.bad9`, lalu stasiun tidak lagi menyimpan jam gas maupun file checkpoint daya, juga setelah restart. File rusak terbaru kini menggantikan `.bad9`. Salinan sertifikat Wi-Fi lama yang rusak juga tidak lagi menghalangi penyimpanan ulang sertifikat itu.
+- Tetap simpan titik tren ketika flash tidak mengembalikan satu file harian dari ring tren. Sebelumnya file itu membuat seluruh ring tertutup setelah restart, dan titik hanya terkirim selama website dapat dijangkau. Setelah lima percobaan gagal selama sedikitnya satu menit, hari lain kini tetap berjalan. File itu tetap di tempatnya, dan titiknya dikirim ketika flash dapat mengembalikannya lagi.
 
 ## 4.2.0-rc.13
 

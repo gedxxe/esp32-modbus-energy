@@ -41,6 +41,9 @@ struct StationFiles {
     ReadResult read(const Path &path, uint8_t *bytes, size_t size) const {
         return readFile(path.c_str(), bytes, size);
     }
+    // After a failed read: the flash itself does not return the whole file.
+    template<class Path>
+    bool faulty(const Path &path) const { return readFault(path.c_str()); }
     template<class Path>
     bool faultConfirmed(const Path &path) const { return countFault(path.c_str()); }
     template<class Path>
@@ -90,6 +93,18 @@ private:
         const int error = errno; // close() may change it
         ::close(file);
         return readResult(got, size, error);
+    }
+    __attribute__((noinline)) static bool readFault(const char *path) {
+        char full[64];
+        uint8_t part[128];
+        if (!fullPath(path, full)) return false;
+        const int file = ::open(full, O_RDONLY);
+        if (file < 0) return flashFault(errno);
+        long got;
+        do got = long(::read(file, part, sizeof(part))); while (got > 0);
+        const int error = errno; // close() may change it
+        ::close(file);
+        return got < 0 && flashFault(error);
     }
     __attribute__((noinline)) static bool countFault(const char *path) {
         if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < FAULT_MIN_BLOCK) return false;

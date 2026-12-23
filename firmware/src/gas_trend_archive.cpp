@@ -26,6 +26,11 @@ struct LittleFsTrendAdapter {
         bool seek(size_t at) { return file.seek(uint32_t(at)); }
     };
     bool exists(const char *path) { return StationFiles().exists(FilePath(path)); }
+    bool faultConfirmed(const char *path) {
+        const FilePath name(path);
+        return StationFiles().faulty(name) && StationFiles().faultConfirmed(name);
+    }
+    void faultCleared(const char *path) { StationFiles().faultCleared(FilePath(path)); }
     bool remove(const char *path) { return LittleFS.remove(path); }
     bool rename(const char *from, const char *to) { return LittleFS.rename(from, to); }
     bool create(const char *path, const uint8_t *data, size_t size) { return write(path, "w", data, size); }

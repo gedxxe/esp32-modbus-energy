@@ -666,6 +666,7 @@ The server handles one request at a time. The [manual](MANUAL.md#integration-map
 | Limit | Value | Reason |
 | --- | --- | --- |
 | Header, body | 2,048 and 18,688 bytes | Bounded memory |
+| Fields in one request | 32 | The web server allocates an entry for each field before the token is checked |
 | Receive a request | 5 s | A slow client must not stop the screen and Wi-Fi |
 | Idle connection | 250 ms when another client waits | Browsers open spare connections |
 | Send a response | 5 s, in pieces of 2,872 bytes | Two TCP segments. Pieces of 512 bytes need about three times the memory |

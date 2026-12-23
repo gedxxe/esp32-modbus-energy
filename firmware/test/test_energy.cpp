@@ -147,6 +147,19 @@ void testBoundedHTTP(){
     frame=WebRequestFrame{};
     assert(!frame.inspect(invalid,std::strlen(invalid)));
   }
+  // WebServer allocates one 36-byte entry for each '&' before it checks the token.
+  const auto accepts=[](const std::string &request){
+    WebRequestFrame parsed;
+    return parsed.inspect(request.data(),request.size())&&parsed.complete(request.size());
+  };
+  const auto post=[](const std::string &body){
+    return "POST /api/time HTTP/1.1\r\nContent-Length: "+std::to_string(body.size())+"\r\n\r\n"+body;
+  };
+  assert(accepts(post(std::string(WebRequestFrame::ARGUMENT_LIMIT-1,'&'))));
+  assert(!accepts(post(std::string(WebRequestFrame::ARGUMENT_LIMIT,'&'))));
+  assert(!accepts(post(std::string(WebRequestFrame::BODY_LIMIT,'&'))));
+  assert(!accepts("GET /?"+std::string(1900,'&')+" HTTP/1.1\r\n\r\n"));
+  assert(accepts("GET /api/uart?after=1&x=2 HTTP/1.1\r\nReferer: http://a/?"+std::string(100,'&')+"\r\n\r\n"));
   const std::string oversized(WebRequestFrame::HEADER_LIMIT,'x');
   frame=WebRequestFrame{};
   assert(!frame.inspect(oversized.data(),oversized.size()));

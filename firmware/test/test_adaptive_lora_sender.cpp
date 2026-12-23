@@ -55,9 +55,15 @@ int main(){
       assert(backoff.wifiFailed&&transportFailureWindow(backoff)==window);
       assert(leaveWifi(window-1,0,true,true,0,window)==S::Stay);
       assert(leaveWifi(window,window-1,true,true,0,window)==S::DurableWaiting);
-      assert(leaveLoRa(window-1,0,false,0,true,window)==S::Stay);
-      assert(leaveLoRa(window,0,false,0,true,window)==S::BeaconMissing);
+      // A turn with a Beacon keeps the growing window.
+      const uint64_t heard=1;
+      assert(leaveLoRa(window,heard,false,0,true,window)==(window<LORA_MAX_TURN_MS?S::Stay:S::WifiTrial));
+      assert(leaveLoRa(window+heard,heard,false,0,true,window)==S::BeaconMissing);
       assert(leaveLoRa(window,window-1,true,0,true,window)==S::DurableWaiting);
+      // A turn without any Beacon gives up after 10 minutes, whatever the window.
+      assert(leaveLoRa(TRANSPORT_FAIL_MS-1,0,false,0,true,window)==S::Stay);
+      assert(leaveLoRa(TRANSPORT_FAIL_MS,0,false,0,true,window)==S::BeaconMissing);
+      assert(leaveLoRa(TRANSPORT_FAIL_MS,0,true,0,true,window)==S::BeaconMissing);
       backoff=finishTransportTurn(backoff,T::LoRa,false);
       assert(!backoff.wifiFailed);
     }

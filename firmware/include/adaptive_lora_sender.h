@@ -235,6 +235,9 @@ inline TransportSwitch leaveLoRa(uint64_t now, uint64_t lastBeacon, bool durable
                                  uint64_t durableSince, bool wifiCapable,
                                  uint64_t failureWindow = TRANSPORT_FAIL_MS) {
     if (!wifiCapable) return TransportSwitch::Stay;
+    // No Gateway heard in this turn: the longer window of an outage would only
+    // keep the station listening while the website may be back.
+    if (!lastBeacon) failureWindow = TRANSPORT_FAIL_MS;
     if (transportAge(now, lastBeacon) >= failureWindow) return TransportSwitch::BeaconMissing;
     if (durablePending && transportAge(now, durableSince) >= failureWindow)
         return TransportSwitch::DurableWaiting;

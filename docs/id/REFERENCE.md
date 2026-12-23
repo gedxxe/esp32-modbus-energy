@@ -134,13 +134,13 @@ HTTP 202 berarti perintah diterima antrean. Browser menunggu hasil ID yang tepat
 
 [Peta memori](MEMORY.md) menunjukkan setiap blok RAM internal dan sisanya untuk permintaan berikut.
 
-Sesi HTTPS, permintaan dashboard yang menyusun JSON atau memeriksa sertifikat, dan pemindaian Wi-Fi adalah pengguna sementara terbesar RAM internal. Masing-masing meminta izin ke `heap_gate.h` sebelum mulai, dan batasnya berupa konstanta di `heap_admission.h`. Sesi dengan CA root privat dapat memakai 27.648 byte, yaitu handshake RSA-4096 ditambah konteks TLS dan klien HTTP. Satu halaman dapat memakai 16.384 byte, dan angka ini masih perkiraan. Cadangan 23.296 byte tetap bebas untuk 12 buffer penerima Wi-Fi dinamis dan satu blok parsing server web, karena keduanya tidak dapat meminta izin lebih dulu.
+Sesi HTTPS, permintaan dashboard yang menyusun JSON atau memeriksa sertifikat, dan pemindaian Wi-Fi adalah pengguna sementara terbesar RAM internal. Masing-masing meminta izin ke `heap_gate.h` sebelum mulai, dan batasnya berupa konstanta di `heap_admission.h`. Sesi dengan CA root privat dapat memakai 27.648 byte, yaitu handshake RSA-4096 ditambah konteks TLS dan klien HTTP. Satu halaman dapat memakai 16.384 byte, dan angka ini masih perkiraan. Halaman hanya dimulai jika 24.576 byte bebas, yaitu puncaknya ditambah satu blok parsing dan 4 KB, karena server web Arduino mengalokasikan dengan `new` dan menghentikan firmware jika gagal. Cadangan 23.296 byte tetap bebas untuk 12 buffer penerima Wi-Fi dinamis dan satu blok parsing server web, karena keduanya tidak dapat meminta izin lebih dulu.
 
 | Permintaan | Heap bebas yang diperlukan | Blok terbesar yang diperlukan |
 | --- | --- | --- |
 | HTTPS dengan CA root privat | 50.944 | 17.396 |
 | HTTPS dengan bundle publik | 53.248 | 28.672 |
-| Halaman dashboard saat tidak ada pengiriman | tanpa batas tersendiri | 12.276 |
+| Halaman dashboard saat tidak ada pengiriman | 24.576 | 12.276 |
 | Pengiriman CA privat bersama halaman | 67.328 | kedua blok di atas |
 | Percobaan darurat, hanya CA root privat | 40.960 | 5.108 |
 

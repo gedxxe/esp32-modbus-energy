@@ -28,6 +28,9 @@ constexpr uint32_t PUBLIC_CA_SESSION = 37 * 1024;
 constexpr uint32_t PUBLIC_CA_BLOCK = 28672, PUBLIC_CA_FREE = 53248;
 // JSON pool, response headers and lwIP send segments of one dashboard request.
 constexpr uint32_t WEB_PEAK = 16 * 1024, WEB_BLOCK = 24 * 512 - 12;
+// A page also needs free heap: its peak, the parse block of the next request
+// and 4 KB of margin, because the Arduino web server allocates with new.
+constexpr uint32_t WEB_FREE = WEB_PEAK + WEB_PARSE_BLOCK + 4096;
 // Last resort of a private-CA station that was refused for a long time: one
 // attempt per interval with a smaller reserve, never next to a page or a scan.
 // A session with a short answer needs at most 4,770 bytes in one piece, and a
@@ -79,7 +82,7 @@ public:
 
     Admission beginWeb(Room room) {
         if (web_) return Admission::Go; // one HTTP task, released after each request
-        const bool small = room.largest < WEB_BLOCK;
+        const bool small = room.largest < WEB_BLOCK || room.free < WEB_FREE;
         if (tls_ ? !together_ || small : tlsWaiting_ && webLast_) {
             webWaiting_ = true;
             return Admission::Wait;

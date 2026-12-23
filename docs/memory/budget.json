@@ -658,7 +658,7 @@
      "page",
      "rx"
     ],
-    "note": "no separate free-heap limit"
+    "note": "admitted at 24 576 B free"
    },
    {
     "name": "Upload and page",

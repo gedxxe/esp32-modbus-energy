@@ -196,9 +196,9 @@ void beginStation(){
   if(customCA){certificate=false;if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){certificate=loadNetworkCA(LittleFS,activeNetwork.caHash,stationCA);xSemaphoreGive(fsMutex);}}
   // PEAP runs a TLS handshake inside EAP: a 16.7 KB record buffer plus about
   // 28 KB in total (Gateway bench on Midea: 73.5 KB free, 45.5 KB minimum).
-  // During a LoRa turn the Adaptive stack leaves about 25 KB free and a 15 KB
-  // block; a handshake started there failed at the AP (reasons 8, 8, 23) and
-  // drove the heap to 384 bytes. Defer without contacting RADIUS instead, so
+  // A LoRa turn also holds the Adaptive runtime and its stack (docs/MEMORY.md).
+  // A handshake started with too little heap failed at the AP (reasons 8, 8,
+  // 23) and drove the heap to 384 bytes. Defer without contacting RADIUS instead, so
   // a memory shortfall can never count as a rejected login.
   if(activeNetwork.auth==NETWORK_PEAP){
     const uint32_t caps=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;

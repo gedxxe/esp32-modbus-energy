@@ -144,13 +144,13 @@ The communication view groups observed events with polling/network delay and rep
 
 The [memory map](MEMORY.md) shows every block of the internal RAM and what remains for these requests.
 
-An HTTPS session, a dashboard request that builds JSON or parses a certificate, and a Wi-Fi scan are the large temporary users of internal RAM. Each asks `heap_gate.h` before it starts, and the limits are constants in `heap_admission.h`. A session with a private root CA may take 27,648 bytes, which is an RSA-4096 handshake plus the TLS context and HTTP client. A page may take 16,384 bytes, which is an estimate. A reserve of 23,296 bytes stays free for 12 dynamic Wi-Fi receive buffers and one web server parse block, because those cannot ask first.
+An HTTPS session, a dashboard request that builds JSON or parses a certificate, and a Wi-Fi scan are the large temporary users of internal RAM. Each asks `heap_gate.h` before it starts, and the limits are constants in `heap_admission.h`. A session with a private root CA may take 27,648 bytes, which is an RSA-4096 handshake plus the TLS context and HTTP client. A page may take 16,384 bytes, which is an estimate. It starts only with 24,576 bytes free, its own peak plus one parse block and 4 KB, because the Arduino web server allocates with `new` and stops the firmware when that fails. A reserve of 23,296 bytes stays free for 12 dynamic Wi-Fi receive buffers and one web server parse block, because those cannot ask first.
 
 | Request | Free heap needed | Largest block needed |
 | --- | --- | --- |
 | HTTPS with a private root CA | 50,944 | 17,396 |
 | HTTPS with the public bundle | 53,248 | 28,672 |
-| Dashboard page while no upload runs | no separate limit | 12,276 |
+| Dashboard page while no upload runs | 24,576 | 12,276 |
 | Private-CA upload and page together | 67,328 | both blocks above |
 | Rescue attempt, private root CA only | 40,960 | 5,108 |
 

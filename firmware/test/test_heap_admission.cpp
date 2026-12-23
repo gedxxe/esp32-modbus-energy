@@ -10,6 +10,7 @@ int main() {
     static_assert(PRIVATE_CA_FREE == PRIVATE_CA_SESSION + RESERVE, "derived");
     static_assert(PRIVATE_CA_BLOCK == 17396 && PRIVATE_CA_BLOCK > 16458, "takes one full record");
     static_assert(RESCUE_BLOCK == 5108 && WEB_BLOCK == 12276, "readings of 5,120 and 12,288-byte blocks");
+    static_assert(WEB_FREE == 24576, "page free limit");
     static_assert(PUBLIC_CA_FREE == 53248 && PUBLIC_CA_BLOCK == 28672, "public path unchanged");
     static_assert(RESCUE_FREE > PRIVATE_CA_SESSION + 12 * 1024, "rescue keeps part of the reserve");
 
@@ -134,6 +135,14 @@ int main() {
         assert(l.beginWeb({30000, 9000}) == Admission::LowHeap);
         assert(!l.webActive());
         assert(l.beginWeb({30000, 13000}) == Admission::Go);
+    }
+    { // A page needs free heap as well as a block: its peak, a parse block and 4 KB.
+        Ledger l;
+        assert(l.beginWeb({24575, 20000}) == Admission::LowHeap);
+        assert(!l.webActive());
+        assert(l.beginWeb({24576, 20000}) == Admission::Go);
+        l.endWeb();
+        assert(l.beginWeb({24576, 12275}) == Admission::LowHeap);
     }
     { // A scan keeps TLS out and does not block pages for good.
         Ledger l;

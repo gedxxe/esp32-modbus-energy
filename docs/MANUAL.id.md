@@ -296,7 +296,7 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 
 ![Gambar 7. Sepuluh checkpoint dalam sehari](assets/checkpoint-schedule.svg)
 
-1. Di dashboard, buka **Ringkasan → Checkpoint kWh terjadwal**.
+1. Buka **Ringkasan → Checkpoint kWh terjadwal**.
 2. Periksa tanggal rekaman dan pilih **Pagi** atau **Sore**.
 3. Pilih **Unduh CSV checkpoint**. Untuk hari sebelumnya, buka dulu **Rekaman checkpoint sebelumnya**.
 
@@ -623,7 +623,7 @@ Gateway mengirim Beacon dan memberi setiap station slot waktu, lihat [Gambar 13]
 4. Pilih **Adaptive-LoRa v7** di **Protokol setelah reset**, dan **kWh live lewat LoRa**: **Mati**, **Hanya saat HTTPS offline**, atau **Selalu**, setiap 10 sampai 1440 menit.
 5. Pilih **Simpan protokol**, lalu **Restart perangkat**.
 6. **Mencari beacon gateway** berubah menjadi **Tersinkron dengan gateway**.
-7. Di Gateway, pasangkan ID node dengan sumber website yang benar.
+7. Di Gateway, pasangkan ID node dengan sumber website yang benar. Simpan daftar keduanya.
 
 Untuk menghapus credential, simpan **Energy Station wire v1**, restart, lalu pilih **Hapus credential**.
 
@@ -848,7 +848,7 @@ Sketch di `examples/FortSerialDebug` menguji bus tanpa firmware utama. Sketch in
 
 ![Gambar 16. Pencarian meter tak dikenal](assets/meter-discovery.svg)
 
-1. Di dashboard, buka **Koneksi meter → Pencarian meter dan perangkat tersimpan**.
+1. Buka **Koneksi meter → Pencarian meter dan perangkat tersimpan**.
 2. Isi rentang ID yang kecil. Pertahankan format tersimpan, atau pilih **Matrix serial lengkap** (1200 sampai 115200 baud, tiga parity, satu atau dua stop bit). Ini dapat memakan waktu berjam-jam.
 3. Periksa **Plan probe FC03**: paling banyak delapan entri `HEX:WORDS`, misalnya `0000:1,0100:2`. Timeout 150 sampai 3000 ms, bawaan 350.
 4. Pilih **Mulai pencarian**. Perekaman dijeda. Temuan perlu dua jawaban valid. Exception juga dihitung. **Hentikan pencarian** mengembalikan pembaca tersimpan. Pencarian berakhir setelah empat temuan.

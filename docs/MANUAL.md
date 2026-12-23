@@ -252,7 +252,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 4. Export the data, switch the power off and on. The record must be unchanged and the clock right.
 5. Test the final network mode, and the access point while the router is off.
 6. Check that no reset occurs while Wi-Fi and radio are active.
-7. Write down firmware version, settings and results.
+7. Note firmware version, settings and results.
 
 ## 5. Daily operation
 
@@ -296,7 +296,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 
 ![Fig. 7. Ten checkpoints of a day](assets/checkpoint-schedule.svg)
 
-1. In the dashboard, open **Overview → Scheduled kWh checkpoints**.
+1. Open **Overview → Scheduled kWh checkpoints**.
 2. Check the record date and select **Morning** or **Evening**.
 3. Select **Download checkpoints CSV**. For an older day, open **Previous checkpoint days** first.
 
@@ -623,7 +623,7 @@ The Gateway sends a Beacon and gives each station a time slot, see [Fig. 13](#fi
 4. Select **Adaptive-LoRa v7** in **Protocol after reset**, and **Live kWh over LoRa**: **Off**, **Only while HTTPS is offline** or **Always**, every 10 to 1440 minutes.
 5. Select **Save protocol**, then **Restart device**.
 6. **Searching for gateway beacon** changes to **Synchronised with gateway**.
-7. On the Gateway, assign the node ID to the correct website source.
+7. On the Gateway, assign the node ID to the correct website source. Keep a list of both.
 
 To erase the credential, save **Energy Station wire v1**, restart, then select **Erase credential**.
 
@@ -848,7 +848,7 @@ The sketch in `examples/FortSerialDebug` tests the bus without the main firmware
 
 ![Fig. 16. Search for an unknown meter](assets/meter-discovery.svg)
 
-1. In the dashboard, open **Meter setup → Meter discovery and saved devices**.
+1. Open **Meter setup → Meter discovery and saved devices**.
 2. Enter a small ID range. Keep the saved format, or select **Full serial matrix** (1200 to 115200 baud, three parities, one or two stop bits). This can take hours.
 3. Check **FC03 probe plan**: at most eight entries `HEX:WORDS`, for example `0000:1,0100:2`. The timeout is 150 to 3000 ms, default 350.
 4. Select **Start discovery**. Recording is paused. A finding needs two valid answers. An exception counts too. **Stop discovery** restores the saved reader. The search ends after four findings.

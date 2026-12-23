@@ -46,6 +46,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_clock_step.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_ntp_server.cpp') -o (Join-Path $testOut 'test_ntp_server.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_ntp_server.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/network_stub') -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_network.cpp') (Join-Path $taskRoot 'firmware/src/enterprise_station.cpp') -o (Join-Path $testOut 'test_network.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_network.exe')

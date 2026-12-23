@@ -633,6 +633,19 @@ does not answer. A power cut, a crash or a watchdog reset does not keep it. NTP 
 invalid RTC once per boot if the correction passes the protected-day checks, but only with an answer of
 the present run that is less than six hours old.
 
+The three fixed time servers are on the internet. A station without a DS3231 on a network without
+internet needs a time server of that network, otherwise it has no clock and records nothing. The server
+must show the correct time, because the station also repairs an invalid DS3231 from it. Connect over USB,
+open the **Arduino IDE Serial Monitor** at **115200 baud** with **New Line** and use the **INPUT** field:
+
+1. Enter `time-server` and press **Enter/Send**.
+2. Enter the host name or the IPv4 address, for example `192.0.2.20`, without port or `https://`. An empty line removes the stored server.
+3. Wait for `OUTPUT: time_server=saved` or `time_server=cleared` and restart the station. `time_server=rejected` names the reason and keeps the stored server.
+4. After the restart the log shows `[NTP] time server set over USB`. On a station without a DS3231, `[Clock] source=ntp` confirms an answer.
+
+The station asks this server first and then the first two fixed servers. It stays with the server that
+answered until that one fails.
+
 <a id="buzzer"></a>
 
 ### Buzzer

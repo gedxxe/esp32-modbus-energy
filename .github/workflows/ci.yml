@@ -65,6 +65,8 @@ jobs:
           ./tmp/ntp-carry-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_clock_step.cpp -o tmp/clock-step-test
           ./tmp/clock-step-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_ntp_server.cpp -o tmp/ntp-server-test
+          ./tmp/ntp-server-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_heap_admission.cpp -o tmp/heap-admission-test
           ./tmp/heap-admission-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uplink_policy.cpp -o tmp/uplink-policy-test

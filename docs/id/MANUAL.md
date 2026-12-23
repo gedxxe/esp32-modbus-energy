@@ -644,6 +644,20 @@ mempertahankannya. NTP boleh memperbaiki satu kali per boot jika RTC terdeteksi 
 sah dan koreksi lolos pemeriksaan tanggal yang dilindungi, tetapi hanya dengan jawaban dari boot ini
 yang berumur kurang dari enam jam.
 
+Ketiga server waktu bawaan berada di internet. Stasiun tanpa DS3231 di jaringan tanpa internet memerlukan
+server waktu di jaringan itu. Tanpa server tersebut stasiun tidak memiliki waktu dan tidak mencatat apa
+pun. Waktu server harus benar, karena stasiun juga memperbaiki DS3231 yang tidak sah darinya. Sambungkan
+lewat USB, buka **Arduino IDE Serial Monitor** pada **115200 baud** dengan **New Line**, lalu gunakan kolom
+**INPUT**:
+
+1. Masukkan `time-server` lalu tekan **Enter/Send**.
+2. Masukkan nama host atau alamat IPv4, misalnya `192.0.2.20`, tanpa port atau `https://`. Baris kosong menghapus server yang tersimpan.
+3. Tunggu `OUTPUT: time_server=saved` atau `time_server=cleared`, lalu mulai ulang stasiun. `time_server=rejected` menyebut alasannya dan server yang tersimpan tidak berubah.
+4. Setelah dimulai ulang, log menampilkan `[NTP] time server set over USB`. Pada stasiun tanpa DS3231, `[Clock] source=ntp` mengonfirmasi jawaban server.
+
+Stasiun lebih dahulu menghubungi server ini, lalu dua server bawaan pertama. Stasiun tetap memakai server
+yang menjawab sampai server itu gagal.
+
 <a id="buzzer"></a>
 
 ### Buzzer

@@ -98,6 +98,8 @@ If check 2, 3 or 7 fails, put the old image back: the same command, with the old
 | 26 | LoRa and Wi-Fi | Ask for a change of transport 30 s before a full hour | `saved UTC hour` comes before the restart |
 | 49 | Gas card, no saved mode | Image with a gas-turbine card on a board without a saved meter mode | `[Meter] no saved meter mode: gas mode for card gas-turbine, slave 1, 9600 baud`, then gas readings and uploads. After a mode is saved in Setup the line no longer appears |
 | 50 | Saved mode against the card | Save power mode, restart with a gas card | The station stays in power mode and prints one `[Meter] saved power mode does not match card gas-turbine: choose gas mode` line; the page shows the profile warning |
+| 51 | NTP clock over a restart | No DS3231, NTP clock valid, router without internet, then the dashboard restart | `[Clock] NTP clock kept over the restart`, after it `NTP clock carried over the restart` and `source=ntp` at once. The next hour is recorded |
+| 52 | Time server over USB | No DS3231, network without internet, a time server in that network. `time-server` in the serial **INPUT** field, the address, restart | `OUTPUT: time_server=saved`, then `[NTP] time server set over USB` and `[Clock] source=ntp`. An empty line and a restart bring back the fixed servers. With the server not synchronised at first, `[NTP] no answer` appears after 15 min and the clock follows once it is |
 
 ## After the checks
 

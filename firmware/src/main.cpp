@@ -63,6 +63,7 @@
 #include "flow_meter.h"
 #include "meter_mode.h"
 #include "ntp_carry.h"
+#include "ntp_server.h"
 #include "esp_rtc_time.h"
 #include "flow_alarms.h"
 #include "flow_archive.h"
@@ -2160,10 +2161,35 @@ bool pollSerialSite(){
   }
   return true;
 }
+// USB-console time server: one line, Enter alone removes the stored server.
+struct SerialTimeServer {bool open=false;uint32_t at=0;char line[ntp_server::NAME_BYTES+2]={};size_t used=0;};
+SerialTimeServer serialTime;
+void finishSerialTimeServer(const char *error){
+  if(error[0])Serial.printf("OUTPUT: time_server=rejected error=%s\n",error);
+  else Serial.printf("OUTPUT: time_server=%s restart_required=1\n",serialTime.used?"saved":"cleared");
+  serialTime=SerialTimeServer{};
+}
+void startSerialTimeServer(){
+  serialTime=SerialTimeServer{};serialTime.open=true;serialTime.at=millis();
+  Serial.println("INPUT: Time server (host name or IPv4 address; Enter alone removes it)");
+}
+bool pollSerialTimeServer(){
+  if(!serialTime.open)return false;
+  if(millis()-serialTime.at>SERIAL_EAP_TIMEOUT_MS){finishSerialTimeServer("timeout");return true;}
+  for(unsigned i=0;i<128&&Serial.available()&&serialTime.open;++i){
+    const char ch=char(Serial.read());
+    if(ch=='\r'||ch=='\n'){
+      finishSerialTimeServer(strlen(serialTime.line)!=serialTime.used?"time_server_invalid":
+                             nvsOK?ntp_server::save(prefs,serialTime.line):"time_server_storage_failed");
+    }else if(serialTime.used<sizeof(serialTime.line)-1)serialTime.line[serialTime.used++]=ch;
+    else finishSerialTimeServer("time_server_too_long");
+  }
+  return true;
+}
 char serialControl[24]={};uint8_t serialControlUsed=0;
 void pollDebugEntry(){
   if(diagnosticActive||entryRequested)return;
-  if(pollSerialEnterprise()||pollSerialSite())return;
+  if(pollSerialEnterprise()||pollSerialSite()||pollSerialTimeServer())return;
   for(unsigned i=0;i<32&&Serial.available();++i){char ch=char(Serial.read());if(ch=='\r')continue;
     if(ch=='\n'){serialControl[serialControlUsed]=0;if(!strcmp(serialControl,"debug")){
         if(powerReader(state)){entryRequested=true;serialControlUsed=0;break;}
@@ -2172,6 +2198,7 @@ void pollDebugEntry(){
       else if(!strcmp(serialControl,"wifi-scan-ssid")){wifiBenchSaved.store(true);wifiBenchRequested.store(true);}
       else if(!strcmp(serialControl,"wifi-enterprise")){serialControlUsed=0;startSerialEnterprise();break;}
       else if(!strcmp(serialControl,"website-endpoint")){serialControlUsed=0;startSerialSite();break;}
+      else if(!strcmp(serialControl,"time-server")){serialControlUsed=0;startSerialTimeServer();break;}
       else if(!strcmp(serialControl,"website-probe")){iot::requestProbe();Serial.println("OUTPUT: website_probe=queued");}
       else if(!strcmp(serialControl,"website-endpoint-clear"))
         Serial.printf("OUTPUT: website=%s restart_required=1\n",iot::clearSiteOverride()?"cleared":"clear_failed");
@@ -3094,22 +3121,40 @@ extern "C" void sntp_sync_time(struct timeval *time){
   sample.utc=uint32_t(time->tv_sec);
   xQueueOverwrite(ntpClockQueue,&sample);
 }
+// Set over USB; read once in setup() before the tasks start. lwIP keeps the pointer.
+char ntpServerName[ntp_server::NAME_BYTES+1]={};
+void loadNtpServer(){
+  Preferences store;
+  if(!store.begin("fort",true))return; // a new board has no namespace yet
+  const auto loaded=ntp_server::load(store,ntpServerName);
+  store.end();
+  if(loaded==ntp_server::Load::Set)Serial.println("[NTP] time server set over USB; the fixed servers are the fallback");
+  else if(loaded==ntp_server::Load::Invalid)Serial.println("[NTP] stored time server is invalid; using the fixed servers");
+}
 void tickSntp(){
   static bool running=false,attempted=false;
   static uint32_t attemptedAt=0;
+  static uint64_t startedMs=0;
   if(!stationReady()){
     if(running)esp_netif_sntp_deinit();
     running=false;attempted=false;return;
   }
   const uint32_t now=millis();
+  if(running&&ntpServerName[0]){
+    NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
+    if(ntp_server::restartDue(true,startedMs,last.utc?last.receivedMs:0,esp_timer_get_time()/1000,CONFIG_LWIP_SNTP_UPDATE_DELAY)){
+      Serial.println("[NTP] no answer; starting the time requests again");
+      esp_netif_sntp_deinit();running=false;
+    }
+  }
   if(running||(attempted&&uint32_t(now-attemptedAt)<NETWORK_RETRY_MS))return;
   attempted=true;attemptedAt=now;
-  constexpr size_t serverCount=sizeof(NTP_SERVERS)/sizeof(NTP_SERVERS[0]);
-  static_assert(serverCount<=CONFIG_LWIP_SNTP_MAX_SERVERS,"The SDK must support all configured NTP servers");
+  static_assert(sizeof(NTP_SERVERS)/sizeof(NTP_SERVERS[0])<=CONFIG_LWIP_SNTP_MAX_SERVERS,"The SDK must support all configured NTP servers");
   static_assert(CONFIG_LWIP_TCPIP_TASK_AFFINITY==0,"SNTP callbacks must run on core 0");
   esp_sntp_config_t cfg{};
-  cfg.start=true;cfg.num_of_servers=serverCount;
-  for(size_t i=0;i<serverCount;++i)cfg.servers[i]=NTP_SERVERS[i];
+  cfg.start=true;
+  cfg.num_of_servers=ntp_server::list(ntpServerName,cfg.servers,CONFIG_LWIP_SNTP_MAX_SERVERS);
+  startedMs=esp_timer_get_time()/1000;
   const esp_err_t err=esp_netif_sntp_init(&cfg);
   running=err==ESP_OK;
   if(!running)Serial.printf("[NTP] start failed: %s\n",esp_err_to_name(err));
@@ -4207,6 +4252,7 @@ void setup() {
     const esp_err_t wifiInitResult=esp_wifi_init(&wifiInit);
     Serial.printf("[WiFi] driver init dynamic RX %d: %s\n",wifiInit.dynamic_rx_buf_num,esp_err_to_name(wifiInitResult));
   }else Serial.println("[WiFi] network init failed; Arduino defaults apply");
+  loadNtpServer();
   WiFi.persistent(false);
   if(!WiFi.setHostname(unitIdentity.hostname))Serial.println("[WiFi] Could not set station hostname");
   applyNetwork(NetworkSettings{});

@@ -153,7 +153,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 
 - `S1` Keys, passwords and private certificates never appear in Git, logs, status answers or chat. Settings in NVS are not encrypted: who holds the board can read them.
 - `S2` Device ID and key are compiled into the private image of one station. Two stations with one key would mix their records.
-- `S3` No real unit identity in tests or documents. Examples use `192.0.2.x`, `example.invalid` and `192.168.4.1`.
+- `S3` No device key, serial number or MAC address in tests or documents. The card names `flow-01` and `flow-02` are allowed. Examples use `192.0.2.x`, `example.invalid` and `192.168.4.1`.
 - `S4` HTTPS checks chain, name and date, against the public bundle or the private root CA that was set over USB. A server certificate is refused as root, because it expires within hours or weeks.
 
 ## Build and release

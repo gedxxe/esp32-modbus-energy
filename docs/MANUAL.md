@@ -6,7 +6,7 @@
 
 ## 0. How to use this manual
 
-<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.14." width="182"></p>
+<p align="center"><img src="assets/badges/firmware.svg" alt="Firmware 4.2.0-rc.15." width="182"></p>
 <p align="center"><sub><b>Figure 0.1</b> The badge identifies the current firmware version.</sub></p>
 
 
@@ -41,7 +41,7 @@ both editions.
 <p align="center"><sub><b>Figure 1.2</b> The UI and acquisition tasks exchange commands and snapshots through RTOS queues.</sub></p>
 
 
-Firmware **4.2.0-rc.14** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
+Firmware **4.2.0-rc.15** runs on the Heltec WiFi LoRa 32 V3.4, an ESP32-S3FN8 with 8 MB flash, internal
 RAM, onboard OLED and high-band SX1262. One station is the sole Modbus RTU master on its RS485 bus and
 operates one configured meter at a time. Power profiles cover Fort, Acrel ADL400, Habuer, Acrel
 ACR10R-DxxTE, Acrel APM800/801/810 and Schneider PM5100. Gas mode reads a turbine meter and uses its
@@ -175,7 +175,7 @@ reference for Fort. For other models, open the applicable
 
 ### Compatible target and migration
 
-Firmware **4.2.0-rc.14** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
+Firmware **4.2.0-rc.15** targets the **Heltec WiFi LoRa 32 V3.4**, ESP32-S3FN8 with 8 MB QIO flash and
 no PSRAM. The earlier DevKit flash layout extends beyond this board's capacity. Export its archives and
 record its configuration on the old board before disconnecting it. Commission the new Heltec using the
 [first startup](#first-startup). The new factory MAC determines its own AP and hostname.
@@ -1918,7 +1918,7 @@ wider read-only survey or a named installation record, use [Meter discovery](#me
 examples below use Fort registers. [Meter profiles](REFERENCE.md#meter-profiles) ·
 [Habuer field map](REFERENCE.md#habuer)
 
-Firmware 4.2.0-rc.14 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
+Firmware 4.2.0-rc.15 uses the same FortMeter/ModbusMaster source for normal reads, scanner probes and
 the standalone sketch. The diagnostic console exercises the same reading path as production. Its default connection is manual direction on TX GPIO42, RX GPIO40 and direction
 GPIO41, with a 2000 ms response timeout, 100 µs driver/receiver settling and 200 ms between requests.
 
@@ -1932,7 +1932,7 @@ available to the standalone sketch. Use the [API map](#integration-map) and [con
 
 Enter each example through the **web Command input + Run command**, one command per submission.
 
-1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.14 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
+1. Join **Midea Engineering-XXXXXXXXXXXX**, password **betahdijre12345**, open **http://192.168.4.1**, and confirm Firmware 4.2.0-rc.15 in the footer. In Meter setup, match the Fort CONi ID/baud/parity and select Manual direction for the confirmed DE-/RE installation.
 2. Open **Diagnostic console**. Type `status` into the web **Command input**, then choose **Run command**. Read the printed ID, format, direction and timings before starting a test. These command lines are device input, not messages for a support chat.
 3. Enter `intermediate` as a new command and choose Run command. This sends the manual's phase-A current request at `0x0058`, two registers, and prints TX/RX plus the ModbusMaster result. At ID 1 the request bytes are `01 03 00 58 00 02 45 D8`.
 4. Enter `diagnose` separately when a wider record is needed. It first observes RX without TX for three seconds, then tries the selected probe and the configured raw register plan, including energy/ratio decoding when enabled. A silent first address does not prevent the later plan entries from running.
@@ -2261,7 +2261,7 @@ signatures. See [ACR/APM commissioning](REFERENCE.md#acrel-acr-and-apm).
 
 ### Install and run FortSerialDebug
 
-In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.14.zip** through
+In Arduino IDE, install the supplied **FortMeter-library-v4.2.0-rc.15.zip** through
 **Sketch → Include Library → Add .ZIP Library**, then open `FortSerialDebug.ino`. The ZIP includes the
 documented ModbusMaster 2.0.1+fort.1 source. Installing only the stock ModbusMaster library does not
 supply its runtime service hooks. From a source checkout, copying the entire

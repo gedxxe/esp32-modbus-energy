@@ -2,6 +2,7 @@
 // What the uploader does with every kind of website answer: one row per branch.
 // The program compiles the real iot_uplink.cpp against uplink_stub/ and plays
 // one scripted HTTP answer per row, so the rows describe the firmware itself.
+// The last part runs the whole worker for hours of a simulated clock.
 //
 // Needs the pinned ArduinoJson headers. It also stops at a private credential
 // header, so that no real identity ends up in a test program.
@@ -12,6 +13,8 @@ int main() { puts("SKIP: uplink answer tests need ArduinoJson"); }
 int main() { puts("SKIP: uplink answer tests do not run with a private credential header"); }
 #else
 #include "../src/iot_uplink.cpp"
+#include <functional>
+#include <map>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
@@ -41,6 +44,9 @@ constexpr uint32_t REQUEST_MS = 3000, JITTER = 700; // duration of a request, es
 unsigned requests = 0;
 std::string during; // status text while the request runs
 constexpr int ERRNO = 113;
+// The simulated station: a website that looks at the request, and the archive.
+std::function<Answer(const std::string &json)> website;
+std::map<uint32_t, flow_meter::HourlyDay> hourly;
 struct TestHttpClient { esp_http_client_config_t config; std::string json; } httpClient;
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config) {
@@ -54,6 +60,7 @@ esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char 
 }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     ++requests;
+    if (website) answer = website(c->json);
     during = status.error;
     testMicros += REQUEST_MS * 1000;
     esp_http_client_event_t event{};
@@ -94,7 +101,12 @@ void leaveTls() {}
 bool rescueMode(bool) { return false; }
 }
 namespace flow_meter {
-FileRead readHourlyDay(SemaphoreHandle_t, uint32_t, HourlyDay &) { return FileRead::Absent; }
+FileRead readHourlyDay(SemaphoreHandle_t, uint32_t day, HourlyDay &out) {
+    const auto found = hourly.find(day);
+    if (found == hourly.end()) return FileRead::Absent;
+    out = found->second;
+    return FileRead::Valid;
+}
 }
 namespace iot {
 TrendIo trendArchiveBegin(SemaphoreHandle_t, uint32_t) { return TrendIo::Done; }
@@ -795,6 +807,220 @@ void trends() {
     CHECK(lastTrendHttp == -1);
 }
 
+// ------------------------------------------------------------ whole station
+// The real worker with a simulated clock, archive, website and path choice.
+constexpr uint32_t START = 1766455200;             // 2025-12-23 02:00 UTC, 09:00 WIB
+constexpr uint32_t DAY = START / 86400;
+constexpr uint64_t MINUTE = 60000;
+const char *const ACCEPT = "accept", *const SILENT = "silent";
+struct EndOfRun {};
+struct Station {
+    bool gas = false;
+    uint32_t booted = START;                       // correct time of the last start
+    uint32_t ahead = 0;                            // error of the station clock in seconds
+    uint32_t clockRevision = 1;
+    uint64_t until = 0;
+    uint32_t revision = 1;
+    CaptureDay power;
+    bool heartbeats = true;                        // the website answers them
+    std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
+    std::function<void()> tick;                    // events at the station during a run
+    std::map<std::string, unsigned> offered, accepted;
+    std::map<std::string, uint64_t> lastOffer;
+    adaptive::TransportSwitch change = adaptive::TransportSwitch::Stay;
+    uint64_t changedAt = 0;
+} station;
+uint32_t websiteUTC() { return station.booted + uint32_t(uptimeMs() / 1000); }
+uint32_t stationUTC() { return websiteUTC() + station.ahead; }
+std::string valueOf(const std::string &json, const char *key) {
+    const std::string mark = std::string("\"") + key + "\":\"";
+    const size_t at = json.find(mark);
+    return at == std::string::npos ? "" : json.substr(at + mark.size(), json.find('"', at + mark.size()) - at - mark.size());
+}
+int statusOf(const char *text) {
+    if (!strcmp(text, "DEVICE_UNAUTHORIZED")) return 401;
+    if (!strcmp(text, "INVALID_IOT_EVENT")) return 400;
+    return !strcmp(text, "EVENT_CONFLICT") ? 409 : 503;
+}
+Answer stationWebsite(const std::string &json) {
+    Answer a;
+    const std::string id = valueOf(json, "event_id");
+    const char *verdict = id.empty() ? station.heartbeats ? ACCEPT : SILENT : station.decide(id);
+    if (!id.empty()) {
+        ++station.offered[id];
+        station.lastOffer[id] = uptimeMs();
+    }
+    if (verdict == SILENT) {
+        a.transport = ESP_FAIL;
+    } else if (verdict != ACCEPT) {
+        a.http = statusOf(verdict);
+        a.body = error(verdict);
+    } else if (id.empty()) {
+        char now[21];
+        utcText(websiteUTC(), now);
+        a.http = 200;
+        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":0,"
+                             "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
+    } else {
+        a.http = station.accepted[id]++ ? 200 : 201;
+        a.body = "{\"event_id\":\"$ID\"}";
+    }
+    return a;
+}
+// What serviceTransport() decides every few seconds.
+void choosePath() {
+    if (station.change != adaptive::TransportSwitch::Stay) return;
+    station.change = adaptive::leaveWifi(uptimeMs(), published.lastTransportSuccessMs, true, published.durableWaiting,
+                                         published.durableSinceMs, adaptive::TRANSPORT_FAIL_MS);
+    station.changedAt = uptimeMs();
+}
+BaseType_t testReceive(void *item, unsigned size, uint32_t wait) {
+    testMicros += uint64_t(wait) * 1000;
+    choosePath();
+    if (uptimeMs() >= station.until) throw EndOfRun{};
+    if (station.tick) station.tick();
+    if (size != sizeof(Input)) return 0;
+    static Input in;
+    in = Input{};
+    in.station = in.clock = in.durable = true;
+    in.utc = stationUTC();
+    in.active = station.power;
+    in.profile = profiles::FORT;
+    in.flow.sourceReady = in.flow.archiveReady = true;
+    in.flow.active = station.gas;
+    in.flow.archiveRevision = station.revision;
+    in.flow.clockSampleMs = millis();
+    in.flow.clockRevision = station.clockRevision;
+    memcpy(item, &in, sizeof(in));
+    return pdTRUE;
+}
+std::string recordId(unsigned slot, uint32_t day = DAY) {
+    Event e;
+    if (station.gas) gasCheckpoint(flow_meter::hourAt(day, slot), hourly[day].records[slot], binding, e);
+    else checkpoint(station.power, slot, binding, e);
+    return e.id;
+}
+// One more stored record: an hour for gas, a checkpoint of today for power.
+void store(unsigned slot, uint32_t number = DAY) {
+    ++station.revision;
+    if (station.gas) {
+        flow_meter::HourlyDay &day = hourly[number];
+        day.number = number;
+        day.records[slot].started = flow_meter::hourAt(number, slot) + 1;
+        day.records[slot].captured = day.records[slot].started + 1;
+        day.records[slot].sample = trendPoint().sample;
+        return;
+    }
+    station.power.number = number;
+    ++station.power.revision;
+    MeterCapture &p = station.power.points[slot];
+    p.energy = 1000 + slot;
+    p.startedUTC = captureTarget(number, slot) + 1;
+    p.capturedUTC = p.startedUTC + 1;
+    p.source.baud = 9600;
+    p.source.ptNum = p.source.ptDen = p.source.ct = 1;
+    p.source.slave = 1;
+    p.source.parity = 'N';
+    p.status = CAPTURE_RECORDED;
+}
+// A start of the station: nothing in RAM survives.
+void boot() {
+    answer = Answer{};
+    if (testMicros) station.booted = websiteUTC() + 5;
+    reset(station.gas);
+    testMicros = 0;
+    published = status;
+    lastHeartbeatAttempt = lastLive = 0;
+    rawSkewKnown = false;
+    observedClockRevision = 0;
+    fingerprint = bindingFingerprint(binding);
+    station.change = adaptive::TransportSwitch::Stay;
+}
+void newStation(bool gas, const char *title) {
+    rowName = std::string(title) + (gas ? " gas" : " power");
+    for (const char *path : {ACK_A, ACK_B, GAS_ACK_A, GAS_ACK_B}) remove((testMount + path).c_str());
+    hourly.clear();
+    station = Station{};
+    station.gas = gas;
+    station.decide = [](const std::string &) { return ACCEPT; };
+    testMicros = 0;
+    boot();
+}
+// The state of worker() starts again with every call: one call for each start.
+void run(uint32_t minutes) {
+    website = stationWebsite;
+    station.until = uint64_t(minutes) * MINUTE;
+    try { worker(nullptr); } catch (const EndOfRun &) {}
+    website = nullptr;
+}
+
+// A refusal is an answer: the path works, and the other path ends at the same website.
+void pathAfterRefusal() {
+    using adaptive::TransportSwitch;
+    for (bool gas : {false, true}) {
+        for (const char *refusal : {"EVENT_CONFLICT", "INVALID_IOT_EVENT"}) {
+            newStation(gas, refusal);
+            store(0);
+            station.decide = [refusal](const std::string &) { return refusal; };
+            run(45);
+            CHECK(station.offered[recordId(0)] >= 1 && station.accepted.empty());
+            CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+            CHECK(uptimeMs() - published.lastTransportSuccessMs < 2 * MINUTE);
+        }
+        // The website is there, but the record gets no usable answer.
+        for (const char *failure : {"IOT_NOT_CONFIGURED", SILENT}) {
+            newStation(gas, failure);
+            store(0);
+            station.decide = [failure](const std::string &) { return failure; };
+            run(45);
+            CHECK(station.change == TransportSwitch::DurableWaiting);
+            CHECK(station.changedAt >= 10 * MINUTE && station.changedAt < 11 * MINUTE);
+        }
+        newStation(gas, "nothing answers");
+        store(0);
+        station.heartbeats = false;
+        station.decide = [](const std::string &) { return SILENT; };
+        run(45);
+        CHECK(station.change != TransportSwitch::Stay && station.changedAt < 11 * MINUTE);
+
+        // The website disappears after the refusal: the heartbeats show it.
+        newStation(gas, "refused, then nothing answers");
+        store(0);
+        station.decide = [](const std::string &) { return "EVENT_CONFLICT"; };
+        station.tick = [] { station.heartbeats = uptimeMs() < 5 * MINUTE; };
+        run(45);
+        CHECK(station.change == TransportSwitch::WifiUnhealthy);
+        CHECK(station.changedAt >= 13 * MINUTE && station.changedAt < 16 * MINUTE);
+
+        // No usable answer for five minutes, then a refusal: the wait is over.
+        newStation(gas, "late refusal");
+        store(0);
+        store(1);
+        station.decide = [](const std::string &) { return uptimeMs() < 5 * MINUTE ? "IOT_NOT_CONFIGURED" : "EVENT_CONFLICT"; };
+        run(45);
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+
+        // The station clock is ahead: the records wait for the clock, not for a path.
+        newStation(gas, "clock ahead");
+        store(0);
+        station.ahead = 600;
+        run(45);
+        CHECK(station.offered.empty() && !strcmp(status.error, "clock_ahead_of_website"));
+        CHECK(station.change == TransportSwitch::Stay && !published.durableWaiting);
+        // Corrected: the record goes out.
+        newStation(gas, "clock corrected");
+        store(0);
+        station.ahead = 600;
+        station.tick = [] {
+            if (uptimeMs() < 20 * MINUTE || !station.ahead) return;
+            station.ahead = 0;
+            ++station.clockRevision;
+        };
+        run(45);
+        CHECK(station.accepted[recordId(0)] == 1 && station.change == TransportSwitch::Stay);
+    }
+}
+
 int main() {
 #ifdef _WIN32
     _fmode = _O_BINARY;
@@ -807,6 +1033,7 @@ int main() {
     heartbeats();
     readings();
     trends();
+    pathAfterRefusal();
     if (failed) { printf("%u checks failed\n", failed); return 1; }
     puts("Uplink answer tests passed");
 }

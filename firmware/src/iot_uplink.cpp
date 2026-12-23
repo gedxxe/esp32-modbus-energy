@@ -538,6 +538,10 @@ bool transmitHeartbeat(uint32_t utc){
 }
 Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   Response response{};
+  if(checkpointEvent){
+    const DurableWait wait=durableAttempt({status.durableWaiting,status.durableSinceMs},uptimeMs());
+    status.durableWaiting=wait.waiting;status.durableSinceMs=wait.since;
+  }
   report("uploading",2);
   lastSend=millis();
   const PostResult result=post(event,response);
@@ -595,6 +599,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     // The record stays first in its stream and is offered again slowly, so
     // a correction on the server works without a visit.
     durableRefusal.refused(uptimeMs());status.readingsBlocked=true;
+    status.durableWaiting=false;status.lastDurableMs=uptimeMs();
     Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; next attempt in %lu min\n",code,reason,event.id,
                   (unsigned long)(REFUSED_RETRY_MS/60000UL));
     report(reason,4,code);
@@ -1000,6 +1005,11 @@ void worker(void *){
       status.readingClockSafe=clockSafe;
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
+    const bool clockHold=heldForClock(rawSkewKnown,clockSafe);
+    if(clockHold&&status.durableWaiting){
+      status.durableWaiting=false;
+      if(statusQ)xQueueOverwrite(statusQ,&status);
+    }
     // Everything above records locally and runs in every upload state.
     if(heartbeatRefusal.waiting(uptimeMs()))continue;
     const bool readingsAllowed=!readingAuthPaused&&!heartbeatRefusal.held&&clockSafe;
@@ -1024,7 +1034,7 @@ void worker(void *){
         if(input.utc&&input.flow.archiveReady)selectNextHourly(input.utc,durableEvent,captured);
       }else selectNextCheckpoint(input,durableEvent,captured);
       if(captured){
-        status.durableWaiting=true;
+        status.durableWaiting=!clockHold;
         status.durableSinceMs=durableWaitStart(adaptive::durableWaitSince(scanTime,input.utc,captured),status.lastDurableMs);
         if(statusQ)xQueueOverwrite(statusQ,&status);
       }else{

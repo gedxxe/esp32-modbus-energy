@@ -16,7 +16,7 @@ struct Status {
   uint32_t accepted=0,duplicates=0,failures=0,lastAcceptedUTC=0,lastAckDay=0;
   uint64_t lastSuccessMs=0; // Authenticated website heartbeat or reading receipt
   uint64_t lastTransportSuccessMs=0,durableSinceMs=0;
-  uint64_t lastDurableMs=0; // last stored reading accepted on this boot
+  uint64_t lastDurableMs=0; // last answer about a stored reading on this boot: accepted or refused
   bool durableWaiting=false;
   bool contactFailed=false,readingFailed=false;
   uint32_t expiredLiveRetries=0; // Ephemeral unacknowledged snapshots replaced after TTL

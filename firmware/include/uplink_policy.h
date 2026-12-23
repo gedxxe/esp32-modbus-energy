@@ -138,8 +138,18 @@ struct RefusalStreak {
     void accepted() { count = 0; }
 };
 
+// A stored record waits for a path to the website from its discovery, or from
+// its next attempt after an answer. Two states are not such a wait, because the
+// other path ends at the same website: the website refused the record, or the
+// station clock is ahead of the website and holds the record back.
+inline bool heldForClock(bool skewKnown, bool clockSafe) { return skewKnown && !clockSafe; }
+struct DurableWait {
+    bool waiting;
+    uint64_t since;
+};
+inline DurableWait durableAttempt(DurableWait wait, uint64_t now) { return wait.waiting ? wait : DurableWait{true, now}; }
 // Start of the current wait for durable delivery. A backlog that still moves
-// is not a failed path, so an accepted record restarts the wait.
+// is not a failed path, so an answer about a record restarts the wait.
 inline uint64_t durableWaitStart(uint64_t recordWaiting, uint64_t lastProgress) {
     return std::max(recordWaiting, lastProgress);
 }

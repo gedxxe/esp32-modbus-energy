@@ -337,7 +337,10 @@ public:
             // One read can return wrong bytes. Only a second wrong header is damage.
             const int again = readHeader(index, day);
             if (again < 0) return false;
-            if (!again) { view.state = TrendDayView::Corrupt; return true; }
+            if (!again) { // the second read can also have ended in a flash fault
+                view.state = faulty_ >> index & 1 ? TrendDayView::Faulty : TrendDayView::Corrupt;
+                return true;
+            }
         }
         view.day = day;
         view.records = (view.size - TREND_HEADER_BYTES) / TREND_RECORD_BYTES;

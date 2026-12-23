@@ -27,6 +27,7 @@ struct MemFS {
     std::string wrongCopy;
     std::string broken; // reads of this file end after `brokenAfter` bytes
     size_t brokenAfter = 0;
+    unsigned goodOpens = 0; // before the fault begins
     bool confirmed = false;
     unsigned cleared = 0;
     bool faultConfirmed(const char *p) { return confirmed && broken == p; }
@@ -75,7 +76,8 @@ struct MemFS {
         Reader r;
         auto it = files.find(p);
         if (it != files.end()) r.data = &it->second;
-        if (broken == p) r.end = brokenAfter;
+        if (broken == p && !goodOpens) r.end = brokenAfter;
+        if (goodOpens) --goodOpens;
         if (r.data && wrongHeaders && r.data->size() > 6) {
             --wrongHeaders;
             wrongCopy = *r.data;
@@ -474,6 +476,10 @@ void testUnreadableFile() {
         fs.broken = path;
         fs.confirmed = true;
         assert(ring.capture(point(BASE + 300)) == TrendStore::Failed && fs.files == before);
+        // One wrong header, and the second read ends in the fault: still not damage.
+        TrendRing<MemFS> other(fs, PRINT);
+        fs.goodOpens = fs.wrongHeaders = 1;
+        assert(other.capture(point(BASE + 300)) == TrendStore::Failed && fs.files == before);
         assert(ring.capture(point(BASE + 86400)) == TrendStore::Stored); // the next day has its own file
         assert(ring.retire(BASE + 86400, true) == TrendStore::Stored);
         ring.answered(BASE + 86400);

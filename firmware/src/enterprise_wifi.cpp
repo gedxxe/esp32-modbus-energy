@@ -48,7 +48,8 @@ bool storeNetworkCA(fs::FS &fs,const char *pem,const uint8_t hash[32]){
     std::unique_ptr<char[]> verify(new (std::nothrow) char[NETWORK_CA_MAX+1]);
     if(!verify)return false;
     if(loadNetworkCA(fs,hash,verify.get()))return true;
-    String quarantine=path+".bad";if(fs.exists(quarantine)||!fs.rename(path,quarantine))return false;
+    // The new file has the same hash, so an older damaged copy holds nothing else.
+    String quarantine=path+".bad";if((fs.exists(quarantine)&&!fs.remove(quarantine))||!fs.rename(path,quarantine))return false;
   }
   File directory=fs.open("/");unsigned count=0;for(File item=directory.openNextFile();item;item=directory.openNextFile())if(String(item.name()).startsWith("wifi-ca-")&&String(item.name()).endsWith(".pem"))++count;
   if(count>=8)return false;

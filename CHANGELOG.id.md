@@ -16,6 +16,7 @@ Versi ini belum pernah berjalan di papan.
 - Tetap kirim heartbeat jika mode meter tersimpan tidak cocok dengan kartu website. Sebelumnya stasiun tidak mengirim apa pun, website menampilkannya offline, dan stasiun dengan kredensial LoRa restart ke giliran LoRa setiap sepuluh menit. Pembacaan tidak dikirim dalam keadaan ini, dan `active_meter_profile_mismatch` tetap terlihat.
 - Akhiri giliran LoRa setelah 10 menit jika tidak ada Beacon gateway yang diterima. Setelah gangguan, giliran seperti itu dapat berlangsung sampai 60 menit meskipun website sudah kembali.
 - Tolak halaman dashboard dengan 503 `low_memory` jika heap bebas kurang dari 24.576 byte. Sebelumnya hanya blok terbesar yang diperiksa, dan halaman saat login enterprise pada giliran LoRa dapat menyisakan terlalu sedikit memori untuk server web, yang menghentikan firmware.
+- Lanjutkan pencatatan setelah ada sembilan file rusak dengan nama yang sama. Sebelumnya penulisan yang terpotong selama sekitar 20 detik menghabiskan nama `.bad` sampai `.bad9`, lalu stasiun tidak lagi menyimpan jam gas maupun file checkpoint daya, juga setelah restart. File rusak terbaru kini menggantikan `.bad9`. Salinan sertifikat Wi-Fi lama yang rusak juga tidak lagi menghalangi penyimpanan ulang sertifikat itu.
 
 ## 4.2.0-rc.13
 

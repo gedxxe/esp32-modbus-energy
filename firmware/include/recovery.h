@@ -26,7 +26,7 @@ bool installVerifiedArchive(FS &fs,const Path &temp,const Path &path,const Path 
     const auto state=valid(candidate);
     if(fileUnreadable(state))return false;
     if(fileValid(state))continue;
-    if(setAside(fs,candidate)!=Aside::Done)return false;
+    if(!setAside(fs,candidate))return false;
   }
   if(fs.exists(backup)&&!fs.exists(path)&&!fs.rename(backup,path))return false;
   if(fs.exists(backup)&&!fs.remove(backup))return false;

@@ -1429,7 +1429,7 @@ gangguan untuk file itu sedikitnya lima kali selama sedikitnya satu menit. Baris
 
 | Baris | Arti |
 | --- | --- |
-| `[Gas history] damaged day file kept under a .bad name` | File harian yang rusak menempati lokasi file baru. File itu diganti namanya ke nama pertama yang tersedia dari `.bad` sampai `.bad9`, lalu rekaman jam disimpan di file baru |
+| `[Gas history] damaged day file kept under a .bad name` | File harian yang rusak menempati lokasi file baru. File itu diganti namanya ke nama pertama yang tersedia dari `.bad` sampai `.bad9`, lalu rekaman jam disimpan di file baru. Ketika semua nama terpakai, file itu menggantikan `.bad9` |
 | `[Gas history] newest stored hour ... is ahead of the clock ...` | Kesalahan jam sebelumnya menyimpan jam di masa depan. Pengambilan berlanjut saat jam perangkat mencapainya |
 | `[Gas history] UTC hour ... cannot be stored (...)` | Rekaman jam itu dilepas dengan alasan di dalam kurung. Jam yang tampak berada di masa depan hanya ditolak jika mendahului jam stasiun, atau jika website memastikan bahwa jam stasiun salah |
 | `[Adaptive] archive day ... is damaged` | Pengiriman LoRa melewati hari ini setelah empat percobaan. Filenya tetap di tempat |
@@ -1716,9 +1716,10 @@ dibandingkan. Record juga ditulis ke `/capture.pending`, di-flush, diperiksa byt
 ke `/c<day>.bin` menggunakan salinan yang telah divalidasi. Berkas utama hasil promosi divalidasi lagi
 sebelum backup dihapus. Bila validasi akhir gagal, backup tetap tersedia. Staging valid diselamatkan
 sebelum namanya dibuka ulang. Staging **rusak** di `/capture.pending` kini dipindahkan ke nama karantina
-`.bad` sampai `.bad9` yang masih tersedia sebelum percobaan tulis dengan truncation. Ketika rename gagal
-atau semua nama penuh, penulisan gagal secara aman tanpa menghapus buktinya. Karantina yang sudah terisi
-dapat membuat promosi berhenti agar bukti tidak ditimpa. Salinan lain yang terverifikasi tetap dapat
+`.bad` sampai `.bad9` yang masih tersedia sebelum percobaan tulis dengan truncation. Ketika kesembilan
+nama sudah terpakai, file rusak yang baru menggantikan `.bad9`. Jadi `.bad` sampai `.bad8` menyimpan
+delapan file pertama dan `.bad9` menyimpan file terbaru. Ketika penghapusan atau rename gagal, penulisan
+berhenti dan stasiun mencobanya lagi. Salinan lain yang terverifikasi tetap dapat
 melindungi capture, sedangkan status storage terganggu sampai pemulihan berhasil.
 
 Penyimpanan NVS interval lima menit kini memverifikasi isi record terlebih dahulu dan tidak menulis

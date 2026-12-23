@@ -152,21 +152,20 @@ FileState nameState(FS &fs, const Path &path, long) {
 }
 
 // Rename a damaged file to the first free name from .bad to .bad9, so that its
-// bytes stay available for inspection. Full: all names are taken. Failed: the
-// file system did not answer or did not rename, try again. Neither changes a file.
-enum class Aside : uint8_t { Done, Full, Failed };
+// bytes stay available for inspection. When all names are taken, the file takes
+// the place of .bad9: a full set of names must never stop the recording, and the
+// newest file is kept, because after a flash fault it can still be good.
+// False: the file system did not answer or did not change the names, try again.
 template<class FS, class Path>
-__attribute__((noinline)) Aside setAside(FS &fs, const Path &path) {
-    for (char n = '1'; n <= '9'; ++n) {
+__attribute__((noinline)) bool setAside(FS &fs, const Path &path) {
+    for (char n = '1';; ++n) {
         const char suffix[] = {'.', 'b', 'a', 'd', n > '1' ? n : '\0', '\0'};
         const Path name = path + suffix;
-        switch (nameState(fs, name, 0)) {
-            case FileState::Absent: return fs.rename(path, name) ? Aside::Done : Aside::Failed;
-            case FileState::Unknown: return Aside::Failed;
-            default: break;
-        }
+        const FileState state = nameState(fs, name, 0);
+        if (state == FileState::Unknown) return false;
+        if (state == FileState::Absent) return fs.rename(path, name);
+        if (n == '9') return fs.remove(name) && fs.rename(path, name);
     }
-    return Aside::Full;
 }
 
 // The promotion templates accept validators of both kinds. A plain bool cannot

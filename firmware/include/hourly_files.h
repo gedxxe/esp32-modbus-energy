@@ -63,7 +63,7 @@ public:
         HourlyDay existing;
         FileRead result = place(staged.number, existing);
         if (result == FileRead::Invalid) {
-            if (setDamagedAside(staged.number) != Aside::Done) return false;
+            if (!setDamagedAside(staged.number)) return false;
             result = place(staged.number, existing);
         }
         if (result == FileRead::Unreadable || result == FileRead::Invalid) return false;
@@ -88,11 +88,8 @@ public:
         FileRead result = place(number, day);
         if (result == FileRead::Invalid) {
             // A damaged file, often 62 days old, must not cost the new day.
-            switch (setDamagedAside(number)) {
-                case Aside::Failed: return HourlySave::Failed;
-                case Aside::Full: return HourlySave::Unreadable;
-                default: result = place(number, day);
-            }
+            if (!setDamagedAside(number)) return HourlySave::Failed;
+            result = place(number, day);
         }
         if (result == FileRead::Unreadable) return HourlySave::Failed;
         if (result == FileRead::Invalid) return HourlySave::Unreadable; // two valid copies disagree
@@ -123,18 +120,17 @@ private:
         });
     }
     // Damaged files of one ring place. A file that cannot be read now stays.
-    Aside setDamagedAside(uint32_t day) {
+    bool setDamagedAside(uint32_t day) {
         const FilePath path = dayPath(day);
         for (const FilePath &name : {path, path + ".bak"}) {
             HourlyDay ignored;
             const FileRead result = readDay(name, day, ignored);
-            if (result == FileRead::Unreadable) return Aside::Failed;
+            if (result == FileRead::Unreadable) return false;
             if (result != FileRead::Invalid) continue;
-            const Aside moved = setAside(fs_, name);
-            if (moved != Aside::Done) return moved;
+            if (!setAside(fs_, name)) return false;
             ++moved_;
         }
-        return Aside::Done;
+        return true;
     }
     // Kept out of save(), so its buffers are gone before the promotion starts.
     __attribute__((noinline)) bool writeStage(const HourlyDay &day) {

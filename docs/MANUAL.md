@@ -631,7 +631,7 @@ active clock if the RTC is unavailable. A controlled restart, such as a change o
 dashboard restart, keeps this clock, so the station records on after the restart even when the network
 does not answer. A power cut, a crash or a watchdog reset does not keep it. NTP can repair a present,
 invalid RTC once per boot if the correction passes the protected-day checks, but only with an answer of
-the present run.
+the present run that is less than six hours old.
 
 <a id="buzzer"></a>
 
@@ -729,8 +729,9 @@ outside the window.
 Loss or change of the active clock, absent power, unavailable readings or active maintenance can leave a
 checkpoint missed. An NTP sync less than 72 hours old can supply valid time when the DS3231 is
 unavailable. The first network answer after a long outage can move that clock by some seconds. If it jumps
-forward over a full hour, that one hourly gas record stays empty; no value is wrong and the next hour is
-recorded. The dashboard reports when recording needs a clock, and live readings can continue.
+forward over a full hour or a checkpoint, that one gas record or checkpoint is missing. The consumption
+bars on both sides of a missing gas hour stay empty. No stored value is wrong, and recording continues with
+the next time. The dashboard reports when recording needs a clock, and live readings can continue.
 Diagnostic test values never enter production records. A clock correction cannot overwrite an already
 recorded or missed row, and an earlier calendar day is rejected when it would precede retained records.
 

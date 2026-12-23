@@ -641,7 +641,8 @@ menjadi sumber waktu aktif saat RTC tidak tersedia. Restart yang terkendali, mis
 kirim atau restart dari dashboard, mempertahankan waktu ini, sehingga stasiun tetap mencatat setelah
 restart meskipun jaringan tidak menjawab. Listrik padam, crash, atau reset watchdog tidak
 mempertahankannya. NTP boleh memperbaiki satu kali per boot jika RTC terdeteksi tetapi waktunya tidak
-sah dan koreksi lolos pemeriksaan tanggal yang dilindungi, tetapi hanya dengan jawaban dari boot ini.
+sah dan koreksi lolos pemeriksaan tanggal yang dilindungi, tetapi hanya dengan jawaban dari boot ini
+yang berumur kurang dari enam jam.
 
 <a id="buzzer"></a>
 
@@ -736,8 +737,9 @@ gagal, dan tidak diisi belakangan memakai angka di luar jendelanya.
 Hilangnya atau berpindahnya sumber waktu, daya terputus, pembacaan tidak tersedia atau maintenance aktif
 dapat membuat checkpoint terlewat. Sinkronisasi NTP berumur kurang dari 72 jam dapat menyediakan waktu
 yang valid saat DS3231 tidak tersedia. Jawaban jaringan pertama setelah gangguan panjang dapat menggeser
-waktu itu beberapa detik. Jika waktu melompat maju melewati pergantian jam, satu catatan gas per jam itu
-kosong; tidak ada nilai yang salah dan jam berikutnya tercatat. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
+waktu itu beberapa detik. Jika waktu melompat maju melewati pergantian jam atau waktu checkpoint, satu
+catatan gas atau checkpoint itu tidak ada. Batang konsumsi di kedua sisi jam gas yang hilang tetap kosong.
+Tidak ada nilai tersimpan yang salah, dan pencatatan berlanjut pada waktu berikutnya. Dashboard melaporkan saat pencatatan memerlukan sumber waktu,
 sementara pembacaan langsung dapat berlanjut. Data uji diagnostik tidak masuk rekaman produksi. Koreksi
 jam tidak menimpa baris yang sudah tercatat maupun terlewat, dan tanggal yang mendahului rekaman
 tersimpan ditolak.

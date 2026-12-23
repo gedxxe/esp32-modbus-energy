@@ -139,7 +139,7 @@ struct TrendCounters {
 };
 
 struct TrendDayView {
-    enum State : uint8_t { Absent, Ready, Corrupt } state = Absent;
+    enum State : uint8_t { Absent, Ready, Corrupt, Faulty } state = Absent;
     uint32_t day = 0;
     size_t size = 0, records = 0, tail = 0;
     uint8_t captured[TREND_BITMAP_BYTES]{}, retired[TREND_BITMAP_BYTES]{};
@@ -161,6 +161,8 @@ enum class TrendNext : uint8_t { Found, Empty, Failed };
 // create(path,data,n) (truncate and write), append(path,data,n) and
 // open(path) returning a reader with bool conversion, size(), read(buf,n)
 // and seek(pos). Each call returns false or a short read on failure.
+// faultConfirmed(path) is asked after such a failure: true when the flash has
+// refused this file for some time (FaultLog). faultCleared(path) follows a good scan.
 template<class FS>
 class TrendRing {
 public:
@@ -173,9 +175,11 @@ public:
     bool recover() {
         TrendCounters next;
         next.dropped = counters_.dropped;
+        const uint16_t before = faulty_;
+        faulty_ = 0;
         for (unsigned i = 0; i < TREND_RING_DAYS; ++i) {
             TrendDayView view;
-            if (!scan(i, view)) return false;
+            if (!scan(i, view)) { faulty_ |= before; return false; }
             if (view.state != TrendDayView::Ready) continue;
             for (unsigned s = 0; s < TREND_SLOTS_PER_DAY; ++s) {
                 if (!view.pending(s)) continue;
@@ -184,6 +188,7 @@ public:
                 if (!next.oldest || slot < next.oldest) next.oldest = slot;
             }
         }
+        if (before & ~faulty_) searchFrom_ = 0; // a file is back, its points can be older
         counters_ = next;
         return true;
     }
@@ -192,12 +197,13 @@ public:
     // oldest day: its unacknowledged records are counted as dropped.
     TrendStore capture(const TrendPoint &p) {
         if (!trendPointValid(p)) return TrendStore::Refused;
+        if (faulty_) recover(); // looks whether the file can be read again
         const uint32_t day = p.slot / 86400;
         const unsigned index = day % TREND_RING_DAYS;
         char path[16];
         trendPath(day, path);
         TrendDayView view;
-        if (!scan(index, view)) return TrendStore::Failed;
+        if (!scan(index, view) || view.state == TrendDayView::Faulty) return TrendStore::Failed;
         uint8_t record[TREND_RECORD_BYTES];
         encodeTrendRecord(TrendKind::Capture, p, record);
         if (view.state == TrendDayView::Ready && view.day > day) return TrendStore::Refused; // clock rollback
@@ -312,19 +318,21 @@ public:
         if (slot + GAS_TREND_SECONDS > searchFrom_) searchFrom_ = slot + GAS_TREND_SECONDS;
     }
 
-    // Read one day file. Returns false only when the filesystem failed.
+    // Read one day file. False: the filesystem failed, try again. Faulty: the flash
+    // has not returned this file for some time. The other days go on. The file stays
+    // in place, because the fault can pass and its points can still be waiting.
     bool scan(unsigned index, TrendDayView &view) {
         view = TrendDayView{};
         char path[16];
         trendPath(index, path);
         if (!fs_->exists(path)) return true;
         auto file = fs_->open(path);
-        if (!file) return false;
+        if (!file) return faulty(index, view);
         view.size = file.size();
         uint8_t header[TREND_HEADER_BYTES];
         uint32_t day = 0, fingerprint = 0;
         if (view.size < TREND_HEADER_BYTES) { view.state = TrendDayView::Corrupt; return true; }
-        if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+        if (file.read(header, sizeof(header)) != sizeof(header)) return faulty(index, view);
         if (!decodeTrendHeader(header, day, fingerprint) || day % TREND_RING_DAYS != index) {
             // One read can return wrong bytes. Only a second wrong header is damage.
             const int again = readHeader(index, day);
@@ -338,7 +346,7 @@ public:
         for (size_t done = 0; done < view.records && done < TREND_FILE_RECORDS_MAX;) {
             size_t n = view.records - done;
             if (n > TREND_SCAN_RECORDS) n = TREND_SCAN_RECORDS;
-            if (file.read(chunk, n * TREND_RECORD_BYTES) != n * TREND_RECORD_BYTES) return false;
+            if (file.read(chunk, n * TREND_RECORD_BYTES) != n * TREND_RECORD_BYTES) return faulty(index, view);
             for (size_t r = 0; r < n; ++r) {
                 TrendKind kind;
                 TrendPoint p;
@@ -350,6 +358,7 @@ public:
             done += n;
         }
         view.state = TrendDayView::Ready;
+        fs_->faultCleared(path);
         return true;
     }
 
@@ -358,18 +367,33 @@ private:
     uint32_t fingerprint_;
     TrendCounters counters_{};
     uint32_t searchFrom_ = 0;
+    uint16_t faulty_ = 0; // files that the flash does not return, one bit each
+    static_assert(TREND_RING_DAYS <= 16, "one bit per file");
 
+    bool fault(unsigned index) {
+        char path[16];
+        trendPath(index, path);
+        if (!fs_->faultConfirmed(path)) return false;
+        faulty_ |= uint16_t(1u << index);
+        return true;
+    }
+    bool faulty(unsigned index, TrendDayView &view) {
+        if (!fault(index)) return false;
+        view = TrendDayView{};
+        view.state = TrendDayView::Faulty;
+        return true;
+    }
     // 1 when the header is valid, 0 when absent or unusable, -1 on I/O failure.
     int readHeader(unsigned index, uint32_t &day) {
         char path[16];
         trendPath(index, path);
         if (!fs_->exists(path)) return 0;
         auto file = fs_->open(path);
-        if (!file) return -1;
+        if (!file) return fault(index) ? 0 : -1;
         if (file.size() < TREND_HEADER_BYTES) return 0;
         uint8_t header[TREND_HEADER_BYTES];
         uint32_t fingerprint = 0;
-        if (file.read(header, sizeof(header)) != sizeof(header)) return -1;
+        if (file.read(header, sizeof(header)) != sizeof(header)) return fault(index) ? 0 : -1;
         return decodeTrendHeader(header, day, fingerprint) &&
                day % TREND_RING_DAYS == index ? 1 : 0;
     }

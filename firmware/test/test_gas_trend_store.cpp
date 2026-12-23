@@ -25,13 +25,19 @@ struct MemFS {
     unsigned appends = 0, creates = 0;
     unsigned wrongHeaders = 0; // the next opened files return one wrong header byte
     std::string wrongCopy;
+    std::string broken; // reads of this file end after `brokenAfter` bytes
+    size_t brokenAfter = 0;
+    bool confirmed = false;
+    unsigned cleared = 0;
+    bool faultConfirmed(const char *p) { return confirmed && broken == p; }
+    void faultCleared(const char *) { ++cleared; }
     struct Reader {
         const std::string *data = nullptr;
-        size_t pos = 0;
+        size_t pos = 0, end = SIZE_MAX;
         explicit operator bool() const { return data != nullptr; }
         size_t size() const { return data->size(); }
         size_t read(uint8_t *out, size_t n) {
-            const size_t k = std::min(n, data->size() - pos);
+            const size_t k = std::min(n, std::min(end, data->size()) - std::min(pos, end));
             memcpy(out, data->data() + pos, k);
             pos += k;
             return k;
@@ -69,6 +75,7 @@ struct MemFS {
         Reader r;
         auto it = files.find(p);
         if (it != files.end()) r.data = &it->second;
+        if (broken == p) r.end = brokenAfter;
         if (r.data && wrongHeaders && r.data->size() > 6) {
             --wrongHeaders;
             wrongCopy = *r.data;
@@ -425,6 +432,59 @@ void testStorageBudget() {
     assert(trendBlocks == (TREND_RING_DAYS + 1) * 5);
     assert(spare * 4 >= BLOCKS); // at least 25% of the partition stays free
 }
+// A file that the flash does not return must not close the ring for the other days.
+void testUnreadableFile() {
+    for (size_t after : {size_t(0), size_t(TREND_HEADER_BYTES), size_t(TREND_HEADER_BYTES + TREND_RECORD_BYTES)}) {
+        MemFS fs;
+        TrendPoint out;
+        {
+            TrendRing<MemFS> ring(fs, PRINT);
+            for (unsigned day = 0; day < 3; ++day) for (unsigned i = 0; i < 2; ++i)
+                assert(ring.capture(point(BASE + day * 86400 + i * 300)) == TrendStore::Stored);
+        }
+        char path[16];
+        trendPath(DAY0 + 1, path);
+        fs.broken = path;
+        fs.brokenAfter = after;
+        const uint32_t now = BASE + 2 * 86400 + 1200;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(!ring.recover()); // not confirmed yet: ask again, nothing changes
+        assert(ring.capture(point(BASE + 86400 + 600)) == TrendStore::Failed && fs.files.size() == 3);
+        fs.confirmed = true;
+        assert(ring.recover() && ring.counters().queued == 4);
+        for (uint32_t slot : {BASE, BASE + 300, BASE + 2 * 86400, BASE + 2 * 86400 + 300}) {
+            assert(ring.next(now, now, out) == TrendNext::Found && out.slot == slot);
+            assert(ring.retire(slot, true) == TrendStore::Stored);
+        }
+        assert(ring.next(now, now, out) == TrendNext::Empty && fs.files.size() == 3); // the file stays in place
+        // The fault passes: its points are back after the next start.
+        fs.confirmed = false;
+        fs.broken.clear();
+        TrendRing<MemFS> again(fs, PRINT);
+        assert(again.recover() && again.counters().queued == 2);
+        assert(again.next(now, now, out) == TrendNext::Found && out.slot == BASE + 86400);
+    }
+    { // The file is neither replaced nor moved, also when a new point belongs into it.
+        MemFS fs;
+        TrendRing<MemFS> ring(fs, PRINT);
+        assert(ring.capture(point(BASE)) == TrendStore::Stored);
+        const auto before = fs.files;
+        char path[16];
+        trendPath(DAY0, path);
+        fs.broken = path;
+        fs.confirmed = true;
+        assert(ring.capture(point(BASE + 300)) == TrendStore::Failed && fs.files == before);
+        assert(ring.capture(point(BASE + 86400)) == TrendStore::Stored); // the next day has its own file
+        assert(ring.retire(BASE + 86400, true) == TrendStore::Stored);
+        ring.answered(BASE + 86400);
+        assert(ring.counters().queued == 0);
+        // The fault passes without a restart: the next capture finds the older point again.
+        fs.broken.clear();
+        assert(ring.capture(point(BASE + 86400 + 300)) == TrendStore::Stored && ring.counters().queued == 2);
+        TrendPoint out;
+        assert(ring.next(BASE + 90000, BASE + 90000, out) == TrendNext::Found && out.slot == BASE);
+    }
+}
 } // namespace
 
 int main() {
@@ -434,6 +494,7 @@ int main() {
     testWraparound();
     testDamageAndPowerLoss();
     testWrongHeaderRead();
+    testUnreadableFile();
     testNewRegistration();
     testFourteenDayCutoff();
     testStorageBudget();

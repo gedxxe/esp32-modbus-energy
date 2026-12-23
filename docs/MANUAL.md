@@ -131,7 +131,7 @@ pio device monitor -d firmware -e heltec_v3
 - To enter the bootloader by hand, hold USER, tap RST, release USER.
 - `Error removing framework libs`: close VS Code and serial monitors, wait for the virus scanner, build again in a new terminal.
 
-After a change in `web/`, run `npm ci`, `npm run build:web` and `npm run check:web`. `python tools/package.py` makes the public release from a clean build without a private header.
+After a change in `web/`, run `npm ci`, `npm run build:web` and `npm run check:web` with Node 24.22.1. `python tools/package.py` makes the public release from a clean build without a private header.
 
 <a id="release-images"></a>
 
@@ -153,7 +153,7 @@ $pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
 
 A new partition layout does not move old files. Export them before the flash.
 
-**On a station with records, never use** `erase-flash`, `write-flash --erase-all`, `pio run -t erase`, `pio run -t uploadfs`, the factory image, or **Erase All Flash Before Sketch Upload** in the Arduino IDE.
+**On a station with records, never use** `erase-flash`, `write-flash --erase-all`, `pio run -t erase`, `pio run -t uploadfs`, the factory image, the four-file command above, or **Erase All Flash Before Sketch Upload** in the Arduino IDE.
 
 <a id="update-an-installed-station"></a>
 
@@ -167,10 +167,10 @@ Start soon after a full hour (gas) or a checkpoint (power). A missed reading can
 2. **Wires.** Compare the RS485 wires with [section 2.1](#rev-5-wiring). Versions before 4.2.0-rc.9 used GPIO48, GPIO47 and GPIO4. Rewire such a board in the same visit, or do not update it.
 3. **Position and CSV.** Open `/api/status` in the browser. Note `iot.lastAckDay`, `iot.lastAckSlot` and `iot.trendQueued`. Download the CSV files ([section 5.3](#collect-readings)). Close the page.
 4. **Copy of the old flash.** Close the Serial Monitor and run the `read-flash` command below. The station does not record during this time. The file holds keys and the Wi-Fi password: keep it private.
-5. **New application.** Run the `write-flash` command. It writes only the application.
+5. **New application.** Check the label: use only the private image of this station. A public image stops website uploads, and the image of another station sends with its identity. Then run the `write-flash` command. It writes only the application.
 6. **Do not press USER during the start.** If the OLED shows `Storage not ready` and `Hold USER for 5 sec`, do not hold the button and do not format: both erase the records. Write the old image back and go to [section 10.3](#storage-recovery).
 7. **Log.** The OUTPUT must show `[Storage] LittleFS mount=OK`. With a private website it must also show `[IoT] website endpoint set over USB, trust=private CA`. If not, enter the endpoint again ([section 8.4](#private-website-endpoint)).
-8. **Reading, time, network.** Compare the live value with the meter, then check the time and the address on the OLED.
+8. **Reading, time, network.** Compare the live value with the meter, then check the time and the address on the OLED. If a company network asks for a new certificate approval, see [section 7.2](#enterprise-wi-fi).
 9. **Website.** The correct card must become Connected. Check the table below for 15 minutes.
 10. **One record.** Stay until the next record is on the website. A gas station prints `[Gas history] saved UTC hour`.
 
@@ -194,7 +194,7 @@ Step 5, in the same window and only when the copy is complete (8,388,608 bytes):
 | `[HTTPS] … hb_ok= memory_failures=` | `hb_ok` grows, `memory_failures` is 0 |
 | `[Heap] free= largest=`, page closed, after 5 minutes | With a private CA: at least 67,328 and 17,396. If `free` stays below 50,944, normal uploads cannot start: do not leave the station alone |
 
-**Go back.** Write the old application to `0x10000`. If you do not have the file, read it from the board before step 5 with `read-flash 0x10000 0x300000 old-app.bin`. A version before 4.2.0-rc.9 also needs the old wires.
+**Go back.** Write the old application to `0x10000`. If you do not have the file, read it from the board before step 5: use the step 4 command, but end it with `read-flash 0x10000 0x300000 old-app.bin`. This file also holds the key. A version before 4.2.0-rc.9 also needs the old wires.
 
 <a id="first-commissioning"></a>
 
@@ -232,7 +232,7 @@ A new station needs one explicit save, even if the shown values are right. For a
 
 Acrel ACR10R and APM also need a saved device with a confirmed profile before they record ([section 11.4](#meter-discovery)).
 
-**Unknown slave ID.** Save the meter model, then use **Find your meter**: enter the first and last ID, keep **Current saved baud/parity**, select **Scan meter**, then **Apply result**. A hit has given two valid answers. 16 silent IDs take about 35 seconds, all formats and IDs about three hours. Recording is paused during a scan.
+**Unknown slave ID.** Save the meter model, then use **Find your meter**: enter the first and last ID, keep **Current saved baud/parity**, select **Scan meter**, then **Apply result**. A hit has answered twice. An error answer (exception) also counts, so a hit does not prove the model. 16 silent IDs take about 35 seconds, all formats and IDs about three hours. Recording is paused during a scan.
 
 <a id="compare-the-reading"></a>
 
@@ -245,7 +245,7 @@ A meter that answers can still have the wrong profile. Compare first.
 | Fort | Primary imported active kWh, and PT and CT. The station applies PT and CT once |
 | Acrel ADL400 | Total active kWh, not forward only. PT and CT are applied once |
 | Habuer | Total kWh. No ratio is applied |
-| Acrel ACR10R, APM | Total kWh. These profiles are candidates until this comparison is done |
+| Acrel ACR10R, APM | Imported active kWh, primary side. No ratio is applied. These profiles are candidates until this comparison is done |
 | Schneider PM5100 series | Active kWh **Delivered + Received** (register 2704), not Delivered only (2700). Tested on a PM5110 |
 | Gas turbine | Standard flow in Nm³/h and standard total in Nm³ |
 
@@ -268,7 +268,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 **Overview** shows readings and records. **Meter setup** holds the meter connection and the diagnostics. **Device & records** holds storage, network, LoRa, OLED and clock.
 
 - Look at the age of the sample. A dash means no valid reading, not zero.
-- **Live communication** replays real requests slowly. Amber marks a reply that failed a check.
+- **Live communication** replays real requests slowly. Amber marks a reply that failed a check or reports an error.
 - "Command queued" is not a result. At most four commands wait, then the answer is `queue_busy`. Wait for the confirmation. If the session has expired, reload the page.
 
 ### 5.2 OLED, USER button and LED
@@ -363,7 +363,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 | Gauge full scale | 50 Nm³/h | 1 to 10,000,000 |
 | Totalizer rollover | 100,000,000 Nm³ | 1 to 1,000,000,000 |
 
-The rollover value changes the hourly consumption, and the website must use the same one (`IOT_GAS_ROLLOVER_NM3`). A sample is valid for 3.5 seconds, so a longer poll interval shows gaps. A board with a private gas image and no saved mode starts in gas mode with the defaults. Save the mode anyway.
+The gauge scale only changes the display. The rollover value changes the hourly consumption, and the website must use the same one (`IOT_GAS_ROLLOVER_NM3`). A sample is valid for 3.5 seconds, so a longer poll interval shows gaps. A board with a private gas image and no saved mode starts in gas mode with the defaults. Save the mode anyway.
 
 ### 6.2 Alarms
 

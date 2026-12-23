@@ -131,7 +131,7 @@ pio device monitor -d firmware -e heltec_v3
 - Untuk masuk bootloader secara manual, tahan USER, tekan RST, lepas USER.
 - `Error removing framework libs`: tutup VS Code dan serial monitor, tunggu antivirus, lalu build lagi di terminal baru.
 
-Setelah perubahan di `web/`, jalankan `npm ci`, `npm run build:web`, dan `npm run check:web`. `python tools/package.py` membuat rilis publik dari build bersih tanpa header privat.
+Setelah perubahan di `web/`, jalankan `npm ci`, `npm run build:web`, dan `npm run check:web` dengan Node 24.22.1. `python tools/package.py` membuat rilis publik dari build bersih tanpa header privat.
 
 <a id="release-images"></a>
 
@@ -153,7 +153,7 @@ $pioPython = Join-Path $env:USERPROFILE '.platformio\penv\Scripts\python.exe'
 
 Susunan partisi baru tidak memindahkan file lama. Ekspor dulu sebelum flash.
 
-**Pada station yang berisi rekaman, jangan pernah memakai** `erase-flash`, `write-flash --erase-all`, `pio run -t erase`, `pio run -t uploadfs`, image factory, atau **Erase All Flash Before Sketch Upload** di Arduino IDE.
+**Pada station yang berisi rekaman, jangan pernah memakai** `erase-flash`, `write-flash --erase-all`, `pio run -t erase`, `pio run -t uploadfs`, image factory, perintah empat file di atas, atau **Erase All Flash Before Sketch Upload** di Arduino IDE.
 
 <a id="update-an-installed-station"></a>
 
@@ -167,10 +167,10 @@ Mulai segera setelah jam penuh (gas) atau checkpoint (listrik). Pembacaan yang t
 2. **Kabel.** Cocokkan kabel RS485 dengan [bagian 2.1](#rev-5-wiring). Versi sebelum 4.2.0-rc.9 memakai GPIO48, GPIO47, dan GPIO4. Ubah kabel board seperti itu dalam kunjungan yang sama, atau jangan update.
 3. **Posisi dan CSV.** Buka `/api/status` di browser. Catat `iot.lastAckDay`, `iot.lastAckSlot`, dan `iot.trendQueued`. Unduh file CSV ([bagian 5.3](#collect-readings)). Tutup halaman.
 4. **Salinan flash lama.** Tutup Serial Monitor dan jalankan perintah `read-flash` di bawah. Selama itu station tidak merekam. File ini berisi key dan password Wi-Fi: jaga kerahasiaannya.
-5. **Aplikasi baru.** Jalankan perintah `write-flash`. Hanya aplikasi yang ditulis.
+5. **Aplikasi baru.** Periksa labelnya: pakai hanya image privat station ini. Image publik menghentikan upload website, dan image station lain mengirim dengan identitas station itu. Lalu jalankan perintah `write-flash`. Hanya aplikasi yang ditulis.
 6. **Jangan tekan USER saat start.** Jika OLED menampilkan `Storage not ready` dan `Hold USER for 5 sec`, jangan tahan tombol dan jangan format: keduanya menghapus rekaman. Tulis kembali image lama dan buka [bagian 10.3](#storage-recovery).
 7. **Log.** OUTPUT harus menampilkan `[Storage] LittleFS mount=OK`. Dengan website privat, harus ada juga `[IoT] website endpoint set over USB, trust=private CA`. Jika tidak, masukkan endpoint lagi ([bagian 8.4](#private-website-endpoint)).
-8. **Pembacaan, waktu, jaringan.** Bandingkan nilai live dengan meter, lalu periksa waktu dan alamat di OLED.
+8. **Pembacaan, waktu, jaringan.** Bandingkan nilai live dengan meter, lalu periksa waktu dan alamat di OLED. Jika jaringan perusahaan meminta persetujuan sertifikat baru, lihat [bagian 7.2](#enterprise-wi-fi).
 9. **Website.** Kartu yang benar harus menjadi Connected. Periksa tabel di bawah selama 15 menit.
 10. **Satu rekaman.** Tunggu sampai rekaman berikutnya ada di website. Station gas menampilkan `[Gas history] saved UTC hour`.
 
@@ -194,7 +194,7 @@ Langkah 5, di jendela yang sama dan hanya jika salinannya lengkap (8.388.608 byt
 | `[HTTPS] … hb_ok= memory_failures=` | `hb_ok` naik, `memory_failures` 0 |
 | `[Heap] free= largest=`, halaman ditutup, setelah 5 menit | Dengan CA privat: minimal 67.328 dan 17.396. Jika `free` tetap di bawah 50.944, upload biasa tidak dapat mulai: jangan tinggalkan station |
 
-**Kembali ke versi lama.** Tulis aplikasi lama ke `0x10000`. Jika file tidak ada, baca dari board sebelum langkah 5 dengan `read-flash 0x10000 0x300000 old-app.bin`. Versi sebelum 4.2.0-rc.9 juga perlu kabel lama.
+**Kembali ke versi lama.** Tulis aplikasi lama ke `0x10000`. Jika file tidak ada, baca dari board sebelum langkah 5: pakai perintah langkah 4, tetapi akhiri dengan `read-flash 0x10000 0x300000 old-app.bin`. File ini juga berisi key. Versi sebelum 4.2.0-rc.9 juga perlu kabel lama.
 
 <a id="first-commissioning"></a>
 
@@ -232,7 +232,7 @@ Station baru perlu satu kali simpan, walaupun nilai yang tampil sudah benar. Unt
 
 Acrel ACR10R dan APM juga perlu perangkat tersimpan dengan profil terkonfirmasi sebelum merekam ([bagian 11.4](#meter-discovery)).
 
-**Slave ID tidak diketahui.** Simpan model meter, lalu pakai **Cari meter**: isi ID pertama dan terakhir, biarkan **Baud/parity tersimpan saat ini**, pilih **Scan meter**, lalu **Terapkan hasil**. Hasil berarti meter memberi dua jawaban valid. 16 ID yang diam perlu sekitar 35 detik, semua format dan ID sekitar tiga jam. Perekaman dijeda selama scan.
+**Slave ID tidak diketahui.** Simpan model meter, lalu pakai **Cari meter**: isi ID pertama dan terakhir, biarkan **Baud/parity tersimpan saat ini**, pilih **Scan meter**, lalu **Terapkan hasil**. Hasil berarti meter menjawab dua kali. Jawaban error (exception) juga dihitung, jadi hasil tidak membuktikan modelnya. 16 ID yang diam perlu sekitar 35 detik, semua format dan ID sekitar tiga jam. Perekaman dijeda selama scan.
 
 <a id="compare-the-reading"></a>
 
@@ -245,7 +245,7 @@ Meter yang menjawab masih bisa memakai profil yang salah. Bandingkan dulu.
 | Fort | kWh aktif impor primer, serta PT dan CT. Station menerapkan PT dan CT satu kali |
 | Acrel ADL400 | Total kWh aktif, bukan forward saja. PT dan CT diterapkan satu kali |
 | Habuer | Total kWh. Tanpa rasio |
-| Acrel ACR10R, APM | Total kWh. Profil ini masih kandidat sampai perbandingan ini selesai |
+| Acrel ACR10R, APM | kWh aktif impor, sisi primer. Tanpa rasio. Profil ini masih kandidat sampai perbandingan ini selesai |
 | Schneider PM5100 series | kWh aktif **Delivered + Received** (register 2704), bukan Delivered saja (2700). Diuji pada PM5110 |
 | Turbin gas | Flow standar dalam Nm³/h dan total standar dalam Nm³ |
 
@@ -268,7 +268,7 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 **Ringkasan** menampilkan pembacaan dan rekaman. **Koneksi meter** berisi koneksi meter dan diagnostik. **Perangkat & arsip** berisi penyimpanan, jaringan, LoRa, OLED, dan jam.
 
 - Lihat umur sampel. Tanda strip berarti tidak ada pembacaan valid, bukan nol.
-- **Komunikasi langsung** memutar ulang request asli dengan lambat. Warna kuning menandai jawaban yang gagal diperiksa.
+- **Komunikasi langsung** memutar ulang request asli dengan lambat. Warna kuning menandai jawaban yang tidak lolos pemeriksaan atau melaporkan error.
 - Perintah yang "masuk antrean" belum berarti berhasil. Paling banyak empat perintah menunggu, setelah itu jawabannya `queue_busy`. Tunggu konfirmasi. Jika sesi berakhir, muat ulang halaman.
 
 ### 5.2 OLED, tombol USER, dan LED

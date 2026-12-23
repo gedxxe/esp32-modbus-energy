@@ -2,6 +2,41 @@
 
 **English** · [Bahasa Indonesia](id/VALIDATION.md)
 
+## 2026-12-23 · Client 4.2.0-rc.13 on a bench board
+
+Two spare Heltec V3.4 boards at a desk ran the rc.13 image built from `e9c51ee`, without a DS3231 and
+without an RS485 meter. Every value below was read from the serial lines. It is bench evidence for this
+image only. Nothing here was measured with a meter on the bus, over 24 hours or on an installed station.
+
+The image of `flow-01` started with empty storage on the real website over WPA2-Enterprise. The 802.1X
+login succeeded on the first attempt, the clock came from NTP, the private root CA was installed over USB
+and 24 of 24 heartbeats were accepted. The idle heap was 104,020 bytes free with a 51,188-byte largest
+block, above the calculated 93,300 to 101,200. During uploads the least free heap was 82,968 bytes and
+the least of main RAM 43,188 bytes, with `memory_failures=0`. The board had no saved meter mode and
+therefore ran in power mode, so it sent no readings until gas mode was chosen. rc.14 fixes this.
+
+The image of `flow-02` ran on a copy of the rc.12 storage of 22 December against a test website on a
+laptop that uses the validators of the real website. The station mounted and read that storage, with 415
+trend points and the hourly records queued. With one client on the station access point, uploads kept
+83,640 to 98,456 bytes free, a least value of 75,816 and 36,036 bytes in main RAM, without a memory
+failure or an unplanned restart. With 30 % of the connections cut nothing was lost or refused. After 80
+seconds of `503` and 80 seconds without an answer nothing was dropped and the trend points resumed by
+themselves. At the end the test website held 21 hourly records and 66 trend points, without a gap or a
+duplicate.
+
+The same image showed two weaknesses that rc.14 addresses. An hourly record answered with `409
+EVENT_CONFLICT` stopped the hourly stream at that record, with the next attempt after 900 seconds, while
+the trend points continued. That refused record also counted as a record waiting for transport, so about
+ten minutes later the station restarted into a LoRa turn although the website was healthy. Without a
+Gateway it sent nothing until it returned to Wi-Fi about ten minutes later.
+
+In that LoRa turn, with one access point client, the heap was 54,348 to 54,724 bytes free, the least value
+35,708, the largest block 31,732, the least of main RAM 284 bytes and the largest block of main RAM 13,812
+bytes. Main RAM was therefore nearly exhausted at one moment of the turn. The cause is not measured yet.
+
+The checks of the [board checklist](../agentic/workflows/board-checklist.md) that need a meter, 24 hours,
+power cuts or an installed station are still open.
+
 ## 2026-12-22 · Client upload and heap rework, host checks only
 
 The native suites passed on Windows with GCC, including three new ones for heap admission, upload
@@ -26,9 +61,8 @@ aside after one minute and all 95 later hours were saved, while `ENOMEM` and `EI
 100 attempts over 25 minutes. A damaged day file next to a valid backup kept 239 of 239 hours with up to
 eight older `.bad` files present.
 
-No firmware was linked or flashed for this entry. Free heap after boot, the least free heap during an
-upload with a page open, delivery of a real backlog and the task stack margins still need a build and a
-station. Compare the `[Heap]`, `[HeapUse]` and `[Upload]` lines before and after the update.
+No firmware was linked or flashed for this entry. The bench entry of 23 December above measured the
+resulting rc.13 image.
 
 ## 2026-12-20 · LoraExperimental v0.3.0 Client bench baseline
 

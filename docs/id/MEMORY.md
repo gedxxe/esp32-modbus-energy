@@ -144,7 +144,7 @@ Upload, halaman dashboard, dan scan Wi-Fi masing-masing butuh sebagian besar hea
 2. Upload yang ditolak tidak mengirim apa pun dan tidak dihitung sebagai gangguan jaringan. Catatannya tetap di flash dan dicoba lagi setelah dua detik.
 3. Setelah sepuluh menit terus ditolak, stasiun dengan root CA privat mencoba sekali per menit dengan cadangan yang lebih kecil.
 
-Login ke Wi-Fi enterprise tidak bisa meminta izin dulu karena access point yang memulainya. Batang terakhir menunjukkan kasus itu. Menurut hitungan batang itu masih muat, tetapi sisanya tipis. Karena itu stasiun dengan Wi-Fi enterprise harus lulus pemeriksaan di board dulu.
+Login ke Wi-Fi enterprise tidak bisa meminta izin dulu karena access point yang memulainya. Batang terakhir menunjukkan kasus itu. Menurut hitungan batang itu masih muat, tetapi sisanya tipis. Board uji di bawah memiliki heap diam lebih besar dari hitungan, tetapi login baru selama upload belum diukur. Karena itu stasiun dengan Wi-Fi enterprise masih perlu pemeriksaan board nomor 23.
 
 ### Satu sesi HTTPS
 
@@ -162,6 +162,19 @@ Rantai sertifikat server menentukan puncaknya. Permintaan tunggal terbesar adala
 | Publik, ECDSA | 21 052 | 7 976 | 25 336 |
 
 Angka ini dari komputer dan hanya mencakup library TLS. HTTP client menambah sekitar 2 300 byte.
+
+## Diukur di board uji, 23 Desember 2026
+
+Image 4.2.0-rc.13, dua Heltec V3.4 cadangan tanpa DS3231 dan tanpa meter RS485. Nilai dibaca dari baris `[Heap]`, `[HeapUse]`, dan `[HTTPS]`. Gambar dan tabel di atas tetap memakai nilai hitungan, karena satu pengujian di meja tanpa meter tidak menggantikannya. Rinciannya ada di [log validasi](VALIDATION.md#2026-12-23--client-420-rc13-di-papan-uji).
+
+| Keadaan | Heap bebas | Bebas terendah | Blok terbesar | RAM utama, terendah | RAM utama, terbesar |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Diam, Wi-Fi enterprise, penyimpanan kosong | 104 020 | | 51 188 | | |
+| Upload, Wi-Fi enterprise, penyimpanan kosong | | 82 968 | | 43 188 | |
+| Upload antrean rc.12, satu klien access point | 83 640 hingga 98 456 | 75 816 | | 36 036 | |
+| Giliran LoRa, satu klien access point | 54 348 hingga 54 724 | 35 708 | 31 732 | 284 | 13 812 |
+
+Rentang heap diam hasil hitungan adalah 93 300 hingga 101 200 byte. Tidak ada kegagalan memori dan tidak ada restart yang tidak direncanakan. Dalam giliran LoRa, RAM utama turun ke 284 byte bebas pada satu saat. Alokasi penyebabnya belum diukur. Sel kosong berarti pengujian tidak memberi nilai untuk keadaan itu.
 
 ## Membaca heap di stasiun
 

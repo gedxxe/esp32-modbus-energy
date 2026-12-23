@@ -144,7 +144,7 @@ An upload, a dashboard page and a Wi-Fi scan each need a large part of the heap 
 2. A refused upload sends nothing and does not count as a network failure. The record stays in flash and the next attempt follows after two seconds.
 3. After ten minutes of refusals, a station with a private root CA makes one attempt per minute with a smaller reserve.
 
-A login to an enterprise Wi-Fi cannot ask first, because the access point starts it. The last bar shows that case. It fits into the calculated idle heap with a small margin, so a station with enterprise Wi-Fi needs the board check first.
+A login to an enterprise Wi-Fi cannot ask first, because the access point starts it. The last bar shows that case. It fits into the calculated idle heap with a small margin. The bench board below had more idle heap than calculated, but a new login during an upload has not been measured, so a station with enterprise Wi-Fi still needs board check 23.
 
 ### One HTTPS session
 
@@ -162,6 +162,19 @@ The certificate chain of the server decides the peak. The largest single request
 | Public, ECDSA | 21 052 | 7 976 | 25 336 |
 
 These values are from the computer and cover the TLS library only. The HTTP client adds about 2 300 bytes.
+
+## Measured on a bench board, 23 December 2026
+
+Image 4.2.0-rc.13, two spare Heltec V3.4 boards without a DS3231 and without an RS485 meter. The values are read from `[Heap]`, `[HeapUse]` and `[HTTPS]` lines. The figures and tables above keep their calculated values, because one bench run without a meter does not replace them. Details are in the [validation log](VALIDATION.md#2026-12-23--client-420-rc13-on-a-bench-board).
+
+| State | Free heap | Least free | Largest block | Main RAM, least | Main RAM, largest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle, enterprise Wi-Fi, empty storage | 104 020 | | 51 188 | | |
+| Uploads, enterprise Wi-Fi, empty storage | | 82 968 | | 43 188 | |
+| Uploads of an rc.12 backlog, one access point client | 83 640 to 98 456 | 75 816 | | 36 036 | |
+| LoRa turn, one access point client | 54 348 to 54 724 | 35 708 | 31 732 | 284 | 13 812 |
+
+The calculated idle range is 93 300 to 101 200 bytes. No memory failure and no unplanned restart occurred. In the LoRa turn main RAM fell to 284 free bytes at one moment. Which allocation caused it is not measured. An empty cell means that the bench gave no value for that state.
 
 ## Reading the heap on a station
 

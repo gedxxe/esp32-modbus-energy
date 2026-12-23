@@ -4,8 +4,7 @@ Last updated: 2026-12-23, bench of rc.14.
 
 | Item | State |
 | --- | --- |
-| `main` | `4.2.0-rc.12` plus unreleased changes, last merge #63 (LoraExperimental v0.3.0) |
-| Rework branch `gedxxe/fw-client-rework` | `4.2.0-rc.14`, which contains rc.13: upload recovery, heap admission, archive reading, a new registration keeps its position, and the [memory map](../../docs/MEMORY.md). rc.13 ran on two bench boards without a meter on 2026-12-23 ([result](board-checklist.md#bench-result-of-rc13-2026-12-23)) |
+| `main` | `4.2.0-rc.14`, last merge #64 (branch `LoraExperimentalv0.3.1`). It contains rc.13: upload recovery, heap admission, archive reading, a new registration keeps its position, and the [memory map](../../docs/MEMORY.md). rc.13 ran on two bench boards without a meter on 2026-12-23 ([result](board-checklist.md#bench-result-of-rc13-2026-12-23)) |
 | Image `4.2.0-rc.14` | Built from `171f09a`. The meter mode, refused records, the time server over USB and records from the future were tested on a bench board without a meter on 2026-12-23 ([result](../../docs/VALIDATION.md#2026-12-23--client-420-rc14-on-a-bench-board)). Not tested there: LoRa turns, the clock over a change of transport, the offer of a full list of refused records and failing flash. Contents are in the [changelog](../../CHANGELOG.md) |
 | Private images of `4.2.0-rc.13` | Exist on the owner's laptop. Each one fits only the station it was built for. Never share them |
 | Installed gas station `flow-02` | A build made on site on 2026-12-22, before the rework. Heartbeats and records were accepted when it was left. Its low heap limit is not proven safe |
@@ -14,9 +13,8 @@ Last updated: 2026-12-23, bench of rc.14.
 
 ## Next steps, in this order
 
-1. Merge the rework when CI is green on its last commit and the owner agrees.
-2. Finish the [board checklist](board-checklist.md) for rc.14 on a bench unit: the open checks of 1 to 7, 18, 51 and 53 before an installed station, checks 8 to 15 within 24 hours. No bench had a meter, so the meter checks are still open.
-3. Update `flow-01` first, as described in [Update an installed station](../../docs/MANUAL.md#update-an-installed-station). Update `flow-02` only after `flow-01` has passed.
+1. Finish the [board checklist](board-checklist.md) for rc.14 on a bench unit: the open checks of 1 to 7, 18, 51 and 53 before an installed station, checks 8 to 15 within 24 hours. No bench had a meter, so the meter checks are still open.
+2. Update `flow-01` first, as described in [Update an installed station](../../docs/MANUAL.md#update-an-installed-station). Update `flow-02` only after `flow-01` has passed.
 
 The reasons are in [lessons from the field](../policies/lessons.md).
 

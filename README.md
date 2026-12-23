@@ -1,5 +1,9 @@
 # Midea Energy Station
 
+<a id="fig-system-overview"></a>
+
+![Fig. 1. From the meter to the website](docs/assets/system-overview.svg)
+
 **English** · [Bahasa Indonesia](README.id.md)
 
 ![Firmware 4.2.0-rc.15](docs/assets/badges/firmware.svg) ![Heltec WiFi LoRa 32 V3.4](docs/assets/badges/board.svg) ![GPL-3.0-only](docs/assets/badges/license.svg)

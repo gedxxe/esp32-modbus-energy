@@ -890,8 +890,7 @@ Each accepted heartbeat compares the active device clock with the website `serve
 reports the difference as `iot.clockSkewSeconds` (null before the first accepted heartbeat). The live
 window is measured on the website clock, so a few seconds of RTC drift do not cut it short. When the
 difference exceeds 10 seconds the dashboard shows a warning. Use **Sync RTC from this browser** on a
-computer with correct time. Only a present, invalid RTC may be repaired from NTP, with a protected-day
-check and one attempt per boot.
+computer with correct time. [Clock](#clock) describes when the station corrects the RTC itself.
 
 If the last verified HTTPS acknowledgement is older than the 62-day ring, the hours in between no longer
 exist on the station. The uploader reports `gas_archive_window_exceeded` and continues from the oldest
@@ -918,6 +917,8 @@ the ring is full, the first point of a new UTC day replaces the day stored 14 da
 older than 14 days are never resent. Captures and retire records are written outside the hourly boundary
 hold. The website holds 14 days of trend history with migration 014. The worker offers each live sample
 once and checks the five-second age limit and watch lease before starting HTTPS.
+
+<a id="five-minute-trend-status"></a>
 
 `/api/status` reports `iot.trendSent` for slots acknowledged since boot, resent ones included, and
 `iot.trendDropped` for points discarded since boot: a point that was neither stored nor acknowledged
@@ -1276,12 +1277,9 @@ healthy, 2 while a request is in progress, 3 while waiting to retry and 4 when b
 fixes the cause. `iot.error` names the current state and `iot.heartbeatError` keeps the last heartbeat
 failure visible.
 
-For gas sources, `iot.trendSent` counts slots acknowledged by the website and `iot.trendDropped` counts
-trend points discarded since boot. `iot.trendQueued` and `iot.trendBacklogOldestUTC` show the stored
-backlog, `iot.trendResent` counts resent points that were acknowledged and `iot.trendBacklogDropped`
-counts unacknowledged points lost to the ring overwrite or the 14-day limit. `iot.lastTrendUTC` is the
-scheduled Unix UTC second of the last acknowledged trend, or zero until the first acknowledgement. An
-absent trend migration keeps points queued while heartbeats, live and hourly uploads continue.
+The `iot.trend...` fields of a gas source are explained with the [five-minute trend](#five-minute-trend-status). Without the
+trend migration on the website, trend points stay queued while heartbeats, live and hourly uploads
+continue.
 
 | Status | Meaning | Action |
 | --- | --- | --- |
@@ -1357,14 +1355,8 @@ heartbeat response before accepting delivery. Measure free internal heap and its
 block with Wi-Fi, LoRa and the browser active. The PSRAM fields report zero on Heltec.
 [Field checks](VALIDATION.md)
 
-At boot and after a station clock change, live and archived uploads wait for an accepted heartbeat with
-usable website time. Before the first accepted heartbeat, the uplink keeps the heartbeat status visible.
-After that, `clock_reference_unknown` means the reply provided no usable time or the station clock has
-changed since that reply. The uplink reports `clock_ahead_of_website` when the station clock is more
-than 240 seconds ahead. Heartbeats continue during either clock hold and after a confirmed reading
-payload rejection. After a confirmed authorization or binding rejection, readings wait for the next
-accepted heartbeat. After a confirmed payload rejection of the heartbeat itself, the station repeats the
-heartbeat every 15 minutes and resumes when the website accepts it.
+The [status table](#read-the-station-status) explains when readings wait for the clock or for the next
+accepted heartbeat, and what the station does after a refusal.
 
 The station prints two delivery lines every minute. Read them in the **Arduino IDE Serial Monitor
 OUTPUT** at **115200 baud**. `[HTTPS]` shows the last status, the heartbeat counters and
@@ -1510,21 +1502,11 @@ bitmap. The gateway is maintained in the separate Adaptive-LoRa repository.
 
 #### How it fits in the firmware
 
-Only one protocol can own the SX1262. Core 1 reads the saved selection before creating the radio worker. With Adaptive selected, wire v1 exposes only a disabled status view. Invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1 and restart first. Saving the selection alone does not stop a running Client.
-
-| Part | Core | Responsibility |
-| --- | --- | --- |
-| `adaptive_lora_link.cpp` | 0 | SX1262, DIO1 interrupt, beacon tracking, slot timing, signatures and encryption through the upstream `RadioDriver`, `SecureLink` and `MulticlientLink` |
-| Adaptive section of `main.cpp` | 1 | Protocol record, credential storage, archive reads, record selection, delivery cursor |
-| `adaptive_lora_sender.h` | 1 | Offer, retry and stop rules, tested natively |
-| `adaptive_lora_web.cpp` | 0 | Dashboard routes and the `adaptiveLora` status object |
-
-Core 0 never opens NVS. Core 1 reads the credential once at boot, validates it and hands a copy to the
-radio task, where an in-memory storage adapter serves it to the upstream `NvsConfigStore` and
-`SecureLink` loaders. Those loaders remain the authority on whether the credential is usable. The radio
-task runs at priority 5 so that HTTPS handshakes and dashboard work on core 0 cannot delay a slot, and
-it yields every millisecond. Interrupt completion times are latched by the upstream driver, so this
-polling period does not move slot timing.
+Only one protocol can own the SX1262, and the station reads the saved selection at boot. Saving another
+selection therefore takes effect after a restart. With Adaptive selected, wire v1 shows only a disabled
+status, and invalid Adaptive settings leave the radio off. To erase credentials, save Energy Station v1
+and restart first. The [technical reference](REFERENCE.md#how-it-fits-in-the-firmware) describes the
+tasks and their responsibilities.
 
 <a id="set-up-a-station"></a>
 
@@ -1580,7 +1562,8 @@ In the Adaptive-LoRa panel, **Active transport** shows the preferred path. **Las
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
 | `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
-| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Preferred path and seconds since the last success on each path |
+| `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK. Each is omitted before the first success on its path |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
 | `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
 
@@ -1600,38 +1583,22 @@ This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS
 
 #### Limits of the current evidence
 
-All results come from host tests and the firmware build. No RF exchange between this firmware and a
-physical Adaptive-LoRa gateway has been recorded yet, and gateway forwarding to the website is a
-separate step in the Adaptive-LoRa repository. Stock NVS is not encrypted, so anyone with physical flash
-access can read the client key, as with the other credentials on this board.
+A bench exchange between two Heltec V3.4 boards on 2026-12-15 proved authenticated Beacons and the
+delivery of one status record to the Gateway ([record](VALIDATION.md)). Delivery of meter records
+through the Gateway to the website, a real meter on a LoRa station and several stations on one Gateway
+have not been measured. Stock NVS is not encrypted, so anyone with physical flash access can read the
+client key, as with the other credentials on this board.
 
 <a id="adaptive-station-records"></a>
 
 #### Station records
 
-Three small records prepare the station for the Adaptive-LoRa client. They are defined and tested in
-[`adaptive_lora_store.h`](../firmware/include/adaptive_lora_store.h), and the runtime above uses them.
-
-**Stack selection.** Two NVS banks, `lstk_a` and `lstk_b` in the `fort` namespace, store the selected
-LoRa stack, the telemetry policy and the telemetry interval, each with a generation counter and
-checksum. The newest valid bank wins. When no record exists the station keeps Energy Station wire v1.
-When records exist but none is readable, the station also keeps wire v1 and reports the damage, so a
-corrupted record can never switch the radio to Adaptive-LoRa by accident.
-
-| Field | Values | Default |
-| --- | --- | --- |
-| Stack | wire v1, Adaptive-LoRa v7 | wire v1 |
-| Telemetry policy | off, only while HTTPS is offline, always | only while HTTPS is offline |
-| Telemetry interval | 10 to 1440 minutes | 10 minutes |
-
-**Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
-
-**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link
-accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or
-hour, a sequence number and the credential identity, which combines the network, gateway and node IDs
-with the generation. A cursor written under a different credential is ignored, so a new credential
-starts its delivery history again. The website deduplicates re-sent durable events by `device_id` and
-`event_id`, which makes that repetition safe.
+The station keeps three small records for this client: the selected protocol with its live kWh option,
+the client credential and the delivery cursor. A damaged selection leaves the station on wire v1 and is
+reported. Upload only the Client CSV, never the Gateway CSV. After a new credential, delivery begins
+after the later of the LoRa and the HTTPS position, so records that the website accepted over HTTPS are
+not sent again. Records that went only over LoRa can be repeated, and the website recognises them by
+their event ID. The [technical reference](REFERENCE.md#station-records) lists the formats and defaults.
 
 A gas cursor older than the retained window resumes from the oldest available hour. Use chapter 6 to
 plan an export before an extended outage. An out-of-contract power checkpoint stays local and increments

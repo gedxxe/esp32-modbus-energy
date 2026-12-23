@@ -1087,62 +1087,10 @@ Only one protocol can own the SX1262. Core 1 reads the saved selection before cr
 
 Core 0 never opens NVS. Core 1 reads the credential once at boot, validates it and hands a copy to the radio task, where an in-memory storage adapter serves it to the upstream `NvsConfigStore` and `SecureLink` loaders. Those loaders remain the authority on whether the credential is usable. The radio task runs at priority 5 so that HTTPS handshakes and dashboard work on core 0 cannot delay a slot, and it yields every millisecond. Interrupt completion times are latched by the upstream driver, so this polling period does not move slot timing.
 
-<a id="what-the-station-sends"></a>
-
-### What the station sends
-
-
 <p align="center"><img src="assets/adaptive-lora-sequence.svg" alt="Station and gateway exchange beacon, slot request, grant, encrypted data and signed bitmap using a matched profile." width="920"></p>
 <p align="center"><sub><b>Figure 8.1</b> A signed gateway bitmap confirms receipt before the station saves its durable delivery cursor.</sub></p>
 
-
-Each LoRa DATA slot carries one [application payload v1](#lora-application-payload) of at most 32 bytes, the per-client ceiling of the upstream build.
-
-- **Power mode** sends every eligible recorded checkpoint after the delivery cursor, oldest first, within the same 30-day window as the HTTPS uploader.
-- **Gas mode** sends every recorded hourly gas record after the cursor, within the 62-day gas retention.
-- **Live kWh** in power mode defaults to automatic fallback. HTTPS is preferred while Wi-Fi, the upload clock and the authenticated website path are ready. Losing Wi-Fi or an upload failure enables Adaptive-LoRa when synchronised. HTTPS continues to probe and retry in the background, and resumes preference after successful direct delivery. Durable records have priority over live kWh and may use both paths independently. The `always` and `off` policies affect LoRa live kWh only.
-
-A durable record stays in flight until the gateway's signed bitmap marks it accepted. Only then does the station write the delivery cursor, with a verified two-bank LittleFS write. A missing or unknown result re-offers the same bytes after 15 seconds, so a record is never skipped because of a radio outcome. Three consecutive `NOT_ADMITTED` refusals stop delivery with `payload_not_admitted`, which means the gateway build announces a smaller payload budget than the station expects. Live kWh is a snapshot and is dropped instead of retried.
-
-An accepted record means that the gateway's receive callback took it. It does not prove that the website stored it, so the gateway must persist and forward records idempotently. Checkpoint and hourly gas JSON built from the payload is byte-identical to the station's own HTTPS body, so a record that reaches the website both ways is stored once. Live kWh event IDs differ by path: LoRa boot IDs have the top bit set and HTTPS boot IDs have it clear.
-
-<a id="read-the-status"></a>
-
-### Read the status
-
-`/api/status` reports `adaptiveLora`. The most useful fields are listed below.
-
-| Field | Meaning |
-| --- | --- |
-| `activeStack`, `storedStack`, `rebootRequired` | The protocol in use, the protocol after the next reset, and whether they differ |
-| `credential.stored`, `credential.error` | Whether a valid client credential is stored, and why not |
-| `link.phase` | `off`, `config_error`, `radio_error`, `searching`, `online` or `stale` |
-| `link.error` | The upstream loader error, such as `security_invalid_record` |
-| `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Age and quality of the last gateway frame and the current DATA spreading factor |
-| `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Which archive is sent and the last confirmed record |
-| `delivery.offered`, `accepted`, `retried` | Offer counters since boot |
-| `delivery.transport` | Preferred path: `HTTPS`, `LoRa`, or an empty string if neither is ready |
-| `delivery.httpsAgeS`, `delivery.loraAgeS` | Seconds since the last authenticated website success and the last gateway bitmap ACK, respectively. Each is omitted before the first success on its path. |
-| `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` and similar |
-| `link.stackFreeMin` | Lowest free stack of the radio task in bytes |
-
-<a id="fixed-radio-settings"></a>
-
-### Radio profile
-
-Match both RF profiles, BW 125 kHz, SF9 control, SF7 through SF10 DATA, CR 4/5, preamble 8, sync 0x12 and two-byte CRC. Missing site settings keep the radio off.
-
-<a id="build-dependency"></a>
-
-### Build dependency
-
-This branch pins Adaptive-LoRa 0.3.0-alpha.1, wire 7, schedule 4. See [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
-
-<a id="limits-of-the-current-evidence"></a>
-
-### Limits of the current evidence
-
-All results come from host tests and the firmware build. No RF exchange between this firmware and a physical Adaptive-LoRa gateway has been recorded yet, and gateway forwarding to the website is a separate step in the Adaptive-LoRa repository. Stock NVS is not encrypted, so anyone with physical flash access can read the client key, as with the other credentials on this board.
+The manual describes [what the station sends](MANUAL.md#what-the-station-sends), the [status fields](MANUAL.md#read-adaptive-lora-status), the [radio profile](MANUAL.md#fixed-radio-settings) and the [limits of the current evidence](MANUAL.md#adaptive-evidence-and-limits). The pinned upstream build is recorded in [FRESHNESS / ROTATION](engineering/LORA_EXPERIMENTAL_V0_1_0.md).
 
 <a id="station-records"></a>
 
@@ -1160,7 +1108,7 @@ Three small records prepare the station for the Adaptive-LoRa client. They are d
 
 **Client credential.** Upload only the schema 3 and AL08 Client CSV. Core 1 stores both blobs in one verified `alora_sec/client4` record and the generation and session floor in `floor4`. Legacy records stay available for rollback. Explicit erase removes both versions. Never upload the Gateway CSV.
 
-**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or hour, a sequence number and the credential identity, which combines the network, gateway and node IDs with the generation. A cursor written under a different credential is ignored, so a new credential starts its delivery history again. The website deduplicates re-sent durable events by `device_id` and `event_id`, which makes that repetition safe.
+**Delivery cursor.** A 24-byte record remembers the last durable record that the Adaptive-LoRa link accepted, separately for power checkpoints and gas hourly records. It stores the stream, day, slot or hour, a sequence number and the credential identity, which combines the network, gateway and node IDs with the generation. A cursor written under a different credential is ignored, so a new credential starts its LoRa history again. Delivery then begins after the later of the LoRa and the HTTPS position of the same stream, so records that the website already accepted over HTTPS are not sent again. Records that went only over LoRa can be repeated, and the website deduplicates them by `device_id` and `event_id`.
 
 The serialized cursor is little-endian. A valid record requires a matching stream and credential identity, a nonzero sequence and a valid day/index combination.
 

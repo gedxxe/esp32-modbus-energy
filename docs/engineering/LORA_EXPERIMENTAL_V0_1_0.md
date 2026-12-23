@@ -31,14 +31,14 @@ Only the Gateway selects groups. ROTATION walks the registry. FRESHNESS keeps Po
 | Context | Core | Priority and allocated stack | Ownership |
 | --- | --- | --- | --- |
 | Arduino loop | 0 | Arduino default, 16,384 bytes | HTTP, dashboard, Wi-Fi, SNTP, OLED, button and board UI |
-| HTTPS | 0 | 1, 12,288 bytes | Existing one-element input and status mailboxes and TLS |
+| HTTPS | 0 | 1, 13,312 bytes | Existing one-element input and status mailboxes and TLS |
 | Wire v1 service | 0 | 1, 8,192 bytes | Created only when wire v1 was selected |
 | Adaptive worker | 0 | 5, 12,288 bytes | Only created for a valid selected Client. Owns SPI, radio, crypto and protocol |
-| Acquisition | 1 | 2, 12,288 bytes | UART, RTC, tracker, Preferences, archive selection and delivery cursor |
+| Acquisition | 1 | 2, 13,312 bytes | UART, RTC, tracker, Preferences, archive selection and delivery cursor |
 
 Wi-Fi and Arduino event handling stay on core 0. Setup initializes networking, HTTP, the 8 s task watchdog and both idle subscriptions, radio status mailboxes and HTTPS before starting acquisition. The saved stack suppresses v1 before activating Adaptive. Offer depth is one, result depth four, latest view depth one. Only one offer is outstanding. Sends are nonblocking and the worker yields one tick per active iteration. Error handling waits up to 500 ms per receive. Radio retries are spaced 30 s apart. A fault reinitializes the driver and informs the same link via radioRestarted, retaining airtime charges. During bounded RadioLib detection only the radio worker drops to idle priority and leaves its watchdog subscription because detection can run ten probes. It must resubscribe before normal traffic. This does not change the watchdog for either idle task, HTTP or acquisition.
 
-DIO1 uses the upstream IRAM timestamp latch under a short ISR critical section. The worker polls it and the pin. No SPI, allocation, crypto, logging or blocking runs in the ISR. RadioLib owns reset and bounded BUSY waits. The worker enters standby or RX, consumes IRQ status and completion timestamps, validates length and CRC, stages TX through the driver with deadline and airtime checks and returns to receive through the link. No new filesystem or IÂ²C lock enters this path. No new lock cycle was found. Timing under contention remains unmeasured.
+DIO1 uses the upstream IRAM timestamp latch under a short ISR critical section. The worker polls it and the pin. No SPI, allocation, crypto, logging or blocking runs in the ISR. RadioLib owns reset and bounded BUSY waits. The worker enters standby or RX, consumes IRQ status and completion timestamps, validates length and CRC, stages TX through the driver with deadline and airtime checks and returns to receive through the link. No new filesystem or I²C lock enters this path. No new lock cycle was found. Timing under contention remains unmeasured.
 
 The one-time boot copy supplies the upstream configuration and credentials. Both HTTP intake and core 1 validate the schema, role, application workload, digest, regional rules and schedule feasibility. Core 1 verifies a single 177-byte pair at alora_sec/client4. The old keys stay intact unless the operator explicitly erases credentials. The Client publishes a confirmed session floor through an atomic word. Core 1 saves the 16-byte generation and little-endian floor at alora_sec/floor4, verifies readback and retries failures after five seconds. Before verification the adapter reports no synchronous persistence to SecureLink. Check sessionFloorPending before power cycling. An interruption before commit can lose the newest replay floor. The upstream challenge and authentication checks remain active. Changing generations requires coordinated provisioning. Stock NVS and station crash dumps require physical protection. The independent application's core-dump linker policy is outside this import. The existing protected-AP crash workflow remains in place.
 
@@ -79,7 +79,7 @@ No flash or publication is part of this experiment. For a later bench trial, sel
 
 For source rollback, with a clean experimental worktree use the computer terminal command `git switch backup-main-wifi` to use the frozen Wi-Fi baseline, or `git switch --detach 5a5d2c476273e6ec6ad3b4e1f72082a2d139b270` for the exact baseline. Neither command deletes the experiment or changes main.
 
-## Verification log, 13â€“14 December 2026 WIB
+## Verification log, 13–14 December 2026 WIB
 
 | Check | Result | Evidence and interpretation |
 | --- | --- | --- |

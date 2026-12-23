@@ -909,9 +909,8 @@ Setiap heartbeat yang diterima membandingkan sumber waktu aktif dengan `server_t
 `/api/status` melaporkan selisihnya sebagai `iot.clockSkewSeconds` (null sebelum heartbeat pertama
 diterima). Jendela live diukur dengan jam situs, sehingga selisih RTC beberapa detik tidak memotongnya.
 Jika selisih lebih dari 10 detik, dashboard menampilkan peringatan. Gunakan
-**Sinkronkan RTC dari browser** pada komputer dengan jam yang benar. NTP hanya dapat memperbaiki RTC
-yang terdeteksi tetapi tidak valid. Percobaan dilakukan sekali per boot dengan perlindungan hari
-rekaman.
+**Sinkronkan RTC dari browser** pada komputer dengan jam yang benar. Bagian [Jam](#clock) menjelaskan
+kapan stasiun mengoreksi RTC sendiri.
 
 Tren mencatat satu pembacaan untuk setiap slot UTC lima menitan, meskipun kartu gas tidak dibuka.
 Titik sebuah slot adalah sampel segar dan valid pertama yang diambil dalam 120 detik pertama slot itu,
@@ -936,6 +935,8 @@ disimpan 14 hari sebelumnya, dan titik yang lebih tua dari 14 hari tidak pernah 
 capture dan record pelepasan dilakukan di luar jeda batas jam. Website menyimpan riwayat tren selama 14
 hari dengan migrasi 014. Worker menawarkan setiap sampel live sekali serta memeriksa batas umur lima
 detik dan masa berlaku sesi live sebelum memulai HTTPS.
+
+<a id="five-minute-trend-status"></a>
 
 `/api/status` menampilkan `iot.trendSent` untuk slot yang dikonfirmasi sejak boot, termasuk yang dikirim
 ulang, dan `iot.trendDropped` untuk titik yang dibuang sejak boot: titik yang tidak tersimpan dan tidak
@@ -1122,9 +1123,10 @@ Cocokkan sidik jari pengganti dengan yang diberikan IT. Konfirmasi pemeriksaan i
 mencoba lagi. Rotasi sertifikat atau server RADIUS lain dengan sertifikat berbeda juga memicu
 pemeriksaan ini.
 
-SNTP dimulai setelah station mendapat lease. Pada boot ketika RTC gagal dan belum ada sinkronisasi, PEAP
-memerlukan jam yang valid sebelum terhubung. Gunakan jaringan Personal atau hotspot dengan internet
-untuk mendapatkan sinkronisasi NTP awal, lalu pindah ke Enterprise.
+SNTP dimulai setelah station mendapat lease. Jika RTC gagal dan belum pernah ada sinkronisasi, jam
+sistem untuk TLS dinaikkan ke satu hari sebelum tanggal build firmware, sehingga PEAP dapat memeriksa
+masa berlaku sertifikat. Rekaman tidak pernah memakai nilai awal ini. Rekaman menunggu DS3231 atau SNTP,
+yang menggantikan nilai tersebut setelah PEAP tersambung.
 
 Stasiun memverifikasi sertifikat leaf pertama yang terautentikasi di NVS sebelum menyatakan koneksi
 online. Perubahan leaf ditolak sebelum autentikasi bagian dalam.
@@ -1288,13 +1290,9 @@ atau sehat, 2 saat request berjalan, 3 saat menunggu retry dan 4 saat diblokir s
 diperbaiki. `iot.error` menyebut keadaan saat ini dan `iot.heartbeatError` menyimpan kegagalan heartbeat
 terakhir agar tetap terlihat.
 
-Untuk sumber gas, `iot.trendSent` menghitung slot yang dikonfirmasi website dan `iot.trendDropped`
-menghitung titik tren yang dibuang sejak boot. `iot.trendQueued` dan `iot.trendBacklogOldestUTC`
-menunjukkan antrean tersimpan, `iot.trendResent` menghitung titik kiriman ulang yang dikonfirmasi, dan
-`iot.trendBacklogDropped` menghitung titik yang belum dikonfirmasi tetapi hilang karena ring tertimpa atau
-melewati batas 14 hari. `iot.lastTrendUTC` adalah detik Unix UTC terjadwal dari tren terakhir yang
-dikonfirmasi, atau nol sampai konfirmasi pertama. Jika migrasi tren belum diterapkan, titik tetap
-mengantre sementara heartbeat, live, dan unggahan per jam terus berjalan.
+Kolom `iot.trend...` milik sumber gas dijelaskan bersama [tren lima menitan](#five-minute-trend-status). Jika migrasi tren
+belum diterapkan di website, titik tren tetap mengantre sementara heartbeat, live, dan unggahan per jam
+terus berjalan.
 
 | Status | Arti | Tindakan |
 | --- | --- | --- |
@@ -1374,15 +1372,8 @@ yang terverifikasi sebelum menyatakan data telah diterima. Ukur heap internal be
 terbesarnya saat Wi-Fi, LoRa, dan browser aktif. Field PSRAM bernilai nol pada Heltec.
 [Uji lapangan](VALIDATION.md)
 
-Saat perangkat menyala dan setelah jam perangkat berubah, pengiriman pembacaan langsung dan arsip
-menunggu heartbeat yang diterima dengan acuan waktu situs yang dapat digunakan. Uplink menampilkan
-status heartbeat hingga situs menerima heartbeat pertama. Setelah itu, `clock_reference_unknown` berarti
-respons heartbeat tidak memberikan acuan waktu yang dapat digunakan atau jam perangkat berubah sejak
-respons itu diterima. Status `clock_ahead_of_website` muncul jika jam perangkat mendahului jam situs
-lebih dari 240 detik. Heartbeat tetap dikirim selama penundaan akibat jam dan setelah penolakan payload
-pembacaan terkonfirmasi. Setelah penolakan otorisasi atau ketidakcocokan konfigurasi yang terkonfirmasi,
-pembacaan menunggu heartbeat berikutnya yang diterima. Setelah penolakan payload heartbeat itu sendiri,
-stasiun mengulang heartbeat setiap 15 menit dan melanjutkan pengiriman begitu website menerimanya.
+[Tabel status](#read-the-station-status) menjelaskan kapan pembacaan menunggu jam atau heartbeat
+berikutnya yang diterima, dan apa yang dilakukan stasiun setelah penolakan.
 
 Stasiun mencetak dua baris pengiriman setiap menit. Baca keduanya di **OUTPUT Arduino IDE Serial
 Monitor** pada **115200 baud**. `[HTTPS]` menampilkan status terakhir, penghitung heartbeat, dan
@@ -1529,21 +1520,11 @@ bertanda tangan. Gateway dikelola dalam repositori Adaptive-LoRa terpisah.
 
 #### Posisinya di firmware
 
-Hanya satu protokol yang dapat memegang SX1262. Saat boot, core 1 membaca pilihan protokol sebelum membuat task radio. Jika Adaptive dipilih, wire v1 hanya memiliki status nonaktif. Konfigurasi Adaptive yang tidak valid tidak mengaktifkan radio lain. Untuk menghapus credential, simpan Energy Station v1 lalu restart terlebih dahulu. Pengaturan yang baru disimpan belum mengganti task yang aktif.
-
-| Bagian | Core | Tanggung jawab |
-| --- | --- | --- |
-| `adaptive_lora_link.cpp` | 0 | SX1262, interrupt DIO1, pelacakan beacon, timing slot, tanda tangan dan enkripsi melalui `RadioDriver`, `SecureLink` dan `MulticlientLink` dari upstream |
-| Bagian Adaptive di `main.cpp` | 1 | Catatan protokol, penyimpanan credential, pembacaan arsip, pemilihan rekaman, cursor pengiriman |
-| `adaptive_lora_sender.h` | 1 | Aturan penawaran, pengulangan dan penghentian, diuji secara native |
-| `adaptive_lora_web.cpp` | 0 | Route dashboard dan objek status `adaptiveLora` |
-
-Core 0 tidak pernah membuka NVS. Core 1 membaca credential sekali saat boot, memvalidasinya, lalu
-menyerahkan salinannya ke task radio. Di sana adapter penyimpanan di memori menyajikannya ke loader
-`NvsConfigStore` dan `SecureLink` dari upstream, yang tetap menjadi penentu apakah credential dapat
-dipakai. Task radio berjalan pada prioritas 5 agar handshake HTTPS dan pekerjaan dashboard di core 0
-tidak menunda slot, dan task ini memberi giliran setiap milidetik. Waktu selesai interrupt dicatat oleh
-driver upstream, sehingga periode polling ini tidak menggeser timing slot.
+Hanya satu protokol yang dapat memegang SX1262, dan stasiun membaca pilihan tersimpan saat boot. Karena
+itu, pilihan baru berlaku setelah restart. Jika Adaptive dipilih, wire v1 hanya menampilkan status
+nonaktif, dan konfigurasi Adaptive yang tidak valid membuat radio tetap mati. Untuk menghapus credential,
+simpan Energy Station v1 lalu restart terlebih dahulu. [Referensi teknis](REFERENCE.md#how-it-fits-in-the-firmware)
+menjelaskan pembagian task dan tanggung jawabnya.
 
 <a id="set-up-a-station"></a>
 
@@ -1600,7 +1581,8 @@ Pada panel Adaptive-LoRa, **Jalur aktif** menunjukkan jalur utama. **Berhasil te
 | `link.gatewayAgeMs`, `link.rssi`, `link.snr`, `link.dataSf` | Umur dan kualitas frame gateway terakhir serta spreading factor DATA saat ini |
 | `delivery.stream`, `delivery.cursorDay`, `delivery.cursorIndex` | Arsip yang dikirim dan rekaman terakhir yang dikonfirmasi |
 | `delivery.offered`, `accepted`, `retried` | Penghitung penawaran sejak boot |
-| `delivery.transport`, `delivery.httpsAgeS`, `delivery.loraAgeS` | Jalur utama dan detik sejak keberhasilan terakhir pada tiap jalur |
+| `delivery.transport` | Jalur utama `HTTPS` atau `LoRa`. Nilai kosong berarti kedua jalur belum siap |
+| `delivery.httpsAgeS`, `delivery.loraAgeS` | Detik sejak keberhasilan terakhir di website dan ACK bitmap gateway. Kolom muncul setelah jalur itu berhasil untuk pertama kali |
 | `delivery.error` | `archive_read_retry`, `archive_corrupt_needs_review`, `archive_window_exceeded`, `payload_not_admitted` dan sejenisnya |
 | `link.stackFreeMin` | Sisa stack terendah task radio dalam byte |
 
@@ -1620,39 +1602,23 @@ Eksperimen memakai Adaptive-LoRa 0.3.0-alpha.1, wire 7, jadwal 4. Lihat [FRESHNE
 
 #### Batas bukti saat ini
 
-Semua hasil berasal dari host test dan build firmware. Belum ada pertukaran RF antara firmware ini dan
-gateway Adaptive-LoRa fisik yang tercatat, dan penerusan dari gateway ke website adalah langkah terpisah
-di repositori Adaptive-LoRa. NVS bawaan tidak terenkripsi, sehingga siapa pun yang memiliki akses fisik
-ke flash dapat membaca kunci client, sama seperti credential lain di board ini.
+Pertukaran di meja uji antara dua Heltec V3.4 pada 2026-12-15 membuktikan Beacon terautentikasi dan
+penerimaan satu rekaman status di Gateway ([catatan](VALIDATION.md)). Pengiriman rekaman meter melalui
+Gateway sampai ke website, meter sungguhan pada stasiun LoRa, dan beberapa stasiun pada satu Gateway
+belum diukur. NVS bawaan tidak terenkripsi, sehingga siapa pun yang memiliki akses fisik ke flash dapat
+membaca kunci client, sama seperti credential lain di board ini.
 
 <a id="adaptive-station-records"></a>
 
 #### Catatan di stasiun
 
-Tiga catatan kecil menyiapkan stasiun untuk client Adaptive-LoRa. Ketiganya didefinisikan dan diuji di
-[`adaptive_lora_store.h`](../../firmware/include/adaptive_lora_store.h), dan runtime di atas memakainya.
-
-**Pilihan stack.** Dua bank NVS, `lstk_a` dan `lstk_b` di namespace `fort`, menyimpan stack LoRa yang
-dipilih, kebijakan telemetry dan interval telemetry, masing-masing dengan penghitung generasi dan
-checksum. Bank valid yang paling baru dipakai. Jika belum ada catatan, stasiun tetap memakai Energy
-Station wire v1. Jika catatan ada tetapi tidak satu pun dapat dibaca, stasiun juga tetap memakai wire v1
-dan melaporkan kerusakannya, sehingga catatan yang rusak tidak pernah memindahkan radio ke Adaptive-LoRa
-secara tidak sengaja.
-
-| Kolom | Nilai | Bawaan |
-| --- | --- | --- |
-| Stack | wire v1, Adaptive-LoRa v7 | wire v1 |
-| Kebijakan telemetry | mati, hanya saat HTTPS offline, selalu | hanya saat HTTPS offline |
-| Interval telemetry | 10 sampai 1440 menit | 10 menit |
-
-**Credential client.** Unggah hanya CSV client skema 3 dan AL08. Core 1 menyimpan kedua blob sekaligus dalam `alora_sec/client4` dan batas sesi dalam `floor4`. Data lama tetap tersedia untuk rollback. Perintah hapus menghapus kedua versi. Jangan unggah CSV gateway.
-
-**Cursor pengiriman.** Catatan 24 byte mengingat catatan durable terakhir yang diterima link
-Adaptive-LoRa, terpisah untuk checkpoint power dan rekaman gas per jam. Catatan ini menyimpan stream,
-hari, slot atau jam, nomor urut dan identitas credential, yaitu gabungan network, gateway dan node ID
-dengan generasinya. Cursor yang ditulis dengan credential lain diabaikan, sehingga credential baru
-memulai riwayat pengirimannya dari awal. Website menghapus duplikat event durable yang dikirim ulang
-berdasarkan `device_id` dan `event_id`, sehingga pengulangan tersebut aman.
+Stasiun menyimpan tiga catatan kecil untuk client ini: protokol yang dipilih beserta opsi kWh live,
+credential client, dan cursor pengiriman. Pilihan yang rusak membuat stasiun tetap memakai wire v1 dan
+kerusakannya dilaporkan. Unggah hanya CSV client, jangan pernah CSV gateway. Setelah credential baru
+disimpan, pengiriman dimulai setelah posisi yang lebih akhir antara LoRa dan HTTPS, sehingga rekaman
+yang sudah diterima website lewat HTTPS tidak dikirim lagi. Rekaman yang hanya pernah dikirim lewat LoRa
+dapat terulang, dan website mengenalinya dari event ID. [Referensi teknis](REFERENCE.md#station-records)
+memuat format dan nilai bawaannya.
 
 Cursor gas yang lebih tua dari rentang retensi melanjutkan dari jam tertua yang masih tersedia. Gunakan
 bab 6 untuk merencanakan ekspor sebelum gangguan panjang. Checkpoint listrik di luar batas kontrak tetap

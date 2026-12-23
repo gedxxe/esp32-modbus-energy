@@ -1,6 +1,6 @@
 # Firmware worker spec template
 
-Extends the shared template in the website repository (`agentic/prompts/worker-spec-template.md`). Fill every field.
+Extends the shared template in the website repository (`agentic/orchestration.md`, Brief). Fill every field.
 
 ```markdown
 ROLE: <worker>, firmware task <id>: <one sentence>.

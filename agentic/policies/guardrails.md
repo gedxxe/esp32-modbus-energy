@@ -1,6 +1,6 @@
 # Firmware guardrails
 
-These add to the shared guardrails in the website repository (`agentic/policies/guardrails.md`).
+These add to the shared guardrails in the website repository (`agentic/guardrails.md`).
 
 ## Secrets
 
@@ -24,4 +24,4 @@ These add to the shared guardrails in the website repository (`agentic/policies/
 ## Behaviour changes
 
 - TLS, Wi-Fi buffers, upload timing and priorities, pins, LoRa and OLED behaviour change only with a measured reason and owner approval.
-- Wire formats shared with the website change on both sides together (see the website `agentic/skills/firmware-handoff.md`).
+- Wire formats shared with the website change on both sides together (see the firmware hand-off in the website `agentic/operations.md`).

@@ -55,7 +55,7 @@ The station restarted once with `resetReason=panic` around uptime 125 s on rc.10
 
 ## Deferred work and owner decisions
 
-The full cross-repository backlog lives in the website repository `agentic/workflows/backlog.md`. Firmware items there: reliability (new TLS handshake per request, no soak test, RS485/RTC battery commissioning), bloat items not applied (idle wire-v1 LoRa service about 9.7 KB RAM, OLED packet de-duplication about 52 KB flash) and the rc.11 hardware check.
+The open work of all repositories is in the website repository `agentic/current-state.md`. Firmware items there: reliability (new TLS handshake per request, no soak test, RS485/RTC battery commissioning), bloat items not applied (idle wire-v1 LoRa service about 9.7 KB RAM, OLED packet de-duplication about 52 KB flash) and the rc.11 hardware check.
 
 ## Housekeeping
 

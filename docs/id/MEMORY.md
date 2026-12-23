@@ -174,14 +174,14 @@ Image 4.2.0-rc.13, dua Heltec V3.4 cadangan tanpa DS3231 dan tanpa meter RS485. 
 | Upload antrean rc.12, satu klien access point | 83 640 hingga 98 456 | 75 816 | | 36 036 | |
 | Giliran LoRa, satu klien access point | 54 348 hingga 54 724 | 35 708 | 31 732 | 284 | 13 812 |
 
-Rentang heap diam hasil hitungan adalah 93 300 hingga 101 200 byte. Tidak ada kegagalan memori dan tidak ada restart yang tidak direncanakan. Dalam giliran LoRa, RAM utama turun ke 284 byte bebas pada satu saat. Alokasi penyebabnya belum diukur. Sel kosong berarti pengujian tidak memberi nilai untuk keadaan itu.
+Rentang heap diam hasil hitungan adalah 93 300 hingga 101 200 byte. Tidak ada kegagalan memori dan tidak ada restart yang tidak direncanakan. Dalam giliran LoRa, RAM utama turun ke 284 byte bebas, kemungkinan besar saat login 802.1X, dan permintaan berikutnya diambil dari SRAM terpisah. Heap bebas terendah di semua area adalah 35 708 byte dan tidak ada alokasi yang gagal. Login disimpulkan dari waktu dan ukuran, karena tidak ada baris serial yang menyebut alokasinya. Sel kosong berarti pengujian tidak memberi nilai untuk keadaan itu.
 
 ## Membaca heap di stasiun
 
 Konsol serial mencetak baris berikut:
 
 - `[HeapBoot]` sekali untuk tiap tahap start: heap bebas dan byte yang diambil tahap itu. Baris ini menunjukkan berapa bagian blok berarsir di Fig. 2 yang dipakai Wi-Fi, penyimpanan, dan rute web.
-- `[Heap]` sekali per menit: heap bebas, nilai terendah sejak boot, blok terbesar, dan angka yang sama khusus RAM utama.
+- `[Heap]` sekali per menit: heap bebas, nilai terendah sejak boot, blok terbesar, dan angka yang sama untuk RAM utama. Di sini RAM utama berarti area heap 1 dan 2 bersama-sama. `main_min=0` bukan gangguan, karena permintaan berikutnya diambil dari area 3 dan 4. Angka yang perlu diperhatikan adalah `min`.
 - `[HeapUse] https` dan `[HeapUse] page`: heap bebas dan blok terbesar sebelum dan sesudah permintaan terakhir, serta nilai terendah selama permintaan itu.
 - `[HeapTLS]`: satu baris untuk setiap sesi yang nilai terendahnya di bawah 16 KB.
 

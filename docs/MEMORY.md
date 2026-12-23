@@ -174,14 +174,14 @@ Image 4.2.0-rc.13, two spare Heltec V3.4 boards without a DS3231 and without an 
 | Uploads of an rc.12 backlog, one access point client | 83 640 to 98 456 | 75 816 | | 36 036 | |
 | LoRa turn, one access point client | 54 348 to 54 724 | 35 708 | 31 732 | 284 | 13 812 |
 
-The calculated idle range is 93 300 to 101 200 bytes. No memory failure and no unplanned restart occurred. In the LoRa turn main RAM fell to 284 free bytes at one moment. Which allocation caused it is not measured. An empty cell means that the bench gave no value for that state.
+The calculated idle range is 93 300 to 101 200 bytes. No memory failure and no unplanned restart occurred. In the LoRa turn main RAM fell to 284 free bytes, most likely during the 802.1X login, and further requests came from the separate SRAM. The lowest free heap over all areas was 35 708 bytes and no allocation failed. The login is inferred from times and sizes, because no serial line names the allocation. An empty cell means that the bench gave no value for that state.
 
 ## Reading the heap on a station
 
 The serial console prints these lines:
 
 - `[HeapBoot]` once for each start stage: free heap and the bytes this stage took. These lines show how much of the hatched block in Fig. 2 belongs to Wi-Fi, storage and web routes.
-- `[Heap]` once a minute: free heap, lowest value since start, largest block, and the same for main RAM alone.
+- `[Heap]` once a minute: free heap, lowest value since start, largest block, and the same for main RAM. Here main RAM means heap areas 1 and 2 together. `main_min=0` is not a fault, because further requests then come from areas 3 and 4. The number to watch is `min`.
 - `[HeapUse] https` and `[HeapUse] page`: free heap and largest block before and after the last request, and the lowest value during it.
 - `[HeapTLS]`: one line for each session whose lowest value is below 16 KB.
 

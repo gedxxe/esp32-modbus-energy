@@ -55,6 +55,8 @@ assert "ulTaskNotifyTake(pdTRUE,0)" in lora_task
 # Both LoRa scans use the tested rule for a record from the future, and a clock
 # change drops the record that was chosen before.
 assert main.count("iot::loraPick(from,day,uint8_t(i),") == main.count("if(pick==iot::LoraPick::Wait)") == 2
+# Without a clock nothing is chosen, for power and gas alike.
+assert "void selectAdaptiveDurable(){\n  if(!state.utc)return;" in main
 assert "if(adaptiveSender.chosenUnderOtherClock(state.clockRevision))adaptiveSender.abandon();" in main
 assert "adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision)" in main
 

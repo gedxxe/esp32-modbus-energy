@@ -2446,10 +2446,11 @@ without query parameters. A power-on reset discards the RTC sample, and a restar
 interrupted sample write can leave this field absent.
 
 The station also prints `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
-ap_clients=... uptime=...` every 60 seconds. The `main_` values cover main RAM only, while the first three
-also include the smaller separate areas. `min` adds the lowest value of each area, and the areas can reach
-their lowest values at different times, so the real minimum is equal or higher. `main_min` describes one
-area and has no such uncertainty. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
+ap_clients=... uptime=...` every 60 seconds. The `main_` values cover the two areas of main RAM, while the
+first three also include the smaller separate areas. `min` adds the lowest value of each area, and the areas
+can reach their lowest values at different times, so the real minimum is equal or higher. `main_min` is the
+same kind of sum over two areas. `main_min=0` is not a fault, because the next request then comes from a
+separate area. The number to watch is `min`. Open **Arduino IDE Serial Monitor** at **115200 baud** and copy the resulting OUTPUT lines into
 the support chat along with any reset and watchdog lines. The last sample describes heap state before
 the restart. The largest block matters because an allocation can fail even when the total free space is
 larger than the requested block.
@@ -2539,6 +2540,13 @@ restart, then erase it so the panel only reports new faults. The SDK panic handl
 application keeps the one-second heap sample separately, so the sample can predate the request that
 triggered a crash. If the server cannot reserve enough heap to parse the request, or the connection
 drops partway through the transfer, the dashboard reports an incomplete download.
+
+In a LoRa turn on enterprise Wi-Fi, do not use the dashboard while the station logs in to Wi-Fi if a
+diagnostic command was run since the last start. The login, the page and the log of that command can
+together use up the heap, and the station can restart. This is calculated from the sizes and was not seen
+on a bench. The page then stops loading, and the next start prints a reset reason such as
+`[Boot] reset=panic` and a low `min` in the `[Boot] Previous run` line. Records already in flash stay, but
+a reading that falls into the restart can be missed. A restart of the station releases the log.
 
 <a id="troubleshooting-table"></a>
 

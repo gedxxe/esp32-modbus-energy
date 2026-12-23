@@ -2461,10 +2461,12 @@ nama jalur tetap tanpa parameter kueri. Reset saat daya dinyalakan mengabaikan s
 juga dapat kosong jika restart terjadi saat startup atau ketika penulisan sampel terputus.
 
 Stasiun juga mencetak `[Heap] free=... min=... largest=... main_free=... main_min=... main_largest=...
-ap_clients=... uptime=...` setiap 60 detik. Nilai `main_` hanya mencakup RAM utama, sedangkan tiga nilai
+ap_clients=... uptime=...` setiap 60 detik. Nilai `main_` mencakup dua area RAM utama, sedangkan tiga nilai
 pertama juga mencakup area terpisah yang lebih kecil. Nilai `min` menjumlahkan nilai terendah setiap area,
 padahal setiap area dapat mencapai nilai terendahnya pada waktu berbeda, sehingga minimum sebenarnya sama
-atau lebih tinggi. Nilai `main_min` hanya menggambarkan satu area sehingga tidak memiliki ketidakpastian itu. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
+atau lebih tinggi. Nilai `main_min` adalah penjumlahan yang sama untuk dua area. `main_min=0` bukan
+gangguan, karena permintaan berikutnya diambil dari area terpisah. Angka yang perlu diperhatikan adalah
+`min`. Buka **Arduino IDE Serial Monitor** pada **115200 baud** dan salin baris OUTPUT yang muncul ke obrolan
 dukungan teknis bersama baris reset dan watchdog. Sampel terakhir menggambarkan kondisi heap sebelum
 restart. Ukuran blok terbesar penting karena alokasi dapat gagal meskipun total heap bebas lebih besar
 daripada ukuran blok yang diminta.
@@ -2557,6 +2559,14 @@ setelah restart yang tidak terduga, lalu hapus agar panel hanya melaporkan fault
 menulis dump. Aplikasi menyimpan sampel heap satu detik secara terpisah, sehingga sampel bisa berasal
 dari sebelum permintaan yang memicu crash. Jika heap terlalu kecil untuk mengurai permintaan atau
 koneksi terputus di tengah transfer, dashboard melaporkan unduhan yang tidak selesai.
+
+Dalam giliran LoRa dengan Wi-Fi enterprise, jangan memakai dashboard selama stasiun login ke Wi-Fi jika
+perintah diagnostik pernah dijalankan sejak start terakhir. Login, halaman, dan log perintah itu bersama-sama
+dapat menghabiskan heap, dan stasiun dapat restart. Hal ini dihitung dari ukurannya dan belum pernah terlihat
+di papan uji. Halaman kemudian berhenti dimuat, dan start berikutnya mencetak alasan reset seperti
+`[Boot] reset=panic` serta nilai `min` yang rendah pada baris `[Boot] Previous run`. Rekaman yang sudah ada
+di flash tetap tersimpan, tetapi pembacaan yang jatuh saat restart dapat terlewat. Restart stasiun
+melepaskan log tersebut.
 
 <a id="troubleshooting-table"></a>
 

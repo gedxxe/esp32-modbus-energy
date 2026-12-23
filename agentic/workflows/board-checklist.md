@@ -1,10 +1,23 @@
-# Board checklist, Client 4.2.0-rc.13
+# Board checklist, Client 4.2.0-rc.14
 
-For the day a board is available. Host tests and CI builds are software evidence only, so nothing in the upload and heap rework is proven on hardware before these checks pass.
+For the day a board is available. Host tests and CI builds are software evidence only. rc.13 ran on a bench board on 2026-12-23, see below; rc.14 has not run on a board.
 
 Read the serial lines at 115200 baud. Only the owner decides when a unit is flashed.
 
 Where a number comes from: **source** is a limit in the code, **calculated** comes from the sizes in the linked image, **estimate** needs this check. The check numbers are shared by the Client and Gateway repositories.
+
+## Bench result of rc.13, 2026-12-23
+
+Two spare boards, no DS3231, no RS485 meter, a few hours. Values are in [VALIDATION.md](../../docs/VALIDATION.md#2026-12-23--client-420-rc13-on-a-bench-board). Repeat the checks marked done on rc.14 before an installed station is updated, because rc.14 changes start-up and upload code.
+
+| Checks | Result on the bench |
+| --- | --- |
+| Storage mount, 1 | Done: the rc.12 storage copy was mounted and read, and its backlog arrived without a gap or a duplicate. The ack day and slot were not compared |
+| Clock, endpoint over USB, heartbeat, 6 | Done: NTP clock, private root CA over USB, 24 of 24 heartbeats |
+| 2, 4, 5 | Done: idle 104,020 free and 51,188 largest; least 82,968 and 75,816 during uploads; `memory_failures=0` |
+| 7 | Done on the rc.12 storage copy against a test website. Failed on the empty board, which had no saved meter mode (fixed in rc.14, check 49) |
+| 18 | Done: the refused record held the hourly stream, trends continued. It also started a LoRa turn ten minutes later (B1). rc.14 changes the expected result |
+| Meter answers, 3, 8 to 15, 16, 17, 19 to 22, 45, 23 to 26, 48 | Open. 16 was covered only in part: an unreachable website for 10 minutes, `503` and silence for 80 s each, and 30 % cut connections lost nothing |
 
 ## Before the first flash
 
@@ -39,7 +52,7 @@ Do not press USER during the start. If the OLED asks to hold USER for 5 seconds,
 | # | Check | Serial line | Pass | Fail |
 |---|---|---|---|---|
 | 1 | Stored data survived | `[Upload] ... ack day= slot=` | Same day and slot as before, or later | Earlier than before, or 0 |
-| 2 | Idle heap, 5 minutes after boot. Close every dashboard page first | `[Heap] free= largest=` | free at least 67,328 and largest at least 17,396 (source). Expected with enterprise Wi-Fi: 93,300 to 101,200 (calculated from the CI build of 4.2.0-rc.13) | free below 50,944 between sessions: **do not leave the unit alone** |
+| 2 | Idle heap, 5 minutes after boot. Close every dashboard page first | `[Heap] free= largest=` | free at least 67,328 and largest at least 17,396 (source). Expected with enterprise Wi-Fi: 93,300 to 101,200 (calculated); rc.13 bench: 104,020 and 51,188 | free below 50,944 between sessions: **do not leave the unit alone** |
 | 3 | Sessions start normally | `[HeapUse] refused ... rescue=` | `rescue=0` and `https_low` does not grow | `rescue` grows: the unit only works in the emergency mode |
 | 4 | Memory during a session | `[HeapUse] https ... least= main_least=` | `least` at least 23,296 (source: the reserve) | Below 13,312. Between the two: watch it for a day. `least` adds the lowest value of several areas, so compare `main_least` too |
 | 5 | No memory failure | `[HTTPS] ... memory_failures=` | 0 | Any growth |
@@ -67,7 +80,7 @@ If check 2, 3 or 7 fails, put the old image back: the same command, with the old
 |---|---|---|---|
 | 16 | Wi-Fi off for 30 minutes | Switch the access point off, then on | Everything recorded meanwhile arrives. `dropped=0` |
 | 17 | Power cut during uploads, ten times | Pull the plug | No hour is missing that had the line `saved UTC hour`. Repeats on the website are normal |
-| 18 | Server refuses one hourly record | Bench server answers 400 for one record | `refused=1`, trends continue, next attempt after 15 minutes |
+| 18 | Server refuses one hourly record | Bench server answers 400 for one record | `refused=1`, trends continue, next attempt after 15 minutes, no LoRa turn. <!-- Coordinator: replace with the rc.14 result of C10 and B1 --> |
 | 19 | Server refuses everything | Bench server answers 400 for 20 trends | At most 5 are given up, `held=1`, normal again after the first acceptance |
 | 20 | Damaged day file | Damage today's file. Repeat with an older `.bad` file present | `damaged day file kept under a .bad name`, then `saved UTC hour`, both times |
 | 21 | Little memory | Dashboard open during a backlog, 60 days of records | No repeated `damaged`, `cannot be stored` or `cannot be read now` |
@@ -83,6 +96,8 @@ If check 2, 3 or 7 fails, put the old image back: the same command, with the old
 | 48 | Wi-Fi, then LoRa | Note `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status`, then change the station to LoRa | The first stored record on the website comes after that position. One older record after the start is allowed |
 | 25 | LoRa | One damaged archive day | `[Adaptive] archive day ... is damaged`, later days continue |
 | 26 | LoRa and Wi-Fi | Ask for a change of transport 30 s before a full hour | `saved UTC hour` comes before the restart |
+| 49 | Gas card, no saved mode | Image with a gas-turbine card on a board without a saved meter mode | `[Meter] no saved meter mode: gas mode for card gas-turbine, slave 1, 9600 baud`, then gas readings and uploads. After a mode is saved in Setup the line no longer appears |
+| 50 | Saved mode against the card | Save power mode, restart with a gas card | The station stays in power mode and prints one `[Meter] saved power mode does not match card gas-turbine: choose gas mode` line; the page shows the profile warning |
 
 ## After the checks
 

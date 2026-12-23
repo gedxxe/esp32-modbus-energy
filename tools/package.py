@@ -106,7 +106,8 @@ if not chapter:
 # Figures and anchors have no use in a single file next to the images.
 guide = re.sub(r"^(?:<a id=.*</a>|!\[.*\]\(.*\))\n+", "", chapter.group(0), flags=re.M)
 guide = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", guide)
-(release_firmware / "FLASHING.md").write_text(guide.strip() + "\n", encoding="utf-8")
+(release_firmware / "FLASHING.md").write_text(
+    guide.strip() + "\n\nSection numbers refer to docs/MANUAL.md of this release.\n", encoding="utf-8")
 subprocess.run([sys.executable, str(root / "tools/package-library.py")], check=True)
 library = root / f"output/FortMeter-library-v{version}.zip"
 shutil.copy2(library, release / library.name)

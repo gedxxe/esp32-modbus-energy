@@ -58,7 +58,7 @@ Rules between the cores:
 
 - Exchange copies through queues. Never share a pointer to changing data. Only the meter discovery view, the diagnostic log and the UART history use a short lock.
 - Never format text, allocate or send while a lock is held. Never hold the I2C or the filesystem lock while waiting for the network.
-- A wait for the filesystem lock is at most 250 ms. An OLED refresh skips a busy bus.
+- After the start, a wait for the filesystem lock is at most 250 ms. An OLED refresh skips a busy bus.
 - The task watchdog resets the station after 8 s. It also watches both idle tasks. Feed it in every long loop.
 - The radio interrupt stores a flag and a time. It does no SPI, no allocation and no logging.
 - Every task keeps at least 1 KiB of stack spare. `tools/check_stack.py` checks this in every build.
@@ -701,7 +701,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | --- | --- | --- |
 | Heartbeat, power | 60 s | |
 | Heartbeat, gas | 15 s, the website can set 10 to 60 s | |
-| Power reading | 10 min, or on request for 120 s | `live_<boot>_<sequence>` |
+| Power reading | 10 min, or on a request that is at most 120 s old | `live_<boot>_<sequence>` |
 | Power checkpoint | When stored, up to 30 days back | `cp_<day>_<slot>` |
 | Gas live sample | 2 s while somebody watches, the website can set 1 to 10 s | |
 | Gas hour | When stored, up to 62 days back | `gas_YYYYMMDDTHHZ` |
@@ -713,13 +713,14 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s |
 | No memory for the session | Asks again after 2 s. Not a network failure |
 | Out of memory during the session | Tries again after 30 s. Not a network failure |
-| Heartbeat refused | Tries again after 15 min |
+| Heartbeat refused with 400, 409, 413 or 415 | Tries again after 15 min |
+| Station refused with 401 or 403 | Holds readings until a heartbeat is accepted. Heartbeats go on with the waits above |
 | Stored record refused with 400, 409, 413 or 415 | Sets it aside and goes on. Offers it again after every start and every 4 h |
 | List of 16 full | The stream waits. Only an entry with 409 makes room, and only after a normal record was accepted |
-| Trend point refused | Marks it. After 5 refusals in a row it keeps the points |
+| Trend point refused with 400, 409 or 413 | Marks it. After 5 refusals in a row it keeps the points |
 | Station more than 240 s ahead of the website | Holds readings until a heartbeat shows a usable clock |
 
-Only the refusal codes in [server_answer.h](../firmware/include/server_answer.h) set a record aside. No state may be without a next attempt. A record whose time is still to come waits.
+A refusal counts only when the answer also has the error text of the website, listed in `confirmedIngestRejection()` in [iot_contract.h](../firmware/include/iot_contract.h). The same status from a proxy is tried again. `classifyAnswer()` and `eventRefused()` in [iot_uplink.cpp](../firmware/src/iot_uplink.cpp) decide whether a record is set aside. No state may be without a next attempt. A record whose time is still to come waits.
 
 ## Heap admission
 

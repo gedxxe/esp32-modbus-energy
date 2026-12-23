@@ -428,10 +428,10 @@ Threshold alarms count samples, not time. Only a fresh sample counts.
 | Retention | 62 days, one file for each UTC day |
 | History on the page | 48 hours |
 | Waiting for flash | At most 6 hours in RAM, retried every 2 s, also after a change to power mode |
-| Given up | After 30 results "unreadable" |
+| Given up | After 30 attempts in which two valid copies of the day file disagree. A seventh waiting hour pushes out the oldest. A flash or memory error is retried without a limit |
 | Clock ahead | An hour ahead of the clock, or not later than the last stored hour, is refused |
-| Restart by the station | Held 60 s before a capture and at most 10 min for a waiting hour |
-| Upload | Held from 15 s before to 20 s after each hour |
+| Restart by the station | Held from 75 s before to 20 s after each hour, and at most 10 min for a waiting hour. The same times hold around a power point |
+| Upload of stored hours and trend points | Held from 15 s before to 20 s after each hour. Heartbeats, the newest trend point and live samples go on |
 
 Consumption is the difference of two consecutive hours. A lower total counts as a rollover only when the old value is above 90 % and the next below 10 % of the rollover value. A missed hour stays empty.
 
@@ -476,7 +476,7 @@ CRC means CRC16 with polynomial `0xA001` and start `0xFFFF` over all bytes befor
 | 39 | u8 | 0 |
 | 40 | u16 | ID of the saved meter, schema 3 only |
 
-Bytes after the state of a waiting or missed row are zero. A request starts at the target or later. The capture is at most 2 s after the request and 5 s after the target. The first valid reading wins and never changes. The energy must match the raw value and the ratios within `16 × DBL_EPSILON × max(1, expected)`. A difference needs two neighbouring points of one shift, one source and one generation, without a decrease. Polling becomes urgent 2 s before a point, and a failed read in the window is repeated after 250 ms. Uploads pause from 15 s before to 15 s after a point.
+Bytes after the state of a waiting or missed row are zero. A request starts at the target or later. The capture is at most 2 s after the request and 5 s after the target. The first valid reading wins and never changes. The energy must match the raw value and the ratios within `16 × DBL_EPSILON × max(1, expected)`. A difference needs two neighbouring points of one shift, one source and one generation, without a decrease. Polling becomes urgent 2 s before a point, and a failed read in the window is repeated after 250 ms. Uploads pause from 15 s before to 20 s after a point.
 
 The day also exists in NVS. The day before is protected in a second NVS slot until its file is stored. When both slots are in use, the change of day waits.
 
@@ -511,7 +511,7 @@ The older CSV files `/d<day>.csv` hold nine half-hour windows that start at 06:0
 | | 14, 18, 22, 26 | f32 | Temperature, pressure, actual flow, standard flow |
 | | 30 | u16 | CRC of bytes 0 to 29 |
 
-`A` and `R` records keep byte 1 and bytes 6 to 29 zero. The station writes them only after an answer of the website. A record with a wrong CRC is ignored. A record that a power cut shortened is padded at the next append. A file has room for 288 captures, 288 answers and 24 padded records, together 19,216 bytes. A changed registration does not hide points that wait. A damaged header moves the file to `/gt.bad`. A file that flash does not return stays in place, and the other days go on.
+`A` and `R` records keep byte 1 and bytes 6 to 29 zero. The station writes them only after an answer of the website. A record with a wrong CRC is ignored. A record that a power cut shortened is padded at the next append. A file has room for 288 captures, 288 answers and 24 padded records, together 19,216 bytes. A changed registration does not hide points that wait. A file with a damaged header becomes `/gt.bad`. When `/gt.bad` exists already, the damaged file is deleted. A file that flash does not return stays in place, and the other days go on.
 
 ### Positions and lists of the upload
 
@@ -542,8 +542,9 @@ Each has two files that the station writes in turn. The highest valid sequence w
 | `/iot_ack_a.bin`, `_b` and `/iot_gas_ack_a.bin`, `_b` | HTTPS positions | |
 | `/iot_refused_a.bin`, `_b` and `/iot_gas_refused_a.bin`, `_b` | Refused records | |
 | `/alora_ack_power_a.bin`, `_b` and `/alora_ack_gas_a.bin`, `_b` | LoRa positions | |
-| `*.bad`, `*.bad2` to `*.bad9`, `/gt.bad` | Damaged files | The latest replaces `.bad9` |
-| `/q*` | Empty future days that a clock repair set aside | |
+| `*.bad`, `*.bad2` to `*.bad9`, `/gt.bad` | Damaged files | The latest replaces `.bad9`. `/gt.bad` keeps the first |
+| `/q*` | Files that a clock repair set aside: empty future days, and the older windows of the repaired day, which can hold real values | Not removed |
+| `/wifi-ca-<hash>.pem` | Private CA for the Enterprise login, at most 8 files | Not in the budget below |
 
 A power station that was off for more than a day can keep power files longer than 31 days, because each change of day removes one day.
 
@@ -577,7 +578,7 @@ Every read has one of four results. [archive_file.h](../firmware/include/archive
 
 A flash fault is `EIO`, `EBADMSG` or a short read in 5 attempts over at least 60 s without a good read. It does not count while the largest free block is below 4,096 bytes, because LittleFS reports missing memory as `EIO` too. Only Invalid may skip a day, refuse an hour, start an empty day or rename a file.
 
-A write goes to a staging file, is read back and then replaces the old file, whose copy stays as `.bak`. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. NVS writes are read back and compared.
+A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. NVS writes are read back and compared.
 
 ### Settings in NVS
 
@@ -594,6 +595,8 @@ Most banks use the envelope of [settings_bank.h](../firmware/include/settings_ba
 | `fort` `lora_a`, `lora_b` | 80, own format | LoRa wire v1 |
 | `fort` `lstk_a`, `lstk_b` | 16, own format | Selected LoRa stack |
 | `fort` `captures`, `capture_prev` | 446 | Power day and protected day before |
+| `fort` `day` | variable | Older windows of the current day |
+| `fort` `wp` and 13 hex digits | 263 | Pinned login server of one network |
 | `fort` `boot_hist` | 24 | Boot history |
 | `fort` `display`, `led` | 8, 12 | Display and LED |
 | `fort` `ntp_server` | up to 63 characters | Extra time server |

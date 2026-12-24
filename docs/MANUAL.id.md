@@ -419,7 +419,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 | **Access point + client** | Kedua alamat |
 
 1. Di dashboard, buka **Perangkat & arsip → Koneksi Wi-Fi** dan pilih **Mode operasi**.
-2. Pilih jaringan atau ketik SSID. Hanya 2,4 GHz. **Pindai lagi** dapat memutus halaman sebentar.
+2. Pilih jaringan atau ketik SSID. Hanya 2,4 GHz. **Pindai lagi** dapat memutus halaman sebentar. Nama dengan karakter kontrol tidak ditampilkan.
 3. Isi password: 8 sampai 63 karakter atau 64 digit heksadesimal. Kolom kosong mempertahankan password SSID yang sama. Jaringan terbuka punya kotak centang sendiri.
 4. Pilih **Simpan pengaturan Wi-Fi**. Perubahan mulai setelah delapan detik.
 5. Baca alamat baru di hasil atau di halaman OLED `WI-FI / LORA`, sambungkan ke jaringan itu, dan buka `http://` dengan alamat ini.

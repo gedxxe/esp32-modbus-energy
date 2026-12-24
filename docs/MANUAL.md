@@ -419,7 +419,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 | **Access point + client** | Both addresses |
 
 1. In the dashboard, open **Device & records → Wi-Fi connection** and select the **Operating mode**.
-2. Select a network or enter the SSID. Only 2.4 GHz works. **Scan again** can briefly interrupt the page.
+2. Select a network or enter the SSID. Only 2.4 GHz works. **Scan again** can briefly interrupt the page. Names with control characters are not listed.
 3. Enter the password: 8 to 63 characters or 64 hexadecimal digits. An empty field keeps the saved password of the same SSID. An open network has its own box.
 4. Select **Save Wi-Fi settings**. The change starts after eight seconds.
 5. Read the new address in the result or on the OLED page `WI-FI / LORA`, join that network and open `http://` with this address.

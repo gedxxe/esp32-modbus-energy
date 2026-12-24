@@ -236,6 +236,9 @@ void testNetwork(){
   bytes[42]^=1;assert(!decodeNetwork(bytes,sizeof(bytes),restored));assert(!decodeNetwork(bytes,20,restored));
   memset(s.password,'a',64);s.password[64]=0;assert(validNetwork(s));s.password[10]='z';assert(!validNetwork(s));
   memset(s.ssid,'x',33);assert(!validNetwork(s));
+  // The scan list keeps every name that can be saved and drops every other one.
+  assert(validNetworkName("Plant \"<b>\\ WiFi",15)&&validNetworkName("\xe5\xae\xa4",3)&&!validNetworkName("",0)&&!validNetworkName(s.ssid,33));
+  for(int byte=0;byte<256;++byte){const char name[]={'a',char(byte),'b'};assert(validNetworkName(name,3)==(byte>=32&&byte!=127));}
   NetworkPolicy policy;policy.begin(NETWORK_CLIENT,0);assert(policy.apWanted(0));
   assert(!policy.update(29999,false)&&!policy.fallback);assert(policy.update(30000,false)&&policy.fallback);
   assert(!policy.update(30001,false));assert(!policy.update(31000,true)&&!policy.fallback);

@@ -442,7 +442,7 @@ void tickWiFiScan(){
   wifiScan.driverCode=readWiFiScanRecords([&](const wifi_ap_record_t &record){
     if(wifiBenchRunning)wifiBench.report(record);
     size_t length=strnlen(reinterpret_cast<const char*>(record.ssid),sizeof(record.ssid));
-    if(!length||length>32)return;
+    if(!validNetworkName(reinterpret_cast<const char*>(record.ssid),length))return;
     WiFiEntry entry;memcpy(entry.ssid,record.ssid,length);entry.rssi=record.rssi;entry.auth=record.authmode;entry.channel=record.primary;
     bool duplicate=false;for(uint8_t j=0;j<count;++j)if(!strcmp(entry.ssid,rows[j].ssid)&&entry.auth==rows[j].auth){if(entry.rssi>rows[j].rssi)rows[j]=entry;duplicate=true;break;}
     if(!duplicate){if(count<16)rows[count++]=entry;

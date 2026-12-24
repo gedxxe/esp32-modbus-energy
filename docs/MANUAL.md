@@ -354,7 +354,7 @@ Never run both boards with the same `device_id`. If both recorded the same hour,
 
 - A row is the cumulative kWh with its real read time. An empty CSV field is not zero.
 - **Show differences between checkpoints** needs two recorded rows with the same meter and settings and no restart between them. There is no difference from 08:00 to 17:00.
-- A falling counter is stored but breaks the difference. An increase above 100 MW is refused.
+- A falling counter is stored but breaks the difference. An increase above 100 MW is refused. When the refused readings agree with each other for 10 seconds, for example after a meter exchange, the station continues from the new counter without a difference.
 - The station keeps today and 30 days before it.
 - Rows are missed without power, clock or meter answer, and during a scan, a survey or a diagnostic test.
 - **CSV records** and **Previous interval schedule and analysis** hold half-hour estimates. For the meter reading, use the checkpoints.
@@ -459,7 +459,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 | **Access point + client** | Both addresses |
 
 1. In the dashboard, open **Device & records → Wi-Fi connection** and select the **Operating mode**.
-2. Select a network or enter the SSID. Only 2.4 GHz works. **Scan again** can briefly interrupt the page.
+2. Select a network or enter the SSID. Only 2.4 GHz works. **Scan again** can briefly interrupt the page. Names with control characters are not listed.
 3. Enter the password: 8 to 63 characters or 64 hexadecimal digits. An empty field keeps the saved password of the same SSID. An open network has its own box.
 4. Select **Save Wi-Fi settings**. The change starts after eight seconds.
 5. Read the new address in the result or on the OLED page `WI-FI / LORA`, join that network and open `http://` with this address.

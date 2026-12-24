@@ -354,7 +354,7 @@ Jangan pernah menjalankan kedua board dengan `device_id` yang sama. Jika keduany
 
 - Satu baris adalah kWh kumulatif dengan waktu baca sebenarnya. Kolom CSV kosong bukan nol.
 - **Tampilkan selisih antar-checkpoint** perlu dua baris tercatat dengan meter dan pengaturan yang sama, tanpa restart di antaranya. Tidak ada selisih dari 08.00 ke 17.00.
-- Counter yang turun tetap disimpan tetapi memutus selisih. Kenaikan di atas 100 MW ditolak.
+- Counter yang turun tetap disimpan tetapi memutus selisih. Kenaikan di atas 100 MW ditolak. Jika pembacaan yang ditolak saling cocok selama 10 detik, misalnya setelah meter diganti, stasiun melanjutkan dari counter baru tanpa selisih.
 - Station menyimpan hari ini dan 30 hari sebelumnya.
 - Baris terlewat jika tidak ada listrik, jam, atau jawaban meter, dan selama scan, survei, atau tes diagnostik.
 - **Arsip CSV** dan **Jadwal interval sebelumnya dan analisis** berisi estimasi setengah jam. Untuk pembacaan meter, pakai checkpoint.
@@ -459,7 +459,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 | **Access point + client** | Kedua alamat |
 
 1. Di dashboard, buka **Perangkat & arsip → Koneksi Wi-Fi** dan pilih **Mode operasi**.
-2. Pilih jaringan atau ketik SSID. Hanya 2,4 GHz. **Pindai lagi** dapat memutus halaman sebentar.
+2. Pilih jaringan atau ketik SSID. Hanya 2,4 GHz. **Pindai lagi** dapat memutus halaman sebentar. Nama dengan karakter kontrol tidak ditampilkan.
 3. Isi password: 8 sampai 63 karakter atau 64 digit heksadesimal. Kolom kosong mempertahankan password SSID yang sama. Jaringan terbuka punya kotak centang sendiri.
 4. Pilih **Simpan pengaturan Wi-Fi**. Perubahan mulai setelah delapan detik.
 5. Baca alamat baru di hasil atau di halaman OLED `WI-FI / LORA`, sambungkan ke jaringan itu, dan buka `http://` dengan alamat ini.

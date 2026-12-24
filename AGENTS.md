@@ -69,7 +69,7 @@ Only the coordinator merges, after an audit and green CI on that exact commit. N
 - `firmware/src/main.cpp`: drivers, tasks, persistence, HTTP API. The other sources hold one subject each.
 - `firmware/include/`: most logic, in headers that host tests can run.
   - Meter: `meter_config.h`, `meter_registry*.h`, `meter_lab.h`, `meter_mode.h`, `trace.h`, `uart_history.h`.
-  - Power records: `checkpoint_log.h`, `energy.h`, `capture_archive.h`.
+  - Power records: `checkpoint_log.h`, `energy.h`, `energy_gate.h`, `capture_archive.h`.
   - Gas: `flow_*.h`, `pending_hours.h`, `hourly_files.h`, `gas_trend_store.h`.
   - Storage: `archive_file.h`, `station_files.h`, `settings_bank.h`, `verified_record.h`, `recovery.h`, `storage_*.h`.
   - Clock: `clock_*.h`, `rtc_*.h`, `ntp_carry.h`, `ntp_server.h`.

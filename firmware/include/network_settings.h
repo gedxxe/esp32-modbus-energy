@@ -49,13 +49,19 @@ inline bool parseAPAddress(const char *text,uint32_t &out){
   if(!validAPAddress(ip))return false;
   out=ip;return true;
 }
+// Control bytes cannot be saved, and ArduinoJson writes them unescaped: one
+// such name on the air would make the whole scan list invalid JSON.
+inline bool validNetworkName(const char *text,size_t length){
+  if(!length||length>32)return false;
+  for(size_t i=0;i<length;++i)if(uint8_t(text[i])<32||uint8_t(text[i])==127)return false;
+  return true;
+}
 inline bool validNetwork(const NetworkSettings &s){
   const char *ssidEnd=static_cast<const char*>(memchr(s.ssid,0,sizeof(s.ssid)));
   const char *keyEnd=static_cast<const char*>(memchr(s.password,0,sizeof(s.password)));
   if(!validAPAddress(s.apIP)||s.mode>NETWORK_DUAL||!ssidEnd||!keyEnd)return false;
   size_t ssidSize=ssidEnd-s.ssid,keySize=keyEnd-s.password;
-  if(s.mode!=NETWORK_AP&&!ssidSize)return false;
-  for(size_t i=0;i<ssidSize;++i)if(uint8_t(s.ssid[i])<32||uint8_t(s.ssid[i])==127)return false;
+  if((s.mode!=NETWORK_AP||ssidSize)&&!validNetworkName(s.ssid,ssidSize))return false;
   if(s.auth>NETWORK_PEAP||(s.pinServer&&(s.auth!=NETWORK_PEAP||hasCustomNetworkCA(s))))return false;
   if(s.auth==NETWORK_PEAP){
     return !keySize&&networkText(s.identity,sizeof(s.identity),false)&&networkText(s.username,sizeof(s.username))&&networkText(s.eapPassword,sizeof(s.eapPassword))&&networkText(s.serverName,sizeof(s.serverName),false)&&(!s.serverName[0]||validRadiusName(s.serverName));

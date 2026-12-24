@@ -37,6 +37,33 @@ function install(file, content) {
     fs.writeFileSync(file, content);
   }
 }
+// The two languages use the same keys but lie further apart than the 32 KB window
+// of gzip, so every key was stored twice. The bundle gets rows of key, English
+// and Indonesian; the page rebuilds the same catalog. web/i18n.js stays the source.
+const languageRows = {
+  name: "language-rows",
+  setup(builder) {
+    builder.onLoad({ filter: /[\\/]web[\\/]i18n\.js$/ }, async ({ path: file }) => {
+      const compiled = await esbuild.build({
+        entryPoints: [file], bundle: true, write: false, format: "cjs", charset: "utf8",
+      });
+      const module = { exports: {} };
+      new Function("module", "exports", compiled.outputFiles[0].text)(module, module.exports);
+      const { en, id } = module.exports.catalog;
+      const keys = Object.keys(en);
+      const lost = [...keys.filter((key) => !id[key]), ...Object.keys(id).filter((key) => !en[key])];
+      if (lost.length) throw new Error(`Text missing in one language: ${lost.join(", ")}`);
+      return {
+        contents: `const rows = ${JSON.stringify(keys.flatMap((key) => [key, en[key], id[key]]))};
+export const catalog = { en: {}, id: {} };
+for (let i = 0; i < rows.length; i += 3) {
+  catalog.en[rows[i]] = rows[i + 1];
+  catalog.id[rows[i]] = rows[i + 2];
+}`,
+      };
+    });
+  },
+};
 (async () => {
   const build = await esbuild.build({
     entryPoints: [path.join(root, "web/app.jsx")],
@@ -53,6 +80,7 @@ function install(file, content) {
     legalComments: "inline",
     sourcemap: false,
     charset: "utf8",
+    plugins: [languageRows],
   });
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json")));
   const parts = [

@@ -156,6 +156,7 @@ uint32_t lastHeartbeatAttempt=0;
 uint32_t observedClockRevision=0; // station clock changes seen by the worker
 uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
 uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
+uint64_t gasLiveAcceptedAt=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
 bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false;
@@ -707,6 +708,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     if(code==200&&!watchedGas)++status.duplicates;else ++status.accepted;
     status.lastAcceptedUTC=uint32_t(time(nullptr));
     (checkpointEvent?readingRetry:liveRetry).accepted();
+    if(watchedGas)gasLiveAcceptedAt=status.lastSuccessMs;
     report("accepted",1,code);return Sent::Accepted;
   }
   readAnswerError(response);
@@ -1297,7 +1299,8 @@ void worker(void *){
         !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt);
       const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!storedPaused&&!hourOpen;
       const Durable turn=readingsAllowed?nextDurable(backlogDue,archiveDue,lastDurable):Durable::None;
-      const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
+      const uint32_t heartbeatSeconds=gasHeartbeatInterval(gasHeartbeatSeconds,gasLiveUntil&&!liveRetry.failures,monotonic,gasLiveAcceptedAt);
+      const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*heartbeatSeconds)&&
         !retryDelayPending(monotonic,heartbeatRetry.at);
       if(heartbeatTurn(rescueMode,heartbeatReady,trendDueNow||turn!=Durable::None,lastWasHeartbeat)){
         transmitHeartbeat(utc);

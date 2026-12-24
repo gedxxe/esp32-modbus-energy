@@ -1106,7 +1106,7 @@ void boot() { // nothing in RAM survives
     liveSequence = lastSend = lastLive = lastHeartbeatAttempt = observedClockRevision = 0;
     gasHeartbeatSeconds = GAS_HEARTBEAT_DEFAULT;
     gasLiveSeconds = GAS_LIVE_DEFAULT;
-    gasLiveUntil = lastGasLiveAttempt = 0;
+    gasLiveUntil = lastGasLiveAttempt = gasLiveAcceptedAt = 0;
     outstandingLive = Event{};
     hasOutstandingLive = heartbeatAcceptedThisBoot = rawSkewKnown = readingAuthPaused = lastDeferred = false;
     rawSkew = 0;

@@ -43,6 +43,16 @@ constexpr uint32_t localWaitMs(NoReply cause) {
 // time, so their wait may stay short: a lost request must not silence them for minutes.
 constexpr uint32_t WATCHED_RETRY_MAX_MS = 15000;
 
+// The answer to a live value renews the lease like a heartbeat, so a heartbeat only
+// takes the place of a live value while they are accepted. The page renews 45 s
+// every 20 s, so an answer leaves at least 25 s: a station whose live values stop
+// goes back to the normal interval after 15 s, and at once when one fails.
+// `renewed`: a lease is known and the last live value was accepted.
+constexpr uint32_t WATCHED_HEARTBEAT_SECONDS = 45, LIVE_RENEWS_MS = 15000;
+inline uint32_t gasHeartbeatInterval(uint32_t seconds, bool renewed, uint64_t now, uint64_t liveAcceptedAt) {
+    return renewed && liveAcceptedAt && now - liveAcceptedAt < LIVE_RENEWS_MS ? std::max(seconds, WATCHED_HEARTBEAT_SECONDS) : seconds;
+}
+
 // Failure count and next attempt of one stream.
 struct RetryState {
     uint8_t failures = 0;

@@ -703,7 +703,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | Record | Period | Event ID |
 | --- | --- | --- |
 | Heartbeat, power | 60 s | |
-| Heartbeat, gas | 15 s, the website can set 10 to 60 s | |
+| Heartbeat, gas | 15 s, the website can set 10 to 60 s. At least 45 s while the website accepts live samples, because their answers renew the live request too | |
 | Power reading | 10 min, or on a request that is at most 120 s old | `live_<boot>_<sequence>` |
 | Power checkpoint | When stored, up to 30 days back | `cp_<day>_<slot>` |
 | Gas live sample | 2 s while somebody watches, the website can set 1 to 10 s | |

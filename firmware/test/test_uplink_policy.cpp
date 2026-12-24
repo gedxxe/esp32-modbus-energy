@@ -16,6 +16,15 @@ int main() {
     assert(retryDelayMs(0, 0) == 5000);
     assert(retryDelayMs(1, 60) == 60000 && retryDelayMs(1, 5000) == 900000);
 
+    { // A heartbeat every 45 s while live values are accepted. Without them it is due
+      // so early that its answer still finds the old lease of at least 25 s.
+        assert(gasHeartbeatInterval(15, true, 114999, 100000) == 45);
+        assert(gasHeartbeatInterval(15, true, 115000, 100000) == 15); // live values stopped
+        assert(gasHeartbeatInterval(15, false, 100001, 100000) == 15); // nobody watches, or the last one failed
+        assert(gasHeartbeatInterval(15, true, 5000, 0) == 15); // none accepted yet
+        assert(gasHeartbeatInterval(60, true, 100001, 100000) == 60 && gasHeartbeatInterval(60, true, 200000, 100000) == 60);
+        assert(LIVE_RENEWS_MS + 6000 < 25000);
+    }
     { // Live gas values wait at most 15 s, unless the server names a time.
         RetryState live;
         for (unsigned i = 0; i < 20; ++i) live.failed(0, 0, 700, WATCHED_RETRY_MAX_MS);

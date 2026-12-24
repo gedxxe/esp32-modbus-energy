@@ -476,7 +476,7 @@ Password dan key disimpan di flash tanpa enkripsi.
 
 ![Gambar 12. Jalur rekaman ke website](assets/iot-uplink.svg)
 
-Station listrik mengirim heartbeat setiap 60 detik dan pembacaan live setiap 10 menit. Station gas mengirim heartbeat setiap 15 detik, atau setiap 10 sampai 60 detik sesuai permintaan website. Setelah gangguan, station mengirim checkpoint 30 hari terakhir, jam gas 62 hari, dan titik tren 14 hari.
+Station listrik mengirim heartbeat setiap 60 detik dan pembacaan live setiap 10 menit. Station gas mengirim heartbeat setiap 15 detik, atau setiap 10 sampai 60 detik sesuai permintaan website. Selama website menerima nilai live, jarak 45 detik antara heartbeat adalah normal. Setelah gangguan, station mengirim checkpoint 30 hari terakhir, jam gas 62 hari, dan titik tren 14 hari.
 
 <a id="register-a-station"></a>
 

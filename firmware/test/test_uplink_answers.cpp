@@ -210,6 +210,7 @@ void reset(bool gas, bool used = false) {
     readingAuthPaused = false;
     lastHeartbeatAttempt = 1234;
     gasLiveUntil = LEASE;
+    gasLiveAcceptedAt = 0;
     ack = Cursor{};
     refusedRecords = RefusedRecords{};
     offeringRefused = false;
@@ -903,6 +904,7 @@ struct Station {
     bool heartbeats = true;                        // the website answers them
     const char *live = nullptr;                    // somebody watches: ACCEPT, SILENT or an error text for live values
     unsigned liveTries = 0;
+    unsigned beat = 60;                            // seconds between heartbeats that the website asks for
     int saved = -1;                                // meter mode: -1 as the card, 0 the other one, 1 none
     std::vector<uint64_t> contacts;                // times of the heartbeats
     std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
@@ -960,7 +962,7 @@ Answer stationWebsite(const std::string &json) {
         const std::string watch = station.live || station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
         a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":") + watch +
                              ",\"refresh_after_utc\":" + (station.saved == 0 ? std::to_string(websiteUTC()) : "0") + std::string(","
-                             "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
+                             "\"heartbeat_interval_seconds\":") + std::to_string(station.beat) + ",\"server_time\":\"" + now + "\"}";
     } else {
         a.http = station.accepted[id]++ ? 200 : 201;
         a.body = "{\"event_id\":\"$ID\"}";
@@ -1749,6 +1751,15 @@ void watchedStation() {
         CHECK(live ? station.liveTries > 0 : !station.liveTries);
         CHECK(deliveredOnce(ids));
         CHECK(station.change == adaptive::TransportSwitch::Stay && !published.durableWaiting);
+        // The website asks for a heartbeat every 15 s. The answers to live values renew
+        // the lease too, so while they are accepted one in 45 s is enough.
+        newStation(true, "heartbeats of a watched station");
+        station.live = live;
+        station.beat = 15;
+        run(60);
+        const size_t beats = station.contacts.size();
+        if (live == ACCEPT) CHECK(beats >= 70 && beats <= 90);
+        else CHECK(beats >= 190);
     }
 }
 

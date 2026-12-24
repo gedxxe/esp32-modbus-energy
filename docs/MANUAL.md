@@ -476,7 +476,7 @@ Passwords and keys are stored in flash without encryption.
 
 ![Fig. 12. Path of a record to the website](assets/iot-uplink.svg)
 
-A power station sends a heartbeat every 60 seconds and a live reading every 10 minutes. A gas station sends a heartbeat every 15 seconds, or every 10 to 60 seconds as the website asks. After an outage the station delivers checkpoints of the last 30 days, gas hours of 62 days and trend points of 14 days.
+A power station sends a heartbeat every 60 seconds and a live reading every 10 minutes. A gas station sends a heartbeat every 15 seconds, or every 10 to 60 seconds as the website asks. While the website accepts live values, 45 seconds between heartbeats are normal. After an outage the station delivers checkpoints of the last 30 days, gas hours of 62 days and trend points of 14 days.
 
 <a id="register-a-station"></a>
 

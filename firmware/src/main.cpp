@@ -90,6 +90,7 @@
 #include "crash_report.h"
 #include "json_text.h"
 #include "enterprise_wifi.h"
+#include "press_approval.h"
 #include "build_clock.h"
 #include <esp_heap_caps.h>
 #include "screen_saver.h"
@@ -124,9 +125,11 @@ PeerStorage activePeer{},pendingPeer{};
 NetworkPolicy networkPolicy;
 QueueHandle_t networkCAQueue,networkEventQueue;
 QueueHandle_t peerSaveQueue,peerResultQueue;
-struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};bool approval=false;};
+struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};};
 struct PeerSaveResult {PeerStorage peer{};bool saved=false;};
-bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
+bool peerSavePending=false;
+// Holds the number of the connection attempt whose certificate is on the OLED.
+PressApproval peerApproval;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
@@ -163,7 +166,6 @@ void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
   stationDriver.authenticationPaused=false;
-  peerStationGotIP=false;
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -266,17 +268,21 @@ void failStationPeer(const char *error){
   WiFi.disconnectAsync(false,false);
   Serial.printf("[WiFi] attempt=%lu result=%s\n",(unsigned long)networkAttempt.id,error);
 }
-bool queuePeerSave(const PeerCertificate &candidate,bool approval){
-  if(peerSavePending||networkAwaitingSave||networkPending||!activeNetwork.pinServer||
-     !peerSaveAllowed(activePeer,activePeer.certificate,candidate)||
-     approval!=activePeer.certificate.present())return false;
+// The certificate that waits for an operator, or an empty one. An attempt never changes it.
+PeerCertificate peerCandidate(){
+  if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||peerSavePending||networkAwaitingSave||networkPending||
+     (strcmp(peerError,"enterprise_peer_changed")&&strcmp(peerError,"enterprise_peer_new")))return {};
+  const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+  return peerSaveAllowed(activePeer,activePeer.certificate,candidate)?candidate:PeerCertificate{};
+}
+bool queuePeerSave(const PeerCertificate &candidate){
+  if(!candidate.present())return false;
   PeerSave request;
   strlcpy(request.ssid,activeNetwork.ssid,sizeof(request.ssid));
   request.previous=activePeer.certificate;
   request.candidate=candidate;
-  request.approval=approval;
   if(xQueueSend(peerSaveQueue,&request,0)!=pdTRUE)return false;
-  peerSavePending=true;peerApprovalPending=approval;peerError="";
+  peerSavePending=true;peerError="";
   return true;
 }
 void tickPeerResult(){
@@ -288,17 +294,17 @@ void tickPeerResult(){
     failStationPeer("enterprise_peer_storage");
     return;
   }
-  Serial.printf("[WiFi] RADIUS leaf fingerprint %s\n",peerApprovalPending?"replaced by operator":"saved after authentication");
-  if(peerApprovalPending)startStation();
-  else if(networkAttempt.stage==NetworkAttempt::ADDRESSING&&peerStationGotIP&&stationHasAddress())confirmStationOnline();
+  Serial.println("[WiFi] RADIUS leaf fingerprint approved with USER and saved");
+  startStation();
 }
+void failUnknownPeer(){failStationPeer(activePeer.certificate.present()?"enterprise_peer_changed":"enterprise_peer_new");}
 void tickNetwork(){
   syncNetworkCommandResult();tickWiFiScan();syncSystemClock();
   tickPeerResult();
   if(activeNetwork.pinServer&&!peerSavePending&&!peerError[0]&&
      networkAttempt.stage!=NetworkAttempt::IDLE&&networkAttempt.stage!=NetworkAttempt::PREPARING&&
      enterprisePeerObservation(networkAttempt.id).changed.present())
-    failStationPeer("enterprise_peer_changed");
+    failUnknownPeer();
   NetworkEvent event;
   while(xQueueReceive(networkEventQueue,&event,0)==pdTRUE){
     if(activeNetwork.mode==NETWORK_AP||!networkAttempt.accepts(event.at))continue;
@@ -313,19 +319,15 @@ void tickNetwork(){
       if(strcmp(event.ssid,activeNetwork.ssid)||networkAttempt.stage!=NetworkAttempt::CONNECTING)continue;
       if(activeNetwork.pinServer){
         const auto observation=enterprisePeerObservation(networkAttempt.id);
-        if(observation.changed.present()){failStationPeer("enterprise_peer_changed");continue;}
-        const bool pinned=activePeer.certificate.present();
-        if(!observation.accepted.present()||(pinned&&!samePeer(activePeer.certificate,observation.accepted))){
+        if(observation.changed.present()){failUnknownPeer();continue;}
+        if(!observation.accepted.present()||!samePeer(activePeer.certificate,observation.accepted)){
           failStationPeer("enterprise_peer_no_leaf");continue;
         }
-        if(!pinned&&!queuePeerSave(observation.accepted,false)){failStationPeer("enterprise_peer_storage");continue;}
       }
       networkAttempt.associated(event.at);
     }else if(event.type==ARDUINO_EVENT_WIFI_STA_GOT_IP){
-      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress()){
-        if(peerSavePending)peerStationGotIP=true;
-        else confirmStationOnline();
-      }
+      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress())
+        confirmStationOnline();
     }else{
       stationDriver.disconnected(event.reason);
       const char *error=event.type==ARDUINO_EVENT_WIFI_STA_LOST_IP?"dhcp_timeout":stationDriver.error[0]?stationDriver.error:"link_lost";
@@ -648,7 +650,7 @@ void servicePeerSave(){
   result.peer=loadPeer(ownerNetwork);
   char key[16];
   if(ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.auth==NETWORK_PEAP&&ownerNetwork.pinServer&&
-     !strcmp(ownerNetwork.ssid,request.ssid)&&request.approval==request.previous.present()&&
+     !strcmp(ownerNetwork.ssid,request.ssid)&&
      peerSaveAllowed(result.peer,request.previous,request.candidate)&&enterprisePeerStorageKey(request.ssid,key)){
     uint8_t bytes[PEER_RECORD_SIZE],verify[PEER_RECORD_SIZE];
     encodePeer(request.ssid,request.candidate,bytes);
@@ -3349,12 +3351,10 @@ void webSetup() {
     network["activeRadiusNameCheckConfigured"]=activeNetwork.mode==NETWORK_AP||peapServerNameConfigured(activeNetwork);
     network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!activeNetwork.pinServer&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
     if(activeNetwork.mode!=NETWORK_AP&&activeNetwork.pinServer){
-      network["peerError"]=peerError;
+      network["peerError"]=peerApproval.open()?"enterprise_peer_press":peerError;
       if(activePeer.certificate.present())writePeerView(network["peer"].to<JsonObject>(),activePeer.certificate);
-      if(!strcmp(peerError,"enterprise_peer_changed")){
-        const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
-        if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
-      }
+      const auto candidate=peerCandidate();
+      if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
     }
     char fingerprint[65];formatCAHash(shownNetwork.caHash,fingerprint);network["caFingerprint"]=shownNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(shownNetwork)?fingerprint:"";
     network["error"]=networkAttempt.error;network["disconnectReason"]=networkAttempt.reason;network["apiCode"]=networkAttempt.apiCode;network["attempts"]=stationDriver.attempts;
@@ -3796,17 +3796,15 @@ void webSetup() {
     if(!apOK||server.client().localIP()!=WiFi.softAPIP()){
       jsonReply(403,"Open the recovery AP to approve the RADIUS certificate","enterprise_ap_required");return;
     }
-    if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||!activePeer.certificate.present()||
-       strcmp(peerError,"enterprise_peer_changed")){
-      jsonReply(409,"The replacement certificate is no longer pending","enterprise_peer_retry");return;
-    }
-    const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+    // Without a display a press would answer a question that nobody can read.
+    if(!oledOK){jsonReply(409,"The station has no display. Enter the login with its fingerprint over USB","enterprise_peer_display");return;}
+    const auto candidate=peerCandidate();
     char fingerprint[65];formatCAHash(candidate.hash,fingerprint);
-    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||
-       !queuePeerSave(candidate,true)){
+    // The password of the access point is published, so this request alone proves nothing.
+    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||!peerApproval.ask(millis(),networkAttempt.id)){
       jsonReply(409,"Refresh the dashboard and confirm the displayed fingerprint","enterprise_peer_retry");return;
     }
-    jsonReply(202,"Certificate approval queued","accepted");
+    jsonReply(202,"Press USER at the station within 60 seconds","enterprise_peer_press");
   });
   server.on("/api/meter-source",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3940,9 +3938,20 @@ void drawGasHours(const flow_meter::HourlyHistory &history){
   oled.print("Last 24 h WIB / Nm3");
 }
 
+// The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
+void drawPeerApproval(uint32_t now){
+  char digits[65];formatCAHash(peerCandidate().hash,digits);
+  oled.println("APPROVE LOGIN SERVER?");
+  oled.setTextSize(2);
+  for(unsigned row=0;row<2;++row){oled.setCursor(10,13+17*row);oled.printf("%.4s %.4s",digits+8*row,digits+8*row+4);}
+  oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
+  oled.printf("Hold USER:  no   %2lus",(unsigned long)peerApproval.secondsLeft(now));
+  oled.display();
+}
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
+  if(peerApproval.open()){drawPeerApproval(millis());return;}
   const bool gas=flowReader(s);
   const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
   const char *title=gas&&page==0?"GAS TURBINE FLOW":gas&&page==1?"HOURLY CONSUMPTION":titles[page];
@@ -4375,9 +4384,18 @@ void loop() {
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;
   const bool released=physicalReleased||waitForUserRelease;
-  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK&&!peerApproval.open());
   if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
-  const uint8_t event=userButton.update(released,now);
+  uint8_t event=userButton.update(released,now);
+  if(peerApproval.holdsButton()){
+    const auto answer=peerApproval.poll(now,!restartRequested&&peerCandidate().present()?networkAttempt.id:0,!released,event);
+    event=0; // no other use of the button while the question is open
+    if(answer!=PressApproval::NONE){
+      Serial.printf("[WiFi] certificate approval %s\n",answer==PressApproval::YES?"confirmed with USER":"refused or expired");
+      if(answer==PressApproval::YES&&!queuePeerSave(peerCandidate()))Serial.println("[WiFi] certificate approval not saved, ask again");
+      lastPaint=now-300;
+    }
+  }
   if(gas&&page==2)page=1;
   if(!idle.consume&&event==1){page=(page+1)%5;if(gas&&page==2)page=3;lastPaint=now-300;}
   if(!idle.consume&&event==2){

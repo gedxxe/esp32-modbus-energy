@@ -6,11 +6,14 @@ export const catalog = {
   en: {
     // W1 clock/enterprise/buzzer
     display_startup_sound: "Startup sound",
-    enterprise_peer_enable: "Trust the first server certificate",
-    enterprise_peer_initial: "On first use, the device trusts the server at this SSID. Use a known network. The server name is optional.",
+    enterprise_peer_enable: "Approve the server certificate at the station",
+    enterprise_peer_initial: "The first connection stops and shows the fingerprint of the server. The server name is optional.",
     enterprise_peer_changed: "Server certificate changed. Connection blocked.",
-    enterprise_peer_confirm: "I verified the replacement fingerprint with IT.",
-    enterprise_peer_approve: "Approve replacement certificate",
+    enterprise_peer_new: "New server certificate. Connection blocked.",
+    enterprise_peer_press: "Compare the fingerprint on the OLED. Tap USER within 60 seconds to approve, hold USER to refuse.",
+    enterprise_peer_display: "The station has no display. Enter the login with its fingerprint over USB.",
+    enterprise_peer_confirm: "I verified the fingerprint with IT.",
+    enterprise_peer_approve: "Approve certificate",
     enterprise_peer_storage: "The server fingerprint could not be verified in storage.",
     enterprise_peer_no_leaf: "The server did not present a verified leaf certificate.",
     enterprise_peer_retry: "Refresh Wi-Fi status and verify the current fingerprint.",
@@ -342,7 +345,6 @@ export const catalog = {
     trace_result_invalid: "Wrong response ID/function/length",
     trace_note:
       "Exact echo means the captured RX equals the complete 8-byte request. It does not prove where the loopback occurs. CRC/rejected traffic does not prove the meter replied. The first 12 attempts are frozen in RAM until a new capture or restart. Closing this panel does not stop capture. Raw bytes are UART-buffer observations, not oscilloscope timings.",
-    wiring_auto: "The installed manual transceiver uses DI, RO and tied DE-/RE terminals. Follow the GPIO labels in the wiring guide. Logical diagram port positions do not describe the physical order of a particular module.",
 
     led_title: "Onboard RGB LED",
     led_intro: "Choose the light pattern on the ESP32 board.",
@@ -552,7 +554,6 @@ export const catalog = {
     waiting_for_meter: "Waiting for a response",
     modbus_timeout: "Modbus response timeout",
     invalid_frame: "Wrong ID, function or response length",
-    response_overflow: "RTU response exceeds the buffer",
     crc_mismatch: "Response CRC mismatch",
     modbus_exception: "Meter returned a Modbus exception",
     scan_result_pending: "Scan finished. Result not applied",
@@ -582,11 +583,14 @@ export const catalog = {
   id: {
     // W1 clock/enterprise/buzzer
     display_startup_sound: "Bunyi saat perangkat menyala",
-    enterprise_peer_enable: "Percayai sertifikat server pertama",
-    enterprise_peer_initial: "Saat pertama dipakai, perangkat mempercayai server pada SSID ini. Gunakan jaringan yang dikenal. Nama server opsional.",
+    enterprise_peer_enable: "Setujui sertifikat server di station",
+    enterprise_peer_initial: "Koneksi pertama berhenti dan menampilkan sidik jari server. Nama server opsional.",
     enterprise_peer_changed: "Sertifikat server berubah. Koneksi diblokir.",
-    enterprise_peer_confirm: "Saya sudah mencocokkan sidik jari pengganti dengan IT.",
-    enterprise_peer_approve: "Setujui sertifikat pengganti",
+    enterprise_peer_new: "Sertifikat server baru. Koneksi diblokir.",
+    enterprise_peer_press: "Cocokkan sidik jari di OLED. Ketuk USER dalam 60 detik untuk menyetujui, tahan USER untuk menolak.",
+    enterprise_peer_display: "Station tidak punya layar. Isi login dengan sidik jarinya lewat USB.",
+    enterprise_peer_confirm: "Saya sudah mencocokkan sidik jari dengan IT.",
+    enterprise_peer_approve: "Setujui sertifikat",
     enterprise_peer_storage: "Sidik jari server gagal diverifikasi di penyimpanan.",
     enterprise_peer_no_leaf: "Server tidak menyajikan sertifikat akhir yang terverifikasi.",
     enterprise_peer_retry: "Muat ulang status Wi-Fi dan periksa sidik jari saat ini.",
@@ -933,7 +937,6 @@ export const catalog = {
     trace_result_invalid: "ID/fungsi/panjang respons tidak sesuai",
     trace_note:
       "Echo persis berarti RX sama dengan seluruh request 8 byte. Belum menentukan lokasi loopback. CRC/rejected bukan bukti meter membalas. Sebanyak 12 frame pertama dibekukan di RAM sampai rekaman baru atau restart. Menutup panel tidak menghentikan rekaman. Byte berasal dari buffer UART, bukan pengukuran timing osiloskop.",
-    wiring_auto: "Transceiver manual yang terpasang memakai DI, RO dan DE-/RE yang disatukan. Ikuti label GPIO pada diagram karena posisi port logis tidak menunjukkan urutan kaki fisik setiap modul.",
 
     led_title: "LED RGB bawaan",
     led_intro: "Pilih pola lampu pada board ESP32.",
@@ -1144,7 +1147,6 @@ export const catalog = {
     waiting_for_meter: "Menunggu respons",
     modbus_timeout: "Respons Modbus timeout",
     invalid_frame: "ID, fungsi, atau panjang respons salah",
-    response_overflow: "Respons RTU melebihi buffer",
     crc_mismatch: "CRC respons tidak cocok",
     modbus_exception: "Meter mengirim Modbus exception",
     scan_result_pending: "Scan selesai. Hasil belum diterapkan",

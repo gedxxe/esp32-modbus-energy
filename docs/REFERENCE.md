@@ -655,7 +655,8 @@ Only an address event of the current attempt confirms a connection. The search u
 - The public certificate bundle of the SDK is the default. A private CA file has at most 4,096 bytes and is stored under its hash.
 - Certificate dates are always checked. Without a DS3231 or SNTP time the check uses the build date of the firmware. Records never use that date. There is no switch that turns the check off.
 - A login starts only with 40,960 bytes of free heap and a largest block of 18,432 bytes. Otherwise it waits with `enterprise_heap_wait` and does not contact the login server.
-- First-connection pinning is a choice for one saved SSID, set through the protected access point. It accepts the first server certificate that passes the date, key usage and name checks. It stores the SHA-256 before the station counts as online. A changed certificate stops the login until an operator approves its fingerprint through the access point.
+- Pinning by fingerprint is a choice for one saved SSID, set through the protected access point. A certificate that is not the stored one stops the login before the inner authentication, also when nothing is stored yet. Without a stored one, the certificate must also pass the date, key usage and name checks before it can be approved.
+- The approval names the exact fingerprint through the access point and needs a short press of USER within 60 seconds ([press_approval.h](../firmware/include/press_approval.h)). The OLED shows the first 16 digits. A press counts when it began at least 2 seconds after the question. A long press, the end of the time, a new connection attempt, changed settings and a restart refuse. The station then stores the SHA-256 and starts a new login.
 - Driver reasons 23 and 202 stop further attempts, so that a wrong password does not lock the account.
 - The check uses an internal hook of ESP-IDF 5.5.5. Review it again when the SDK changes.
 
@@ -678,7 +679,7 @@ Rules for a route:
 1. Copy every character array into JSON with `fort::jsonText()`. ArduinoJson 7 stores only the pointer of a `const char[N]`, and the text can be gone when the answer is sent.
 2. Check the largest free block after the document is built. Close the connection below 4 KB.
 3. Send `/api/status` in chunks, large arrays one element at a time.
-4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point.
+4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point. Its password is published, so the approval of a certificate also needs a press of USER.
 5. `/api/status` and every change need an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token.
 
 ### SDK settings
@@ -1256,7 +1257,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | Power cuts while writing, NVS brownout | Host test | | Not tested on a board |
 | Format of a partition without superblock from the dashboard | Host test | rc.5 | Not tested on a board. The start on an erased partition is proven in the field |
 | Enterprise login (PEAP) | Bench board | rc.13 | A login during an upload is not measured |
-| First-connection pinning, changed certificate | Host test | rc.1 | No record on a board |
+| Certificate approval with USER | Host test | after rc.16 | No record on a board |
 | Dashboard with 3 tabs and a poller, no HTTPS | Field station | rc.6 | Least free heap 12,816 bytes. Four phones, and several clients during uploads, are open |
 | Heap during uploads | Bench board, no meter | rc.13, rc.14 | With a meter, over 24 h and with LoRa and TLS in one run are open |
 | Reset evidence and stored core dump | Field station over USB | rc.4, rc.5 | Download through the access point is open |

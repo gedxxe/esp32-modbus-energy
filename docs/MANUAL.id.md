@@ -288,6 +288,7 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 | 5 | `DIAGNOSTICS`: error, sumber jam, penyimpanan, pengaturan serial, senyap |
 
 - Tahan USER sekitar satu detik: di halaman capture muncul pembacaan berikutnya dari lima, di halaman lain alarm disenyapkan atau diaktifkan.
+- `APPROVE LOGIN SERVER?` menggantikan semua halaman paling lama 60 detik jika seseorang meminta persetujuan sertifikat ([bagian 7.2](#approve-certificate)). Hanya saat itu ketukan menyetujui dan menahan tombol menolak.
 - Tekanan pertama saat screensaver hanya membangunkan layar. Atur waktunya di **Screensaver OLED**: 10 sampai 3600 detik, bawaan 60, 0 berarti mati.
 - LED menyala selama access point atau koneksi client tersedia.
 
@@ -447,12 +448,21 @@ Minta kepada IT nama DNS persis di sertifikat RADIUS dan, untuk CA privat, file 
 2. Di **Perangkat & arsip → Koneksi Wi-Fi**, pilih **Client dengan pemulihan AP** atau **Access point + client**, SSID, dan **WPA2-Enterprise · username dan password PEAP**.
 3. Pilih satu cara memeriksa server:
    - Di **Pengaturan Wi-Fi lanjutan**, isi **Nama DNS sertifikat RADIUS**. Untuk CA privat, upload juga file PEM-nya, paling besar 4096 byte. Tanpa file, daftar CA publik dipakai.
-   - Di atas kolom username, centang **Percayai sertifikat server pertama**. Koneksi pertama lalu memercayai server yang menjawab. Lakukan hanya di jaringan yang Anda kenal.
+   - Di atas kolom username, centang **Setujui sertifikat server di station**. Koneksi pertama berhenti sebelum login, lalu Anda menyetujui sertifikatnya seperti di bawah. Anda perlu sidik jari dari IT dan seseorang di station.
 4. Isi username dan password.
 5. Biarkan **Gunakan username sebagai identitas luar**, kecuali IT memberi nilai lain.
 6. Pilih **Simpan pengaturan Wi-Fi** dan baca hasilnya. Login punya waktu 60 detik, alamat 15 detik.
 
-**Sertifikat berubah.** Halaman menampilkan **Sertifikat server berubah. Koneksi diblokir.** Sambungkan ke access point dan cocokkan sidik jari baru dengan IT. Lalu centang **Saya sudah mencocokkan sidik jari pengganti dengan IT.** dan pilih **Setujui sertifikat pengganti**. Jangan pernah menyetujuinya tanpa IT.
+<a id="approve-certificate"></a>
+
+**Menyetujui sertifikat.** Halaman menampilkan **Sertifikat server baru. Koneksi diblokir.** saat koneksi pertama dan **Sertifikat server berubah. Koneksi diblokir.** jika sertifikatnya bukan yang sebelumnya. Password belum dikirim. Password access point diketahui semua orang, jadi persetujuan juga perlu orang di station:
+
+1. Sambungkan ke access point dan cocokkan sidik jari di halaman dengan yang dari IT. Jangan pernah menyetujuinya tanpa IT.
+2. Centang **Saya sudah mencocokkan sidik jari dengan IT.** dan pilih **Setujui sertifikat**.
+3. OLED menampilkan `APPROVE LOGIN SERVER?` dengan 16 digit pertama sidik jari. Cocokkan dengan halaman.
+4. Ketuk USER dalam 60 detik. Station menyimpan sertifikat dan tersambung.
+
+Menahan USER, menunggu, mengubah pengaturan Wi-Fi, atau restart berarti menolak. Tekanan dalam dua detik pertama tidak dihitung. Jika OLED bertanya padahal Anda tidak memilih apa pun di halaman, tahan USER dan beri tahu IT: ada orang lain yang meminta. Station tanpa OLED menolak permintaan ini. Pakai login lewat USB di sana.
 
 **Login dengan sidik jari yang diketahui lewat USB.** Password tidak pernah dikirim ke server lain. Matikan file log terminal. Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `wifi-enterprise` dan jawab `SSID`, `Outer identity (Enter = username)`, `Username`, `Password`, dan `RADIUS leaf SHA-256 (64 hex)`. Station tidak menampilkan ketikan Anda. `OUTPUT: enterprise=saved …` mengonfirmasinya. `enterprise=rejected error=…` menyebut kolom yang salah. Setiap pertanyaan menunggu 90 detik.
 
@@ -954,7 +964,7 @@ POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawab
 | `/api/system` | Task, stack, dan memori |
 | `/api/network` | Simpan pengaturan Wi-Fi |
 | `/api/network/scan` | Daftar jaringan (GET), mulai scan (POST) |
-| `/api/network/approve-peer` | Setujui sertifikat RADIUS yang berubah, hanya lewat access point |
+| `/api/network/approve-peer` | Minta persetujuan sertifikat RADIUS di station, hanya lewat access point |
 | `/api/display` | Screensaver OLED dan bunyi start |
 | `/api/time`, `/api/mute` | Atur jam, senyapkan alarm |
 | `/api/led` | Tidak tersedia di board ini |

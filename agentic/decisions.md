@@ -114,7 +114,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `W1` The station offers its own access point, joins a network, or both. A connection counts only after a fresh GOT_IP event of the same attempt. Every stage has a time limit and keeps its last failure for the page.
 - `W2` Core 0 makes the Wi-Fi calls, core 1 stores the settings. Status answers never contain a saved password.
 - `W3` Enterprise login is PEAP with MSCHAPv2 only. Certificate checks and the method selection stay on. The public CA bundle is the default, a private CA is optional. After a rejected login (reasons 23 and 202) the station stops trying, because repeated attempts can lock the account.
-- `W4` (2026-12-02) Trust on first connection is a choice for each saved network, made through the station's own access point. The station pins the server certificate and stores it before it reports online. A changed certificate is refused before the inner login, until an operator approves the exact fingerprint at the access point.
+- `W4` (2026-12-24) Pinning by fingerprint is a choice for each saved network, made through the station's own access point. A certificate that is not stored is refused before the inner login, the first one too: the station keeps the login in flash before it meets the server, and a false access point could otherwise be the first. An operator approves the exact fingerprint at the access point and with a short press of USER within 60 seconds, because `W7` publishes the password. The first setup stays possible, since new logins need the access point (`W5`) and so a person near the unit. Without an OLED only the login over USB with a known fingerprint works: a press would answer a question that nobody can read. This replaced trust on first connection.
 - `W5` New Enterprise credentials are accepted only through the access point. An unchanged saved login may be tried again from the client side.
 - `W6` The certificate hook uses an internal SDK interface. Keep the SDK guards and check the hook again after every SDK update.
 - `W7` The published default password of the access point stays, also without an OLED, because it is the way back into a station that lost its network. `tools/security_audit.py` checks it.
@@ -147,7 +147,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `I2` The kWh counter animates only accepted readings, with three decimals and a placeholder for a missing value. Animation stops under reduced motion.
 - `I3` The page clock runs from the time of the station and never writes it back.
 - `I4` An unsaved form is never shown as the active configuration. A form error opens the closed section that holds the field. Save of LoRa settings stays separate from Pair and Sample.
-- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer.
+- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer. While a certificate waits for approval (`W4`), the button only answers that question.
 - `I6` React Bits parts are vendored with their licence and hashes. The compressed page stays under 168 KiB (2026-12-02). Fonts are separate.
 
 ## Security

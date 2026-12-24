@@ -631,7 +631,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(409,{"Content-Type":"application/json"});
           res.end(JSON.stringify({code:"enterprise_peer_retry"}));return;
         }
-        Object.assign(state.network,{peer:peerCandidate,peerCandidate:null,peerError:"",error:"",connected:true,phase:"online"});
+        state.network.peerError="enterprise_peer_press";
       }
       if (req.url === "/api/config"){
         Object.assign(state, {
@@ -713,7 +713,7 @@ const server = http.createServer((req, res) => {
       if (normalControl && delayedControls) setTimeout(apply, delayedControls);
       else apply();
       res.statusCode = 202;
-      res.end(JSON.stringify({ code: "accepted", message: "Command queued.", ...(normalControl ? { accepted: true, commandId } : {}) }));
+      res.end(JSON.stringify({ code: req.url==="/api/network/approve-peer" ? "enterprise_peer_press" : "accepted", message: "Command queued.", ...(normalControl ? { accepted: true, commandId } : {}) }));
     });
     return;
   }

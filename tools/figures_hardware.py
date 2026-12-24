@@ -488,7 +488,7 @@ def oled_screens():
     idle = int(find("firmware/include/screen_saver.h", r"idleSeconds=(\d+)"))
     f = Figure("oled-screens", 1200, 566, "Pages of the OLED",
                "Pages of the OLED, 128 × 64 points, with example values. A short press of USER shows the next page. A long press on a capture page of a power meter shows the next time, "
-               "and on every other page it switches the alarm sound off or on. The first press during the idle animation only wakes the screen.")
+               "and on every other page it switches the alarm sound off or on. The first press during the idle animation only wakes the screen. While the station asks for the approval of a certificate, a short press approves and a long one refuses.")
     title = lambda text: glyphs(0, 0, text) + '<path d="M0 11h128v1h-128z" fill="#fff"/>'
     rows = lambda *lines: "".join(glyphs(*line) for line in lines)
     foot = rows((0, 45, "08:42:16 WIB"), (98, 45, "OK"), (0, 56, "192.168.4.1"))
@@ -508,7 +508,8 @@ def oled_screens():
         ("Page 4, access point only", network("--", "192.168.4.1", "OFF")),
         ("Page 4, in a Wi-Fi network", network("192.0.2.42", "--", "PAIRED")),
         ("Page 5, diagnostics", title(titles[4]) + rows((0, 16, "CRC:0 T/O:2"), (0, 24, "Time:RTC FS:OK"), (0, 32, "ID:1 9600N"), (0, 40, "ALARM ENABLED"), (0, 48, "Fort"))),
-        (f"Idle, {idle} s after the last press", idle_frame(0)), ("Idle, a later moment", idle_frame(500)))
+        (f"Idle, {idle} s after the last press", idle_frame(0)), 
+        ("Question before a new certificate", rows((0, 0, "APPROVE LOGIN SERVER?"), (10, 13, "3f9a 07c4", 2), (10, 30, "d15e 82b6", 2), (0, 48, "Tap USER:   yes"), (0, 56, "Hold USER:  no   57s"))))
     for n, (label, body) in enumerate(screens):
         x, y = 40 + n % 4 * 288, 20 + n // 4 * 182
         f.parts.append(f'<rect x="{x}" y="{y}" width="256" height="136" fill="#000"/><svg x="{x + 4}" y="{y + 5}" width="248" height="126" '

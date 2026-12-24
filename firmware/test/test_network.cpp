@@ -2,6 +2,8 @@
 // Compile the production station adapter with SDK boundary doubles, not a second adapter.
 #include "enterprise_wifi.h"
 #include "network_attempt.h"
+#include "press_approval.h"
+#include "debounce.h"
 #include "wifi_scan_radio.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -92,7 +94,76 @@ bool installEnterprisePeerVerifier(uint32_t attempt,const PeerCertificate &expec
 }
 void resetEnterprisePeerVerifier(){peerAttempt=0;peerExpected={};}
 }
+// One millisecond of loop(): the button in the order of main.cpp.
+struct ApprovalBench {
+  PressApproval approval;
+  Debouncer button;
+  uint32_t now;
+  uint32_t subject=7;
+  unsigned yes=0,no=0,other=0; // other: events that reach the pages and the mute function
+  explicit ApprovalBench(uint32_t start):now(start){run(50,false);}
+  void step(bool pressed){
+    ++now;
+    const uint8_t event=button.update(!pressed,now);
+    if(!approval.holdsButton()){if(event)++other;return;}
+    const auto answer=approval.poll(now,subject,pressed,event);
+    if(answer==PressApproval::YES)++yes;
+    if(answer==PressApproval::NO)++no;
+  }
+  void run(uint32_t ms,bool pressed){while(ms--)step(pressed);}
+  void press(uint32_t ms){run(ms,true);run(200,false);}
+  bool result(unsigned wantYes,unsigned wantNo,unsigned wantOther)const{
+    return yes==wantYes&&no==wantNo&&other==wantOther;
+  }
+};
+static void testPressApproval(){
+  for(const uint32_t start:{1000u,0xFFFFFF00u}){ // also across the end of millis()
+    {ApprovalBench b(start);b.press(100);b.press(1200);assert(b.result(0,0,2)&&!b.approval.open());} // nothing asked
+    {ApprovalBench b(start);assert(!b.approval.ask(b.now,0)&&b.approval.ask(b.now,7)&&!b.approval.ask(b.now,8));
+      assert(b.approval.secondsLeft(b.now)==60);
+      b.run(3000,false);b.press(100);assert(b.result(1,0,0)&&!b.approval.holdsButton());
+      b.press(100);assert(b.result(1,0,1));} // the next press belongs to the pages again
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.press(1200);assert(b.result(0,1,0));b.press(100);assert(b.result(0,1,1));}
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(500,false);b.press(100);b.press(1000);assert(b.result(0,0,0)&&b.approval.open());} // too early to have read it
+    {ApprovalBench b(start);b.run(300,true);b.approval.ask(b.now,7);b.run(400,true);b.run(100,false);assert(b.result(0,0,0));} // pressed before the question
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(1900,false);b.run(500,true);b.run(300,false);assert(b.result(0,0,0)&&b.approval.open());
+      b.press(100);assert(b.result(1,0,0));}
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(60000,false);assert(b.approval.open()&&b.approval.secondsLeft(b.now)==1);
+      b.step(false);assert(b.result(0,1,0)&&!b.approval.open()&&!b.approval.secondsLeft(b.now));b.run(200,false);b.press(100);assert(b.result(0,1,1));}
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(59900,false);b.press(300);assert(b.result(0,1,0));} // released too late
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(59900,false);b.press(5000);assert(b.result(0,1,0));} // and it mutes nothing
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.run(100,true);b.subject=8;b.press(100);assert(b.result(0,1,0));} // other certificate
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.subject=0;b.press(100);assert(b.result(0,1,0));} // nothing left to approve
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.now+=5000;b.run(500,false);b.press(100);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held, nothing was on the screen
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.press(20);assert(b.result(0,0,0)&&b.approval.open());} // contact noise
+  }
+  // Random presses against the rule itself.
+  uint32_t seed=0x5EED1234u;
+  const auto random=[&seed](uint32_t limit){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed%limit;};
+  unsigned confirmed=0,refused=0;
+  for(unsigned round=0;round<400;++round){
+    ApprovalBench b(seed);
+    if(random(2))b.run(random(1500),true);
+    b.approval.ask(b.now,7);
+    const uint32_t start=b.now+1; // the first poll
+    enum {OPEN,YES,NO,EDGE} expected=OPEN; // EDGE: within the debounce time of a limit, tested above
+    for(unsigned i=0;i<20&&expected==OPEN;++i){
+      const uint32_t gap=200+random(5000),hold=60+random(1500),from=b.now-start+gap,to=from+hold;
+      b.run(gap,false);b.run(hold,true);b.run(200,false);
+      if(from<PressApproval::READ_MS)continue;
+      if(from>=PressApproval::ANSWER_MS)expected=NO;
+      else if((hold>850&&hold<950)||(to+50>PressApproval::ANSWER_MS&&to<PressApproval::ANSWER_MS))expected=EDGE;
+      else expected=hold<900&&to<PressApproval::ANSWER_MS?YES:NO;
+    }
+    if(expected==OPEN||expected==EDGE)continue;
+    assert(b.yes==(expected==YES?1u:0u)&&b.no==(expected==NO?1u:0u));
+    ++(expected==YES?confirmed:refused);
+  }
+  assert(confirmed>50&&refused>50);
+  std::cout<<"PASS: only a new short press within 60 s approves; early, long, late and unrelated presses never do\n";
+}
 int main(){
+  testPressApproval();
   {
     calls.clear();
     assert(startWiFiScanRadio()==ESP_OK&&calls==std::vector<std::string>{"scan_start"});
@@ -170,10 +241,11 @@ int main(){
     strcpy(first.commonName,"radius.example.org");strcpy(first.issuer,"CN=Example CA");
     PeerObservation onboarding;
     assert(!verifyPeerPin(blank,blank,onboarding));
-    assert(verifyPeerPin(blank,first,onboarding)&&samePeer(first,onboarding.accepted));
-    assert(verifyPeerPin(blank,first,onboarding));
-    assert(!verifyPeerPin(blank,second,onboarding)&&samePeer(second,onboarding.changed));
-    assert(!verifyPeerPin(blank,first,onboarding));
+    // Without a saved certificate the first one is shown to the operator. It gets no login,
+    // and a second one in the same attempt cannot take its place.
+    assert(!verifyPeerPin(blank,first,onboarding)&&samePeer(first,onboarding.changed));
+    assert(!verifyPeerPin(blank,first,onboarding)&&!onboarding.accepted.present());
+    assert(!verifyPeerPin(blank,second,onboarding)&&samePeer(first,onboarding.changed));
     PeerObservation matching;
     assert(verifyPeerPin(first,first,matching));
     PeerObservation rejected;

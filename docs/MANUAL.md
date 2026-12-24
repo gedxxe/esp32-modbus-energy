@@ -288,6 +288,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 | 5 | `DIAGNOSTICS`: errors, clock source, storage, serial settings, mute |
 
 - Hold USER for about one second: on a capture page it shows the next of the five readings, on other pages it mutes or enables the alarm.
+- `APPROVE LOGIN SERVER?` replaces every page for up to 60 seconds when somebody asks for the approval of a certificate ([section 7.2](#approve-certificate)). Only then a tap approves and holding refuses.
 - The first press during the screensaver only wakes the display. Set the time in **OLED screensaver**: 10 to 3600 seconds, default 60, 0 is off.
 - The LED lights while the access point or the client connection is available.
 
@@ -447,12 +448,21 @@ Ask IT for the exact DNS name in the RADIUS certificate and, for a private CA, f
 2. In **Device & records → Wi-Fi connection**, select **Client with AP recovery** or **Access point + client**, the SSID and **WPA2-Enterprise · PEAP username and password**.
 3. Choose one check of the server:
    - In **Advanced Wi-Fi settings**, enter the **RADIUS certificate DNS name**. For a private CA, also upload its PEM file, at most 4096 bytes. Without a file the public CA list is used.
-   - Above the username, tick **Trust the first server certificate**. The first connection then trusts the server that answers. Do this only in a network you know.
+   - Above the username, tick **Approve the server certificate at the station**. The first connection stops before the login, and you approve the certificate as described below. You need the fingerprint from IT and somebody at the station.
 4. Enter the username and the password.
 5. Keep **Use the username as the outer identity**, unless IT gives another value.
 6. Select **Save Wi-Fi settings** and read the result. The login has 60 seconds, the address 15 seconds.
 
-**Certificate changed.** The page shows **Server certificate changed. Connection blocked.** Join the access point and compare the new fingerprint with IT. Then tick **I verified the replacement fingerprint with IT.** and select **Approve replacement certificate**. Never approve it without IT.
+<a id="approve-certificate"></a>
+
+**Approve a certificate.** The page shows **New server certificate. Connection blocked.** at the first connection and **Server certificate changed. Connection blocked.** when the certificate is another one than before. The password was not sent. Everybody knows the password of the access point, so an approval also needs a person at the station:
+
+1. Join the access point and compare the fingerprint on the page with the one from IT. Never approve it without IT.
+2. Tick **I verified the fingerprint with IT.** and select **Approve certificate**.
+3. The OLED shows `APPROVE LOGIN SERVER?` with the first 16 digits of the fingerprint. Compare them with the page.
+4. Tap USER within 60 seconds. The station saves the certificate and connects.
+
+Holding USER, waiting, changed Wi-Fi settings or a restart refuse it. A press in the first two seconds does not count. If the OLED asks and you did not select anything on the page, hold USER and tell IT: somebody else asks. A station without an OLED refuses the request. Use the login over USB there.
 
 **Login with a known fingerprint over USB.** The password then never goes to another server. Switch off the log file of the terminal. In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `wifi-enterprise` and answer `SSID`, `Outer identity (Enter = username)`, `Username`, `Password` and `RADIUS leaf SHA-256 (64 hex)`. The station does not repeat your input. `OUTPUT: enterprise=saved …` confirms it. `enterprise=rejected error=…` names the wrong field. Each prompt waits 90 seconds.
 
@@ -954,7 +964,7 @@ A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the
 | `/api/system` | Tasks, stacks and memory |
 | `/api/network` | Save the Wi-Fi settings |
 | `/api/network/scan` | List of networks (GET), start a scan (POST) |
-| `/api/network/approve-peer` | Approve a changed RADIUS certificate, only over the access point |
+| `/api/network/approve-peer` | Ask at the station for the approval of a RADIUS certificate, only over the access point |
 | `/api/display` | OLED screensaver and startup sound |
 | `/api/time`, `/api/mute` | Set the clock, mute the alarm |
 | `/api/led` | Not available on this board |

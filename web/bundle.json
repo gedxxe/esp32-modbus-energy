@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.16",
   "transport": "gzip",
-  "compressed_total": 168400,
+  "compressed_total": 168405,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -28,9 +28,9 @@
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
       "mime": "text/css; charset=utf-8",
-      "raw": 46813,
-      "gzip": 10772,
-      "sha256": "6492c74df570a9dc522f54f6e73a057276ab677bfeb5697c24c18bfa294619d7"
+      "raw": 46851,
+      "gzip": 10777,
+      "sha256": "cd58f6fbbf17805b2ccabb12e2c872f7e473ddcd184462b75dc07c63f5e2646e"
     },
     "/assets/third-party.txt": {
       "symbol": "WEB_NOTICES_GZIP",
@@ -79,7 +79,7 @@
     "web/meter-lab.js": "bdb341dd355c5fb93310a01b984088a99f5bd76a02a972991922f3398b372586",
     "web/meter-profile.js": "95fdf72684f51ffd1961e11ed39e2714ceecc9af77df5b42be78db57c23a286f",
     "web/request.js": "0a16a1613f625ea348c7604988f0d057292c3a4a18a1f8d5c0dc6753c70409bc",
-    "web/styles.css": "b6df520bf7701807a532d26850da43ac8b7cfd81e1b1f57c52015f93b4e4008d",
+    "web/styles.css": "2b79013359169e30ae60f49f2ef7f2a46d54ab3a351f5949fbfcd2c5d5190607",
     "web/ui.js": "067f1d1b28390798b0419311d2c08564e796fcf5bee0e68cd2725782f3384014",
     "web/validation.js": "1f006cbfe0f6285af09a9ae6eb0a51aaa09991df00474be29d05e0f89774545d",
     "web/vendor/gsap-NOTICE.txt": "88afbbbbb61a9bd42e18193e251e9969f6d93a6638adff285cd89b236645ab67",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "40028b3e27966b83a9e043e5048b113f61eeb2dbf32a97b66f5333008c86ed07"
+  "header_sha256": "096e5acd59a15803acd368b73807cdfd65c11b84f1acbed95de02d244baec3ad"
 }

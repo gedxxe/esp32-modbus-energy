@@ -472,6 +472,7 @@ struct Snapshot {
   flow_meter::HourlyHistory gasHistory{};
   uint32_t gasHistoryRevision=0;
   uint8_t gasAlarms=0;
+  bool gasHourPending=false; // read from the meter, not yet in flash
   bool gasArchiveOK=false,gasArchiveUsable=false; // usable: storage works, although a day may be damaged
   bool sourceReady=false,sourceDegraded=false;
   bool meterConfigured=false,meterSettingsDegraded=false,networkSettingsDegraded=false;uint32_t meterConfigGeneration=0,networkConfigGeneration=0;
@@ -2008,6 +2009,7 @@ void publish() {
   state.storage=fsOK&&nvsOK&&state.sourceReady&&(flowReader(state)?state.gasArchiveOK:
       archiveOK&&checkpointOK&&configOK&&(!captureLog.day.number||(state.captureDurable&&!captureBacklog)));
   publishAdaptiveStatus();
+  state.gasHourPending=fsOK&&!gasHours.empty(); // without a mounted flash a wait saves nothing
   xQueueOverwrite(snapshotQueue,&state);
 }
 
@@ -3635,7 +3637,8 @@ void webSetup() {
     if(!authorizePost())return;
     if(server.arg("confirm")!="restart"){jsonReply(400,"Confirm the restart","confirmation_required");return;}
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
-    if(storageMaintenanceWindow(s)){jsonReply(409,"A scheduled meter capture is protected. Retry in a minute","restart_checkpoint_window");return;}
+    static flow_meter::RestartRequest request;
+    if(request.held(flowReader(s),s.utc,s.gasHourPending,uint64_t(esp_timer_get_time()/1000))){jsonReply(409,"A scheduled meter capture is protected. Retry in a minute","restart_checkpoint_window");return;}
     if(uxQueueMessagesWaiting(commandQueue)||s.completedCommand!=acceptedCommand){jsonReply(409,"Queued commands are still running. Retry shortly","restart_commands_pending");return;}
     jsonReply(202,"Restarting","restart_queued");
     restartRequestedAt=millis();

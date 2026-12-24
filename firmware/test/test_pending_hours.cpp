@@ -74,5 +74,27 @@ int main() {
     const uint32_t six = base / 86400 * 86400 + 23 * HOUR_SECONDS;
     assert(restartHeld(false, six - 30, false, 0) && !restartHeld(false, six - 600, false, 0));
     assert(!restartHeld(false, six - 600, true, 0)); // hourly records belong to gas mode
+
+    { // The restart button: the operator tries again until the hour is stored.
+        const uint32_t quiet = base + 1800;
+        RestartRequest button;
+        assert(button.held(true, quiet, true, 5000) && button.held(true, quiet + 60, true, 65000));
+        assert(!button.held(true, quiet + 120, false, 125000)); // stored
+        // Flash keeps failing: ten minutes after the first request the restart is allowed.
+        for (uint32_t at = 0; at < RESTART_HOLD_MS; at += 60000) assert(button.held(true, quiet, true, 200000 + at));
+        assert(!button.held(true, quiet, true, 200000 + RESTART_HOLD_MS));
+        // Not at the full hour, however long the wait was.
+        assert(button.held(true, base + HOUR_SECONDS - 70, true, 200000 + RESTART_HOLD_MS + 60000));
+        // A request from long ago does not count, and neither does one for an hour stored since.
+        RestartRequest old;
+        assert(old.held(true, quiet, true, 1000) && old.held(true, quiet, true, 1001 + RestartRequest::FORGET_MS));
+        RestartRequest other;
+        assert(other.held(true, quiet, true, 1000) && !other.held(true, quiet, false, 60000));
+        assert(other.held(true, quiet, true, 1000 + RESTART_HOLD_MS));
+        // Power: the checkpoint window only. Without a clock nothing is captured.
+        RestartRequest power;
+        assert(power.held(false, six - 30, false, 1000) && !power.held(false, six - 600, true, 2000));
+        assert(!power.held(true, 0, false, 3000));
+    }
     puts("pending hours: ok");
 }

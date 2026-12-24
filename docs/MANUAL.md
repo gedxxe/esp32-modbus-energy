@@ -738,7 +738,7 @@ Format erases the power and gas archives, trend points, upload positions and the
 | `partition_missing` | Do not format. Flash the correct partition table |
 | `initialized_blank_partition` | The partition was completely empty, and the station prepared it |
 
-Near a scheduled record the station refuses a restart, mount or format. Try again after a minute.
+Near a scheduled record the station refuses a restart, mount or format. With a gas meter it also refuses a restart while an hour is not in flash yet, for at most 10 minutes after the first try. Try again after a minute.
 
 **Without the page,** only after a failed mount. **This erases the same data.** Reset with USER released, press USER during the start animation and hold it for the five seconds of `Hold USER for 5 sec`. An earlier release cancels it.
 

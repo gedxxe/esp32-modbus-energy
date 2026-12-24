@@ -430,7 +430,7 @@ Threshold alarms count samples, not time. Only a fresh sample counts.
 | Waiting for flash | At most 6 hours in RAM, retried every 2 s, also after a change to power mode |
 | Given up | After 30 attempts in which two valid copies of the day file disagree. A seventh waiting hour pushes out the oldest. A flash or memory error is retried without a limit |
 | Clock ahead | An hour ahead of the clock, or not later than the last stored hour, is refused |
-| Restart by the station | Held from 75 s before to 20 s after each hour, and at most 10 min for a waiting hour. The same times hold around a power point |
+| Restart by the station or the page | Held from 75 s before to 20 s after each hour, and at most 10 min for a waiting hour. The same times hold around a power point |
 | Upload of stored hours and trend points | Held from 15 s before to 20 s after each hour. Heartbeats, the newest trend point and live samples go on |
 
 Consumption is the difference of two consecutive hours. A lower total counts as a rollover only when the old value is above 90 % and the next below 10 % of the rollover value. A missed hour stays empty.

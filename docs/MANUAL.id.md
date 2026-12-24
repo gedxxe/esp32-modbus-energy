@@ -738,7 +738,7 @@ Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar re
 | `partition_missing` | Jangan format. Flash tabel partisi yang benar |
 | `initialized_blank_partition` | Partisi benar-benar kosong, dan station menyiapkannya |
 
-Dekat rekaman terjadwal, station menolak restart, mount, atau format. Coba lagi setelah satu menit.
+Dekat rekaman terjadwal, station menolak restart, mount, atau format. Dengan gas meter, station juga menolak restart selama data satu jam penuh belum masuk ke flash, paling lama 10 menit setelah percobaan pertama. Coba lagi setelah satu menit.
 
 **Tanpa halaman,** hanya setelah mount gagal. **Ini menghapus data yang sama.** Reset dengan USER dilepas, tekan USER saat animasi start dan tahan selama lima detik `Hold USER for 5 sec`. Melepas lebih awal membatalkannya.
 

@@ -84,4 +84,31 @@ inline uint32_t nvsRetryMs(uint32_t failedStarts) {
     return 10000UL << (failedStarts < 6 ? failedStarts : 6);
 }
 
+// Single records of older versions that were imported into two banks. No version
+// from 4.2.0-rc.14 on reads them while a bank exists. They stay for the first
+// start of this version and are removed at a later one, each only when `current`
+// says that its bank was read back from flash. The mark ends with the last key.
+// `other` removes leftovers outside this store under the same rule and says
+// whether some are left; it is asked with false first, to look only.
+constexpr char NVS_OLD_KEYS_MARK[] = "old_keys";
+struct NvsOldKey { const char *key; bool current; };
+template<class Store, size_t N, class Other>
+unsigned removeOldKeys(Store &store, const NvsOldKey (&keys)[N], Other other) {
+    unsigned left = other(false), removed = 0;
+    for (const auto &old : keys) left += old.current && store.isKey(old.key);
+    const bool marked = store.isKey(NVS_OLD_KEYS_MARK);
+    if (left && !marked) {
+        const uint8_t mark = 1;
+        store.putBytes(NVS_OLD_KEYS_MARK, &mark, 1);
+        return 0;
+    }
+    for (const auto &old : keys) {
+        if (!old.current || !store.isKey(old.key)) continue;
+        if (!store.remove(old.key) || store.isKey(old.key)) return removed;
+        ++removed;
+    }
+    if (marked && !other(true)) store.remove(NVS_OLD_KEYS_MARK);
+    return removed;
+}
+
 } // namespace fort

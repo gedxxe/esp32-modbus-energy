@@ -620,6 +620,8 @@ Most banks use the envelope of [settings_bank.h](../firmware/include/settings_ba
 
 **Room.** NVS has 504 usable entries of 32 bytes. A record takes 2 entries and one for each 32 bytes: 16 for a power day, 27 for a network bank, 91 for a bank of saved meters, 75 for a root CA of 2,048 bytes, 11 for each pinned login server. The SDK can destroy the old value when a write does not fit. So a write that does not fit is refused first, and a record over 500 bytes must leave 40 entries free for the checkpoints. Below 40 free entries the serial log warns at the start and each minute. `/api/system` shows `nvsReadable`, `nvsUsed` and `nvsFree`.
 
+**Old keys.** `config`, `wifi`, `source_a` and `source_b` of older versions are removed one by one when their new bank was read back, and leftovers of the Wi-Fi library (`nvs.net80211`, up to 143 entries) with them. The first start only sets the mark `old_keys`, a later start removes. Versions before the two banks then find no settings.
+
 NVS is not encrypted. Whoever holds the board can read the passwords and keys. Network records of 104 and 108 bytes from older firmware remain readable.
 
 ### Kept in RAM over a software restart

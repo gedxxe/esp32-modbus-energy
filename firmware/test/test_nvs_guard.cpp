@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Settings memory: a read that fails is never "absent" or an older bank, nothing is
-// written over it, a write that does not fit is not tried.
+// written over it, a write that does not fit is not tried, and old keys go one by one.
 #include "nvs_guard.h"
 #include "adaptive_lora_store.h"
 #include "checkpoint_log.h"
@@ -201,9 +201,31 @@ static void testRoom() {
     check(!store.putBytes("captures", small.data(), small.size()) && chip.keys["captures"][0] == 9 && !chip.flag);
     check(store.remove("captures") && !store.isKey("captures"));
 }
+static void testOldKeys() {
+    chip = Chip();
+    chip.keys = {{"config", {1}}, {"wifi", {1}}, {"source_a", {1}}, {"config_a", {1}}};
+    Store store;
+    bool sdk = true;
+    const auto other = [&](bool erase) { if (erase) sdk = false; return sdk; };
+    const auto start = [&](bool wifi) {
+        const NvsOldKey keys[] = {{"config", true}, {"wifi", wifi}, {"source_a", true}, {"source_b", true}};
+        return removeOldKeys(store, keys, other);
+    };
+    check(!start(false) && sdk && chip.keys.size() == 5); // the first start only sets the mark
+    check(start(false) == 2 && !sdk);
+    check(chip.keys.count("wifi") && chip.keys.count("config_a") && chip.keys.size() == 2); // no good bank: kept
+    check(!start(true) && start(true) == 1 && chip.keys.size() == 1 && chip.keys.count("config_a"));
+    const int writes = chip.writes;
+    check(!start(true) && chip.writes == writes); // nothing is written when nothing is left
+    chip.keys["config"] = {1};
+    check(!start(true));
+    chip.flag = true; // unread settings: remove nothing
+    check(!start(true) && chip.keys.count("config"));
+}
 int main() {
     testReads();
     testRoom();
+    testOldKeys();
     for (uint32_t i = 0; i < 20; ++i) check(nvsRetryMs(i) >= 10000 && nvsRetryMs(i) <= 640000);
-    puts("PASS: a fault at every read of every settings store, no write that does not fit");
+    puts("PASS: a fault at every read of every settings store, no write that does not fit, old keys at the second start");
 }

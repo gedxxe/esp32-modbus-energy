@@ -2693,7 +2693,20 @@ void processCommands(){
   }
 }
 
-constexpr char SDK_WIFI_NAMESPACE[]="nvs.net80211"; // of the Wi-Fi library, not ours
+// The Wi-Fi library loads up to 143 entries from here that another program on this
+// board stored. This firmware makes it use RAM and holds the settings in its own banks,
+// and a new board starts without them, so also an older image does not need them.
+constexpr char SDK_WIFI_NAMESPACE[]="nvs.net80211";
+constexpr size_t SDK_WIFI_OWN_ENTRIES=8; // what the library may write itself at a start
+bool sdkWifiLeftovers(bool erase){
+  nvs_handle_t handle=0;size_t used=0;
+  if(nvs_open(SDK_WIFI_NAMESPACE,erase?NVS_READWRITE:NVS_READONLY,&handle)!=ESP_OK)return false;
+  bool left=nvs_get_used_entry_count(handle,&used)==ESP_OK&&used>SDK_WIFI_OWN_ENTRIES;
+  if(left&&erase&&nvs_erase_all(handle)==ESP_OK&&nvs_commit(handle)==ESP_OK){
+    left=false;Serial.printf("[NVS] removed %u entries of the Wi-Fi library\n",unsigned(used));
+  }
+  nvs_close(handle);return left;
+}
 // Reads every stored record of the firmware once, before a setting is used.
 __attribute__((noinline)) void checkStoredSettings(){
   nvsOK=prefs.begin("fort",false);
@@ -2750,6 +2763,15 @@ __attribute__((noinline)) void waitForSettings(){
     serviceUnreadSettings();publish();
     esp_task_wdt_reset();vTaskDelay(pdMS_TO_TICKS(100));
   }
+}
+__attribute__((noinline)) void removeUnusedSettings(){
+  const bool meter=meterSettingsBank.bank>=0&&!meterSettingsBank.degraded;
+  const bool wifi=networkSettingsBank.bank>=0&&!networkSettingsBank.degraded;
+  const bool source=sourceBank.bank>=0&&!sourceBank.degraded;
+  const NvsOldKey keys[]={{"config",meter},{"wifi",wifi},
+    {flow_meter::LEGACY_SETTINGS_A,source},{flow_meter::LEGACY_SETTINGS_B,source}};
+  const unsigned removed=removeOldKeys(prefs,keys,sdkWifiLeftovers);
+  if(removed)Serial.printf("[NVS] removed %u single records of an older version\n",removed);
 }
 // A frame of its own: inlined, these buffers would lie below the task loop for good.
 __attribute__((noinline)) void loadAcquisitionState(){
@@ -2820,6 +2842,7 @@ void acquisition(void *) {
   esp_task_wdt_add(nullptr);
   checkStoredSettings();waitForSettings();
   loadAcquisitionState();waitForSettings();
+  removeUnusedSettings();
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
   heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;

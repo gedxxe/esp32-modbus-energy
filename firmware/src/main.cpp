@@ -2943,7 +2943,7 @@ void acquisition(void *) {
           ++state.rejected;setError("Energy increase exceeds configured limit","energy_jump");
         }else if(verdict==EnergyGate::REBASED)interruptRecording();
         if(verdict!=EnergyGate::JUMP) {
-          state.energy=energy;setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;
+          state.energy=energy;if(verdict!=EnergyGate::DECREASED)setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;
           uint32_t local=endUTC+LOCAL_OFFSET;
           if(beginOK&&endOK&&endUTC>=beginUTC&&endUTC-beginUTC<=2&&millis()-beginMono<=2500&&local/86400==tracker.day.number) {
             CaptureSource source;source.meterId=selectedMeterId;source.profile=state.config.profile;source.slave=state.config.slave;source.baud=state.config.baud;source.parity=state.config.parity;source.direction=state.config.direction;source.ptNum=ptNum;source.ptDen=ptDen;source.ct=ct;

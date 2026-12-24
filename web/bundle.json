@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.16",
   "transport": "gzip",
-  "compressed_total": 172015,
+  "compressed_total": 168400,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 519892,
-      "gzip": 159171,
-      "sha256": "9a30f38c3295806bf8d901b9bf19cb8dccceb55fa9ceded28baa2c3afdf57f0b"
+      "raw": 509281,
+      "gzip": 155556,
+      "sha256": "f64945eba0d9289601693911ff8456ba24b9682be72ad7e5d3047072951d8b07"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -43,7 +43,7 @@
   "inputs": {
     "package-lock.json": "86b1497f2a908ce7e14614927518bef1f16ebefc4c889c334ccb5a8831bf18d3",
     "package.json": "b11b134c3fd225f58595c8303f1298664d477602e10eab21bb8b702cd186f6b9",
-    "tools/build-web.cjs": "ec6e8373a80b6933660a947a4e9a0e67264e72ea8bf9d4fc6562e5b107a7eeb4",
+    "tools/build-web.cjs": "f50c9098578ec280129454b8fe8d61803805af8a9970cd2e9df61acc98548703",
     "web/Application.jsx": "ad633a949200d9703f2c1d521c35d667e7604b0eb3c79632b100e6621c950b7c",
     "web/adaptive-lora-i18n.js": "fd85c7bf9da0931d89f29c2f9ffd6e79a866106a09e1b50b08c73d04e9af40f9",
     "web/app.jsx": "d71c9d3b421f5071271ba4c92be30a4a193d7de64f3ca832949e5788434f8970",
@@ -100,5 +100,5 @@
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "b56aadedbd61f82cd34f4144cf298b95056287cb74ee6b8aeb11c307bcefde96"
+  "header_sha256": "40028b3e27966b83a9e043e5048b113f61eeb2dbf32a97b66f5333008c86ed07"
 }

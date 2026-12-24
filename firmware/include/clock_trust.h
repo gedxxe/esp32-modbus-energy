@@ -53,16 +53,17 @@ class NtpFilter {
     if(answer.utc>=BUILD_DATE_FLOOR_UTC&&answer.utc<NTP_FIRST_ANSWER_MAX_UTC){
       const int64_t heard=at(answer,now);
       const bool equal=first_.utc&&within(heard,at(first_,now),NTP_EQUAL_LIMIT_SECONDS);
-      if(!equal)first_=answer;
-      const uint64_t since=answer.receivedMs-first_.receivedMs;
-      bool repeated=since>=NTP_CONFIRM_MS;
+      // An answer carried over a restart is no news: it must not end the wait of another one.
+      if(!equal&&!(answer.priorAgeMs&&first_.utc))first_=answer;
+      const int64_t since=equal?heardAt(answer)-heardAt(first_):0;
+      bool repeated=since>=int64_t(NTP_CONFIRM_MS);
       if(!station.usable(now)){
         const uint64_t day=(uint64_t(answer.utc)+offset)/86400;
         good_=repeated||!recordedDay||day<=uint64_t(recordedDay)+NTP_FIRST_ANSWER_DAYS;
         if(good_)confirmed_=repeated;
       }else{
         const bool step=!within(heard,station.at(now),NTP_STEP_LIMIT_SECONDS);
-        if(step&&confirmed_)repeated=since>=NTP_OVERRULE_MS;
+        if(step&&confirmed_)repeated=since>=int64_t(NTP_OVERRULE_MS);
         const bool agrees=website.known&&within(heard,station.at(now)+website.skew,NTP_WEBSITE_LIMIT_SECONDS);
         // The website can be wrong too. Only when it agrees with the station is
         // a repeated answer still refused.
@@ -78,13 +79,18 @@ class NtpFilter {
       keep(used,station,now);
     return good_;
   }
+  // The answer that waits for its repetition. A controlled restart keeps it (ntp_carry.h):
+  // a station that changes its path every 10 minutes would never confirm one.
+  const NtpSync &candidate()const{return first_;}
+  void resume(const NtpSync &first){first_=first;}
   uint64_t last()const{return decided_;}
   // The time in use has a second witness: the website or a later equal answer.
   bool confirmed()const{return confirmed_;}
   bool askAgain()const{return decided_&&(!good_||!confirmed_);}
 
  private:
-  static int64_t at(const NtpSync &sync,uint64_t now){return int64_t(sync.utc)+int64_t((now-sync.receivedMs)/1000);}
+  static int64_t at(const NtpSync &sync,uint64_t now){return int64_t(sync.utc)+(int64_t(now)-int64_t(sync.receivedMs))/1000;}
+  static int64_t heardAt(const NtpSync &sync){return int64_t(sync.receivedMs)-int64_t(sync.priorAgeMs);}
   // Whole seconds, so that the clock keeps its phase however often this runs.
   static void keep(NtpSync &used,const ClockReference &station,uint64_t now){
     if(used.utc&&now>=used.receivedMs&&used.ageMs(now)<NTP_MAX_AGE_MS&&

@@ -506,7 +506,7 @@ struct Snapshot {
   // Physical RTC read and protected archived calendar are separate conditions.
   bool rtcReadable=false;uint32_t rtcRawUTC=0,rtcRetainedDay=0;
   ClockSource clockSource=ClockSource::NONE;
-  NtpSync lastNtp{};
+  NtpSync lastNtp{},ntpCandidate{};
   char rtcIssue[32]="not_checked";
   RtcBusPolicy rtcBus{};
   char error[64]="Waiting for a response";
@@ -1815,6 +1815,7 @@ void publishAdaptiveStatus(){
 }
 // Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+RTC_NOINIT_ATTR ntp_carry::Record ntpCandidateCarry; // the same for the answer that waits for its repetition
 RTC_NOINIT_ATTR ntp_carry::Record ntpCarry; // core 0: written before a controlled restart, read once in setup()
 RTC_NOINIT_ATTR adaptive::OfflineBackoff transportBackoff;
 bool transportSucceeded=false;
@@ -2877,6 +2878,7 @@ void takeNtpAnswer(uint32_t recordedDay){
   if(!ntpFilter.take(answer,now,ClockReference(lastClockUTC,lastClockMs),recordedDay,LOCAL_OFFSET,websiteTime(),state.lastNtp))
     Serial.printf("[NTP] answer UTC=%lu refused, the station knows %lu. A later equal answer or the website decides\n",
                   (unsigned long)answer.utc,(unsigned long)lastClockUTC);
+  state.ntpCandidate=ntpFilter.candidate();
   ntpAskAgain=ntpFilter.askAgain();
 }
 // The DS3231 rules the clock for months, so one answer alone is not written into it.
@@ -4321,6 +4323,9 @@ void setup() {
   NtpSync carriedNtp{};
   const bool ntpCarried=ntp_carry::take(ntpCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
                                         esp_timer_get_time()/1000,LOCAL_OFFSET,carriedNtp);
+  NtpSync candidate{};
+  if(ntp_carry::take(ntpCandidateCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
+                     esp_timer_get_time()/1000,LOCAL_OFFSET,candidate))ntpFilter.resume(candidate); // before the tasks start
   readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
   if(crashSummary.present)Serial.printf("[Boot] Stored dump task=%s pc=0x%08lx elf=%s match=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.elfSha,crash::elfMatchName(crashSummary.elfMatch));
@@ -4499,6 +4504,7 @@ void loop() {
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
     const NtpSync ntp=s.lastNtp; // the answer that was accepted
     const uint64_t nowMs=esp_timer_get_time()/1000;
+    ntp_carry::store(s.ntpCandidate,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCandidateCarry);
     if(ntp_carry::store(ntp,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCarry))
       Serial.printf("[Clock] NTP clock kept over the restart, answer age=%lu s\n",(unsigned long)(ntp.ageMs(nowMs)/1000));
     Serial.println("[Boot] Controlled restart");ESP.restart();

@@ -6,9 +6,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 #include "checkpoint_log.h"
 #include "clock_trust.h"
+#include "ntp_carry.h"
 #include "flow_hourly.h"
 #include "pending_hours.h"
 
@@ -129,6 +131,44 @@ void print(const char *name, const Result &r) {
 }
 }
 
+// Seconds with a wrong time in five days. No DS3231, no website: the station changes between
+// Wi-Fi and LoRa with a controlled restart after each turn. Only its first time answer is false (+1 h).
+static uint32_t wrongSecondsOverRestarts(unsigned wifi, unsigned lora, bool everyTurn) {
+    const uint32_t end = 5 * 86400;
+    ntp_carry::Record clockCarry{}, waitingCarry{};
+    uint32_t t = 0, wrong = 0, answers = 0;
+    bool wifiTurn = true, started = false;
+    while (t < end) {
+        const uint32_t boot = t, stop = boot + 60 * (wifiTurn ? wifi : lora);
+        const auto ms = [&] { return 2000 + uint64_t(t - boot) * 1000; };
+        NtpFilter filter;
+        NtpSync queue, used, waiting;
+        ClockReference reference;
+        if (started) {
+            ntp_carry::take(clockCarry, true, uint64_t(t) * 1000000, ms(), OFFSET, queue);
+            if (ntp_carry::take(waitingCarry, true, uint64_t(t) * 1000000, ms(), OFFSET, waiting)) filter.resume(waiting);
+        }
+        uint32_t asked = 0;
+        bool any = false;
+        for (; t < stop && t < end; ++t) {
+            const bool again = ntpAskAgainDue(filter.askAgain(), 2000, queue.receivedMs, ms());
+            if ((wifiTurn || everyTurn) && (any ? t >= asked + 3600 || again : t == boot + 10)) {
+                any = true; asked = t; queue = NtpSync{}; queue.receivedMs = ms();
+                queue.utc = START + t + (answers++ ? 0 : 3600);
+            }
+            if (queue.receivedMs && queue.receivedMs != filter.last() && ms() >= queue.receivedMs)
+                filter.take(queue, ms(), reference, START / 86400 - 1, OFFSET, WebsiteTime(), used);
+            uint32_t utc = 0;
+            if (!used.read(ms(), OFFSET, START / 86400 - 1, utc)) continue;
+            reference = ClockReference(utc, ms());
+            wrong += utc > START + t + 60;
+        }
+        ntp_carry::store(used, ms(), uint64_t(t) * 1000000, OFFSET, clockCarry);
+        ntp_carry::store(filter.candidate(), ms(), uint64_t(t) * 1000000, OFFSET, waitingCarry);
+        t += 5; started = true; wifiTurn = !wifiTurn;
+    }
+    return wrong;
+}
 int main(int argc, char **argv) {
     const uint32_t at = 86400, once = at + SNTP_PERIOD, day = 2 * 86400;
     std::vector<Case> cases = {
@@ -261,6 +301,15 @@ int main(int argc, char **argv) {
         CHECK(!filter.take(carried, 700, ClockReference(), START / 86400, OFFSET, none, used) && !filter.last());
         CHECK(filter.take(carried, 1000, ClockReference(), START / 86400, OFFSET, none, used) && used.priorAgeMs == 60000);
     }
+    // A station that changes its path restarts every few minutes. The right answer that waits
+    // for its repetition is kept, so a false first answer ends as without restarts.
+    for (const auto &turn : {std::make_pair(10u, 10u), std::make_pair(20u, 20u), std::make_pair(40u, 40u), std::make_pair(10u, 60u)})
+        for (const bool everyTurn : {true, false}) {
+            const uint32_t limit = everyTurn ? 3700 : 3 * 3600;
+            const uint32_t wrong = wrongSecondsOverRestarts(turn.first, turn.second, everyTurn);
+            if (wrong > limit) std::printf("turns %u/%u every=%d wrong=%u s\n", turn.first, turn.second, int(everyTurn), unsigned(wrong));
+            CHECK(wrong && wrong <= limit);
+        }
     CHECK(!ntpAskAgainDue(false, 0, 1, NTP_ASK_AGAIN_MS + 1) && ntpAskAgainDue(true, 0, 1, NTP_ASK_AGAIN_MS + 1));
     CHECK(!ntpAskAgainDue(true, 2, 1, 2 * NTP_ASK_AGAIN_MS));
     std::puts("PASS: one false time answer moves and loses no record while a clock is known, a right station loses one hour at most when the website or the time server is wrong, and a station that is wrong itself comes back");

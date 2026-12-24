@@ -3256,6 +3256,7 @@ AssetTag assetTag(const uint8_t *bytes,size_t length){
 AssetTag indexTag,appTag,styleTag;
 constexpr uint32_t ASSET_SEND_DEADLINE_MS=5000;
 void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetTag *tag=nullptr) {
+  server.sendHeader("X-Frame-Options","DENY");
   server.sendHeader("X-Content-Type-Options","nosniff");
   if(tag){
     server.sendHeader("ETag",tag->value);server.sendHeader("Cache-Control","no-cache");
@@ -3316,6 +3317,7 @@ void webSetup() {
   // Recovery is independent of both OLED and the LittleFS mount.
   server.on("/dashboard",HTTP_GET,[]{serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8",&indexTag);});
   server.on("/storage-recovery",HTTP_GET,[]{
+    server.sendHeader("X-Frame-Options","DENY");
     server.sendHeader("Cache-Control","no-store");
     server.sendHeader("X-Content-Type-Options","nosniff");
     server.send_P(200,"text/html; charset=utf-8",STORAGE_RECOVERY_HTML);

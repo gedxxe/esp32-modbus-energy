@@ -681,6 +681,7 @@ Rules for a route:
 3. Send `/api/status` in chunks, large arrays one element at a time.
 4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point. Its password is published, so the approval of a certificate also needs a press of USER.
 5. Every `/api` route needs an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token and the readings. `tools/check_docs.py` checks each handler.
+6. Pages carry `X-Frame-Options: DENY`. Another site cannot show the dashboard in a frame and lead a click to it.
 
 ### SDK settings
 

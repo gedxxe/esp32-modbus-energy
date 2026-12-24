@@ -2,7 +2,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Wire.h>
-#include <Preferences.h>
+#include "station_nvs.h"
 #include <LittleFS.h>
 #include <Adafruit_SSD1306.h>
 #include <RTClib.h>
@@ -610,7 +610,8 @@ uint32_t retainedDay(){
   return day;
 }
 ScanController scanner;
-Preferences prefs;
+StationNvs prefs;
+void EspNvs::pause(){vTaskDelay(pdMS_TO_TICKS(20));}
 NetworkSettings ownerNetwork{};
 lora::SettingsStore radioSettingsStore;
 SettingsBank<METER_CONFIG_BYTES> meterSettingsBank;
@@ -1447,7 +1448,7 @@ uint8_t adaptiveFloorRecord[adaptive::FLOOR_SIZE]={};
 uint32_t savedFloor=0;
 
 const char *loadAdaptiveCredential(adaptive::Credential &out){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(adaptive::CREDENTIAL_NAMESPACE,true))return "credential_absent";
   if(!store.isKey(adaptive::EXPERIMENT_KEY)){
     const bool legacy=store.isKey(adaptive::CREDENTIAL_KEY);
@@ -1482,7 +1483,7 @@ void serviceAdaptiveFloor(uint32_t now){
   attempt=now;
   uint8_t verify[sizeof(adaptiveFloorRecord)];
   lora::put32(adaptiveFloorRecord+adaptive::GENERATION_BYTES,floor);
-  Preferences store;
+  StationNvs store;
   if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){
     if(verifiedPut(store,FLOOR_KEY,adaptiveFloorRecord,verify,sizeof(verify)))savedFloor=floor;
     store.end();
@@ -1510,16 +1511,9 @@ void serviceAdaptiveAirtime(){
   using namespace airtime_ledger;
   const Record *record=adaptive::claimAirtimeWrite();
   if(!record)return;
-  nvs_handle_t handle;
-  bool ok=false;
-  if(nvs_open(kNamespace,NVS_READWRITE,&handle)==ESP_OK){
-    Record readback;
-    size_t size=readback.bytes.size();
-    ok=nvs_set_blob(handle,kKey,record->bytes.data(),record->bytes.size())==ESP_OK&&nvs_commit(handle)==ESP_OK&&
-       nvs_get_blob(handle,kKey,readback.bytes.data(),&size)==ESP_OK&&
-       size==readback.bytes.size()&&readback.bytes==record->bytes;
-    nvs_close(handle);
-  }
+  StationNvs store;Record readback;
+  const bool ok=store.begin(kNamespace,false)&&
+    verifiedPut(store,kKey,record->bytes.data(),readback.bytes.data(),record->bytes.size());
   adaptive::finishAirtimeWrite(ok);
 }
 
@@ -1528,7 +1522,7 @@ const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record)
   if(const char *error=adaptive::validateCredential(device,adaptive::PROFILE_SIZE,
       record,adaptive::BOUND_SIZE,parsed))return error;
   if(const char *error=adaptive::validateProfile(parsed))return error;
-  Preferences store;
+  StationNvs store;
   if(!nvsOK||!store.begin(adaptive::CREDENTIAL_NAMESPACE,false))return "adaptive_storage_failed";
   adaptive::ProfilePair pair;
   uint8_t verify[sizeof(pair)];
@@ -1563,7 +1557,7 @@ const char *eraseAdaptiveCredential(){
   if(loraStackStore.settings.stack!=adaptive::STACK_V1)return "select_wire_v1_first";
   if(state.adaptive.bootStack!=adaptive::STACK_V1)return "restart_wire_v1_first";
   if(!nvsOK)return "adaptive_storage_failed";
-  Preferences store;bool ok=true;
+  StationNvs store;bool ok=true;
   auto removeKey=[&](const char *key){
     if(store.isKey(key)&&(!store.remove(key)||store.isKey(key)))ok=false;
   };
@@ -2336,6 +2330,10 @@ void logStackMargins(uint32_t now){
   Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu uplink=%u adaptive=%u heap_min=%u\n",
                 free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
                 free(iot::uplinkTaskHandle()),free(adaptive::adaptiveTaskHandle()),unsigned(heap::lifetimeMinimum()));
+  size_t nvsFree=0;const bool nvsReadable=StationNvs::healthy(nvsFree)&&!StationNvs::unread();
+  if(!nvsReadable||nvsFree<NVS_LOW_ENTRIES)
+    Serial.printf("[NVS] WARNING: %s, free entries=%u. New settings may be refused\n",
+      nvsReadable?"settings memory nearly full":"stored settings cannot be read",unsigned(nvsFree));
   // Website (HTTPS) path in the same minute: phase, last error and heartbeat
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
@@ -2695,9 +2693,67 @@ void processCommands(){
   }
 }
 
+constexpr char SDK_WIFI_NAMESPACE[]="nvs.net80211"; // of the Wi-Fi library, not ours
+// Reads every stored record of the firmware once, before a setting is used.
+__attribute__((noinline)) void checkStoredSettings(){
+  nvsOK=prefs.begin("fort",false);
+  size_t available=0;
+  if(!nvsOK||!StationNvs::healthy(available)){StationNvs::unread()=true;return;}
+  unsigned records=0;
+  nvs_iterator_t item=nullptr;
+  esp_err_t found=nvs_entry_find("nvs",nullptr,NVS_TYPE_BLOB,&item);
+  while(found==ESP_OK){
+    nvs_entry_info_t info;nvs_entry_info(item,&info);
+    if(strcmp(info.namespace_name,"phy")&&strcmp(info.namespace_name,SDK_WIFI_NAMESPACE)){
+      StationNvs store;
+      if(store.begin(info.namespace_name,true)){
+        const size_t size=store.getBytesLength(info.key);
+        std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[size?size:1]);
+        if(!bytes)StationNvs::unread()=true;
+        else if(size)store.getBytes(info.key,bytes.get(),size);
+        ++records;
+      }
+    }
+    esp_task_wdt_reset();
+    found=nvs_entry_next(&item);
+  }
+  nvs_release_iterator(item);
+  if(found!=ESP_ERR_NVS_NOT_FOUND||!StationNvs::healthy(available))StationNvs::unread()=true;
+  nvs_stats_t stats{};nvs_get_stats(nullptr,&stats);
+  Serial.printf("[NVS] records=%u entries used=%u free=%u %s\n",records,unsigned(stats.used_entries),unsigned(available),
+    StationNvs::unread()?"SOME CANNOT BE READ":available<NVS_LOW_ENTRIES?"WARNING: nearly full":"ok");
+}
+// Settings that cannot be read must not look absent or let an older copy win. Only a
+// start reads the pages again, so wait, show the fault and start again.
+RTC_NOINIT_ATTR uint32_t settingsRetryMagic,settingsRetries;
+constexpr uint32_t SETTINGS_RETRY_MAGIC=0x53525431;
+void serviceUnreadSettings(){
+  static bool reported=false;static uint64_t since=0;
+  const uint64_t now=monotonicMs();
+  if(!StationNvs::unread()){if(now>3600000)settingsRetries=0;return;}
+  if(!reported){
+    reported=true;since=now;
+    if(esp_reset_reason()!=ESP_RST_SW||settingsRetryMagic!=SETTINGS_RETRY_MAGIC)settingsRetries=0;
+    settingsRetryMagic=SETTINGS_RETRY_MAGIC;
+    Serial.printf("[NVS] stored settings cannot be read. Nothing is written over them. Restart in %lu s\n",
+      (unsigned long)(nvsRetryMs(settingsRetries)/1000));
+  }
+  const uint64_t waited=now-since;
+  if(transportRestartPending.load(std::memory_order_relaxed)||waited<nvsRetryMs(settingsRetries)||
+     flow_meter::restartHeld(flowReader(state),state.utc,!gasHours.empty(),waited))return;
+  ++settingsRetries;
+  transportRestartPending.store(true,std::memory_order_release);
+}
+__attribute__((noinline)) void waitForSettings(){
+  while(StationNvs::unread()){
+    setError("Stored settings cannot be read now. Restarting to try again","settings_unreadable");
+    serviceUnreadSettings();publish();
+    esp_task_wdt_reset();vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
 // A frame of its own: inlined, these buffers would lie below the task loop for good.
 __attribute__((noinline)) void loadAcquisitionState(){
-  nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
+  configOK=false;Settings config{};
   recordBootHistory();
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
   const bool legacyConfig=nvsOK&&prefs.isKey("config");
@@ -2762,7 +2818,8 @@ __attribute__((noinline)) void loadAcquisitionState(){
 void acquisition(void *) {
   startRtcBus();
   esp_task_wdt_add(nullptr);
-  loadAcquisitionState();
+  checkStoredSettings();waitForSettings();
+  loadAcquisitionState();waitForSettings();
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
   heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;
@@ -2771,6 +2828,7 @@ void acquisition(void *) {
     if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query))answerLoRaArchive(query);
     serviceAdaptiveLoRa();
     serviceTransport();
+    serviceUnreadSettings();
     state.acquisitionCycleMs=millis()-previousCycle;previousCycle=millis();
     esp_task_wdt_reset();pollDebugEntry();
     serviceDiagnostic();
@@ -3158,7 +3216,7 @@ extern "C" void sntp_sync_time(struct timeval *time){
 // Set over USB; read once in setup() before the tasks start. lwIP keeps the pointer.
 char ntpServerName[ntp_server::NAME_BYTES+1]={};
 void loadNtpServer(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin("fort",true))return; // a new board has no namespace yet
   const auto loaded=ntp_server::load(store,ntpServerName);
   store.end();
@@ -3498,7 +3556,9 @@ void webSetup() {
   server.on("/api/system",HTTP_GET,[]{
     if(!webMemoryReady())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
+    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();
+    nvs_stats_t nvs{};const bool nvsReadable=nvs_get_stats(nullptr,&nvs)==ESP_OK&&!StationNvs::unread();
+    d["nvsReadable"]=nvsReadable;d["nvsUsed"]=nvs.used_entries;d["nvsFree"]=nvs.available_entries;d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
     d["commandQueue"]=uxQueueMessagesWaiting(commandQueue);d["diagnosticQueue"]=uxQueueMessagesWaiting(diagnosticInputQueue);
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}

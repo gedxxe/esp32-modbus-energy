@@ -78,6 +78,8 @@ jobs:
           ./tmp/hourly-files-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_storage_faults.cpp -o tmp/storage-faults-test
           ./tmp/storage-faults-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_nvs_guard.cpp -o tmp/nvs-guard-test
+          ./tmp/nvs-guard-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uart_history.cpp -o tmp/uart-history-test
           ./tmp/uart-history-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uplink_cursor.cpp -o tmp/uplink-cursor-test

@@ -616,6 +616,10 @@ Most banks use the envelope of [settings_bank.h](../firmware/include/settings_ba
 | Display | `OS`, u8 version 2 (2), u8 flags (3), u16 idle time 0 or 10 to 3600 s (4), CRC (6) |
 | Website, `SITE` | u8 version 1 (4), u16 URL length (5), u16 CA length (7), URL (9), CA in PEM, CRC. The CA has one to three certificates, each of them a CA |
 
+**Reading.** A read of NVS has three results ([nvs_guard.h](../firmware/include/nvs_guard.h)): value, absent, unreadable. After one failed flash read the library drops the whole page until the next start, and every key of it looks absent. So "absent" counts only while the statistics of NVS answer. The start reads every record once. When something stays unreadable, nothing is written to NVS, the error is `settings_unreadable`, and the station starts again after 10 s. The pause doubles up to 640 s.
+
+**Room.** NVS has 504 usable entries of 32 bytes. A record takes 2 entries and one for each 32 bytes: 16 for a power day, 27 for a network bank, 91 for a bank of saved meters, 75 for a root CA of 2,048 bytes, 11 for each pinned login server. The SDK can destroy the old value when a write does not fit. So a write that does not fit is refused first, and a record over 500 bytes must leave 40 entries free for the checkpoints. Below 40 free entries the serial log warns at the start and each minute. `/api/system` shows `nvsReadable`, `nvsUsed` and `nvsFree`.
+
 NVS is not encrypted. Whoever holds the board can read the passwords and keys. Network records of 104 and 108 bytes from older firmware remain readable.
 
 ### Kept in RAM over a software restart

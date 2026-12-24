@@ -751,6 +751,8 @@ Station menghapus hari lama sendiri. File rusak diberi nama dari `.bad` sampai `
 | `[Gas history] newest stored hour … is ahead of the clock …` | Jam salah atau pernah salah. Tidak ada rekaman per jam yang disimpan sampai waktu itu tercapai |
 | `[Gas history] UTC hour … cannot be stored (…)` | Rekaman untuk jam ini hilang karena alasan dalam kurung |
 | `[Capture] file of day … cannot be read now, trying again` | File sibuk. Hari kosong tidak dibuat |
+| `[NVS] stored settings cannot be read …`, error halaman `settings_unreadable` | Memori pengaturan tidak menjawab. Tidak ada pengukuran dan isinya tidak ditimpa. Station restart sendiri, pertama setelah 10 detik, kemudian setelah paling lama 11 menit. Jika tetap muncul, laporkan dan jangan hapus flash |
+| `[NVS] WARNING: settings memory nearly full …` | Pengaturan baru, meter tersimpan, atau root CA dapat ditolak. Yang sudah tersimpan tetap ada. Laporkan |
 
 `rtc_recovery_ack_cursor_unverified` saat Anda memundurkan jam: posisi upload belum terbaca. Coba lagi nanti.
 
@@ -950,7 +952,7 @@ POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawab
 | `/api/diagnostic` | Konsol diagnostik, GET dan POST |
 | `/api/uart` | 32 kejadian bus terakhir |
 | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Rekaman mentah |
-| `/api/system` | Task, stack, dan memori |
+| `/api/system` | Task, stack, memori, dan entri memori pengaturan |
 | `/api/network` | Simpan pengaturan Wi-Fi |
 | `/api/network/scan` | Daftar jaringan (GET), mulai scan (POST) |
 | `/api/network/approve-peer` | Setujui sertifikat RADIUS yang berubah, hanya lewat access point |

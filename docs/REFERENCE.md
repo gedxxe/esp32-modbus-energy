@@ -692,6 +692,7 @@ These values in `custom_sdkconfig` belong together. Measure on a board after a c
 | TCP send buffer | 2,872 bytes | Memory of each connection |
 | TLS records | 16 KB in, 4 KB out | Symmetric 16 KB buffers made every handshake fail |
 | Dynamic TLS buffers | On, with DTLS off | The certificate check ran out of memory without them. ESP-IDF ignores the option while DTLS is on |
+| IP forwarding and NAT | Off | The access point has a published password. A device on it reaches the station and not the client network behind it |
 
 Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.py` adds them. After an SDK change check that the ELF contains `__wrap_mbedtls_ssl_setup`.
 

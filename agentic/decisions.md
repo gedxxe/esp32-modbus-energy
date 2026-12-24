@@ -118,6 +118,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `W5` New Enterprise credentials are accepted only through the access point. An unchanged saved login may be tried again from the client side.
 - `W6` The certificate hook uses an internal SDK interface. Keep the SDK guards and check the hook again after every SDK update.
 - `W7` The published default password of the access point stays, also without an OLED, because it is the way back into a station that lost its network. `tools/security_audit.py` checks it.
+- `W8` (2026-12-24) IP forwarding and NAT stay off in `custom_sdkconfig`, because `W7` lets anybody nearby join the access point. `tools/sdk_bootstrap.py` refuses an SDK in which an option is on that the project sets to `n`.
 
 ## LoRa
 

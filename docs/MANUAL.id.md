@@ -424,6 +424,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 4. Pilih **Simpan pengaturan Wi-Fi**. Perubahan mulai setelah delapan detik.
 5. Baca alamat baru di hasil atau di halaman OLED `WI-FI / LORA`, sambungkan ke jaringan itu, dan buka `http://` dengan alamat ini.
 
+- Station tidak meneruskan lalu lintas antara access point dan jaringan client.
 - Access point menerima empat perangkat. Di mode gabungan, AP memakai kanal router, jadi ponsel mungkin harus tersambung ulang.
 - **Alamat AP / IPv4** boleh alamat privat lain. Jika router memakai subnet yang sama, station memilih alamat lain.
 - Setelah gagal, station mencoba lagi setelah 30 detik (PEAP 60 detik). Waktunya berlipat dua sampai 5 menit.

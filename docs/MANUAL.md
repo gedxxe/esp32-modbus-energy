@@ -424,6 +424,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 4. Select **Save Wi-Fi settings**. The change starts after eight seconds.
 5. Read the new address in the result or on the OLED page `WI-FI / LORA`, join that network and open `http://` with this address.
 
+- The station passes no traffic between its access point and the client network.
 - The access point accepts four devices. In combined mode it uses the channel of the router, so a phone may have to join again.
 - **AP address / IPv4** can be another private address. If the router uses the same subnet, the station chooses another one.
 - After a failure the station tries again after 30 seconds (PEAP 60 seconds). The time doubles up to 5 minutes.

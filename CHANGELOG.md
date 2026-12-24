@@ -2,6 +2,27 @@
 
 The latest version stands first. What was tested on which board stands under [Evidence](docs/REFERENCE.md#evidence).
 
+## 4.2.0-rc.16
+
+Not run on a board.
+
+Records:
+
+- Stored gas hours go to the website also while somebody watches the live values and the live requests fail. Before, they waited until the page was closed. They stayed in flash.
+- One failed read of the DS3231 at the full hour no longer loses the hour when the network time agrees within two seconds.
+- The restart button waits for an hour that is not in flash yet, for at most 10 minutes.
+- Power stations: more than 64 days with a checkpoint file no longer stop the recording after a restart. A folder scan that failed at the start is repeated.
+
+Security:
+
+- A page request with more than 32 fields is refused. Before, one large request without a token could restart the station.
+- Status and commands answer only when the page is opened by its IP address. A website can no longer reach the station through a name of its own.
+- `tools/package.py` refuses an image that holds a device key or a website endpoint.
+
+Texts:
+
+- The serial help and the console reference name the pins of the Rev.5 board. The APM terminals are 21/A1 and 22/B1.
+
 ## 4.2.0-rc.15
 
 Not run on a board. Everything else is the same as in rc.14.

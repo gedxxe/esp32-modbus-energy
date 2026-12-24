@@ -2,7 +2,7 @@
 
 [English](MANUAL.md) · **Bahasa Indonesia**
 
-Manual ini untuk orang yang memasang, menyalakan, memakai, dan memperbaiki station. Isinya sesuai firmware 4.2.0-rc.15. Peta register dan format ada di [referensi teknis](REFERENCE.md) (bahasa Inggris). Setiap perintah menyebut tempatnya:
+Manual ini untuk orang yang memasang, menyalakan, memakai, dan memperbaiki station. Isinya sesuai firmware 4.2.0-rc.16. Peta register dan format ada di [referensi teknis](REFERENCE.md) (bahasa Inggris). Setiap perintah menyebut tempatnya:
 
 | Tempat | Arti |
 | --- | --- |
@@ -738,7 +738,7 @@ Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar re
 | `partition_missing` | Jangan format. Flash tabel partisi yang benar |
 | `initialized_blank_partition` | Partisi benar-benar kosong, dan station menyiapkannya |
 
-Dekat rekaman terjadwal, station menolak restart, mount, atau format. Coba lagi setelah satu menit.
+Dekat rekaman terjadwal, station menolak restart, mount, atau format. Dengan gas meter, station juga menolak restart selama data satu jam penuh belum masuk ke flash, paling lama 10 menit setelah percobaan pertama. Coba lagi setelah satu menit.
 
 **Tanpa halaman,** hanya setelah mount gagal. **Ini menghapus data yang sama.** Reset dengan USER dilepas, tekan USER saat animasi start dan tahan selama lima detik `Hold USER for 5 sec`. Melepas lebih awal membatalkannya.
 
@@ -831,7 +831,7 @@ Sketch di `examples/FortSerialDebug` menguji bus tanpa firmware utama. Sketch in
 
 **Arduino IDE:**
 
-1. Pilih **Sketch → Include Library → Add .ZIP Library** dan pilih `FortMeter-library-v4.2.0-rc.15.zip` dari rilis, atau salin `firmware/lib/FortMeter` ke folder `libraries` di Sketchbook.
+1. Pilih **Sketch → Include Library → Add .ZIP Library** dan pilih `FortMeter-library-v4.2.0-rc.16.zip` dari rilis, atau salin `firmware/lib/FortMeter` ke folder `libraries` di Sketchbook.
 2. Buka `FortSerialDebug.ino`. Pilih board ESP32-S3 dengan flash 8 MB, Arduino ESP32 3.3.11, PSRAM dan **USB CDC On Boot** dinonaktifkan. Upload.
 
 **Jalankan tes.** Pengkabelannya sama dengan [bagian 2.1](#rev-5-wiring). Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `status`. Lalu ketik baris resep dari [`cases/`](../examples/FortSerialDebug/cases) satu per satu, tanpa komentarnya, dan tunggu setiap hasil. Perintahnya ada di bagian 11.2. Resep memakai profil Fort.

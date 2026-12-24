@@ -8,6 +8,9 @@ struct WebRequestFrame {
   static constexpr size_t HEADER_LIMIT=2048;
   // Dashboard forms can percent-encode each byte of up to 6144 decoded bytes.
   static constexpr size_t BODY_LIMIT=3*6144+256;
+  // Each argument costs WebServer an entry from operator new, which aborts without memory.
+  // The largest form has 20 fields (authorizePost); entries here stay below 1.2 KB.
+  static constexpr size_t ARGUMENT_LIMIT=32;
   size_t length=0;
   size_t scanned=0;
   size_t lineStart=0;
@@ -24,10 +27,18 @@ struct WebRequestFrame {
     return true;
   }
 
+  // Counts '&' in the request line and in the body, as WebServer does.
+  bool argumentsFit(const char *bytes) const {
+    size_t count=1;
+    for(const char *p=bytes;*p!='\r';++p)if(*p=='&')++count;
+    for(size_t i=length-bodyLength;i<length;++i)if(bytes[i]=='&')++count;
+    return count<=ARGUMENT_LIMIT;
+  }
+
   // Inspect each complete CRLF line once. The SDK still parses methods, paths,
   // headers and arguments after the whole request is available.
   bool inspect(const char *bytes,size_t received){
-    if(length)return true;
+    if(length)return received<length||argumentsFit(bytes);
     for(;scanned<received;++scanned){
       const char c=bytes[scanned];
       if(c=='\0'||(scanned&&bytes[scanned-1]=='\r'&&c!='\n'))return false;
@@ -35,7 +46,10 @@ struct WebRequestFrame {
       if(scanned==lineStart||bytes[scanned-1]!='\r')return false;
       const char *line=bytes+lineStart;
       const size_t size=scanned-lineStart-1;
-      if(lineStart&&size==0){length=scanned+1+bodyLength;return true;}
+      if(lineStart&&size==0){
+        length=scanned+1+bodyLength;
+        return received<length||argumentsFit(bytes);
+      }
       if(lineStart){
         const char *colon=static_cast<const char *>(std::memchr(line,':',size));
         if(!colon||colon==line)return false;

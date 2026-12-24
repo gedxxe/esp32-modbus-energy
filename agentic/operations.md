@@ -114,7 +114,7 @@ python tools/generate_docs.py
 1. Set the version in `firmware/include/version.h`, `package.json`, `package-lock.json`, `firmware/lib/FortMeter/library.properties`, the banner in `FortDiagnostics.h`, the comment in `FortSerialDebug.ino`, `README.md` and a new entry in `CHANGELOG.md`. Rebuild `web/bundle.json`. `git grep` for the old version finds the rest, for example both manuals and the reference.
 2. Run the checks in [AGENTS.md](../AGENTS.md#commands) and a build. Note RAM and flash use.
 3. Open a pull request. Look at CI once in the background. Merge the audited commit only: `gh pr merge <n> --merge --match-head-commit <sha>`.
-4. For a package, build from a clean checkout without the private header, then `python tools/package.py`. It checks the partition table and offsets and writes ZIP, images, `FLASHING.md` and SHA-256 list to `output/releases`.
+4. For a package, build from a clean checkout without the private header, then `python tools/package.py`. It refuses an image that holds a device key or a website endpoint, checks the partition table and offsets and writes ZIP, images, `FLASHING.md` and SHA-256 list to `output/releases`.
 5. Update [current-state.md](current-state.md).
 
 CI, workflow "Firmware and documentation":

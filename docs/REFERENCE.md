@@ -1,6 +1,6 @@
 # Midea Energy Station technical reference
 
-This page describes firmware 4.2.0-rc.15 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
+This page describes firmware 4.2.0-rc.16 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
 
 ## Design rules and limits
 
@@ -430,7 +430,7 @@ Threshold alarms count samples, not time. Only a fresh sample counts.
 | Waiting for flash | At most 6 hours in RAM, retried every 2 s, also after a change to power mode |
 | Given up | After 30 attempts in which two valid copies of the day file disagree. A seventh waiting hour pushes out the oldest. A flash or memory error is retried without a limit |
 | Clock ahead | An hour ahead of the clock, or not later than the last stored hour, is refused |
-| Restart by the station | Held from 75 s before to 20 s after each hour, and at most 10 min for a waiting hour. The same times hold around a power point |
+| Restart by the station or the page | Held from 75 s before to 20 s after each hour, and at most 10 min for a waiting hour. The same times hold around a power point |
 | Upload of stored hours and trend points | Held from 15 s before to 20 s after each hour. Heartbeats, the newest trend point and live samples go on |
 
 Consumption is the difference of two consecutive hours. A lower total counts as a rollover only when the old value is above 90 % and the next below 10 % of the rollover value. A missed hour stays empty.
@@ -666,6 +666,7 @@ The server handles one request at a time. The [manual](MANUAL.md#integration-map
 | Limit | Value | Reason |
 | --- | --- | --- |
 | Header, body | 2,048 and 18,688 bytes | Bounded memory |
+| Fields in one request | 32 | The web server allocates an entry for each field before the token is checked |
 | Receive a request | 5 s | A slow client must not stop the screen and Wi-Fi |
 | Idle connection | 250 ms when another client waits | Browsers open spare connections |
 | Send a response | 5 s, in pieces of 2,872 bytes | Two TCP segments. Pieces of 512 bytes need about three times the memory |
@@ -678,6 +679,7 @@ Rules for a route:
 2. Check the largest free block after the document is built. Close the connection below 4 KB.
 3. Send `/api/status` in chunks, large arrays one element at a time.
 4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point.
+5. `/api/status` and every change need an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token.
 
 ### SDK settings
 
@@ -1230,6 +1232,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | Capability | Proven on | Version or date | Limit of the proof |
 | --- | --- | --- | --- |
 | Changes of 4.2.0-rc.15, late gas hour over LoRa | Host test | rc.15 | Not run on a board |
+| Changes of 4.2.0-rc.16, gas hours, checkpoints, page requests | Host test | rc.16 | Not run on a board |
 | Fort energy and wiring map | Field, working sketch | Before 4.0 | The integrated Rev.5 firmware is not compared with the display |
 | ADL400 total energy, PT and CT, voltage, frequency | Field, standalone reader | Before 4.0 | Integrated firmware against the display, active power scale and forward, reverse, total together are open |
 | Habuer map | Field, working sketch | Before 4.0 | Model unknown. Integrated firmware against the display and the timing are open |

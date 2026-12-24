@@ -56,6 +56,7 @@
 #include "meter_registry_store.h"
 #include "meter_lab_web.h"
 #include "led.h"
+#include "host_header.h"
 #include "heap_gate.h"
 #include "uplink_cursor.h"
 #include "uplink_policy.h"
@@ -472,6 +473,7 @@ struct Snapshot {
   flow_meter::HourlyHistory gasHistory{};
   uint32_t gasHistoryRevision=0;
   uint8_t gasAlarms=0;
+  bool gasHourPending=false; // read from the meter, not yet in flash
   bool gasArchiveOK=false,gasArchiveUsable=false; // usable: storage works, although a day may be damaged
   bool sourceReady=false,sourceDegraded=false;
   bool meterConfigured=false,meterSettingsDegraded=false,networkSettingsDegraded=false;uint32_t meterConfigGeneration=0,networkConfigGeneration=0;
@@ -598,7 +600,7 @@ uint32_t lastCaptureSave=0,lastCaptureAdvanceTry=0,blockedCaptureDay=0;
 uint32_t captureUnreadDay=0; // its file exists but could not be read yet
 uint32_t captureNVSDate=0,captureNVSRevision=0,captureNVSGeneration=0;
 uint32_t captureFSDate=0,captureFSRevision=0,captureFSGeneration=0;
-void interruptRecording(){tracker.interrupt();captureLog.interrupt();gasHourGate.interrupt();state.gas.capturedUTC=0;}
+void interruptRecording(bool keepHour=false){tracker.interrupt();captureLog.interrupt();if(!keepHour)gasHourGate.interrupt();state.gas.capturedUTC=0;}
 uint32_t retainedDay(){
   uint32_t day=fmax(tracker.day.number,fmax(captureLog.day.number,capturePending.number));
   if(state.sourceReady&&state.source.source==flow_meter::FLOW&&gasLatestCapturedHour){
@@ -616,7 +618,7 @@ SettingsBank<flow_meter::SETTINGS_BYTES> sourceBank;
 SettingsBank<NETWORK_RECORD_SIZE> networkSettingsBank;
 bool configMissing=true;
 bool fsOK=false,nvsOK=false,archiveOK=true,checkpointOK=true,configOK=false;
-bool captureRecoveryScanComplete=true; // Never assume a partial boot scan is complete.
+CaptureScanState captureScan; // acquisition only, a partial scan is never complete
 const char *storageBootAction="not_checked"; // core 0 at boot, immutable thereafter.
 bool storageNoSuperblock=false; // core 0 at boot, immutable thereafter.
 uint32_t ct=0,ptNum=0,ptDen=0,lastSave=0,lastRatio=0,lastPoll=0,lastGood=0,lastRatioTry=0,lastContactTry=0;
@@ -786,16 +788,17 @@ void pollFlowMeter(uint32_t utc){
   }
   uint32_t started=0;
   uint32_t hour=0;
+  const auto waitForRetry=[](){gasHourFailedAtMs=millis();gasHourRetryWait=true;};
   if(hourDue){
     if(readActiveClock(started))hour=gasHourGate.begin(started);
-    else gasHourGate.interrupt();
+    else waitForRetry(); // the main loop decides whether the clock is lost
   }
   const uint32_t startedMs=millis();
   uint8_t bytes[flow_meter::WORD_COUNT*2];
   const auto retryHour=[&](){
     if(!hour)return;
     gasHourGate.retry(hour);
-    gasHourFailedAtMs=millis();gasHourRetryWait=true;
+    waitForRetry();
   };
   if(!readWordsFor(flowSerial(state.source),flow_meter::ADDRESS,flow_meter::WORD_COUNT,bytes,1,true,sizeof(bytes))){
     retryHour();
@@ -814,7 +817,9 @@ void pollFlowMeter(uint32_t utc){
   state.gas.accept(sample,received,startedMs,captured);
   updateGasAlarms(&sample,false);
   setError("Reading valid","acquisition_ok");
-  if(hour>gasLatestCapturedHour&&flow_meter::admitted(hour,started,captured)&&
+  const bool hourRead=gasHourGate.finish(hour,started,captured);
+  if(hour&&!captured)waitForRetry();
+  if(hour>gasLatestCapturedHour&&hourRead&&
       uint32_t(received-startedMs)<=flow_meter::REQUEST_WINDOW_SECONDS*1000){
     flow_meter::HourlyRecord record;
     record.started=started;record.captured=captured;record.sample=sample;
@@ -1020,7 +1025,7 @@ void saveArchive() {
   // The same boot-recovery fail-closed rule applies to legacy CSV exports:
   // an incomplete binary archive index must not permit unrelated filesystem
   // writes or legacy retention cleanup while operator recovery is pending.
-  if(!captureRecoveryScanComplete||!fsOK||!tracker.day.number){archiveOK=false;return;}
+  if(!captureScan.complete()||!fsOK||!tracker.day.number){archiveOK=false;return;}
   if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE){archiveOK=false;return;}
   String path=dayPath(tracker.day.number),temp="/pending.csv",backup=path+".bak",csv=csvDay(tracker.day);
   // Verify the canonical bytes before performing another five-minute write.
@@ -1088,7 +1093,7 @@ void noteUnreadCapture(uint32_t day){
 bool writeCaptureFile(const CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
-  if(!captureRecoveryScanComplete||!fsOK||!day.number||
+  if(!captureScan.complete()||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   // Rescue a fully flushed staging record before opening that name with truncation.
   auto &staged=captureArchiveStaged;
@@ -1143,45 +1148,64 @@ void saveCaptures(){
   if(captureFSOK){captureFSDate=captureLog.day.number;captureFSRevision=captureLog.day.revision;captureFSGeneration=captureLog.day.generation;}
   lastCaptureSave=millis();
 }
+void captureScanError(){
+  if(captureScan.result==CaptureScan::Limit)
+    setError("Too many files in flash. Checkpoints stopped, inspect storage","capture_recovery_scan_limit");
+  else
+    setError("Archive folder not read yet. Checkpoints wait, trying again","capture_recovery_scan_busy");
+}
+// The newest archived day, for the acquisition task only. Its own frame: the
+// index must not add to the stack of the main loop.
+__attribute__((noinline)) FileRead findLatestCapture(uint32_t waitMs,CaptureDay &archived,uint32_t &archivedDay){
+  CaptureRecoveryIndex index;
+  CaptureScan result=CaptureScan::Failed;
+  esp_task_wdt_reset();
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(waitMs))==pdTRUE){
+    // Bounded cooperative scan on the acquisition core.
+    result=scanCaptureDays(stationFiles,index,[]{esp_task_wdt_reset();vTaskDelay(1);});
+    xSemaphoreGive(fsMutex);
+  }
+  esp_task_wdt_reset();
+  captureScan.finish(result,millis());
+  if(!captureScan.complete())captureScanError();
+  if(result==CaptureScan::Failed){archivedDay=0;return FileRead::Absent;}
+  return latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+}
+// Save the current day before another one takes its place.
+bool keepCaptureDay(){
+  saveCaptures();
+  if(captureFSOK)return true;
+  // One previous day can remain in NVS during a filesystem failure. Never overwrite it.
+  if(!canRetainCaptureBeforeRollover(captureLog.day.number,capturePending.number,false,nvsOK))return false;
+  if(!writeCaptureNVS("capture_prev",captureLog.day))return false;
+  capturePending=captureLog.day;captureBacklog=true;return true;
+}
+// Repeat a failed scan of the start until it is complete. Its own frame, as above.
+__attribute__((noinline)) void retryCaptureScan(){
+  if(!fsOK||!captureScan.due(millis(),storageMaintenanceWindow(state)))return;
+  CaptureDay archived;uint32_t archivedDay=0;
+  const FileRead latest=findLatestCapture(250,archived,archivedDay);
+  if(!captureScan.complete())return;
+  retryCaptureBacklog();
+  if(!adoptLatestCapture(captureLog,latest,archived,keepCaptureDay)){
+    captureScan.finish(CaptureScan::Failed,millis());captureScanError();return;
+  }
+  if(latest==FileRead::Unreadable&&!captureUnreadDay)noteUnreadCapture(archivedDay);
+  if(!strncmp(state.errorCode,"capture_recovery_scan_",22))setError("Waiting for a response","waiting_for_meter");
+  Serial.println("[Capture] archive folder read, checkpoints continue");
+}
 void loadCaptures(){
   CaptureDay saved;bool found=readCaptureNVS("captures",saved);captureNVSOK=found;captureRecoverySource=found?"nvs":"none";
   // Also recover the latest complete on-flash record if NVS lagged or was damaged.
   if(fsOK){
    // Startup cursor reads and an active archive recovery can briefly own
-   // fsMutex. Allow a bounded boot handoff rather than permanently disabling
-   // capture advancement after a single 100-ms contention.
-   esp_task_wdt_reset();
-   if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(1000))==pdTRUE){
-    CaptureRecoveryIndex index;
-    File root=LittleFS.open("/");
-    if(root){
-      File item=root.openNextFile();
-      while(item){
-        String name=item.name();item.close();
-        if(!index.observe(name.c_str()))break;
-        // Bounded cooperative scan on the acquisition core.
-        if((index.inspected&31u)==0){esp_task_wdt_reset();vTaskDelay(1);}
-        item=root.openNextFile();
-      }
-      root.close();
-    }else index.complete=false;
-    xSemaphoreGive(fsMutex);
-    if(!index.complete){
-      captureRecoveryScanComplete=false;
-      setError("Archive directory scan incomplete. Preserve flash and inspect files",
-               "capture_recovery_scan_limit");
-    }
-    CaptureDay archived;uint32_t archivedDay=0;
-    const FileRead latest=latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
-    if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
-      saved=archived;found=true;captureRecoverySource="filesystem";
-    }
-    if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
-   }else{
-     captureRecoveryScanComplete=false;
-     setError("Capture recovery scan cannot acquire filesystem lock",
-              "capture_recovery_scan_busy");
+   // fsMutex. Allow a bounded boot handoff. retryCaptureScan() repeats a failed scan.
+   CaptureDay archived;uint32_t archivedDay=0;
+   const FileRead latest=findLatestCapture(1000,archived,archivedDay);
+   if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
+     saved=archived;found=true;captureRecoverySource="filesystem";
    }
+   if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
   }
   // A flushed temporary record can survive power loss before its final rename.
   if(fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){
@@ -1193,7 +1217,11 @@ void loadCaptures(){
   }
   bool hasPending=readCaptureNVS("capture_prev",capturePending);
   if(hasPending&&(!found||newerCaptureDay(capturePending,saved))){saved=capturePending;found=true;captureRecoverySource="previous-day";}
-  if(found)captureLog.restore(saved);
+  if(found){
+    // Until the scan is complete, a fuller copy of this day may exist.
+    if(captureScan.result==CaptureScan::Failed)noteUnreadCapture(saved.number);
+    captureLog.restore(saved);
+  }
   if(hasPending)retryCaptureBacklog();
 }
 // Recover only empty, future-dated records, keeping original archives under
@@ -1338,7 +1366,7 @@ const char *quarantineTargetLegacyDay(uint32_t wantedDay){
 }
 
 bool advanceCaptureDay(uint32_t number){
-  if(!captureRecoveryScanComplete)return false;
+  if(!captureScan.complete())return false;
   if(captureLog.day.number==number){
     if(captureUnreadDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)>=1000){
       lastCaptureAdvanceTry=millis();CaptureDay saved;
@@ -1351,13 +1379,8 @@ bool advanceCaptureDay(uint32_t number){
   blockedCaptureDay=number;lastCaptureAdvanceTry=millis();
   retryCaptureBacklog();
   if(captureLog.day.number){
-    captureLog.tick(captureTarget(captureLog.day.number,CAPTURE_COUNT-1)+CAPTURE_WINDOW+1);saveCaptures();
-    if(!captureFSOK){
-      // One previous day can remain in NVS during a filesystem failure. Never overwrite it.
-      if(!canRetainCaptureBeforeRollover(captureLog.day.number,capturePending.number,false,nvsOK))return false;
-      if(!writeCaptureNVS("capture_prev",captureLog.day))return false;
-      capturePending=captureLog.day;captureBacklog=true;
-    }
+    captureLog.tick(captureTarget(captureLog.day.number,CAPTURE_COUNT-1)+CAPTURE_WINDOW+1);
+    if(!keepCaptureDay())return false;
   }
   CaptureDay saved;
   if(!openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved)){noteUnreadCapture(number);return false;}
@@ -1990,6 +2013,7 @@ void publish() {
   state.storage=fsOK&&nvsOK&&state.sourceReady&&(flowReader(state)?state.gasArchiveOK:
       archiveOK&&checkpointOK&&configOK&&(!captureLog.day.number||(state.captureDurable&&!captureBacklog)));
   publishAdaptiveStatus();
+  state.gasHourPending=fsOK&&!gasHours.empty(); // without a mounted flash a wait saves nothing
   xQueueOverwrite(snapshotQueue,&state);
 }
 
@@ -2808,16 +2832,16 @@ void acquisition(void *) {
     const ClockSource previousSource=state.clockSource;
     if(updateClockSource(state.clockSource,source,state.clockRevision)){
       Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
-      interruptRecording();rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
+      // The full hour is a single reading: it stays due when the new clock agrees with the old one.
+      interruptRecording(clockKnown&&source!=ClockSource::NONE&&clockContinues(lastClockUTC,utc,millis()-lastClockMono));
+      rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
     }
     state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
     if(rtcReadable&&!rtcAccepted&&!state.rtc)
       setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
     if(state.rtc) {
       if(clockKnown) {
-        int64_t delta=int64_t(utc)-lastClockUTC;
-        uint32_t elapsed=(millis()-lastClockMono)/1000;
-        if(delta<0||llabs(delta-int64_t(elapsed))>2){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
+        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
       }
       lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){
@@ -2831,13 +2855,12 @@ void acquisition(void *) {
         for(int i=0;i<SLOT_COUNT;++i)if(before[i]!=tracker.day.slots[i].quality){saveCheckpoint(true);break;}
       }
     }else state.utc=0;
+    retryCaptureScan();
     if(state.rtc&&!flowReader(state)){
       uint32_t number=(utc+LOCAL_OFFSET)/86400;
       if(!advanceCaptureDay(number)){
         captureBacklog=true;
-        if(!captureRecoveryScanComplete)
-          setError("Capture recovery incomplete. Flash archive writes paused; inspect storage",
-                   "capture_recovery_scan_limit");
+        if(!captureScan.complete())captureScanError();
         else
           setError("Checkpoint storage is full. Earlier records protected",
                    "capture_storage_blocked");
@@ -3059,7 +3082,12 @@ class JsonObjectStream {
 void jsonReply(int code,const String &msg,const char *messageCode) {
   JsonDocument d;d["message"]=msg;d["code"]=messageCode;sendJson(code,d,false);
 }
+bool requestedByAddress(){
+  if(hostIsAddress(server.hostHeader().c_str()))return true;
+  jsonReply(403,"Open the station by its IP address","address_required");return false;
+}
 bool authorizePost() {
+  if(!requestedByAddress())return false;
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
   if(restartRequested){jsonReply(409,"Device restart is pending.","restart_queued");return false;}
   size_t argumentBytes=0;for(int i=0;i<server.args();++i)argumentBytes+=server.argName(i).length()+server.arg(i).length();
@@ -3293,6 +3321,9 @@ void webSetup() {
   server.on("/assets/app.css",HTTP_GET,[]{serveAsset(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN,"text/css; charset=utf-8",&styleTag);});
   server.on("/assets/third-party.txt",HTTP_GET,[]{serveAsset(WEB_NOTICES_GZIP,WEB_NOTICES_GZIP_LEN,"text/plain; charset=utf-8");});
   server.on("/api/status",HTTP_GET,[]{
+    // The answer holds the token. A page that read it under its own name could
+    // send a form with it to the address afterwards.
+    if(!requestedByAddress())return;
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObjectStream status;if(!status.begin())return;
@@ -3618,7 +3649,8 @@ void webSetup() {
     if(!authorizePost())return;
     if(server.arg("confirm")!="restart"){jsonReply(400,"Confirm the restart","confirmation_required");return;}
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
-    if(storageMaintenanceWindow(s)){jsonReply(409,"A scheduled meter capture is protected. Retry in a minute","restart_checkpoint_window");return;}
+    static flow_meter::RestartRequest request;
+    if(request.held(flowReader(s),s.utc,s.gasHourPending,uint64_t(esp_timer_get_time()/1000))){jsonReply(409,"A scheduled meter capture is protected. Retry in a minute","restart_checkpoint_window");return;}
     if(uxQueueMessagesWaiting(commandQueue)||s.completedCommand!=acceptedCommand){jsonReply(409,"Queued commands are still running. Retry shortly","restart_commands_pending");return;}
     jsonReply(202,"Restarting","restart_queued");
     restartRequestedAt=millis();

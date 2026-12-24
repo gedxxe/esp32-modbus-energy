@@ -36,6 +36,8 @@ export default function useDevice() {
           cache: "no-store",
           signal: controller.signal,
         });
+        // The station refuses its status only when the page was opened by a name.
+        if (response.status === 403) setNotice({ key: "address_required" });
         if (!response.ok) throw new Error("status");
         const next = await response.json();
         if (!validStatus(next)) throw new Error("schema");

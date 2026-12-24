@@ -262,7 +262,7 @@ export const catalog = {
       "The oldest {count} log bytes were discarded. Download output between tests to retain it.",
     diag_empty: "No diagnostic output yet.",
     diag_commands: "Command reference",
-    diag_reference: "Enter one command above and choose Run command for each line. Addresses are hexadecimal PDU addresses and counts are 16-bit registers. The default is direction manual with DIR16, settle 100 and gap 200. Use a known ID and current format before expanding a scan.",
+    diag_reference: "Run one command at a time. Addresses are hexadecimal PDU addresses, counts are 16-bit registers. Default: RX 40, TX 42, direction manual on 41, settle 100, gap 200. Start with a known ID and format.",
     diag_limits: "A valid response requires matching ID, function, count, length and CRC. UART activity by itself cannot prove module health, and a successful transaction does not verify the energy scale. Test readings are kept out of production records.",
     diagnostic_busy:
       "Resume measurement before changing production settings or time.",
@@ -534,6 +534,7 @@ export const catalog = {
     accepted: "Command queued. Check the device status in a moment.",
     queue_busy: "Command queue is busy. Try again.",
     invalid_token: "Session expired. Reload this page.",
+    address_required: "Open the station by its IP address.",
     request_too_large: "Request is too large.",
     scan_busy: "Cancel the scan before changing the connection.",
     invalid_config: "Invalid serial settings.",
@@ -850,7 +851,7 @@ export const catalog = {
       "Sebanyak {count} byte log terlama dibuang. Unduh output di antara tes untuk menyimpannya.",
     diag_empty: "Belum ada output diagnostik.",
     diag_commands: "Referensi perintah",
-    diag_reference: "Masukkan satu perintah di atas lalu pilih Jalankan perintah untuk setiap baris. Alamat memakai PDU heksadesimal dan jumlah memakai register 16-bit. Default direction manual menggunakan DIR16, settle 100 dan gap 200. Mulai dari ID serta format yang diketahui sebelum memperluas scan.",
+    diag_reference: "Jalankan satu perintah setiap kali. Alamat PDU heksadesimal, jumlah register 16-bit. Default: RX 40, TX 42, direction manual di 41, settle 100, gap 200. Mulai dari ID dan format yang diketahui.",
     diag_limits: "Respons sah memerlukan ID, fungsi, count, panjang dan CRC yang cocok. Aktivitas UART saja tidak membuktikan modul sehat, sedangkan transaksi berhasil belum memverifikasi skala energi. Nilai uji tidak masuk rekaman produksi.",
     diagnostic_busy:
       "Lanjutkan pengukuran sebelum mengubah setting produksi atau waktu.",
@@ -1125,6 +1126,7 @@ export const catalog = {
     accepted: "Perintah masuk antrean. Periksa status perangkat sesaat lagi.",
     queue_busy: "Antrean perintah sibuk. Coba lagi.",
     invalid_token: "Sesi kedaluwarsa. Muat ulang halaman.",
+    address_required: "Buka stasiun lewat alamat IP.",
     request_too_large: "Permintaan terlalu besar.",
     scan_busy: "Batalkan scan sebelum mengganti koneksi.",
     invalid_config: "Setting serial tidak valid.",

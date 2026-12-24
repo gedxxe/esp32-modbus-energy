@@ -12,6 +12,9 @@ std::vector<uint8_t> response(std::initializer_list<uint8_t> bytes){std::vector<
 void submit(const std::string &line){for(char c:line)Serial.input.push_back(c);Serial.input.push_back('\n');for(unsigned i=0;i<10000&&(Serial.available()||debug.busy());++i)loop();assert(!Serial.available()&&!debug.busy());for(unsigned i=0;i<80;++i)debug.drainSerial();}
 int main(){
  setup();assert(debug.options.manualDirection&&debug.options.probeAddress==0x58&&debug.options.probeWords==2);
+ Serial.output.clear();submit("help");
+ assert(Serial.output.find("TX42->DI, RX40<-RO, DIR41->DE+/RE")!=std::string::npos);
+ assert(!strcmp(fort::profiles::get(fort::profiles::ACREL_APM).terminals,"21 / A1 \u00B7 22 / B1"));
  submit("profile acrel-acr");assert(debug.options.profile==fort::profiles::ACREL_ACR&&debug.options.probeAddress==0x64&&debug.auditCount==7);
  assert(fort::profiles::get(fort::profiles::SCHNEIDER_PM5100).energy.address==2699);
  submit("profile schneider-pm5100");assert(debug.options.profile==fort::profiles::ACREL_ACR); // Archived D-only key is hidden.

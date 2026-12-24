@@ -16,6 +16,7 @@
 #include "archive_retention.h"
 #include "command_policy.h"
 #include "bounded_write.h"
+#include "host_header.h"
 #include "web_request_frame.h"
 #include <set>
 #include <assert.h>
@@ -147,6 +148,25 @@ void testBoundedHTTP(){
     frame=WebRequestFrame{};
     assert(!frame.inspect(invalid,std::strlen(invalid)));
   }
+  // WebServer allocates one 36-byte entry for each '&' before it checks the token.
+  const auto accepts=[](const std::string &request){
+    WebRequestFrame parsed;
+    return parsed.inspect(request.data(),request.size())&&parsed.complete(request.size());
+  };
+  const auto post=[](const std::string &body){
+    return "POST /api/time HTTP/1.1\r\nContent-Length: "+std::to_string(body.size())+"\r\n\r\n"+body;
+  };
+  assert(accepts(post(std::string(WebRequestFrame::ARGUMENT_LIMIT-1,'&'))));
+  assert(!accepts(post(std::string(WebRequestFrame::ARGUMENT_LIMIT,'&'))));
+  assert(!accepts(post(std::string(WebRequestFrame::BODY_LIMIT,'&'))));
+  assert(!accepts("GET /?"+std::string(1900,'&')+" HTTP/1.1\r\n\r\n"));
+  assert(accepts("GET /api/uart?after=1&x=2 HTTP/1.1\r\nReferer: http://a/?"+std::string(100,'&')+"\r\n\r\n"));
+  for(const char *host:{"192.168.4.1","192.168.4.1:80","10.0.0.255:65535","127.0.0.1"})assert(hostIsAddress(host));
+  for(const char *host:{"","station","station.local:80","192.168.4.1.evil.example","192.168.4.1evil","1.2.3","1.2.3.","1.2.3.256",
+                        "1.2.3.4.5","1..2.3","01.2.3.4","1.2.3.0004"," 192.168.4.1","192.168.4.1 ","192.168.4.1:","192.168.4.1:0",
+                        "192.168.4.1:65536","192.168.4.1:80 ","192.168.4.1:80:80","192.168.4.1@evil.example","[::1]","3232236545"})
+    assert(!hostIsAddress(host));
+  assert(!hostIsAddress(nullptr));
   const std::string oversized(WebRequestFrame::HEADER_LIMIT,'x');
   frame=WebRequestFrame{};
   assert(!frame.inspect(oversized.data(),oversized.size()));

@@ -21,6 +21,18 @@ const header = fs.readFileSync(
   path.join(root, "firmware/include/web_ui.h"),
   "utf8",
 );
+// The console reference names the pins of the board in both languages.
+const boardPins = fs.readFileSync(
+  path.join(root, "firmware/lib/FortMeter/src/HeltecBoardPins.h"), "utf8");
+const boardPin = (name) => boardPins.match(new RegExp(`\\b${name} = (\\d+)`))[1];
+const [pinTx, pinRx, pinDe] = ["PIN_TX", "PIN_RX", "PIN_RS485_DE"].map(boardPin);
+const references = fs.readFileSync(path.join(root, "web/i18n.js"), "utf8")
+  .match(/diag_reference: ".*"/g);
+assert.equal(references.length, 2);
+for (const text of references)
+  assert.match(text, new RegExp(`RX ${pinRx}, TX ${pinTx}, direction manual \\w+ ${pinDe},`));
+assert(fs.readFileSync(path.join(root, "web/components/DiagnosticConsole.jsx"), "utf8")
+  .includes(`pins ${pinRx} ${pinTx} `));
 const embedded = Object.fromEntries(
   [
     ...header.matchAll(
@@ -94,7 +106,7 @@ const meterCatalog=[
  {key:"acrel-adl400",name:"Acrel ADL400",adl400:true,terminals:"21 / A1 · 22 / B1",maxBaud:19200,energyScale:.01,ratios:141,ratioWords:2,probe:{address:0,words:2},currentA:{address:21260,words:2},voltageA:{address:21248,words:2},power:{address:106,words:1},powerFactor:{address:21296,words:2},frequency:{address:21298,words:2},secondaryEnergy:{address:0,words:2}},
  {key:"habuer",name:"Habuer",terminals:"A / B · use meter labels",maxBaud:38400,energyScale:.1,energyBasis:"meter-total",coherentSnapshot:true,ratios:0,ratioWords:0,probe:{address:48,words:2},currentA:null,voltageA:null,power:null,powerFactor:{address:48,words:2},frequency:{address:50,words:2},secondaryEnergy:{address:52,words:2},reactiveEnergy:{address:53,words:2}},
  {key:"acrel-acr",primaryFloat:71,name:"Acrel ACR10R-DxxTE",terminals:"A / B labels",maxBaud:38400,energyScale:1,energyBasis:"meter-total",coherentSnapshot:true,commissioningRequired:true,ratios:0,ratioWords:0,probe:{address:100,words:1},currentA:{address:100,words:1},voltageA:{address:97,words:1},power:{address:103,words:1},frequency:{address:119,words:1},powerFactor:{address:115,words:1},secondaryEnergy:{address:71,words:2},reactiveEnergy:{address:75,words:2}},
- {key:"acrel-apm",primaryFloat:3000,name:"Acrel APM800/801/810",terminals:"A / B labels",maxBaud:38400,energyScale:.001,energyBasis:"meter-total",coherentSnapshot:true,commissioningRequired:true,ratios:0,ratioWords:0,probe:{address:252,words:1},currentA:{address:1100,words:2},voltageA:{address:1120,words:2},power:{address:1156,words:2},frequency:{address:252,words:1},powerFactor:{address:1183,words:1},secondaryEnergy:{address:3000,words:2},reactiveEnergy:{address:3004,words:2}},
+ {key:"acrel-apm",primaryFloat:3000,name:"Acrel APM800/801/810",terminals:"21 / A1 · 22 / B1",maxBaud:38400,energyScale:.001,energyBasis:"meter-total",coherentSnapshot:true,commissioningRequired:true,ratios:0,ratioWords:0,probe:{address:252,words:1},currentA:{address:1100,words:2},voltageA:{address:1120,words:2},power:{address:1156,words:2},frequency:{address:252,words:1},powerFactor:{address:1183,words:1},secondaryEnergy:{address:3000,words:2},reactiveEnergy:{address:3004,words:2}},
  {key:"schneider-pm5100-dr",profileDiscovery:true,primaryFloat:2703,name:"Schneider PM5110 (D+R kWh)",terminals:"RS485 + / - (meter labels)",maxBaud:38400,energyScale:1,energyBasis:"meter-total",coherentSnapshot:false,commissioningRequired:false,ratios:0,ratioWords:0,probe:{address:2703,words:2},currentA:{address:2999,words:2},voltageA:{address:3027,words:2},power:{address:3059,words:2},frequency:{address:3109,words:2},powerFactor:{address:3083,words:2},secondaryEnergy:{address:2703,words:2},reactiveEnergy:{address:2707,words:2}}
 
 ];
@@ -396,7 +408,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.url === "/api/status") {
     if (fail) {
-      res.statusCode = 503;
+      res.statusCode = fail === true ? 503 : fail;
       res.end("{}");
       return;
     }
@@ -1906,6 +1918,15 @@ async function checkVectors(browser, out) {
     await page.locator("#nav-device").click();
     assert(await page.locator("#led-save").isDisabled());
     assert((await page.locator("#led-title").innerText()).includes("bawaan"));
+    assert.equal(await page.getByText("Buka stasiun lewat alamat IP.").count(), 0);
+    // The station answers 403 when the page was opened by a name.
+    fail = 403;
+    const named = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await named.goto(origin);
+    await named.locator("#message").getByText("Open the station by its IP address.").waitFor();
+    await named.locator("#language").selectOption("id");
+    await named.locator("#message").getByText("Buka stasiun lewat alamat IP.").waitFor();
+    await named.close();
     fail = false;
     online = true;
     const reduced = await browser.newPage({

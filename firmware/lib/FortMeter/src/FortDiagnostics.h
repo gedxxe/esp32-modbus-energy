@@ -3,6 +3,7 @@
 #pragma once
 #include <Arduino.h>
 #include "FortTransport.h"
+#include "HeltecBoardPins.h"
 #include "MeterDiscovery.h"
 #include "MeterReadings.h"
 #include <atomic>
@@ -386,7 +387,7 @@ void help(){
   LOG("DISCOVERY: discover | discoveryreport | stops 1|2. Current/matrix uses scanmode. Results are observations, not meter identity. Use timeout 350 for initial surveys\n");
   LOG("PROFILE: profile <key>. Available keys:\n");
   for(uint8_t id=0;id<profiles::COUNT;++id)if(profiles::selectable(id))LOG("  profile %s\n",profiles::get(id).key);
-  LOG("\nMeter diagnostics 4.2.0-rc.15 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
+  LOG("\nMeter diagnostics 4.2.0-rc.16 | ModbusMaster 2.0.1 + fort hooks | FC03 ONLY | no register/NVS/filesystem writes\n");
   LOG("INPUT: web Command input + Run command, or Serial Monitor INPUT at 115200/Newline + Enter. Use one command at a time.\n");
   LOG("START: status, then intermediate for the selected profile probe. Diagnose runs the configured read plan. Copy OUTPUT to support, not to Command input.\n");
   LOG("ADL400: adl400 compares total/forward/reverse/reactive counters, stable PT/CT and ABCD/CDAB float samples in one read-only run\n");
@@ -398,7 +399,8 @@ void help(){
   LOG("AUDIT: stats clear | plan clear | plan add 0080 1 | plan show (8-query limit)\n");
   LOG("DECODE: energy 0082 | ratios 002C | scale 0.001 | order normal or swap | decode on or off\n");
   LOG("x aborts and clears queued work, even in a UART wait. The queue holds up to 16 lines, and # starts a comment.\n");
-  LOG("Default TX17->DI, RX18<-RO, DIR16->DE+/RE. Manual direction with 100us settling. direction auto is an explicit alternative. Passive silence alone does not identify hardware.\n");
+  LOG("Default TX%d->DI, RX%d<-RO, DIR%d->DE+/RE. Manual direction with 100us settling. direction auto is an explicit alternative. Passive silence alone does not identify hardware.\n",
+      heltec_board::PIN_TX,heltec_board::PIN_RX,heltec_board::PIN_RS485_DE);
 }
 void command(const char *line) {
   if(!strcmp(line,"resume")){if(onResume)onResume();return;}

@@ -230,7 +230,7 @@ function ConsoleData({ device }) {
         <summary>{t("diag_commands")}</summary>
         <p className="small">{t("diag_reference")}</p>
         <code>
-          id 7 · baud 19200 · parity E · pins 18 17 · timeout 2000 · interval
+          id 7 · baud 19200 · parity E · pins 40 42 · timeout 2000 · interval
           3000
           <br />
           direction manual · settle 100 · gap 200

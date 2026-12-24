@@ -4,7 +4,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 
 ## Versions
 
-- `main` is 4.2.0-rc.15. It is rc.14 plus one correction: an hourly record that reaches its day file late is also sent over LoRa. rc.15 has not run on a board.
+- 4.2.0-rc.16 corrects the findings of the audit of 24 December 2026, see [CHANGELOG.md](../CHANGELOG.md). rc.15 and rc.16 have not run on a board. On the bench, first try the restart button near a full hour and a start with a busy file system.
 - `flow-02` (gas) runs rc.14 since 23 December 2026, 16:33 WIB. The arrival of its 17:00 record at the website is not confirmed.
 - `flow-01` (gas) waits for its update. Its version and wires are not known for certain. An image before rc.9 cannot read a meter on Rev.5 wiring.
 - Private images fit one station each. The owner keeps them.
@@ -22,8 +22,10 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 - One restart by panic on rc.10 after about 125 s. The cause is unknown and it was not seen again. Capture serial output if it returns.
 - Every request opens a new TLS connection. Keeping it open needs a heap measurement first.
 - No long run, no power cuts and no failing flash were tested on hardware. RS485 and clock battery are not fully checked at the stations.
-- For the next firmware change: the help text in `FortDiagnostics.h` prints the old pins TX17, RX18 and DIR16 (Rev.5 has 42, 40 and 41), and `MeterProfiles.h` names the APM terminals A / B instead of 21/A1 and 22/B1.
-- The page bundle is 26 bytes below its limit (`I6`). The next change of the page must also save space.
+- Owner decision: how a changed certificate of the login server is approved. Proposal: also ask for a press of USER at the unit.
+- Owner decision: whether the station needs IP forwarding between its access point and the Wi-Fi network. Proposal: switch it off with the next change of SDK options (`B2`).
+- The page bundle is 17 bytes below its limit (`I6`). The next change of the page must also save space.
+- Leftover checkpoint files of days without recording are not deleted. A day change retires one exact day (`R11`).
 - Known and left as it is: the comparison of radio packets for the OLED uses about 52 KB flash.
 
 ## Check this file

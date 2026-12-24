@@ -94,6 +94,7 @@ void BoundedWebServer::handleClient(){
   if(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)<MIN_PARSE_BLOCK){closeRequest();return;}
   BufferedRequest buffered(bytes,frame_.length);
   _clientContentLength=0;
+  _hostHeader=String(); // the SDK keeps the value of the previous request
   requestStarted_=millis();
   if(_parseRequest(buffered)&&!buffered.available()){
     _contentLength=CONTENT_LENGTH_NOT_SET;

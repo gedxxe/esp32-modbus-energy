@@ -5,6 +5,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 ## Versions
 
 - 4.2.0-rc.17 corrects the findings of the second audit of 24 December 2026, see [CHANGELOG.md](../CHANGELOG.md). rc.15, rc.16 and rc.17 have not run on a board. On the bench, first try the restart button near a full hour, a start with a busy file system, and the approval of a certificate with USER.
+- The update rc.14 to rc.17 and the way back were checked on the computer: each version took over the simulated flash and settings of the other, 1,194 power cuts for each direction, no reading and no setting lost. This is no proof for a board. Going back to rc.14 brings back its defects, for example a trend point at a full hour that is not stored.
 - `flow-02` (gas) runs rc.14 since 23 December 2026, 16:33 WIB. The arrival of its 17:00 record at the website is not confirmed.
 - `flow-01` (gas) runs rc.14 since 24 December 2026, 18:21 WIB, and showed a value of the real meter on its display. A full hour with this version and the arrival of older hours at the website are not confirmed.
 - Private images fit one station each. The owner keeps them.
@@ -13,8 +14,9 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 
 1. `flow-02`: see on the website that the 17:00 record and the following hours arrived.
 2. `flow-01`: see on the website that the 19:00 record of 24 December and the older hours arrived.
-3. Bench board: the [open checks](operations.md#open), first those with a meter and those over 24 hours.
-4. LoRa: deliver meter records through a Gateway to the website on hardware. Only the exchange between two boards is proven.
+3. rc.17 on a bench board first, then on **one** station: not near a full hour or a checkpoint. Read the `[NVS]` and `[Capture]` lines of the start, then `nvsReadable` and `nvsFree` in `/api/system`, and one full hour on the website. Only then the second station.
+4. Bench board: the [open checks](operations.md#open), first those with a meter and those over 24 hours.
+5. LoRa: deliver meter records through a Gateway to the website on hardware. Only the exchange between two boards is proven.
 
 ## Open
 

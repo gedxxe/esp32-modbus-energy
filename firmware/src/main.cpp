@@ -169,7 +169,7 @@ void writePeerView(JsonObject view,const PeerCertificate &certificate){
 void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
-  stationDriver.authenticationPaused=false;
+  stationDriver.authenticationPaused=false;peerError="";
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -372,6 +372,11 @@ void tickNetwork(){
   }else if(apOK&&WiFi.enableAP(false)){apOK=false;}
   if(stationDriver.authenticationPaused)resumeStationAfterScan=false;
   if((retry||resumeStationAfterScan)&&!wifiScanRunning()&&!stationDriver.authenticationPaused&&!peerSavePending){resumeStationAfterScan=false;startStation();}
+  else if(stationDriver.authenticationPaused&&!wifiScanRunning()&&peerCandidate().present()&&
+          peerRetryDue(enterprisePeerObservation(networkAttempt.id),approval.holdsButton(),now,networkAttempt.failedAt)){
+    Serial.println("[WiFi] refused certificate: next attempt");
+    startStation();
+  }
 }
 struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};

@@ -503,6 +503,8 @@ Minta kepada IT nama DNS persis di sertifikat RADIUS dan, untuk CA privat, file 
 
 Menahan USER, menunggu, mengubah pengaturan Wi-Fi, atau restart berarti menolak. Tekanan dalam dua detik pertama tidak dihitung. Jika OLED bertanya padahal Anda tidak memilih apa pun di halaman, tahan USER dan beri tahu IT: ada orang lain yang meminta. Station tanpa OLED menolak permintaan ini. Pakai login lewat USB di sana.
 
+Tanpa persetujuan, station mencoba lagi setiap 5 menit dan tersambung sendiri jika server dengan sertifikat tersimpan menjawab. Selama percobaan, halaman tidak menampilkan sertifikat paling lama satu menit. Pertanyaan yang terbuka di OLED tidak terputus.
+
 **Login dengan sidik jari yang diketahui lewat USB.** Password tidak pernah dikirim ke server lain. Matikan file log terminal. Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `wifi-enterprise` dan jawab `SSID`, `Outer identity (Enter = username)`, `Username`, `Password`, dan `RADIUS leaf SHA-256 (64 hex)`. Station tidak menampilkan ketikan Anda. `OUTPUT: enterprise=saved …` mengonfirmasinya. `enterprise=rejected error=…` menyebut kolom yang salah. Setiap pertanyaan menunggu 90 detik. Login ini menggantikan jaringan tersimpan. Mode **Access point saja** menjadi **Access point + client**.
 
 **Periksa sinyal.** Ketik `wifi-scan-ssid` di INPUT yang sama. Baris `[WiFi bench]` menampilkan access point dari SSID tersimpan. Jika tiga scan tidak menemukan apa pun, 2,4 GHz tidak sampai ke tempat ini.

@@ -56,6 +56,7 @@ class PressApproval {
 class ApprovedDownload {
  public:
   void askedBy(uint32_t client){asker=client;until=0;}
+  uint32_t client()const{return asker;} // the OLED shows it, so that a press cannot serve a stranger
   bool asked(uint32_t client)const{return client&&client==asker;}
   void approve(uint64_t now){until=now+PressApproval::ANSWER_MS;}
   void end(){asker=0;until=0;}

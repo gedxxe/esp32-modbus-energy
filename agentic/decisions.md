@@ -139,7 +139,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `D3` A search over several addresses goes on after a silent first probe. Two valid answers, also exceptions, prove communication, not a correct energy map. Compare only complete tests with equal settings.
 - `D4` The page shows received bytes only when bytes were captured. Animation time is not UART time.
 - `D5` The standalone sketch reads only and uses the same library as the firmware. Its recipes in `cases/` are run by host tests.
-- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point. The download also needs a press of USER (2026-12-24), because the password of the access point is published. A dump of another build is marked and is not the cause of the present restart.
+- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point. The download also needs a press of USER (2026-12-24), because the password of the access point is published. The OLED shows the address that asks and the page its own, so that the press cannot serve somebody else who asked first. A dump of another build is marked and is not the cause of the present restart.
 
 ## Interface
 

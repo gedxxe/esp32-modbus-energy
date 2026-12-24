@@ -951,7 +951,7 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. The OLED shows `DOWNLOAD CORE DUMP?`. Tap USER within 60 seconds, and the page downloads the file. Holding USER, waiting or a restart refuses it. Press only when your own page asks for it.
+3. The OLED shows `DOWNLOAD CORE DUMP?` and the address that asks. Your page shows your own address. **If both are equal,** tap USER within 60 seconds, and the page downloads the file. If they differ, or the page says that the OLED shows another question, somebody else asks: hold USER. Waiting or a restart refuses too.
 4. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
 5. Select **Erase crash record**. A new crash replaces the record.
 

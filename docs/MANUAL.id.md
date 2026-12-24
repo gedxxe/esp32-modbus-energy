@@ -951,7 +951,7 @@ Dashboard menampilkan alasan terakhir di **Perangkat & arsip → Restart dan pem
 
 1. Sambungkan ke access point dan buka alamatnya. Lewat jaringan client, station menjawab `ap_required`.
 2. Di **Perangkat & arsip → Catatan crash tersimpan**, pilih **Unduh core dump**.
-3. OLED menampilkan `DOWNLOAD CORE DUMP?`. Ketuk USER dalam 60 detik, lalu halaman mengunduh file-nya. Menahan USER, menunggu, atau restart berarti menolak. Tekan hanya jika halaman Anda sendiri yang memintanya.
+3. OLED menampilkan `DOWNLOAD CORE DUMP?` dan alamat yang meminta. Halaman menampilkan alamat Anda sendiri. **Jika keduanya sama,** ketuk USER dalam 60 detik, lalu halaman mengunduh file-nya. Jika berbeda, atau halaman menyebut OLED menampilkan pertanyaan lain, ada orang lain yang meminta: tahan USER. Menunggu atau restart juga berarti menolak.
 4. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
 5. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
 

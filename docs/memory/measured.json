@@ -13,7 +13,7 @@
   8152
  ],
  "rtcFastStatic": 0,
- "rtcSlowStatic": 68,
+ "rtcSlowStatic": 100,
  "symbols": {
   "_ZN4fort3iot12_GLOBAL__N_16siteCaE": 2049,
   "_ZZ15processCommandsvE3cmd": 1340,

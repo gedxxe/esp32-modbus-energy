@@ -148,7 +148,7 @@ enum Effect : unsigned {
     HB_RETRY = 1,       // heartbeat failure counted, next one after its backoff
     HB_SOON = 2,        // heartbeat again after the first step, no failure counted
     HB_HELD = 4,        // heartbeat refused, next one after 15 minutes
-    RD_RETRY = 8,       // reading failure counted, next one after its backoff
+    RD_RETRY = 8,       // failure counted for this stream only: stored records or live values
     RD_HELD = 16,       // stored records refused, next one after 15 minutes
     RD_FAILED = 32,     // the reading path counts as failed
     AUTH = 64,          // readings pause until the next accepted heartbeat
@@ -157,6 +157,7 @@ enum Effect : unsigned {
     DEFERRED = 512,     // short local wait, nothing was sent
     MEMORY = 1024,      // longer local wait, no failure counted
     LEASE_END = 2048,   // live gas samples stop
+    POSITION = 8192,    // the position is not saved, stored records wait
     DROPPED = 4096      // a live sample is given up
 };
 constexpr uint32_t LEASE = 4000000000UL;
@@ -184,14 +185,15 @@ void checkPublished() {
 // The state before a request. `used`: earlier failures left their marks, and
 // every mark that a row does not name must stay as it is.
 struct Before {
-    RetryState reading, heartbeat;
+    RetryState reading, live, heartbeat;
+    PositionRetry position;
     Refusal stored, contact;
     uint64_t all, local;
     bool paused;
     Status status;
 } before;
 void remember() {
-    before = Before{readingRetry, heartbeatRetry, durableRefusal, heartbeatRefusal, serverRateLimitUntil, localRetryAt, readingAuthPaused, status};
+    before = Before{readingRetry, liveRetry, heartbeatRetry, positionRetry, durableRefusal, heartbeatRefusal, serverRateLimitUntil, localRetryAt, readingAuthPaused, status};
 }
 void reset(bool gas, bool used = false) {
     testMicros = NOW * 1000;
@@ -201,12 +203,14 @@ void reset(bool gas, bool used = false) {
     snprintf(binding.device, sizeof(binding.device), "%s", "station-01");
     snprintf(binding.meter, sizeof(binding.meter), "%s", "meter-01");
     snprintf(binding.profile, sizeof(binding.profile), "%s", gas ? flow_meter::PROFILE_KEY : "fort");
-    readingRetry = heartbeatRetry = RetryState{};
+    readingRetry = liveRetry = heartbeatRetry = RetryState{};
+    positionRetry = PositionRetry{};
     durableRefusal = heartbeatRefusal = Refusal{};
     serverRateLimitUntil = localRetryAt = 0;
     readingAuthPaused = false;
     lastHeartbeatAttempt = 1234;
     gasLiveUntil = LEASE;
+    gasLiveAcceptedAt = 0;
     ack = Cursor{};
     refusedRecords = RefusedRecords{};
     offeringRefused = false;
@@ -221,7 +225,7 @@ void reset(bool gas, bool used = false) {
     heartbeatAcceptedThisBoot = false;
     pendingManualUTC = 0;
     if (used) {
-        for (RetryState *r : {&readingRetry, &heartbeatRetry}) for (int i = 0; i < 3; ++i) r->failed(NOW - 50000, 0, 0);
+        for (RetryState *r : {&readingRetry, &liveRetry, &heartbeatRetry}) for (int i = 0; i < 3; ++i) r->failed(NOW - 50000, 0, 0);
         durableRefusal.refused(NOW - 900001);
         heartbeatRefusal.refused(NOW - 900001);
         serverRateLimitUntil = NOW - 20;
@@ -234,17 +238,21 @@ void reset(bool gas, bool used = false) {
 // the others are as before the request. Waits count from its end.
 bool same(const RetryState &a, const RetryState &b) { return a.failures == b.failures && a.at == b.at; }
 bool same(const Refusal &a, const Refusal &b) { return a.held == b.held && a.at == b.at; }
-void retried(const RetryState &now, const RetryState &old, uint32_t retryMs) {
+void retried(const RetryState &now, const RetryState &old, uint32_t retryMs, uint32_t longest = 300000) {
     CHECK(now.failures == old.failures + 1);
-    CHECK(now.at == uptimeMs() + std::max<uint64_t>(retryMs, 5000UL << old.failures) + JITTER);
+    CHECK(now.at == uptimeMs() + std::max<uint64_t>(retryMs, std::min<uint32_t>(5000UL << old.failures, longest)) + JITTER);
 }
+bool sendingLive = false, sendingWatched = false; // what the last send() was
 void effects(unsigned e, uint32_t retryMs, bool trend = false) {
     const uint64_t end = uptimeMs();
     if (e & HB_RETRY) retried(heartbeatRetry, before.heartbeat, retryMs);
     else if (e & HB_SOON) CHECK(heartbeatRetry.failures == before.heartbeat.failures && heartbeatRetry.at == end + 5000 + JITTER && !lastHeartbeatAttempt);
     else CHECK(same(heartbeatRetry, before.heartbeat));
-    if (e & RD_RETRY) retried(readingRetry, before.reading, retryMs);
-    else CHECK(same(readingRetry, before.reading));
+    const RetryState &stream = sendingLive ? liveRetry : readingRetry;
+    if (e & RD_RETRY) retried(stream, sendingLive ? before.live : before.reading, retryMs, sendingWatched && !(e & ALL_WAIT) ? 15000 : 300000);
+    if (!(e & RD_RETRY) || sendingLive) CHECK(same(readingRetry, before.reading));
+    if (!(e & RD_RETRY) || !sendingLive) CHECK(same(liveRetry, before.live));
+    CHECK(positionRetry.at == (e & POSITION ? end + 5000 : before.position.at) && positionRetry.failures == before.position.failures + (e & POSITION ? 1 : 0));
     if (e & HB_HELD) CHECK(heartbeatRefusal.held && heartbeatRefusal.at == end + 900000);
     else CHECK(same(heartbeatRefusal, before.contact));
     if (e & RD_HELD) CHECK(durableRefusal.held && durableRefusal.at == end + 900000);
@@ -253,13 +261,13 @@ void effects(unsigned e, uint32_t retryMs, bool trend = false) {
     CHECK(status.contactFailed == (e & CONTACT || before.status.contactFailed));
     CHECK(readingAuthPaused == (e & AUTH || before.paused));
     // A trend always asks for the first step, the others for the wait of their stream.
-    if (e & ALL_WAIT) CHECK(serverRateLimitUntil == (trend ? end + retryMs + JITTER : e & HB_RETRY ? heartbeatRetry.at : readingRetry.at));
+    if (e & ALL_WAIT) CHECK(serverRateLimitUntil == (trend ? end + retryMs + JITTER : e & HB_RETRY ? heartbeatRetry.at : stream.at));
     else CHECK(serverRateLimitUntil == before.all);
     CHECK(localRetryAt == (e & MEMORY ? end + 30000 : e & DEFERRED ? end + 2000 : before.local));
     CHECK(status.memoryFailures == (e & MEMORY ? 1u : 0u) && status.liveRejected == (e & DROPPED ? 1u : 0u));
     CHECK(gasLiveUntil == (e & LEASE_END ? 0 : LEASE));
     CHECK(status.heartbeatBlocked == heartbeatRefusal.held && status.readingsBlocked == durableRefusal.held);
-    CHECK(status.failures == (e & RD_RETRY ? 1u : 0u));
+    CHECK(status.failures == (e & (RD_RETRY | POSITION) ? 1u : 0u));
 }
 std::string error(const char *text) { return text ? std::string("{\"error\":\"") + text + "\"}" : std::string(); }
 void play(const Answer &next) { answer = next; }
@@ -573,7 +581,11 @@ Event reading() {
     e.index = 3;
     return e;
 }
-Sent send(Kind kind) { return transmit(reading(), kind == STORED, kind == WATCHED); }
+Sent send(Kind kind) {
+    sendingLive = kind != STORED;
+    sendingWatched = kind == WATCHED;
+    return transmit(reading(), kind == STORED, kind == WATCHED);
+}
 void fillList() {
     for (uint8_t i = 0; i < REFUSED_LIMIT; ++i) refusedRecords.add(20600, i % CAPTURE_COUNT, 400, 0);
 }
@@ -604,13 +616,13 @@ void setAside(const Row &r, bool gas, bool used) {
     CHECK(ack.day == 20700 && ack.index == 3 && !status.accepted && status.httpStatus == r.http);
     CHECK(refusedRecords.count == 1 && refusedRecords.items[0].http == r.http && published.recordsSetAside == 1);
     CHECK(refusedRecords.items[0].due == END + 4 * 3600000);
-    // Either file cannot be written: the same record is sent again after the normal backoff.
+    // Either file cannot be written: the same record is sent again after a wait of its own.
     reset(gas, used);
     testLockBusy = true;
     CHECK(send(STORED) == Sent::Failed && !strcmp(status.archiveError, "refused_list_storage_failed") && !ack.day);
-    effects(RD_RETRY, 5000);
+    effects(POSITION, 0);
     testLockBusy = false;
-    CHECK(send(STORED) == Sent::Refused && refusedRecords.count == 1 && ack.day == 20700 && !refusedRecords.dirty);
+    CHECK(send(STORED) == Sent::Refused && !positionRetry.at && refusedRecords.count == 1 && ack.day == 20700 && !refusedRecords.dirty);
 }
 void readings() {
     for (bool gas : {false, true}) for (Kind kind : {STORED, LIVE, WATCHED}) {
@@ -700,7 +712,9 @@ void readings() {
             CHECK(send(kind) == Sent::Accepted && !strcmp(status.error, "accepted") && status.phase == 1);
             // Only a stored record ends the hold of stored records.
             CHECK(kind == STORED ? !durableRefusal.held && !status.readingsBlocked : same(durableRefusal, before.stored) && status.readingsBlocked);
-            CHECK(!readingRetry.at && !readingRetry.failures && !status.contactFailed && !status.readingFailed);
+            CHECK(!(kind == STORED ? readingRetry : liveRetry).at && !(kind == STORED ? readingRetry : liveRetry).failures);
+            CHECK(kind == STORED ? same(liveRetry, before.live) : same(readingRetry, before.reading));
+            CHECK(!status.contactFailed && !status.readingFailed);
             // Only a heartbeat ends the pause and its own refusal.
             CHECK(readingAuthPaused && same(heartbeatRetry, before.heartbeat) && same(heartbeatRefusal, before.contact));
             checkPublished();
@@ -721,10 +735,18 @@ void readings() {
     a.body = "{\"event_id\":\"$ID\"}";
     play(a);
     CHECK(send(STORED) == Sent::Failed && !ack.day);
-    effects(RD_RETRY, 5000);
+    effects(POSITION, 0);
     checkPublished();
     CHECK(!strcmp(status.error, "ack_storage_failed") && !strcmp(status.archiveError, "ack_storage_failed"));
     CHECK(!status.accepted && status.lastSuccessMs == END);
+    // Each attempt writes to flash: the wait grows to 15 minutes, whatever else is accepted.
+    for (uint32_t wait : {10, 20, 40, 80, 160, 320, 640, 900, 900}) {
+        CHECK(send(STORED) == Sent::Failed && positionRetry.at == uptimeMs() + wait * 1000);
+        readingRetry.accepted();
+        liveRetry.accepted();
+    }
+    testLockBusy = false;
+    CHECK(send(STORED) == Sent::Accepted && !positionRetry.at && !positionRetry.failures && !status.archiveError[0] && ack.day);
 }
 
 // -------------------------------------------------------------------- trends
@@ -882,6 +904,7 @@ struct Station {
     bool heartbeats = true;                        // the website answers them
     const char *live = nullptr;                    // somebody watches: ACCEPT, SILENT or an error text for live values
     unsigned liveTries = 0;
+    unsigned beat = 60;                            // seconds between heartbeats that the website asks for
     int saved = -1;                                // meter mode: -1 as the card, 0 the other one, 1 none
     std::vector<uint64_t> contacts;                // times of the heartbeats
     std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
@@ -939,7 +962,7 @@ Answer stationWebsite(const std::string &json) {
         const std::string watch = station.live || station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
         a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":") + watch +
                              ",\"refresh_after_utc\":" + (station.saved == 0 ? std::to_string(websiteUTC()) : "0") + std::string(","
-                             "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
+                             "\"heartbeat_interval_seconds\":") + std::to_string(station.beat) + ",\"server_time\":\"" + now + "\"}";
     } else {
         a.http = station.accepted[id]++ ? 200 : 201;
         a.body = "{\"event_id\":\"$ID\"}";
@@ -1728,6 +1751,15 @@ void watchedStation() {
         CHECK(live ? station.liveTries > 0 : !station.liveTries);
         CHECK(deliveredOnce(ids));
         CHECK(station.change == adaptive::TransportSwitch::Stay && !published.durableWaiting);
+        // The website asks for a heartbeat every 15 s. The answers to live values renew
+        // the lease too, so while they are accepted one in 45 s is enough.
+        newStation(true, "heartbeats of a watched station");
+        station.live = live;
+        station.beat = 15;
+        run(60);
+        const size_t beats = station.contacts.size();
+        if (live == ACCEPT) CHECK(beats >= 70 && beats <= 90);
+        else CHECK(beats >= 190);
     }
 }
 
@@ -1746,7 +1778,7 @@ void drippingServer() {
         CHECK(requests == 1 && uptimeMs() - NOW >= RequestClock::LIMIT_MS && uptimeMs() - NOW <= RequestClock::LIMIT_MS + 6000);
         CHECK(requestClock.stopped && strstr(status.error, inHandshake ? "tls_handshake_failed" : "transport_failed"));
         // The same wait as after any request without an answer.
-        CHECK((kind ? readingRetry : heartbeatRetry).at == uptimeMs() + 5000 + JITTER);
+        CHECK((kind == 2 ? liveRetry : kind ? readingRetry : heartbeatRetry).at == uptimeMs() + 5000 + JITTER);
         // The next request has its own time.
         Answer good;
         good.http = 200;

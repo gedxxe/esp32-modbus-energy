@@ -92,10 +92,11 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `U5` Never move the position for a record of the list that is offered again.
 - `U6` A LoRa scan starts after the later of the LoRa and the HTTPS position. HTTPS never uses the LoRa position, because a record that LoRa delivered may have reached only the Gateway.
 - `U7` A LoRa scan stops at a record from the future and chooses nothing without a clock.
-- `U8` Gas order: heartbeat, newest trend point, live value, stored records. After three live values in a row a stored record gets a turn. Trend backlog and hourly records take turns.
+- `U8` Gas order: heartbeat, newest trend point, live value, stored records. After three live values in a row a stored record gets a turn. Trend backlog and hourly records take turns. While live values are accepted a heartbeat goes every 45 s, because their answers renew the lease; after a failed one or 15 s without one the normal interval counts again (2026-12-24).
 - `U9` The [website contract](../docs/engineering/WEBSITE_CONTRACT_V0_2_0.md) is byte-equal in Client, Gateway and website. Change all three or none, with a time in which old and new work together.
 - `U10` "Connected" on the website means a heartbeat. It says nothing about records.
 - `U11` Without the private header the upload is switched off. Without a network the station measures and records as before.
+- `U12` (2026-12-24) Live values, stored records, trend points and heartbeats have separate retry states. A position that flash does not save has its own wait up to 15 minutes, because each attempt writes to flash.
 
 ## Memory and HTTP
 

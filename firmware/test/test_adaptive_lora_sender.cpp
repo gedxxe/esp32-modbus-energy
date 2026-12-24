@@ -237,6 +237,8 @@ int main(){
   }
   // ---- the Gateway hears whose station this is before it gets a record ---------
   {
+    // The Gateway admits by size: whoever admits a record also admits a status.
+    static_assert(fort::lora_app::detail::STATUS_BYTES<=fort::lora_app::detail::CHECKPOINT_BYTES&&fort::lora_app::detail::STATUS_BYTES<=fort::lora_app::detail::GAS_BYTES,"a status must fit where a record fits");
     StationIdentity id;
     assert(!id.open()&&!id.unconfirmed());
     // The first status is lost: records still wait.

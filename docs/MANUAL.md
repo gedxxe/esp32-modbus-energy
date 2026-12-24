@@ -540,7 +540,7 @@ The station keeps recording. Power records stay for 30 days, gas records for 62 
 
 ![Fig. 12. Path of a record to the website](assets/iot-uplink.svg)
 
-A power station sends a heartbeat every 60 seconds and a live reading every 10 minutes. A gas station sends a heartbeat every 15 seconds, or every 10 to 60 seconds as the website asks. After an outage the station delivers checkpoints of the last 30 days, gas hours of 62 days and trend points of 14 days.
+A power station sends a heartbeat every 60 seconds and a live reading every 10 minutes. A gas station sends a heartbeat every 15 seconds, or every 10 to 60 seconds as the website asks. While the website accepts live values, 45 seconds between heartbeats are normal. After an outage the station delivers checkpoints of the last 30 days, gas hours of 62 days and trend points of 14 days.
 
 <a id="register-a-station"></a>
 
@@ -639,7 +639,7 @@ An application update keeps address and CA. `website-endpoint-clear` removes the
 | `local_memory_wait` | Waits for memory, a page or a scan. Normal for some seconds |
 | `…rate_limited` | The station waits as long as the website asks, at most 15 minutes. Check that only one station uses this `device_id` |
 | `…ack_mismatch`, `receipt_id_mismatch`, `…unverified_http_error`, `…unexpected…` | Not a valid answer of the website. Check address and proxy |
-| `ack_storage_failed`, `refused_list_storage_failed` | Flash did not save the progress, so the record is sent again. If it repeats, check the storage |
+| `ack_storage_failed`, `refused_list_storage_failed` | Flash did not save the progress, so the record is sent again, after 5 seconds and later every 15 minutes at most. If it repeats, check the storage |
 | `checkpoint_window_hold` | Normal pause of the uploads, from 15 seconds before a power checkpoint to 20 seconds after it |
 | `clock_ahead_of_website` | The clock is more than 240 seconds ahead. Correct it. Records wait |
 | `clock_reference_unknown` | Normal after a start until the next heartbeat |

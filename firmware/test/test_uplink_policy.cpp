@@ -16,6 +16,31 @@ int main() {
     assert(retryDelayMs(0, 0) == 5000);
     assert(retryDelayMs(1, 60) == 60000 && retryDelayMs(1, 5000) == 900000);
 
+    { // A heartbeat every 45 s while live values are accepted. Without them it is due
+      // so early that its answer still finds the old lease of at least 25 s.
+        assert(gasHeartbeatInterval(15, true, 114999, 100000) == 45);
+        assert(gasHeartbeatInterval(15, true, 115000, 100000) == 15); // live values stopped
+        assert(gasHeartbeatInterval(15, false, 100001, 100000) == 15); // nobody watches, or the last one failed
+        assert(gasHeartbeatInterval(15, true, 5000, 0) == 15); // none accepted yet
+        assert(gasHeartbeatInterval(60, true, 100001, 100000) == 60 && gasHeartbeatInterval(60, true, 200000, 100000) == 60);
+        assert(LIVE_RENEWS_MS + 6000 < 25000);
+    }
+    { // Live gas values wait at most 15 s, unless the server names a time.
+        RetryState live;
+        for (unsigned i = 0; i < 20; ++i) live.failed(0, 0, 700, WATCHED_RETRY_MAX_MS);
+        assert(live.at == 15700);
+        live.failed(0, 60, 0, WATCHED_RETRY_MAX_MS);
+        assert(live.at >= 60000);
+    }
+    { // A position that cannot be saved: at most 8 flash writes before the wait is 15 minutes.
+        PositionRetry position;
+        uint64_t now = 0;
+        unsigned writes = 0;
+        for (; now < 24 * 3600000ULL; now = position.at) { position.failed(now); ++writes; }
+        assert(writes <= 8 + 24 * 4 && position.at - now <= 900000);
+        position.saved();
+        assert(!position.at && !position.failures);
+    }
     { // C2: 20 deferred attempts, then one that is admitted and fails.
         RetryState stream;
         uint64_t now = 1000, local = 0;

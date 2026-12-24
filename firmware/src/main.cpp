@@ -171,7 +171,7 @@ void writePeerView(JsonObject view,const PeerCertificate &certificate){
 void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
-  stationDriver.authenticationPaused=false;
+  stationDriver.authenticationPaused=false;peerError="";
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -374,6 +374,11 @@ void tickNetwork(){
   }else if(apOK&&WiFi.enableAP(false)){apOK=false;}
   if(stationDriver.authenticationPaused)resumeStationAfterScan=false;
   if((retry||resumeStationAfterScan)&&!wifiScanRunning()&&!stationDriver.authenticationPaused&&!peerSavePending){resumeStationAfterScan=false;startStation();}
+  else if(stationDriver.authenticationPaused&&!wifiScanRunning()&&peerCandidate().present()&&
+          peerRetryDue(enterprisePeerObservation(networkAttempt.id),approval.holdsButton(),now,networkAttempt.failedAt)){
+    Serial.println("[WiFi] refused certificate: next attempt");
+    startStation();
+  }
 }
 struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
@@ -3662,7 +3667,8 @@ void webSetup() {
       if(!approval.ask(millis(),DUMP_SUBJECT)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
       approvesDump=true;dumpDownload.askedBy(client);
     }
-    jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+    JsonDocument d;d["message"]="Press USER at the station within 60 seconds";d["code"]="crash_press";
+    d["address"]=ipv4Address(client).toString();sendJson(202,d,false);
   });
   server.on("/api/crash/download",HTTP_GET,[]{
     if(!admitRead())return;
@@ -4002,7 +4008,11 @@ void drawGasHours(const flow_meter::HourlyHistory &history){
 }
 
 void drawApproval(uint32_t now){
-  if(approvesDump)oled.println("DOWNLOAD CORE DUMP?\n\nThe file can contain\npasswords and keys.");
+  if(approvesDump){
+    // Another person on the access point can ask first, so the page shows its own address to compare.
+    oled.println("DOWNLOAD CORE DUMP?\n\nAsked by address");oled.println(ipv4Address(dumpDownload.client()).toString());
+    oled.println("Same on your page?");
+  }
   else{
     // The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
     char digits[65];formatCAHash(peerCandidate().hash,digits);
@@ -4013,6 +4023,7 @@ void drawApproval(uint32_t now){
   oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
   oled.printf("Hold USER:  no   %2lus",(unsigned long)approval.secondsLeft(now));
   oled.display();
+  approval.painted(millis());
 }
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;

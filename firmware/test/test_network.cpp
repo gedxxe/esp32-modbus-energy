@@ -99,7 +99,7 @@ struct ApprovalBench {
   PressApproval approval;
   Debouncer button;
   uint32_t now;
-  uint32_t subject=7;
+  uint32_t subject=7,paintEvery=1,lastPaint=0;
   unsigned yes=0,no=0,other=0; // other: events that reach the pages and the mute function
   explicit ApprovalBench(uint32_t start):now(start){run(50,false);}
   void step(bool pressed){
@@ -109,6 +109,7 @@ struct ApprovalBench {
     const auto answer=approval.poll(now,subject,pressed,event);
     if(answer==PressApproval::YES)++yes;
     if(answer==PressApproval::NO)++no;
+    if(now-lastPaint>=paintEvery){lastPaint=now;if(approval.open())approval.painted(now);} // drawOLED() ends the pass
   }
   void run(uint32_t ms,bool pressed){while(ms--)step(pressed);}
   void press(uint32_t ms){run(ms,true);run(200,false);}
@@ -136,6 +137,13 @@ static void testPressApproval(){
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.subject=0;b.press(100);assert(b.result(0,1,0));} // nothing left to approve
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.now+=5000;b.run(500,false);b.press(100);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held, nothing was on the screen
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(1800,false);b.run(50,true);b.now+=400;b.run(300,false);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held during an early press
+    // loop() was held between the first pass and the first paint: the question appears only afterwards.
+    for(uint32_t wait=0;wait<300;wait+=7){ApprovalBench b(start);b.paintEvery=300;b.lastPaint=b.now-wait;b.approval.ask(b.now,7);
+      b.step(false);b.now+=4000;b.step(false);b.press(100);
+      assert(b.result(0,0,0)&&b.approval.open());
+      b.run(2500,false);b.press(100);assert(b.result(1,0,0));}
+    {ApprovalBench b(start);b.paintEvery=0xFFFFFFFFu;b.lastPaint=b.now;b.approval.ask(b.now,7);b.run(3000,false);b.press(100);assert(b.result(0,0,0)); // never painted
+      b.run(60000,false);assert(b.result(0,1,0));}
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.press(20);assert(b.result(0,0,0)&&b.approval.open());} // contact noise
   }
   // Random presses against the rule itself.
@@ -163,15 +171,70 @@ static void testPressApproval(){
   assert(confirmed>50&&refused>50);
   {ApprovedDownload d;const uint32_t me=0xC0A80402u,other=0xC0A80403u;const uint64_t now=0xFFFFFFF0ull; // across 32 bits
     assert(!d.asked(0)&&!d.allows(now,0)&&!d.allows(now,me));
-    d.askedBy(me);assert(d.asked(me)&&!d.asked(other)&&!d.allows(now,me)); // asked is not approved
+    d.askedBy(me);assert(d.client()==me&&d.asked(me)&&!d.asked(other)&&!d.allows(now,me)); // asked is not approved
     d.approve(now);assert(d.allows(now,me)&&d.allows(now+59999,me)&&!d.allows(now+60000,me)&&!d.allows(now,other)&&!d.allows(now,0));
     assert(!d.allows(now+(uint64_t(1)<<32),me));
-    d.askedBy(other);assert(!d.allows(now,me)&&!d.allows(now,other)); // a new question ends the old answer
+    d.askedBy(other);assert(d.client()==other&&!d.allows(now,me)&&!d.allows(now,other)); // a new question ends the old answer
     d.approve(now);d.end();assert(!d.asked(other)&&!d.allows(now,other));}
   std::cout<<"PASS: only a new short press within 60 s approves; early, long, late and unrelated presses never do\n";
 }
+// A refused certificate must not keep the station offline, and must never cost a login.
+static void testPeerRetry(){
+  PeerCertificate leaf[4];for(uint8_t i=1;i<4;++i)leaf[i].hash[0]=i; // 0 is an empty one
+  // Every order of six certificates in one attempt, with leaf 1 or nothing stored. The supplicant
+  // sends the login only after verifyPeerPin() returned true.
+  for(unsigned pin=0;pin<2;++pin)for(unsigned order=0;order<4096;++order){
+    PeerObservation seen;bool login=false;
+    for(unsigned i=0,rest=order;i<6;++i,rest/=4){
+      const bool accepted=verifyPeerPin(leaf[pin],leaf[rest%4],seen);
+      assert(!accepted||(pin&&rest%4==1)); // a refused server never gets the login
+      login|=accepted;
+    }
+    const bool due=peerRetryDue(seen,false,PEER_RETRY_MS,0);
+    assert(due==(seen.changed.present()&&!login));
+    assert(!peerRetryDue(seen,true,PEER_RETRY_MS,0)&&!peerRetryDue(seen,false,PEER_RETRY_MS-1,0));
+  }
+  // Six hours with tickNetwork()'s rules: servers change at random, the password can be wrong,
+  // strangers ask for approvals that nobody answers.
+  uint32_t seed=0x7EE12024u;
+  const auto random=[&seed](uint32_t limit){seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return seed%limit;};
+  unsigned online=0,stopped=0,questions=0;
+  for(unsigned round=0;round<300;++round){
+    const bool wrongPassword=round%3==0;
+    const uint32_t begin=seed,calm=random(4)*3600; // from this second on only the right server
+    NetworkAttempt attempt;PressApproval question;PeerObservation seen;
+    bool paused=false,up=false,refused=false;unsigned rejected=0;uint32_t refusedAt=0,upAt=0;
+    attempt.prepare(begin,true);
+    for(uint32_t second=1;second<=6*3600&&!up;++second){
+      const uint32_t now=begin+second*1000;
+      if(!random(400)&&attempt.stage==NetworkAttempt::FAILED&&question.ask(now,attempt.id))++questions;
+      if(paused&&peerRetryDue(seen,question.holdsButton(),now,attempt.failedAt)){
+        assert(!question.holdsButton()&&refused&&uint32_t(now-refusedAt)>=PEER_RETRY_MS);
+        paused=false;attempt.prepare(now,true);
+      }
+      if(attempt.stage==NetworkAttempt::PREPARING){
+        attempt.connecting(now);seen=PeerObservation{};refused=false;
+        for(unsigned i=0,servers=1+random(3);i<servers&&!up&&!paused;++i){
+          const unsigned server=second>=calm?1:1+random(3);
+          if(!verifyPeerPin(leaf[1],leaf[server],seen))continue;
+          if(!wrongPassword)up=true;
+          else{++rejected;paused=pauseEnterpriseRetry(NETWORK_PEAP,23);if(random(2))verifyPeerPin(leaf[1],leaf[2],seen);}
+        }
+        if(up){upAt=second;break;}
+        paused=true;refused=seen.changed.present();refusedAt=now;attempt.fail(now,"enterprise_authentication_rejected",23);
+      }
+      if(question.open())question.painted(now);
+      if(question.holdsButton())question.poll(now,attempt.id,false,0);
+    }
+    assert(rejected<=1&&up==!wrongPassword); // one wrong login at most, then the pause of W3 stays
+    if(up){++online;assert(upAt<=calm+2*PEER_RETRY_MS/1000);}else{++stopped;assert(rejected==1&&paused);}
+  }
+  assert(online&&stopped&&questions>100);
+  std::cout<<"PASS: a refused certificate starts one attempt in 5 minutes, closes no question and sends no login; a rejected login stays paused\n";
+}
 int main(){
   testPressApproval();
+  testPeerRetry();
   {
     calls.clear();
     assert(startWiFiScanRadio()==ESP_OK&&calls==std::vector<std::string>{"scan_start"});

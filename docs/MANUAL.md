@@ -503,6 +503,8 @@ Ask IT for the exact DNS name in the RADIUS certificate and, for a private CA, f
 
 Holding USER, waiting, changed Wi-Fi settings or a restart refuse it. A press in the first two seconds does not count. If the OLED asks and you did not select anything on the page, hold USER and tell IT: somebody else asks. A station without an OLED refuses the request. Use the login over USB there.
 
+Without an approval the station tries again every 5 minutes and connects by itself when the server with the stored certificate answers. During an attempt the page does not show the certificate for up to a minute. An open question on the OLED is not interrupted.
+
 **Login with a known fingerprint over USB.** The password then never goes to another server. Switch off the log file of the terminal. In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `wifi-enterprise` and answer `SSID`, `Outer identity (Enter = username)`, `Username`, `Password` and `RADIUS leaf SHA-256 (64 hex)`. The station does not repeat your input. `OUTPUT: enterprise=saved …` confirms it. `enterprise=rejected error=…` names the wrong field. Each prompt waits 90 seconds. The login replaces the saved network. The mode **Access point only** becomes **Access point + client**.
 
 **Signal check.** Enter `wifi-scan-ssid` in the same INPUT. The `[WiFi bench]` lines list the access points of the saved SSID. If three scans find none, 2.4 GHz does not reach this place.
@@ -952,7 +954,7 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. The OLED shows `DOWNLOAD CORE DUMP?`. Tap USER within 60 seconds, and the page downloads the file. Holding USER, waiting or a restart refuses it. Press only when your own page asks for it.
+3. The OLED shows `DOWNLOAD CORE DUMP?` and the address that asks. Your page shows your own address. **If both are equal,** tap USER within 60 seconds, and the page downloads the file. If they differ, or the page says that the OLED shows another question, somebody else asks: hold USER. Waiting or a restart refuses too.
 4. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
 5. Select **Erase crash record**. A new crash replaces the record.
 

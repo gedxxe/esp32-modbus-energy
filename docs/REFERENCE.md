@@ -641,7 +641,7 @@ NVS is not encrypted. Whoever holds the board can read the passwords and keys. N
 | --- | --- |
 | Preparation, DHCP | 5 s, 15 s |
 | Whole attempt | 30 s, enterprise login 60 s |
-| Next attempt | After 30 s, enterprise 60 s, doubled up to three times, plus a random time of at most 10 s. Never more than 300 s |
+| Next attempt | After 30 s, enterprise 60 s, doubled up to three times, plus a random time of at most 10 s. Never more than 300 s. After a refused certificate 300 s, and not while the OLED asks for an approval |
 | Changed settings | Applied 8 s after the save, so that the browser gets its answer |
 | Access point in client mode | Off 15 s after an address is received, on again after the link is lost |
 | Access point address | Saved address, by default 192.168.4.1. It moves to 192.168.5.1, 10.42.0.1 or 172.23.42.1 when the client network overlaps |
@@ -657,7 +657,8 @@ Only an address event of the current attempt confirms a connection. The search u
 - Certificate dates are always checked. Without a DS3231 or SNTP time the check uses the build date of the firmware. Records never use that date. There is no switch that turns the check off.
 - A login starts only with 40,960 bytes of free heap and a largest block of 18,432 bytes. Otherwise it waits with `enterprise_heap_wait` and does not contact the login server.
 - Pinning by fingerprint is a choice for one saved SSID, set through the protected access point. A certificate that is not the stored one stops the login before the inner authentication, also when nothing is stored yet. Without a stored one, the certificate must also pass the date, key usage and name checks before it can be approved.
-- The approval names the exact fingerprint through the access point and needs a short press of USER within 60 seconds ([press_approval.h](../firmware/include/press_approval.h)). The OLED shows the first 16 digits. A press counts when it began at least 2 seconds after the question. A long press, the end of the time, a new connection attempt, changed settings and a restart refuse. The station then stores the SHA-256 and starts a new login.
+- The approval names the exact fingerprint through the access point and needs a short press of USER within 60 seconds ([press_approval.h](../firmware/include/press_approval.h)). The OLED shows the first 16 digits. A press counts when it began at least 2 seconds after the first paint of the question. A long press, the end of the time, a new connection attempt, changed settings and a restart refuse. The station then stores the SHA-256 and starts a new login.
+- After a refused certificate the next attempt starts 300 s later (`peerRetryDue` in [enterprise_peer.h](../firmware/include/enterprise_peer.h)). It waits for an open question on the OLED. The refused server got the outer identity, but not the password. An attempt in which the stored certificate was accepted does not count as refused.
 - Driver reasons 23 and 202 stop further attempts, so that a wrong password does not lock the account.
 - The check uses an internal hook of ESP-IDF 5.5.5. Review it again when the SDK changes.
 

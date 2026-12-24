@@ -293,7 +293,7 @@ const server = http.createServer((req, res) => {
       calls.push({url:"/api/crash/download",data});
       const answer=data.get("token")!==state.token?[403,"invalid_token"]:crashDownloadError||[202,"crash_press"];
       res.statusCode=answer[0];
-      res.end(JSON.stringify({code:answer[1]}));
+      res.end(JSON.stringify({code:answer[1],address:answer[0]===202?"192.168.4.3":undefined}));
     });
     return;
   }
@@ -919,7 +919,7 @@ async function checkVectors(browser, out) {
       // The station waits for USER, then refuses.
       crashAnswers=[[202,"crash_press"],[403,"crash_refused"]];
       await button.click();
-      await panel.getByRole("alert").getByText("Tap USER at the station within 60 seconds").waitFor();
+      await panel.getByRole("alert").getByText("Your address is 192.168.4.3. If the OLED shows the same, tap USER").waitFor();
       assert(await button.isDisabled(),"One question at a time");
       await panel.getByRole("alert").getByText("The download was not allowed with USER.").waitFor();
       assert.deepEqual(crashAnswers,[]);

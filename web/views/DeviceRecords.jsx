@@ -96,9 +96,10 @@ export default function DeviceRecords({ device }) {
       if (!(await preflight.json()).coreDump) { setCrashError("crash_absent"); return; }
       const url = "/api/crash/download", body = new URLSearchParams({ token: s.token || "" });
       let response = await deviceFetch(url, { method: "POST", body });
+      const press = response.status === 202 && t("crash_press", await response.json());
       // The station answers 202 until a person at the unit has pressed USER.
       for (let i = 0; i < 40 && response.status === 202; ++i) {
-        setCrashError("crash_press");
+        setCrashError(press);
         await new Promise((next) => setTimeout(next, i ? 2000 : 0));
         response = await deviceFetch(`${url}?${body}`, { cache: "no-store" });
       }

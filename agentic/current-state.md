@@ -25,6 +25,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 - Owner decision: how a changed certificate of the login server is approved. Proposal: also ask for a press of USER at the unit.
 - Owner decision: whether the station needs IP forwarding between its access point and the Wi-Fi network. Proposal: switch it off with the next change of SDK options (`B2`).
 - The page bundle is 17 bytes below its limit (`I6`). The next change of the page must also save space.
+- Leftover checkpoint files of days without recording are not deleted. A day change retires one exact day (`R11`).
 - Known and left as it is: the comparison of radio packets for the OLED uses about 52 KB flash.
 
 ## Check this file

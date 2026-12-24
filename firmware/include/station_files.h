@@ -2,6 +2,7 @@
 #pragma once
 #include "archive_file.h"
 #include <LittleFS.h>
+#include <dirent.h>
 #include <esp_heap_caps.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -70,6 +71,25 @@ struct StationFiles {
         if (!LittleFS.remove(path.c_str())) return false;
         faultCleared(path);
         return true;
+    }
+
+    // Every name in the root folder, until `name` returns false. False: the
+    // folder could not be read to its end. File::openNextFile() opens each file
+    // and ends without an error when memory is short.
+    template<class Name>
+    bool names(Name name) const {
+        char root[64];
+        DIR *folder = fullPath("/", root) ? ::opendir(root) : nullptr;
+        if (!folder) return false;
+        bool whole = false, more = true;
+        while (more) {
+            errno = 0;
+            const struct dirent *item = ::readdir(folder);
+            whole = item || errno == 0;
+            more = item && name(item->d_name);
+        }
+        ::closedir(folder);
+        return whole;
     }
 
 private:

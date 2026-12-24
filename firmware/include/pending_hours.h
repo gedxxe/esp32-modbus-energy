@@ -79,4 +79,23 @@ inline bool restartHeld(bool gas, uint32_t utc, bool hourPending, uint64_t heldM
     return false;
 }
 
+// The same rule for the restart button. The operator is told to try again, so
+// the wait for a pending hour runs from the first refused request. It starts
+// again when nothing was pending at a request, or after a long time without one.
+class RestartRequest {
+public:
+    static constexpr uint32_t FORGET_MS = 2 * RESTART_HOLD_MS;
+
+    bool held(bool gas, uint32_t utc, bool hourPending, uint64_t now) {
+        if (!hourPending) waiting_ = false;
+        else if (!waiting_ || now - last_ > FORGET_MS) { waiting_ = true; since_ = now; }
+        last_ = now;
+        return restartHeld(gas, utc, hourPending, waiting_ ? now - since_ : 0);
+    }
+
+private:
+    bool waiting_ = false;
+    uint64_t since_ = 0, last_ = 0;
+};
+
 }} // namespace fort::flow_meter

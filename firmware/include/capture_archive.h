@@ -101,4 +101,13 @@ inline bool openCaptureDay(CaptureTracker &log,uint32_t number,FileRead read,con
   }else if(read==FileRead::Valid&&newerCaptureDay(saved,log.day)&&captureExtends(saved,log.day))log.restore(saved);
   return true;
 }
+// The newest archived day was found only after the start, and the station may
+// have recorded since then. `keep` stores the current day before a later one
+// takes its place. False: it could not, and nothing was changed.
+template<class Keep>
+bool adoptLatestCapture(CaptureTracker &log,FileRead latest,const CaptureDay &archived,Keep keep){
+  if(latest!=FileRead::Valid||archived.number<log.day.number)return true;
+  if(archived.number>log.day.number&&log.day.number&&!keep())return false;
+  return openCaptureDay(log,archived.number,latest,archived);
+}
 } // namespace fort

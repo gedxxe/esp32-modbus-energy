@@ -7,6 +7,12 @@ import shutil
 import subprocess
 import sys
 
+def switched_off(custom_sdkconfig):
+    """Names of the options that custom_sdkconfig sets to n."""
+    if isinstance(custom_sdkconfig,(list,tuple)):
+        custom_sdkconfig="\n".join(str(item) for item in custom_sdkconfig)
+    return [line.strip()[:-2] for line in custom_sdkconfig.splitlines() if line.strip().endswith("=n")]
+
 def ensure_sdk(env,repository):
     project=Path(env.subst("$PROJECT_DIR"))
     keys=["platform","board","board_build.extra_flags","framework","custom_sdkconfig","custom_component_add","board_build.arduino.memory_type","board_build.memory_type","board_build.psram_type","board_build.flash_mode","board_upload.flash_size","board_upload.maximum_size","board_build.partitions","build_flags","build_unflags"]
@@ -50,6 +56,9 @@ def ensure_sdk(env,repository):
         missing=sorted(required-flags)
         forbidden=["CONFIG_ESP_WIFI_DISABLE_KEY_USAGE_CHECK",
                    "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC", "CONFIG_SPIRAM"]
+        # An option that the project switches off, but that another one selects
+        # again, stays on without a message.
+        forbidden+=switched_off(options.get("custom_sdkconfig",""))
         forbidden=[name for name in forbidden if ("#define "+name+" 1\n") in header]
         if missing or forbidden:
             raise RuntimeError("Compiled Heltec SDK configuration invalid. "

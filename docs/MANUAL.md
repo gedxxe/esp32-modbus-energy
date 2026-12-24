@@ -88,6 +88,8 @@ The pads are seen from the component side with USB on the right, rows A to AA, c
 - Use a shielded twisted pair, away from power cables. Fort asks for at least 0.5 mm². Acrel connects the shield to earth and recommends a resistor of 120 Ω to 10 kΩ between A and B at the last meter.
 - The panel contains dangerous voltage. Only a qualified person works at the meter terminals.
 
+<a id="check-before-power"></a>
+
 ### 2.3 Check before power
 
 1. Compare every wire with the pad table.
@@ -206,10 +208,12 @@ Step 5, in the same window and only when the copy is complete (8,388,608 bytes):
 
 ![Fig. 5. Start of the station](assets/boot-flow.svg)
 
+<a id="open-the-page"></a>
+
 ### 4.1 Open the page
 
 1. Power the station. Do not press USER.
-2. On a phone or computer, join the Wi-Fi network **Midea Engineering-XXXXXXXXXXXX**. The 12 characters are the Device ID of the board. The default password is **betahdijre12345**. It is public, so watch who is near the station during the setup.
+2. On a phone or computer, join the Wi-Fi network **Midea Engineering-XXXXXXXXXXXX**. The 12 characters are the Device ID of the board. The password is **betahdijre12345**. It is public, the same on every station and cannot be changed. While the access point is on, anybody near the station can join it, read the values and change settings. Mode **Client with AP recovery** closes it while the station is connected ([section 7.1](#connect-to-wi-fi)).
 3. Stay connected if the phone reports no internet.
 4. Open `http://192.168.4.1` in the browser.
 5. Select **English** or **Indonesia** in the language list at the top. The firmware version is at the bottom.
@@ -217,6 +221,8 @@ Step 5, in the same window and only when the copy is complete (8,388,608 bytes):
 ### 4.2 Set the clock
 
 Check the date and time of your computer or phone. In the dashboard, open **Device & records → Clock** and select **Sync RTC from this browser**. Compare the displayed WIB time.
+
+This needs a working DS3231. Without one the page answers `rtc_write_failed`, and the station takes its time from the network: connect Wi-Fi first ([section 7.1](#connect-to-wi-fi)), then continue here.
 
 <a id="choose-the-meter"></a>
 
@@ -261,6 +267,38 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 6. Check that no reset occurs while Wi-Fi and radio are active.
 7. Note firmware version, settings and results.
 
+<a id="move-a-station"></a>
+
+### 4.6 Move a station
+
+The records stay in flash. Hours or checkpoints without power are lost.
+
+**The same meter at another place, or another network:**
+
+1. With a website, wait until `iot.lastAckDay` and `iot.lastAckSlot` in `/api/status` show the newest record. Download the CSV files ([section 5.3](#collect-readings)).
+2. Switch the power off soon after a full hour (gas) or a checkpoint (power).
+3. At the new place, do the checks of [section 2.3](#check-before-power). Switch the power on and do not press USER.
+4. Check the time. Without a DS3231 the station records again only after a network has given the time.
+5. If the old network is out of reach, the access point opens by itself. Join it and save the new network ([section 7.1](#connect-to-wi-fi)). Another RADIUS certificate needs a new approval ([section 7.2](#approve-certificate)).
+6. Compare the reading with the meter and wait for one record.
+
+**Another meter.** Never let it continue on the card of the old meter: its counter has another value. After step 1, register a new card and build a new image ([section 8.2](#register-a-station)). Flash it, then save the meter mode and the connection again ([section 4.3](#choose-the-meter)).
+
+<a id="replace-a-unit"></a>
+
+### 4.7 Replace a unit
+
+The new board continues on the same website card. It does not get the old records: they stay on the old board and on the website.
+
+1. If the old unit still works, wait until its last record is delivered and download the CSV files. Note the meter settings, the network, the website address, the time server and the LoRa settings. Then switch it off and take it out.
+2. On the website, select **Replace key** on the card and download the new header. From now on the old board cannot send, also not its waiting records.
+3. Build a new private image and flash the new board ([section 3](#building-and-flashing)).
+4. Connect it ([section 2.1](#rev-5-wiring)) and do the first commissioning from [section 4.1](#open-the-page).
+5. Enter again what the image does not hold: website address and CA ([section 8.4](#private-website-endpoint)), time server ([section 5.4](#clock)), Wi-Fi login, and LoRa settings with their credential ([section 9.1](#wire-v1) or [9.2](#adaptive-lora)).
+6. The card must become Connected. Wait for one record and compare it with the meter.
+
+Never run both boards with the same `device_id`. If both recorded the same hour, the website keeps the first record and refuses the second ([section 8.3](#refused-records)). The old board still holds records, passwords and keys without encryption: keep it locked away.
+
 ## 5. Daily operation
 
 ### 5.1 The page
@@ -288,6 +326,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 | 5 | `DIAGNOSTICS`: errors, clock source, storage, serial settings, mute |
 
 - Hold USER for about one second: on a capture page it shows the next of the five readings, on other pages it mutes or enables the alarm.
+- `APPROVE LOGIN SERVER?` replaces every page for up to 60 seconds when somebody asks for the approval of a certificate ([section 7.2](#approve-certificate)). `DOWNLOAD CORE DUMP?` does the same for a download ([section 11.5](#crash-diagnosis)). Only then a tap approves and holding refuses.
 - The first press during the screensaver only wakes the display. Set the time in **OLED screensaver**: 10 to 3600 seconds, default 60, 0 is off.
 - The LED lights while the access point or the client connection is available.
 
@@ -333,6 +372,7 @@ Addresses and scales: [Meter profiles](REFERENCE.md#meter-profiles).
 - The network repairs a present but invalid DS3231 at most once per start, with an answer of this start that is less than six hours old.
 - A dashboard restart keeps the network clock. A power cut or a crash does not.
 - The station refuses a date before its newest stored day.
+- The answers of a time server are not protected: a wrong server, or somebody in the same network, can give a false time. A DS3231 with a good battery protects the station, so fit one where possible.
 - The page warns when the clock differs by more than 10 seconds from the website. Select **Sync RTC from this browser** on a computer with the correct time, not near a scheduled record.
 
 **Time server over USB.** The fixed servers `pool.ntp.org`, `time.google.com` and `time.cloudflare.com` need internet. A station without a DS3231 on a network without internet needs a time server of that network. It must show the correct time. In the **Serial Monitor INPUT** at 115200 baud with **Newline**:
@@ -424,6 +464,7 @@ The hysteresis is the distance that the value must return before the alarm ends.
 4. Select **Save Wi-Fi settings**. The change starts after eight seconds.
 5. Read the new address in the result or on the OLED page `WI-FI / LORA`, join that network and open `http://` with this address.
 
+- The station passes no traffic between its access point and the client network.
 - The access point accepts four devices. In combined mode it uses the channel of the router, so a phone may have to join again.
 - **AP address / IPv4** can be another private address. If the router uses the same subnet, the station chooses another one.
 - After a failure the station tries again after 30 seconds (PEAP 60 seconds). The time doubles up to 5 minutes.
@@ -446,14 +487,23 @@ Ask IT for the exact DNS name in the RADIUS certificate and, for a private CA, f
 2. In **Device & records → Wi-Fi connection**, select **Client with AP recovery** or **Access point + client**, the SSID and **WPA2-Enterprise · PEAP username and password**.
 3. Choose one check of the server:
    - In **Advanced Wi-Fi settings**, enter the **RADIUS certificate DNS name**. For a private CA, also upload its PEM file, at most 4096 bytes. Without a file the public CA list is used.
-   - Above the username, tick **Trust the first server certificate**. The first connection then trusts the server that answers. Do this only in a network you know.
+   - Above the username, tick **Approve the server certificate at the station**. The first connection stops before the login, and you approve the certificate as described below. You need the fingerprint from IT and somebody at the station.
 4. Enter the username and the password.
 5. Keep **Use the username as the outer identity**, unless IT gives another value.
 6. Select **Save Wi-Fi settings** and read the result. The login has 60 seconds, the address 15 seconds.
 
-**Certificate changed.** The page shows **Server certificate changed. Connection blocked.** Join the access point and compare the new fingerprint with IT. Then tick **I verified the replacement fingerprint with IT.** and select **Approve replacement certificate**. Never approve it without IT.
+<a id="approve-certificate"></a>
 
-**Login with a known fingerprint over USB.** The password then never goes to another server. Switch off the log file of the terminal. In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `wifi-enterprise` and answer `SSID`, `Outer identity (Enter = username)`, `Username`, `Password` and `RADIUS leaf SHA-256 (64 hex)`. The station does not repeat your input. `OUTPUT: enterprise=saved …` confirms it. `enterprise=rejected error=…` names the wrong field. Each prompt waits 90 seconds.
+**Approve a certificate.** The page shows **New server certificate. Connection blocked.** at the first connection and **Server certificate changed. Connection blocked.** when the certificate is another one than before. The password was not sent. Everybody knows the password of the access point, so an approval also needs a person at the station:
+
+1. Join the access point and compare the fingerprint on the page with the one from IT. Never approve it without IT.
+2. Tick **I verified the fingerprint with IT.** and select **Approve certificate**.
+3. The OLED shows `APPROVE LOGIN SERVER?` with the first 16 digits of the fingerprint. Compare them with the page.
+4. Tap USER within 60 seconds. The station saves the certificate and connects.
+
+Holding USER, waiting, changed Wi-Fi settings or a restart refuse it. A press in the first two seconds does not count. If the OLED asks and you did not select anything on the page, hold USER and tell IT: somebody else asks. A station without an OLED refuses the request. Use the login over USB there.
+
+**Login with a known fingerprint over USB.** The password then never goes to another server. Switch off the log file of the terminal. In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `wifi-enterprise` and answer `SSID`, `Outer identity (Enter = username)`, `Username`, `Password` and `RADIUS leaf SHA-256 (64 hex)`. The station does not repeat your input. `OUTPUT: enterprise=saved …` confirms it. `enterprise=rejected error=…` names the wrong field. Each prompt waits 90 seconds. The login replaces the saved network. The mode **Access point only** becomes **Access point + client**.
 
 **Signal check.** Enter `wifi-scan-ssid` in the same INPUT. The `[WiFi bench]` lines list the access points of the saved SSID. If three scans find none, 2.4 GHz does not reach this place.
 
@@ -463,8 +513,22 @@ Passwords and keys are stored in flash without encryption.
 | --- | --- |
 | SSID not found | Check name, distance and 2.4 GHz |
 | Authentication failed or rejected | Check username, password, server name and CA with IT. After a rejected login, save once to try again |
+| The server fingerprint could not be verified in storage | The saved fingerprint is damaged. The page cannot replace it. Use the login over USB |
 | `enterprise_heap_wait` | Too little free memory for the login. The station tries again by itself |
 | No IP address | Ask IT about DHCP and access rules |
+
+<a id="no-network"></a>
+
+### 7.3 No access over the network
+
+The station keeps recording. Power records stay for 30 days, gas records for 62 days, and it sends them when the network is back. Without a DS3231 the time stays valid for 72 hours after the last answer and does not survive a power cut.
+
+1. Go to the station and look for its access point. It is open whenever the station has no connection.
+2. Join it as in [section 4.1](#open-the-page). If the address does not open, read it on the OLED page `WI-FI / LORA`. Without an OLED, use the address that the phone shows as gateway or router.
+3. Read the result in **Device & records → Wi-Fi connection** and use the table in [section 7.2](#enterprise-wi-fi). After a rejected company login the station does not try again until you save once.
+4. If the network stays away, download the CSV files here.
+
+**Connected, but the page does not open.** The access point is closed then, and the network may separate its devices. Ask IT, or switch the router off for a moment so that the access point opens. Then save the mode **Access point + client**.
 
 ## 8. Website connection
 
@@ -503,7 +567,7 @@ Do not register `schneider-pm5100` or `adl400-legacy`. They only keep old data r
 
 - The website IDs (1 to 64 letters, digits, `_` or `-`, for example `plant-a-gas-01`), the Device ID of the board and the LoRa IDs are independent.
 - One image has one website source. If the saved meter mode differs, the station sends only heartbeats, and the page names the mode to select.
-- Never use a `device_id` again for another station.
+- Never use a `device_id` again for another meter or place. Only a replacement board for the same meter takes it over ([section 4.7](#replace-a-unit)).
 - **New registration of a station.** It keeps its position and does not send delivered records again. Before you flash the new header, wait until `iot.lastAckDay` and `iot.lastAckSlot` show the newest record. Waiting records of another profile cannot go to the new card.
 - If a board is lost, replace its key on the website.
 
@@ -729,7 +793,7 @@ The home page then opens `/storage-recovery`. The dashboard has the same functio
 6. Only if you accept the loss, select **Format…** (recovery page: **Format LittleFS…**) and type `FORMAT`.
 7. Wait for the result, then select **Restart device**. If the format failed, start again at step 2.
 
-Format erases the power and gas archives, trend points, upload positions and the list of refused records. It keeps settings, passwords, keys and the checkpoints in NVS.
+Format erases the power and gas archives, trend points, upload positions and the list of refused records. It also erases the CA file of the company network: upload it again over the access point ([section 7.2](#enterprise-wi-fi)). It keeps settings, passwords, keys, the website address with its CA and the checkpoints in NVS.
 
 | State | Meaning |
 | --- | --- |
@@ -887,8 +951,15 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
-4. Select **Erase crash record**. A new crash replaces the record.
+3. The OLED shows `DOWNLOAD CORE DUMP?`. Tap USER within 60 seconds, and the page downloads the file. Holding USER, waiting or a restart refuses it. Press only when your own page asks for it.
+4. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
+5. Select **Erase crash record**. A new crash replaces the record.
+
+A station without an OLED refuses the download. Read the record over USB there, with the COM port of the board. The command restarts the station, so keep away from a full hour (gas) or a checkpoint (power). `$pioPython` is set as in [section 3.4](#update-an-installed-station):
+
+```text
+& $pioPython -m esptool --chip esp32s3 --port COM5 read-flash 0x7F0000 0x10000 coredump.bin
+```
 
 To decode it you need `firmware.elf` of exactly the same build. The panel shows the start of its SHA-256. In a **computer terminal** at the repository root:
 
@@ -953,7 +1024,7 @@ A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the
 | `/api/system` | Tasks, stacks and memory |
 | `/api/network` | Save the Wi-Fi settings |
 | `/api/network/scan` | List of networks (GET), start a scan (POST) |
-| `/api/network/approve-peer` | Approve a changed RADIUS certificate, only over the access point |
+| `/api/network/approve-peer` | Ask at the station for the approval of a RADIUS certificate, only over the access point |
 | `/api/display` | OLED screensaver and startup sound |
 | `/api/time`, `/api/mute` | Set the clock, mute the alarm |
 | `/api/led` | Not available on this board |
@@ -965,7 +1036,7 @@ A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the
 | `/api/storage/inspect` | Storage report, only while the storage is not mounted |
 | `/api/device/restart` | Restart with `confirm=restart` |
 | `/api/crash` | Crash summary and reset history |
-| `/api/crash/download`, `/api/crash/erase` | Core dump, access point only |
+| `/api/crash/download`, `/api/crash/erase` | Core dump, access point only. The download also needs USER |
 
 <a id="discovery-and-named-device-api"></a>
 

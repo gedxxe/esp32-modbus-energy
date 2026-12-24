@@ -18,13 +18,12 @@ inline bool samePeer(const PeerCertificate &a,const PeerCertificate &b){
 struct PeerObservation {
   PeerCertificate accepted{},changed{};
 };
-// An unpinned attempt accepts the first leaf only. A second leaf, or a leaf
-// different from the stored fingerprint, cannot reach inner authentication.
+// Only the stored fingerprint reaches inner authentication. The first other leaf of an
+// attempt, also when nothing is stored yet, is kept for the approval by an operator.
 inline bool verifyPeerPin(const PeerCertificate &saved,const PeerCertificate &candidate,
                           PeerObservation &observed){
   if(!candidate.present()||observed.changed.present())return false;
-  const PeerCertificate &expected=saved.present()?saved:observed.accepted;
-  if(expected.present()&&!samePeer(expected,candidate)){
+  if(!samePeer(saved,candidate)){
     observed.changed=candidate;
     return false;
   }

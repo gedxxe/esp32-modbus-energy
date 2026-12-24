@@ -88,6 +88,8 @@ Pad dilihat dari sisi komponen dengan USB di kanan, baris A sampai AA, kolom 1 s
 - Pakai kabel twisted pair berpelindung, jauh dari kabel daya. Fort meminta minimal 0,5 mm². Acrel menghubungkan pelindung ke tanah dan menyarankan resistor 120 Ω sampai 10 kΩ antara A dan B di meter terakhir.
 - Panel berisi tegangan berbahaya. Hanya orang yang berkualifikasi boleh bekerja di terminal meter.
 
+<a id="check-before-power"></a>
+
 ### 2.3 Periksa sebelum menyalakan
 
 1. Cocokkan setiap kabel dengan tabel pad.
@@ -206,10 +208,12 @@ Langkah 5, di jendela yang sama dan hanya jika salinannya lengkap (8.388.608 byt
 
 ![Gambar 5. Proses start station](assets/boot-flow.svg)
 
+<a id="open-the-page"></a>
+
 ### 4.1 Buka halaman
 
 1. Nyalakan station. Jangan tekan USER.
-2. Di ponsel atau komputer, sambungkan ke Wi-Fi **Midea Engineering-XXXXXXXXXXXX**. 12 karakter itu adalah Device ID board. Password bawaan: **betahdijre12345**. Password ini publik, jadi perhatikan siapa yang ada di dekat station selama pengaturan.
+2. Di ponsel atau komputer, sambungkan ke Wi-Fi **Midea Engineering-XXXXXXXXXXXX**. 12 karakter itu adalah Device ID board. Password: **betahdijre12345**. Password ini publik, sama di semua station dan tidak dapat diubah. Selama access point aktif, siapa pun di dekat station dapat tersambung, membaca nilai dan mengubah pengaturan. Mode **Client dengan pemulihan AP** menutupnya selama station tersambung ([bagian 7.1](#connect-to-wi-fi)).
 3. Tetap tersambung jika ponsel melaporkan tidak ada internet.
 4. Buka `http://192.168.4.1` di browser.
 5. Pilih **English** atau **Indonesia** di daftar bahasa di atas. Versi firmware ada di bawah.
@@ -217,6 +221,8 @@ Langkah 5, di jendela yang sama dan hanya jika salinannya lengkap (8.388.608 byt
 ### 4.2 Atur jam
 
 Periksa tanggal dan waktu komputer atau ponsel Anda. Di dashboard, buka **Perangkat & arsip → Waktu** dan pilih **Sinkronkan RTC dari browser**. Cocokkan waktu WIB yang tampil.
+
+Langkah ini perlu DS3231 yang berfungsi. Tanpa itu halaman menjawab `rtc_write_failed`, dan station mengambil waktu dari jaringan: hubungkan Wi-Fi dulu ([bagian 7.1](#connect-to-wi-fi)), lalu lanjutkan di sini.
 
 <a id="choose-the-meter"></a>
 
@@ -261,6 +267,38 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 6. Pastikan tidak ada reset saat Wi-Fi dan radio aktif.
 7. Catat versi firmware, pengaturan, dan hasilnya.
 
+<a id="move-a-station"></a>
+
+### 4.6 Pindahkan station
+
+Rekaman tetap ada di flash. Jam atau checkpoint selama tanpa listrik hilang.
+
+**Meter yang sama di tempat lain, atau jaringan lain:**
+
+1. Dengan website, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` di `/api/status` menunjukkan rekaman terbaru. Unduh file CSV ([bagian 5.3](#collect-readings)).
+2. Matikan listrik segera setelah jam penuh (gas) atau checkpoint (listrik).
+3. Di tempat baru, lakukan pemeriksaan di [bagian 2.3](#check-before-power). Nyalakan listrik dan jangan tekan USER.
+4. Periksa waktu. Tanpa DS3231 station baru merekam lagi setelah jaringan memberi waktu.
+5. Jika jaringan lama tidak terjangkau, access point terbuka sendiri. Sambungkan dan simpan jaringan baru ([bagian 7.1](#connect-to-wi-fi)). Sertifikat RADIUS yang lain perlu persetujuan baru ([bagian 7.2](#approve-certificate)).
+6. Bandingkan pembacaan dengan meter dan tunggu satu rekaman.
+
+**Meter lain.** Jangan pernah melanjutkannya di kartu meter lama: nilai counter-nya berbeda. Setelah langkah 1, daftarkan kartu baru dan buat image baru ([bagian 8.2](#register-a-station)). Flash image itu, lalu simpan lagi mode dan koneksi meter ([bagian 4.3](#choose-the-meter)).
+
+<a id="replace-a-unit"></a>
+
+### 4.7 Ganti unit
+
+Board baru melanjutkan di kartu website yang sama. Rekaman lama tidak ikut pindah: tetap ada di board lama dan di website.
+
+1. Jika unit lama masih berfungsi, tunggu sampai rekaman terakhirnya terkirim dan unduh file CSV. Catat pengaturan meter, jaringan, alamat website, server waktu, dan pengaturan LoRa. Lalu matikan dan lepaskan unit itu.
+2. Di website, pilih **Replace key** di kartu dan unduh header baru. Sejak itu board lama tidak dapat mengirim, termasuk rekaman yang masih menunggu.
+3. Build image privat baru dan flash board baru ([bagian 3](#building-and-flashing)).
+4. Hubungkan board ([bagian 2.1](#rev-5-wiring)) dan lakukan commissioning pertama mulai [bagian 4.1](#open-the-page).
+5. Isi lagi yang tidak ada di image: alamat website dan CA ([bagian 8.4](#private-website-endpoint)), server waktu ([bagian 5.4](#clock)), login Wi-Fi, dan pengaturan LoRa dengan kredensialnya ([bagian 9.1](#wire-v1) atau [9.2](#adaptive-lora)).
+6. Kartu harus menjadi Connected. Tunggu satu rekaman dan bandingkan dengan meter.
+
+Jangan pernah menjalankan kedua board dengan `device_id` yang sama. Jika keduanya merekam jam yang sama, website menyimpan rekaman pertama dan menolak yang kedua ([bagian 8.3](#refused-records)). Board lama masih menyimpan rekaman, password, dan key tanpa enkripsi: simpan di tempat terkunci.
+
 ## 5. Pemakaian harian
 
 ### 5.1 Halaman
@@ -288,6 +326,7 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 | 5 | `DIAGNOSTICS`: error, sumber jam, penyimpanan, pengaturan serial, senyap |
 
 - Tahan USER sekitar satu detik: di halaman capture muncul pembacaan berikutnya dari lima, di halaman lain alarm disenyapkan atau diaktifkan.
+- `APPROVE LOGIN SERVER?` menggantikan semua halaman paling lama 60 detik jika seseorang meminta persetujuan sertifikat ([bagian 7.2](#approve-certificate)). `DOWNLOAD CORE DUMP?` melakukan hal yang sama untuk unduhan ([bagian 11.5](#crash-diagnosis)). Hanya saat itu ketukan menyetujui dan menahan tombol menolak.
 - Tekanan pertama saat screensaver hanya membangunkan layar. Atur waktunya di **Screensaver OLED**: 10 sampai 3600 detik, bawaan 60, 0 berarti mati.
 - LED menyala selama access point atau koneksi client tersedia.
 
@@ -333,6 +372,7 @@ Alamat dan skala: [Meter profiles](REFERENCE.md#meter-profiles).
 - Jaringan memperbaiki DS3231 yang terpasang tetapi tidak valid paling banyak sekali per start, dengan jawaban dari start ini yang umurnya kurang dari enam jam.
 - Restart dari dashboard mempertahankan jam jaringan. Mati listrik atau crash tidak.
 - Station menolak tanggal sebelum hari terbaru yang tersimpan.
+- Jawaban server waktu tidak terlindungi: server yang salah, atau seseorang di jaringan yang sama, dapat memberi waktu palsu. DS3231 dengan baterai yang baik melindungi station, jadi pasang jika bisa.
 - Halaman memberi peringatan jika jam berbeda lebih dari 10 detik dari website. Pilih **Sinkronkan RTC dari browser** di komputer dengan waktu yang benar, jangan dekat rekaman terjadwal.
 
 **Server waktu lewat USB.** Server tetap `pool.ntp.org`, `time.google.com`, dan `time.cloudflare.com` perlu internet. Station tanpa DS3231 di jaringan tanpa internet perlu server waktu di jaringan itu. Waktunya harus benar. Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**:
@@ -424,6 +464,7 @@ Histeresis adalah jarak balik nilai sebelum alarm berakhir.
 4. Pilih **Simpan pengaturan Wi-Fi**. Perubahan mulai setelah delapan detik.
 5. Baca alamat baru di hasil atau di halaman OLED `WI-FI / LORA`, sambungkan ke jaringan itu, dan buka `http://` dengan alamat ini.
 
+- Station tidak meneruskan lalu lintas antara access point dan jaringan client.
 - Access point menerima empat perangkat. Di mode gabungan, AP memakai kanal router, jadi ponsel mungkin harus tersambung ulang.
 - **Alamat AP / IPv4** boleh alamat privat lain. Jika router memakai subnet yang sama, station memilih alamat lain.
 - Setelah gagal, station mencoba lagi setelah 30 detik (PEAP 60 detik). Waktunya berlipat dua sampai 5 menit.
@@ -446,14 +487,23 @@ Minta kepada IT nama DNS persis di sertifikat RADIUS dan, untuk CA privat, file 
 2. Di **Perangkat & arsip → Koneksi Wi-Fi**, pilih **Client dengan pemulihan AP** atau **Access point + client**, SSID, dan **WPA2-Enterprise · username dan password PEAP**.
 3. Pilih satu cara memeriksa server:
    - Di **Pengaturan Wi-Fi lanjutan**, isi **Nama DNS sertifikat RADIUS**. Untuk CA privat, upload juga file PEM-nya, paling besar 4096 byte. Tanpa file, daftar CA publik dipakai.
-   - Di atas kolom username, centang **Percayai sertifikat server pertama**. Koneksi pertama lalu memercayai server yang menjawab. Lakukan hanya di jaringan yang Anda kenal.
+   - Di atas kolom username, centang **Setujui sertifikat server di station**. Koneksi pertama berhenti sebelum login, lalu Anda menyetujui sertifikatnya seperti di bawah. Anda perlu sidik jari dari IT dan seseorang di station.
 4. Isi username dan password.
 5. Biarkan **Gunakan username sebagai identitas luar**, kecuali IT memberi nilai lain.
 6. Pilih **Simpan pengaturan Wi-Fi** dan baca hasilnya. Login punya waktu 60 detik, alamat 15 detik.
 
-**Sertifikat berubah.** Halaman menampilkan **Sertifikat server berubah. Koneksi diblokir.** Sambungkan ke access point dan cocokkan sidik jari baru dengan IT. Lalu centang **Saya sudah mencocokkan sidik jari pengganti dengan IT.** dan pilih **Setujui sertifikat pengganti**. Jangan pernah menyetujuinya tanpa IT.
+<a id="approve-certificate"></a>
 
-**Login dengan sidik jari yang diketahui lewat USB.** Password tidak pernah dikirim ke server lain. Matikan file log terminal. Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `wifi-enterprise` dan jawab `SSID`, `Outer identity (Enter = username)`, `Username`, `Password`, dan `RADIUS leaf SHA-256 (64 hex)`. Station tidak menampilkan ketikan Anda. `OUTPUT: enterprise=saved …` mengonfirmasinya. `enterprise=rejected error=…` menyebut kolom yang salah. Setiap pertanyaan menunggu 90 detik.
+**Menyetujui sertifikat.** Halaman menampilkan **Sertifikat server baru. Koneksi diblokir.** saat koneksi pertama dan **Sertifikat server berubah. Koneksi diblokir.** jika sertifikatnya bukan yang sebelumnya. Password belum dikirim. Password access point diketahui semua orang, jadi persetujuan juga perlu orang di station:
+
+1. Sambungkan ke access point dan cocokkan sidik jari di halaman dengan yang dari IT. Jangan pernah menyetujuinya tanpa IT.
+2. Centang **Saya sudah mencocokkan sidik jari dengan IT.** dan pilih **Setujui sertifikat**.
+3. OLED menampilkan `APPROVE LOGIN SERVER?` dengan 16 digit pertama sidik jari. Cocokkan dengan halaman.
+4. Ketuk USER dalam 60 detik. Station menyimpan sertifikat dan tersambung.
+
+Menahan USER, menunggu, mengubah pengaturan Wi-Fi, atau restart berarti menolak. Tekanan dalam dua detik pertama tidak dihitung. Jika OLED bertanya padahal Anda tidak memilih apa pun di halaman, tahan USER dan beri tahu IT: ada orang lain yang meminta. Station tanpa OLED menolak permintaan ini. Pakai login lewat USB di sana.
+
+**Login dengan sidik jari yang diketahui lewat USB.** Password tidak pernah dikirim ke server lain. Matikan file log terminal. Di **INPUT Serial Monitor** pada 115200 baud dengan **Newline**, ketik `wifi-enterprise` dan jawab `SSID`, `Outer identity (Enter = username)`, `Username`, `Password`, dan `RADIUS leaf SHA-256 (64 hex)`. Station tidak menampilkan ketikan Anda. `OUTPUT: enterprise=saved …` mengonfirmasinya. `enterprise=rejected error=…` menyebut kolom yang salah. Setiap pertanyaan menunggu 90 detik. Login ini menggantikan jaringan tersimpan. Mode **Access point saja** menjadi **Access point + client**.
 
 **Periksa sinyal.** Ketik `wifi-scan-ssid` di INPUT yang sama. Baris `[WiFi bench]` menampilkan access point dari SSID tersimpan. Jika tiga scan tidak menemukan apa pun, 2,4 GHz tidak sampai ke tempat ini.
 
@@ -463,8 +513,22 @@ Password dan key disimpan di flash tanpa enkripsi.
 | --- | --- |
 | SSID tidak ditemukan | Periksa nama, jarak, dan 2,4 GHz |
 | Autentikasi gagal atau ditolak | Periksa username, password, nama server, dan CA dengan IT. Setelah login ditolak, simpan sekali untuk mencoba lagi |
+| Sidik jari server gagal diverifikasi di penyimpanan | Sidik jari tersimpan rusak. Halaman tidak dapat menggantinya. Pakai login lewat USB |
 | `enterprise_heap_wait` | Memori bebas kurang untuk login. Station mencoba lagi sendiri |
 | Tidak ada alamat IP | Tanyakan DHCP dan aturan akses kepada IT |
+
+<a id="no-network"></a>
+
+### 7.3 Tidak ada akses lewat jaringan
+
+Station tetap merekam. Rekaman listrik disimpan 30 hari, rekaman gas 62 hari, dan dikirim saat jaringan kembali. Tanpa DS3231 waktu berlaku 72 jam setelah jawaban terakhir dan hilang saat mati listrik.
+
+1. Datangi station dan cari access point-nya. Access point terbuka selama station tidak punya koneksi.
+2. Sambungkan seperti di [bagian 4.1](#open-the-page). Jika alamatnya tidak terbuka, baca alamat di halaman OLED `WI-FI / LORA`. Tanpa OLED, pakai alamat yang ditampilkan ponsel sebagai gateway atau router.
+3. Baca hasilnya di **Perangkat & arsip → Koneksi Wi-Fi** dan pakai tabel di [bagian 7.2](#enterprise-wi-fi). Setelah login perusahaan ditolak, station tidak mencoba lagi sampai Anda menyimpan sekali.
+4. Jika jaringan tetap tidak ada, unduh file CSV di sini.
+
+**Tersambung, tetapi halaman tidak terbuka.** Access point sedang tertutup, dan jaringan mungkin memisahkan perangkat-perangkatnya. Tanyakan kepada IT, atau matikan router sebentar agar access point terbuka. Lalu simpan mode **Access point + client**.
 
 ## 8. Koneksi website
 
@@ -503,7 +567,7 @@ Jangan mendaftarkan `schneider-pm5100` atau `adl400-legacy`. Keduanya hanya agar
 
 - ID website (1 sampai 64 huruf, angka, `_` atau `-`, misalnya `plant-a-gas-01`), Device ID board, dan ID LoRa tidak saling terkait.
 - Satu image punya satu sumber website. Jika mode meter tersimpan berbeda, station hanya mengirim heartbeat, dan halaman menyebut mode yang harus dipilih.
-- Jangan pernah memakai lagi `device_id` untuk station lain.
+- Jangan pernah memakai lagi `device_id` untuk meter atau tempat lain. Hanya board pengganti untuk meter yang sama yang memakainya ([bagian 4.7](#replace-a-unit)).
 - **Pendaftaran baru sebuah station.** Station mempertahankan posisinya dan tidak mengirim ulang rekaman yang sudah terkirim. Sebelum flash header baru, tunggu sampai `iot.lastAckDay` dan `iot.lastAckSlot` menunjukkan rekaman terbaru. Rekaman tertunda dari profil lain tidak dapat masuk ke kartu baru.
 - Jika board hilang, ganti key-nya di website.
 
@@ -729,7 +793,7 @@ Halaman awal membuka `/storage-recovery` (berlabel Inggris). Dashboard punya fun
 6. Hanya jika Anda menerima kehilangan data, pilih **Format…** (halaman pemulihan: **Format LittleFS…**) dan ketik `FORMAT`.
 7. Tunggu hasilnya, lalu pilih **Restart perangkat**. Jika format gagal, ulangi dari langkah 2.
 
-Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar rekaman ditolak. Pengaturan, password, key, dan checkpoint di NVS tetap ada.
+Format menghapus arsip listrik dan gas, titik tren, posisi upload, dan daftar rekaman ditolak. File CA jaringan perusahaan juga terhapus: upload lagi lewat access point ([bagian 7.2](#enterprise-wi-fi)). Pengaturan, password, key, alamat website dengan CA-nya, dan checkpoint di NVS tetap ada.
 
 | Status | Arti |
 | --- | --- |
@@ -887,8 +951,15 @@ Dashboard menampilkan alasan terakhir di **Perangkat & arsip → Restart dan pem
 
 1. Sambungkan ke access point dan buka alamatnya. Lewat jaringan client, station menjawab `ap_required`.
 2. Di **Perangkat & arsip → Catatan crash tersimpan**, pilih **Unduh core dump**.
-3. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
-4. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
+3. OLED menampilkan `DOWNLOAD CORE DUMP?`. Ketuk USER dalam 60 detik, lalu halaman mengunduh file-nya. Menahan USER, menunggu, atau restart berarti menolak. Tekan hanya jika halaman Anda sendiri yang memintanya.
+4. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
+5. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
+
+Station tanpa OLED menolak unduhan ini. Di sana, baca catatannya lewat USB dengan port COM board. Perintah ini me-restart station, jadi jauhi jam penuh (gas) atau checkpoint (listrik). `$pioPython` diisi seperti di [bagian 3.4](#update-an-installed-station):
+
+```text
+& $pioPython -m esptool --chip esp32s3 --port COM5 read-flash 0x7F0000 0x10000 coredump.bin
+```
 
 Untuk membacanya Anda perlu `firmware.elf` dari build yang persis sama. Panel menampilkan awal SHA-256-nya. Di **terminal komputer** di folder utama repository:
 
@@ -953,7 +1024,7 @@ POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawab
 | `/api/system` | Task, stack, dan memori |
 | `/api/network` | Simpan pengaturan Wi-Fi |
 | `/api/network/scan` | Daftar jaringan (GET), mulai scan (POST) |
-| `/api/network/approve-peer` | Setujui sertifikat RADIUS yang berubah, hanya lewat access point |
+| `/api/network/approve-peer` | Minta persetujuan sertifikat RADIUS di station, hanya lewat access point |
 | `/api/display` | Screensaver OLED dan bunyi start |
 | `/api/time`, `/api/mute` | Atur jam, senyapkan alarm |
 | `/api/led` | Tidak tersedia di board ini |
@@ -965,7 +1036,7 @@ POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawab
 | `/api/storage/inspect` | Laporan penyimpanan, hanya saat tidak ter-mount |
 | `/api/device/restart` | Restart dengan `confirm=restart` |
 | `/api/crash` | Ringkasan crash dan riwayat reset |
-| `/api/crash/download`, `/api/crash/erase` | Core dump, hanya lewat access point |
+| `/api/crash/download`, `/api/crash/erase` | Core dump, hanya lewat access point. Unduhan juga perlu USER |
 
 <a id="discovery-and-named-device-api"></a>
 

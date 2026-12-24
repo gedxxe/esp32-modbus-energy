@@ -83,8 +83,8 @@ export default function NetworkControls({ device }) {
       {network.radiusIdentityWarning==="missing_radius_server_name"&&<p id="enterprise-runtime-identity-warning" className="hint" role="status">{t("enterprise_legacy_name_warning")}</p>}
       <Certificate certificate={network.peer}/>
       {typeof network.peerError==="string"&&network.peerError&&<p id="enterprise-peer-status" className="hint" role="status">{t(network.peerError)}</p>}
-      {network.peerError==="enterprise_peer_changed"&&/^[a-f0-9]{64}$/.test(fingerprint||"")&&<>
-        <Certificate certificate={network.peerCandidate}/>
+      <Certificate certificate={network.peerCandidate}/>
+      {fingerprint&&network.peerError!=="enterprise_peer_press"&&<>
         <label className="checkbox-line"><input id="enterprise-peer-confirm" type="checkbox" checked={approved===fingerprint} disabled={formBlocked||!network.enterpriseProvisioning} onChange={e=>setApproved(e.target.checked?fingerprint:"")}/>{t("enterprise_peer_confirm")}</label>
         <button id="enterprise-peer-approve" className="button" disabled={formBlocked||!network.enterpriseProvisioning||approved!==fingerprint} onClick={()=>{setApproved("");device.act("/api/network/approve-peer",{fingerprint});}}>{t("enterprise_peer_approve")}</button>
       </>}

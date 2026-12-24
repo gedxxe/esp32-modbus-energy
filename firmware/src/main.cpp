@@ -90,6 +90,7 @@
 #include "crash_report.h"
 #include "json_text.h"
 #include "enterprise_wifi.h"
+#include "press_approval.h"
 #include "build_clock.h"
 #include <esp_heap_caps.h>
 #include "screen_saver.h"
@@ -124,9 +125,15 @@ PeerStorage activePeer{},pendingPeer{};
 NetworkPolicy networkPolicy;
 QueueHandle_t networkCAQueue,networkEventQueue;
 QueueHandle_t peerSaveQueue,peerResultQueue;
-struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};bool approval=false;};
+struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};};
 struct PeerSaveResult {PeerStorage peer{};bool saved=false;};
-bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
+bool peerSavePending=false;
+// One question at a time. The subject is the number of the connection attempt whose
+// certificate is on the OLED, or DUMP_SUBJECT for the download of the core dump.
+PressApproval approval;
+bool approvesDump=false;
+constexpr uint32_t DUMP_SUBJECT=1;
+ApprovedDownload dumpDownload;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
@@ -163,7 +170,6 @@ void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
   stationDriver.authenticationPaused=false;
-  peerStationGotIP=false;
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -266,17 +272,21 @@ void failStationPeer(const char *error){
   WiFi.disconnectAsync(false,false);
   Serial.printf("[WiFi] attempt=%lu result=%s\n",(unsigned long)networkAttempt.id,error);
 }
-bool queuePeerSave(const PeerCertificate &candidate,bool approval){
-  if(peerSavePending||networkAwaitingSave||networkPending||!activeNetwork.pinServer||
-     !peerSaveAllowed(activePeer,activePeer.certificate,candidate)||
-     approval!=activePeer.certificate.present())return false;
+// The certificate that waits for an operator, or an empty one. An attempt never changes it.
+PeerCertificate peerCandidate(){
+  if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||peerSavePending||networkAwaitingSave||networkPending||
+     (strcmp(peerError,"enterprise_peer_changed")&&strcmp(peerError,"enterprise_peer_new")))return {};
+  const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+  return peerSaveAllowed(activePeer,activePeer.certificate,candidate)?candidate:PeerCertificate{};
+}
+bool queuePeerSave(const PeerCertificate &candidate){
+  if(!candidate.present())return false;
   PeerSave request;
   strlcpy(request.ssid,activeNetwork.ssid,sizeof(request.ssid));
   request.previous=activePeer.certificate;
   request.candidate=candidate;
-  request.approval=approval;
   if(xQueueSend(peerSaveQueue,&request,0)!=pdTRUE)return false;
-  peerSavePending=true;peerApprovalPending=approval;peerError="";
+  peerSavePending=true;peerError="";
   return true;
 }
 void tickPeerResult(){
@@ -288,17 +298,17 @@ void tickPeerResult(){
     failStationPeer("enterprise_peer_storage");
     return;
   }
-  Serial.printf("[WiFi] RADIUS leaf fingerprint %s\n",peerApprovalPending?"replaced by operator":"saved after authentication");
-  if(peerApprovalPending)startStation();
-  else if(networkAttempt.stage==NetworkAttempt::ADDRESSING&&peerStationGotIP&&stationHasAddress())confirmStationOnline();
+  Serial.println("[WiFi] RADIUS leaf fingerprint approved with USER and saved");
+  startStation();
 }
+void failUnknownPeer(){failStationPeer(activePeer.certificate.present()?"enterprise_peer_changed":"enterprise_peer_new");}
 void tickNetwork(){
   syncNetworkCommandResult();tickWiFiScan();syncSystemClock();
   tickPeerResult();
   if(activeNetwork.pinServer&&!peerSavePending&&!peerError[0]&&
      networkAttempt.stage!=NetworkAttempt::IDLE&&networkAttempt.stage!=NetworkAttempt::PREPARING&&
      enterprisePeerObservation(networkAttempt.id).changed.present())
-    failStationPeer("enterprise_peer_changed");
+    failUnknownPeer();
   NetworkEvent event;
   while(xQueueReceive(networkEventQueue,&event,0)==pdTRUE){
     if(activeNetwork.mode==NETWORK_AP||!networkAttempt.accepts(event.at))continue;
@@ -313,19 +323,15 @@ void tickNetwork(){
       if(strcmp(event.ssid,activeNetwork.ssid)||networkAttempt.stage!=NetworkAttempt::CONNECTING)continue;
       if(activeNetwork.pinServer){
         const auto observation=enterprisePeerObservation(networkAttempt.id);
-        if(observation.changed.present()){failStationPeer("enterprise_peer_changed");continue;}
-        const bool pinned=activePeer.certificate.present();
-        if(!observation.accepted.present()||(pinned&&!samePeer(activePeer.certificate,observation.accepted))){
+        if(observation.changed.present()){failUnknownPeer();continue;}
+        if(!observation.accepted.present()||!samePeer(activePeer.certificate,observation.accepted)){
           failStationPeer("enterprise_peer_no_leaf");continue;
         }
-        if(!pinned&&!queuePeerSave(observation.accepted,false)){failStationPeer("enterprise_peer_storage");continue;}
       }
       networkAttempt.associated(event.at);
     }else if(event.type==ARDUINO_EVENT_WIFI_STA_GOT_IP){
-      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress()){
-        if(peerSavePending)peerStationGotIP=true;
-        else confirmStationOnline();
-      }
+      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress())
+        confirmStationOnline();
     }else{
       stationDriver.disconnected(event.reason);
       const char *error=event.type==ARDUINO_EVENT_WIFI_STA_LOST_IP?"dhcp_timeout":stationDriver.error[0]?stationDriver.error:"link_lost";
@@ -648,7 +654,7 @@ void servicePeerSave(){
   result.peer=loadPeer(ownerNetwork);
   char key[16];
   if(ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.auth==NETWORK_PEAP&&ownerNetwork.pinServer&&
-     !strcmp(ownerNetwork.ssid,request.ssid)&&request.approval==request.previous.present()&&
+     !strcmp(ownerNetwork.ssid,request.ssid)&&
      peerSaveAllowed(result.peer,request.previous,request.candidate)&&enterprisePeerStorageKey(request.ssid,key)){
     uint8_t bytes[PEER_RECORD_SIZE],verify[PEER_RECORD_SIZE];
     encodePeer(request.ssid,request.candidate,bytes);
@@ -3086,6 +3092,7 @@ bool requestedByAddress(){
   if(hostIsAddress(server.hostHeader().c_str()))return true;
   jsonReply(403,"Open the station by its IP address","address_required");return false;
 }
+bool admitRead(){return requestedByAddress()&&webMemoryReady();}
 bool authorizePost() {
   if(!requestedByAddress())return false;
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
@@ -3253,6 +3260,7 @@ AssetTag assetTag(const uint8_t *bytes,size_t length){
 AssetTag indexTag,appTag,styleTag;
 constexpr uint32_t ASSET_SEND_DEADLINE_MS=5000;
 void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetTag *tag=nullptr) {
+  server.sendHeader("X-Frame-Options","DENY");
   server.sendHeader("X-Content-Type-Options","nosniff");
   if(tag){
     server.sendHeader("ETag",tag->value);server.sendHeader("Cache-Control","no-cache");
@@ -3297,7 +3305,7 @@ void webSetup() {
   }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
   MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.lock=lockMeterLab;labHooks.unlock=unlockMeterLab;
-  labHooks.admit=webMemoryReady;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
+  labHooks.admit=admitRead;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
   labHooks.stop=[](uint32_t run){const bool current=lockMeterLab().discovery.run==run;unlockMeterLab();if(!current){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
   registerMeterLabWeb(server,labHooks);
@@ -3313,6 +3321,7 @@ void webSetup() {
   // Recovery is independent of both OLED and the LittleFS mount.
   server.on("/dashboard",HTTP_GET,[]{serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8",&indexTag);});
   server.on("/storage-recovery",HTTP_GET,[]{
+    server.sendHeader("X-Frame-Options","DENY");
     server.sendHeader("Cache-Control","no-store");
     server.sendHeader("X-Content-Type-Options","nosniff");
     server.send_P(200,"text/html; charset=utf-8",STORAGE_RECOVERY_HTML);
@@ -3323,8 +3332,7 @@ void webSetup() {
   server.on("/api/status",HTTP_GET,[]{
     // The answer holds the token. A page that read it under its own name could
     // send a form with it to the address afterwards.
-    if(!requestedByAddress())return;
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObjectStream status;if(!status.begin())return;
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=jsonText(s.commandError);control["pending"]=uxQueueMessagesWaiting(commandQueue);
@@ -3349,12 +3357,10 @@ void webSetup() {
     network["activeRadiusNameCheckConfigured"]=activeNetwork.mode==NETWORK_AP||peapServerNameConfigured(activeNetwork);
     network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!activeNetwork.pinServer&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
     if(activeNetwork.mode!=NETWORK_AP&&activeNetwork.pinServer){
-      network["peerError"]=peerError;
+      network["peerError"]=approval.open()&&!approvesDump?"enterprise_peer_press":peerError;
       if(activePeer.certificate.present())writePeerView(network["peer"].to<JsonObject>(),activePeer.certificate);
-      if(!strcmp(peerError,"enterprise_peer_changed")){
-        const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
-        if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
-      }
+      const auto candidate=peerCandidate();
+      if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
     }
     char fingerprint[65];formatCAHash(shownNetwork.caHash,fingerprint);network["caFingerprint"]=shownNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(shownNetwork)?fingerprint:"";
     network["error"]=networkAttempt.error;network["disconnectReason"]=networkAttempt.reason;network["apiCode"]=networkAttempt.apiCode;network["attempts"]=stationDriver.attempts;
@@ -3501,7 +3507,7 @@ void webSetup() {
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
@@ -3515,7 +3521,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/uart",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
     const FlowRange range=uartHistory.flowRange();
@@ -3529,7 +3535,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     DiagnosticView view;JsonDocument d;
     xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // jsonText values are copied into d.
     if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView?diagnosticLogView:"");else{view.active=false;view.busy=false;d["log"]="";}
@@ -3572,6 +3578,7 @@ void webSetup() {
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
   });
   server.on("/api/storage/inspect",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
     if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
@@ -3605,16 +3612,36 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/crash",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;addCrashJSON(d.to<JsonObject>(),true);sendJson(200,d);
   });
   // The raw dump holds RAM contents (task stacks, possibly credentials in
-  // transit), so it leaves the station only through the protected AP.
+  // transit). It leaves the station only through the protected AP, whose password
+  // is published, so a person at the unit must also press USER.
+  server.on("/api/crash/download",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
+    if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    if(!oledOK){jsonReply(409,"The station has no display. Read the crash dump over USB","crash_display");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    const bool waiting=approval.open()&&approvesDump&&dumpDownload.asked(client);
+    if(!waiting&&!dumpDownload.allows(monotonicMs(),client)){
+      if(!approval.ask(millis(),DUMP_SUBJECT)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+      approvesDump=true;dumpDownload.askedBy(client);
+    }
+    jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+  });
   server.on("/api/crash/download",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    if(!dumpDownload.allows(monotonicMs(),client)){
+      if(approval.open()&&approvesDump&&dumpDownload.asked(client))jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+      else jsonReply(403,"The download was not approved with USER","crash_refused");
+      return;
+    }
     const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_COREDUMP,nullptr);
     size_t address=0,size=0,partitionOffset=0;
     if(!partition||esp_core_dump_image_get(&address,&size)!=ESP_OK||
@@ -3643,7 +3670,7 @@ void webSetup() {
     if(server.arg("confirm")!="erase"){jsonReply(400,"Confirm erasing the crash dump","confirmation_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
     if(esp_core_dump_image_erase()!=ESP_OK){jsonReply(500,"Crash dump erase failed","crash_erase_failed");return;}
-    crashSummary=crash::Summary{};jsonReply(200,"Crash dump erased","crash_erased");
+    crashSummary=crash::Summary{};dumpDownload.end();jsonReply(200,"Crash dump erased","crash_erased");
   });
   server.on("/api/device/restart",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3672,7 +3699,7 @@ void webSetup() {
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
   server.on("/api/trace",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;JsonArray frames;
     uartHistory.readTrace([&](const TraceInfo &trace){
       d.clear();d["version"]=FIRMWARE_VERSION;d["generation"]=trace.generation;d["active"]=trace.active;
@@ -3710,6 +3737,7 @@ void webSetup() {
     enqueueCommand(c);
   });
   server.on("/api/network/scan",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=jsonText(wifiScan.error);d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
     JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=jsonText(e.ssid);row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
     sendJson(200,d);
@@ -3796,17 +3824,17 @@ void webSetup() {
     if(!apOK||server.client().localIP()!=WiFi.softAPIP()){
       jsonReply(403,"Open the recovery AP to approve the RADIUS certificate","enterprise_ap_required");return;
     }
-    if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||!activePeer.certificate.present()||
-       strcmp(peerError,"enterprise_peer_changed")){
-      jsonReply(409,"The replacement certificate is no longer pending","enterprise_peer_retry");return;
-    }
-    const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+    // Without a display a press would answer a question that nobody can read.
+    if(!oledOK){jsonReply(409,"The station has no display. Enter the login with its fingerprint over USB","enterprise_peer_display");return;}
+    const auto candidate=peerCandidate();
     char fingerprint[65];formatCAHash(candidate.hash,fingerprint);
-    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||
-       !queuePeerSave(candidate,true)){
+    // The password of the access point is published, so this request alone proves nothing.
+    if(!candidate.present()||server.arg("fingerprint")!=fingerprint){
       jsonReply(409,"Refresh the dashboard and confirm the displayed fingerprint","enterprise_peer_retry");return;
     }
-    jsonReply(202,"Certificate approval queued","accepted");
+    if(!approval.ask(millis(),networkAttempt.id)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+    approvesDump=false;
+    jsonReply(202,"Press USER at the station within 60 seconds","enterprise_peer_press");
   });
   server.on("/api/meter-source",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3871,7 +3899,7 @@ void webSetup() {
   });
   server.on("/api/mute",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=TOGGLE_MUTE;enqueueCommand(c);});
   server.on("/api/history",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;JsonArray a=d.to<JsonArray>();
     bool captures=server.arg("kind")=="checkpoints";
     bool locked=fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE;
@@ -3883,7 +3911,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/checkpoints",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.captures.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid checkpoint date","invalid_archive_date");return;}
     if(!day||day>s.captures.number||s.captures.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Checkpoint record is not available","archive_missing");return;}
@@ -3896,7 +3924,7 @@ void webSetup() {
     JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid archive date","invalid_archive_date");return;}
     if(!day||day>s.day.number||s.day.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Archive is not available","archive_missing");return;}
@@ -3940,9 +3968,23 @@ void drawGasHours(const flow_meter::HourlyHistory &history){
   oled.print("Last 24 h WIB / Nm3");
 }
 
+void drawApproval(uint32_t now){
+  if(approvesDump)oled.println("DOWNLOAD CORE DUMP?\n\nThe file can contain\npasswords and keys.");
+  else{
+    // The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
+    char digits[65];formatCAHash(peerCandidate().hash,digits);
+    oled.println("APPROVE LOGIN SERVER?");
+    oled.setTextSize(2);
+    for(unsigned row=0;row<2;++row){oled.setCursor(10,13+17*row);oled.printf("%.4s %.4s",digits+8*row,digits+8*row+4);}
+  }
+  oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
+  oled.printf("Hold USER:  no   %2lus",(unsigned long)approval.secondsLeft(now));
+  oled.display();
+}
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
+  if(approval.open()){drawApproval(millis());return;}
   const bool gas=flowReader(s);
   const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
   const char *title=gas&&page==0?"GAS TURBINE FLOW":gas&&page==1?"HOURLY CONSUMPTION":titles[page];
@@ -4375,9 +4417,21 @@ void loop() {
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;
   const bool released=physicalReleased||waitForUserRelease;
-  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK&&!approval.open());
   if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
-  const uint8_t event=userButton.update(released,now);
+  uint8_t event=userButton.update(released,now);
+  if(approval.holdsButton()){
+    const uint32_t subject=restartRequested?0:approvesDump?(crashSummary.present?DUMP_SUBJECT:0):peerCandidate().present()?networkAttempt.id:0;
+    const auto answer=approval.poll(now,subject,!released,event);
+    event=0; // no other use of the button while the question is open
+    if(answer!=PressApproval::NONE){
+      const bool yes=answer==PressApproval::YES;
+      Serial.printf("[USER] %s %s\n",approvesDump?"core dump download":"certificate approval",yes?"confirmed with USER":"refused or expired");
+      if(approvesDump){if(yes)dumpDownload.approve(monotonicMs());else dumpDownload.end();}
+      else if(yes&&!queuePeerSave(peerCandidate()))Serial.println("[WiFi] certificate approval not saved, ask again");
+      lastPaint=now-300;
+    }
+  }
   if(gas&&page==2)page=1;
   if(!idle.consume&&event==1){page=(page+1)%5;if(gas&&page==2)page=3;lastPaint=now-300;}
   if(!idle.consume&&event==2){

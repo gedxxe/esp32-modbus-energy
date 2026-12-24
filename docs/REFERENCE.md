@@ -1,6 +1,6 @@
 # Midea Energy Station technical reference
 
-This page describes firmware 4.2.0-rc.16 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
+This page describes firmware 4.2.0-rc.17 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
 
 ## Design rules and limits
 
@@ -1240,6 +1240,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | --- | --- | --- | --- |
 | Changes of 4.2.0-rc.15, late gas hour over LoRa | Host test | rc.15 | Not run on a board |
 | Changes of 4.2.0-rc.16, gas hours, checkpoints, page requests | Host test | rc.16 | Not run on a board |
+| Changes of 4.2.0-rc.17, clock, energy gate, uploads, storage, approval with USER | Host test and simulation | rc.17 | Not run on a board |
 | Fort energy and wiring map | Field, working sketch | Before 4.0 | The integrated Rev.5 firmware is not compared with the display |
 | ADL400 total energy, PT and CT, voltage, frequency | Field, standalone reader | Before 4.0 | Integrated firmware against the display, active power scale and forward, reverse, total together are open |
 | Habuer map | Field, working sketch | Before 4.0 | Model unknown. Integrated firmware against the display and the timing are open |

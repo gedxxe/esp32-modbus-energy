@@ -1,6 +1,6 @@
 # Midea Energy Station
 
-Firmware for a Heltec WiFi LoRa 32 V3.4 that reads one power meter or one gas flow meter over RS485 and keeps the readings. This is the **Client**. Firmware 4.2.0-rc.16. A summary in Indonesian is [at the end](#bahasa-indonesia).
+Firmware for a Heltec WiFi LoRa 32 V3.4 that reads one power meter or one gas flow meter over RS485 and keeps the readings. This is the **Client**. Firmware 4.2.0-rc.17. A summary in Indonesian is [at the end](#bahasa-indonesia).
 
 The station reads the meter with Modbus RTU and never writes to it. It stores each record in its own flash, shows a dashboard in English and Indonesian without the internet, and sends records to a website over HTTPS or through a LoRa Gateway. [Fig. 1](#fig-system-overview) shows the path of a reading.
 

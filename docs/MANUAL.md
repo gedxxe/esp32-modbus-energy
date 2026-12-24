@@ -2,7 +2,7 @@
 
 **English** · [Bahasa Indonesia](MANUAL.id.md)
 
-This manual is for people who mount, start, use and repair the station. It describes firmware 4.2.0-rc.16. Register maps and formats are in the [technical reference](REFERENCE.md). Each command names its place:
+This manual is for people who mount, start, use and repair the station. It describes firmware 4.2.0-rc.17. Register maps and formats are in the [technical reference](REFERENCE.md). Each command names its place:
 
 | Place | Meaning |
 | --- | --- |
@@ -896,7 +896,7 @@ The sketch in `examples/FortSerialDebug` tests the bus without the main firmware
 
 **Arduino IDE:**
 
-1. Select **Sketch → Include Library → Add .ZIP Library** and choose `FortMeter-library-v4.2.0-rc.16.zip` of the release, or copy `firmware/lib/FortMeter` into the `libraries` folder of the Sketchbook.
+1. Select **Sketch → Include Library → Add .ZIP Library** and choose `FortMeter-library-v4.2.0-rc.17.zip` of the release, or copy `firmware/lib/FortMeter` into the `libraries` folder of the Sketchbook.
 2. Open `FortSerialDebug.ino`. Select an ESP32-S3 board with 8 MB flash, Arduino ESP32 3.3.11, PSRAM and **USB CDC On Boot** disabled. Upload it.
 
 **Run a test.** The wiring is the one of [section 2.1](#rev-5-wiring). In the **Serial Monitor INPUT** at 115200 baud with **Newline**, enter `status`. Then enter the lines of a recipe from [`cases/`](../examples/FortSerialDebug/cases) one by one, without the comments, and wait for each result. The commands are those of section 11.2. The recipes use the Fort profile.

@@ -64,6 +64,8 @@ jobs:
           ./tmp/meter-mode-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_ntp_carry.cpp -o tmp/ntp-carry-test
           ./tmp/ntp-carry-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_request_clock.cpp -o tmp/request-clock-test
+          ./tmp/request-clock-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_clock_step.cpp -o tmp/clock-step-test
           ./tmp/clock-step-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_ntp_server.cpp -o tmp/ntp-server-test

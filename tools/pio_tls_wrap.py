@@ -5,6 +5,9 @@ CMake build adds (components/mbedtls/CMakeLists.txt). The Arduino link used here
 not inherit them, so without this script the SDK option compiles but the application
 still calls the ordinary fixed-buffer mbedTLS functions. Keep this list identical to the
 pinned ESP-IDF CMakeLists.
+
+SOCKET holds the two functions through which every TLS session reads and writes its
+socket. firmware/src/iot_uplink.cpp wraps them to limit the time of a whole request.
 """
 Import("env")
 from pathlib import Path
@@ -23,6 +26,8 @@ WRAPPED = (
     "mbedtls_ssl_send_alert_message",
     "mbedtls_ssl_close_notify",
 )
+SOCKET = ("mbedtls_net_recv", "mbedtls_net_send")
+env.Append(LINKFLAGS=["-Wl,--wrap=" + name for name in SOCKET])
 
 sdk = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs"))
 variant = env.GetProjectOption("board_build.arduino.memory_type", "qio_qspi")

@@ -58,6 +58,8 @@ jobs:
           ./tmp/fort-debug-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/test/arduino_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src firmware/test/test_diagnostics.cpp firmware/lib/FortMeter/src/ModbusMaster.cpp -o tmp/fort-main-debug-test
           ./tmp/fort-main-debug-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/test/arduino_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src firmware/test/test_random_input.cpp -o tmp/random-input-test
+          ./tmp/random-input-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_power_lora.cpp -o tmp/power-lora-test
           ./tmp/power-lora-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_meter_mode.cpp -o tmp/meter-mode-test

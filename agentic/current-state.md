@@ -4,7 +4,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 
 ## Versions
 
-- `main` is 4.2.0-rc.15. It is rc.14 plus one correction: an hourly record that reaches its day file late is also sent over LoRa. rc.15 has not run on a board.
+- 4.2.0-rc.16 corrects the findings of the audit of 24 December 2026, see [CHANGELOG.md](../CHANGELOG.md). rc.15 and rc.16 have not run on a board. On the bench, first try the restart button near a full hour and a start with a busy file system.
 - `flow-02` (gas) runs rc.14 since 23 December 2026, 16:33 WIB. The arrival of its 17:00 record at the website is not confirmed.
 - `flow-01` (gas) waits for its update. Its version and wires are not known for certain. An image before rc.9 cannot read a meter on Rev.5 wiring.
 - Private images fit one station each. The owner keeps them.

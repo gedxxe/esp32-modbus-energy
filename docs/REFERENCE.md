@@ -534,8 +534,8 @@ Each has two files that the station writes in turn. The highest valid sequence w
 
 | File | Content | Kept |
 | --- | --- | --- |
-| `/c<day>.bin`, `.bak` | Power day | 31 days |
-| `/d<day>.csv`, `.bak` | Older windows | 31 days |
+| `/c<day>.bin`, `.bak` | Power day | 31 days, leftovers longer |
+| `/d<day>.csv`, `.bak` | Older windows | 31 days, leftovers longer |
 | `/gh<day mod 62>.bin`, `.bak` | Gas day | 62 days |
 | `/gt<day mod 14>.bin` | Gas trend | 14 days |
 | `/capture.pending`, `/pending.csv`, `/gas-hour.pending` | Staging copies | Until promoted |
@@ -546,7 +546,7 @@ Each has two files that the station writes in turn. The highest valid sequence w
 | `/q*` | Files that a clock repair set aside: empty future days, and the older windows of the repaired day, which can hold real values | Not removed |
 | `/wifi-ca-<hash>.pem` | Private CA for the Enterprise login, at most 8 files | Not in the budget below |
 
-A power station that was off for more than a day can keep power files longer than 31 days, because each change of day removes one day.
+A change of day removes the file of 31 days before. A day without a record leaves that file behind. When more than 62 days of one kind are in flash, the station also removes the oldest one, at most one for each recorded day and each start, and only when it is older than 31 days. So there are never fewer than 62 of them after a clean-up, also when the clock is wrong. `/q*` and `.bad` files are not touched.
 
 <a id="storage-budget"></a>
 
@@ -554,16 +554,16 @@ A power station that was off for more than a day can keep power files longer tha
 
 | Content | Blocks |
 | --- | ---: |
-| Power CSV, 31 days × 1,080 bytes | 31 |
+| Power CSV, 62 days with leftovers × 1,080 bytes | 62 |
 | Gas days, 62 × 778 bytes | 62 |
 | Staging copies | 3 |
 | Damaged copies, only after a fault | 18 |
-| Directory blocks | 50 |
+| Directory blocks | 86 |
 | Superblock and copy reserve | 6 |
 | Trend ring, 14 × 19,216 bytes, 5 blocks each | 70 |
 | Damaged trend file | 5 |
-| **Worst case** | **245 (51.0 %)** |
-| **Free** | **235 (49.0 %)** |
+| **Worst case** | **312 (65.0 %)** |
+| **Free** | **168 (35.0 %)** |
 
 ### Reading and writing archives
 

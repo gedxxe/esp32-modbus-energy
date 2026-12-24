@@ -1151,6 +1151,19 @@ __attribute__((noinline)) FileRead findLatestCapture(uint32_t waitMs,CaptureDay 
   if(result==CaptureScan::Failed){archivedDay=0;return FileRead::Absent;}
   return latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
 }
+// Once for each recorded day and after a start. Also when writing fails, because
+// a full flash needs it. Its own frame, as above.
+__attribute__((noinline)) void cleanLeftoverDays(){
+  static uint32_t cleanedDay=0,lastTry=0;
+  const uint32_t today=captureLog.day.number;
+  if(!fsOK||!today||today==cleanedDay||!captureScan.complete()||storageMaintenanceWindow(state)||
+     (lastTry&&uint32_t(millis()-lastTry)<5000))return;
+  lastTry=millis();if(!lastTry)lastTry=1;
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return;
+  esp_task_wdt_reset();
+  if(retireLeftoverDays(stationFiles,today,capturePath,dayPath))cleanedDay=today;
+  xSemaphoreGive(fsMutex);
+}
 // Save the current day before another one takes its place.
 bool keepCaptureDay(){
   saveCaptures();
@@ -2847,6 +2860,7 @@ void acquisition(void *) {
       }
       // No point is declared missed while a fuller copy of the day may exist.
       if(captureUnreadDay!=captureLog.day.number&&captureLog.tick(utc))saveCaptures();
+      cleanLeftoverDays();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
     if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))

@@ -70,7 +70,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `R8` Never format automatically after a failed mount. Only a partition that reads completely as 0xFF is initialised at the start, because it holds no data. Format from the page needs a failed mount, a present partition, the typed confirmation and a time outside a capture. At the board it needs USER held for five seconds after a failed mount.
 - `R9` A damaged file is kept under a `.bad` name through `setAside()`. When `.bad` to `.bad9` are used, the newest replaces `.bad9`. The trend file keeps only its first one, `/gt.bad`. A full set of names never stops recording.
 - `R10` Settings live in two banks with generation, CRC and read back (`settings_bank.h`). Old single records are imported only while no bank exists. When no bank is valid, measurement stops until an operator saves the settings: a guessed meter setup would store wrong energy.
-- `R11` Power days are kept for 31 days, hourly gas records for 62, trend points for 14. A day change retires one exact day and never a range, so that a clock error cannot delete the archive.
+- `R11` Power days are kept for 31 days, hourly gas records for 62, trend points for 14. A day change retires one exact day and never a range, so that a clock error cannot delete the archive. A day without a record leaves one file behind, and these filled the flash after about two years. So above 62 stored days the oldest one is removed as well, at most one for each recorded day and each start. 62 later days prove its age without the clock (2026-12-24).
 - `R12` A controlled restart waits while a capture is near or an hour is only in RAM (`pending_hours.h`).
 
 ## Gas

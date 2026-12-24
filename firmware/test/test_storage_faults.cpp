@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Checkpoint files: copies of one day that disagree, and a cut or an error at every
-// call of a save.
+// Checkpoint files: copies of one day that disagree, a cut or an error at every
+// call of a save, and the clean-up of leftover days over three years.
+#include "archive_retention.h"
 #include "capture_archive.h"
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,7 @@ struct Cut {};
 struct Flash {
     std::map<std::string, std::vector<uint8_t>> files;
     int at = -1, how = 0, calls = 0;
+    bool folder = true;
     template<class F> bool change(F f, std::vector<uint8_t> *torn = nullptr) {
         const bool now = calls++ == at;
         if (now && how == 0) throw Cut();
@@ -59,6 +61,10 @@ struct Flash {
         });
     }
     template<class P> bool remove(const P &path) { return change([&] { return files.erase(path.c_str()) == 1; }); }
+    template<class F> bool names(F name) {
+        for (const auto &file : files) if (!name(file.first.c_str() + 1)) return true;
+        return folder;
+    }
 };
 
 static const uint32_t DAY = 20800;
@@ -168,8 +174,46 @@ static void testEveryCall() {
         if (flash.calls <= at) break;
     }
 }
+static void testLeftovers() {
+    const auto capture = [](uint32_t day) { return FilePath(fileOf(day).c_str()); };
+    const auto csv = [](uint32_t day) { return FilePath(("/d" + std::to_string(day) + ".csv").c_str()); };
+    for (unsigned off : {1u, 2u, 6u}) { // days without a record in each week
+        Flash flash;
+        flash.files["/c20000.bin.bad"] = flash.files["/qc20000.bin"] = {1};
+        std::vector<uint32_t> recorded;
+        for (uint32_t day = DAY; day < DAY + 1100; ++day) {
+            if (day % 7 < off) continue;
+            recorded.push_back(day);
+            for (const auto &path : {capture(day), csv(day)}) flash.files[path.c_str()] = {1};
+            retireProductionCopies(flash, capture(day - ARCHIVE_HISTORY_DAYS));
+            retireProductionCopies(flash, csv(day - ARCHIVE_HISTORY_DAYS));
+            const size_t before = flash.files.size();
+            check(retireLeftoverDays(flash, day, capture, csv) && before - flash.files.size() <= 2);
+            check(flash.files.size() <= 2 + 2 * LEFTOVER_KEEP_DAYS); // bounded for ever
+            for (size_t i = recorded.size(); i-- > 0 && day - recorded[i] < ARCHIVE_HISTORY_DAYS;)
+                check(flash.exists(capture(recorded[i])) && flash.exists(csv(recorded[i])));
+        }
+        check(flash.files.count("/c20000.bin.bad") && flash.files.count("/qc20000.bin"));
+    }
+    Flash flash;
+    for (uint32_t day = DAY; day < DAY + LEFTOVER_KEEP_DAYS; ++day) flash.files[fileOf(day)] = {1};
+    flash.files[fileOf(DAY + 5) + ".bak"] = {1}; // a backup is not one more day
+    // A clock that is years ahead removes nothing while there are only 62 days.
+    const auto all = flash.files;
+    for (uint32_t jump = 0; jump < 5; ++jump)
+        check(retireLeftoverDays(flash, DAY + 3000 + jump, capture, csv) && flash.files == all);
+    flash.files[fileOf(DAY + LEFTOVER_KEEP_DAYS)] = {1};
+    const auto more = flash.files;
+    check(retireLeftoverDays(flash, DAY + ARCHIVE_HISTORY_DAYS, capture, csv) && flash.files == more); // still in its 31 days
+    flash.folder = false; // an incomplete list proves nothing
+    check(!retireLeftoverDays(flash, DAY + 100, capture, csv) && flash.files == more);
+    flash.folder = true;
+    check(retireLeftoverDays(flash, DAY + 100, capture, csv));
+    check(!flash.files.count(fileOf(DAY)) && flash.files.size() == more.size() - 1);
+}
 int main() {
     testDisagreement();
     testEveryCall();
-    puts("PASS: disagreeing checkpoint copies, a cut and an error at every call of a save");
+    testLeftovers();
+    puts("PASS: disagreeing checkpoint copies, a cut and an error at every call of a save, leftover days over three years");
 }

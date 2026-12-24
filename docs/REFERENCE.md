@@ -797,12 +797,12 @@ The board has no external RAM. Program code, caches, meter data, web pages, Wi-F
 | Area | Bytes | Notes |
 | --- | ---: | --- |
 | Program code in RAM | 73 984 | code that must run while flash is busy |
-| Static data | 113 210 | `.data` and `.bss` |
-| Heap area 1, main RAM | 228 304 | largest area |
+| Static data | 112 346 | `.data` and `.bss` |
+| Heap area 1, main RAM | 229 168 | largest area |
 | Heap area 2, reused boot ROM area | 26 864 |  |
 | Heap area 3, separate SRAM | 32 768 |  |
 | Heap area 4, RTC fast RAM | 8 152 | no DMA |
-| RTC slow RAM, in use | 100 | kept over a restart: transport, last run and NTP clock |
+| RTC slow RAM, in use | 128 | kept over a restart: transport, last run and NTP clock |
 | Caches | 49 152 | 16 KiB instructions, 32 KiB data |
 
 <!-- /memory -->
@@ -824,8 +824,8 @@ Static data exists from start to restart. Objects below 1 KB, the C library and 
 | Meter readers, two | 11 712 | 1 | Modbus state of normal polling and of the diagnostic console | linked firmware |
 | Meter registry | 8 448 | 1 | Saved meters with address, profile and ratios | linked firmware |
 | Meter discovery view | 5 856 | 0 and 1 | Result of a meter search, written by core 1 and read by the dashboard under a lock | linked firmware |
-| Live station state | 3 280 | 1 | Readings, day record and storage state | linked firmware |
-| State copy for the page | 3 280 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
+| Live station state | 3 296 | 1 | Readings, day record and storage state | linked firmware |
+| State copy for the page | 3 296 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
 | Command copies, two | 2 680 | 0 and 1 | Command in work on core 1 and credential check on core 0 | linked firmware |
 | Web server | 2 508 | 0 | Request parser and send buffer | linked firmware |
 | UART history | 2 388 | 0 and 1 | Last meter frames and one raw capture, written by core 1 and copied entry by entry for a page | linked firmware |
@@ -871,7 +871,7 @@ Queues:
 | Block | Bytes | Core | Used for | Source of the number |
 | --- | ---: | --- | --- | --- |
 | Commands to the meter | 5 360 | 0 and 1 | Four commands, core 0 to core 1 | linked firmware |
-| State snapshot | 3 280 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
+| State snapshot | 3 296 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
 | Diagnostic input | 1 600 | 0 and 1 | Console steps, core 0 to core 1 | source code |
 | Upload records | 1 088 | 0 | Readings for the upload task | source code |
 | Network settings update | 1 004 | 0 and 1 | Changed Wi-Fi settings, core 0 to core 1 | linked firmware |

@@ -152,6 +152,60 @@ static void testDisagreement() {
         if (!cut && how != 2) check(holds(flash, both.day));
     }
 }
+// The clock ran ahead: the file says 06:30 was missed, and NVS refused that write. After a
+// restart with the right time the file cannot be read, and 06:30 is really recorded.
+static void testMissedAndRecorded() {
+    CaptureTracker file, ram;
+    for (CaptureTracker *t : {&file, &ram}) { t->newDay(DAY); sample(*t, 0); }
+    file.tick(captureTarget(DAY, 1) + CAPTURE_WINDOW + 1);
+    ram.restore(ram.day);
+    sample(ram, 1);
+    check(file.day.points[1].status == CAPTURE_MISSED && ram.day.points[1].status == CAPTURE_RECORDED);
+    for (unsigned extra = 0; extra < 3; ++extra) { // the file older, equal and newer
+        file.day.revision = ram.day.revision - 1 + extra;
+        Flash flash;
+        put(flash, fileOf(DAY), file.day);
+        CaptureTracker log = ram;
+        CaptureDay found;
+        const FileRead read = load(flash, DAY, found);
+        check(openCaptureDay(log, DAY, read, found) && log.day.points[1].status == CAPTURE_RECORDED);
+        check(save(flash, log.day) && holds(flash, ram.day)); // promotion does not refuse
+        // The same with the reading in the staging file, and with both copies exchanged.
+        for (bool exchanged : {false, true}) {
+            Flash two;
+            put(two, fileOf(DAY), exchanged ? ram.day : file.day);
+            put(two, "/capture.pending", exchanged ? file.day : ram.day);
+            CaptureDay day = file.day;
+            check(save(two, day) && holds(two, ram.day) && !two.files.count("/capture.pending"));
+            check(save(two, day) && holds(two, ram.day)); // and it stays so
+        }
+    }
+    // Two different readings of one point: the file wins, it may have been uploaded.
+    CaptureDay other = ram.day;
+    other.points[1].raw += 5;
+    check(joinCaptureDay(other, ram.day) && other.points[1].raw == ram.day.points[1].raw);
+    // Random pairs of copies: a reading is never lost, the result can replace both.
+    unsigned seed = 7;
+    for (unsigned run = 0; run < 20000; ++run) {
+        CaptureDay a = file.day, b = file.day;
+        for (CaptureDay *day : {&a, &b}) {
+            seed = seed * 1103515245 + 12345;
+            day->revision = 1 + (seed >> 28);
+            for (unsigned i = 0; i < CAPTURE_COUNT; ++i) {
+                seed = seed * 1103515245 + 12345;
+                day->points[i] = ram.day.points[0];
+                day->points[i].status = uint8_t((seed >> 16) % 3);
+                day->points[i].raw += (seed >> 20) % 2;
+            }
+        }
+        CaptureDay joined = a;
+        joinCaptureDay(joined, b);
+        check(captureExtends(joined, b) && (newerCaptureDay(joined, b) || captureExtends(b, joined)));
+        for (unsigned i = 0; i < CAPTURE_COUNT; ++i)
+            check((a.points[i].status == CAPTURE_RECORDED || b.points[i].status == CAPTURE_RECORDED) ==
+                  (joined.points[i].status == CAPTURE_RECORDED));
+    }
+}
 static void testEveryCall() {
     for (int how = 0; how < 4; ++how) for (int at = 0;; ++at) {
         Flash flash;
@@ -213,6 +267,7 @@ static void testLeftovers() {
 }
 int main() {
     testDisagreement();
+    testMissedAndRecorded();
     testEveryCall();
     testLeftovers();
     puts("PASS: disagreeing checkpoint copies, a cut and an error at every call of a save, leftover days over three years");

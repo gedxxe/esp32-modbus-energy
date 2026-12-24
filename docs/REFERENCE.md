@@ -578,7 +578,7 @@ Every read has one of four results. [archive_file.h](../firmware/include/archive
 
 A flash fault is `EIO`, `EBADMSG` or a short read in 5 attempts over at least 60 s without a good read. It does not count while the largest free block is below 4,096 bytes, because LittleFS reports missing memory as `EIO` too. Only Invalid may skip a day, refuse an hour, start an empty day or rename a file.
 
-A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. When a staging file and the day file of one power day disagree, the points of the day file win, the other points are added, and the old staging file becomes a `.bad` file. NVS writes are read back and compared.
+A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. When a staging file and the day file of one power day disagree, the readings of the day file win, the other points are added, a reading wins over a missed point, and the old staging file becomes a `.bad` file. NVS writes are read back and compared.
 
 ### Settings in NVS
 

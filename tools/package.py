@@ -11,6 +11,8 @@ import subprocess
 import sys
 import zipfile
 
+from package_guard import private_content, private_name
+
 root = Path(__file__).resolve().parent.parent
 if (root / "firmware/include/iot_credentials.local.h").exists():
     raise SystemExit("Build and package from a clean checkout without the private IoT credentials header.")
@@ -35,7 +37,7 @@ for folder in folders:
         relative = path.relative_to(root)
         if not path.is_file() or skip.intersection(relative.parts):
             continue
-        if path.suffix in {".orig", ".pyc", ".log", ".tmp"} or path.name.endswith(".local.h"):
+        if path.suffix in {".orig", ".pyc", ".log", ".tmp"} or private_name(path.name):
             continue
         if relative.parts[:2] == ("docs", "assets") and path.match("ui-*.png"):
             continue
@@ -81,6 +83,9 @@ if (last_end != 8 * 1024 * 1024 or partition_data[digest_offset:digest_offset+16
 
 app = app_path.read_bytes()
 factory = factory_path.read_bytes()
+for image_path, image in ((app_path, app), (factory_path, factory)):
+    if found := private_content(image):
+        raise SystemExit(f"{image_path.name} holds a compiled {' and '.join(found)}. Rebuild without the private header.")
 bootloader = (build / "bootloader.bin").read_bytes()
 if len(app) > int(layout[2][4], 16) or not factory.startswith(bootloader):
     raise SystemExit("App exceeds app0 or merged bootloader differs from the built image.")

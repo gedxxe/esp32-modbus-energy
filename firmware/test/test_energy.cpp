@@ -3,6 +3,7 @@
 #include "oled_menu.h"
 #include "network_settings.h"
 #include "energy.h"
+#include "energy_gate.h"
 #include "checkpoint_log.h"
 #include "debounce.h"
 #include "recovery.h"
@@ -284,7 +285,33 @@ void testMeterCheckpoints(){
   std::cout<<"PASS: ten raw kWh checkpoints, exact schedule, request-time guard, capture deadline, immutable rows, source/continuity deltas, reboot and CRC codec\n";
 }
 
+static void testEnergyGate(){
+  typedef EnergyGate G;
+  const double step=0.01;
+  auto read=[&](G &g,uint32_t raw,uint32_t now){return g.judge(raw,raw*step,step,now);};
+  for(uint32_t start:{1000u,0xffffe000u}){
+    // One wrong low reading must not lock out the correct ones after it.
+    G g;uint32_t now=start,raw=123000000,refused=0;
+    assert(read(g,raw,now)==G::ACCEPT&&read(g,raw+1,now+=2000)==G::ACCEPT);
+    assert(read(g,0,now+=2000)==G::DECREASED);
+    G::Verdict v=G::JUMP;const uint32_t first=now+2000;
+    while(refused<100&&(v=read(g,raw+1,now+=2000))==G::JUMP)++refused;
+    assert(v==G::REBASED&&uint32_t(now-first)>=10000&&uint32_t(now-first)<=12000);
+    assert(read(g,raw+2,now+=2000)==G::ACCEPT);
+    // A single jump, and a short burst of fast polls, stay refused.
+    assert(read(g,raw+50000000,now+=2000)==G::JUMP&&read(g,raw+2,now+=2000)==G::ACCEPT);
+    for(int i=0;i<20;++i)assert(read(g,raw+50000000,now+=250)==G::JUMP);
+    assert(read(g,raw+3,now+=250)==G::ACCEPT);
+    // The confirmation starts again after a valid reading and after a long gap.
+    assert(read(g,raw+50000000,now+=2000)==G::JUMP&&read(g,raw+50000000,now+=15001)==G::JUMP);
+    // Values that do not agree with each other are never accepted.
+    for(int i=0;i<200;++i)assert(read(g,raw+50000000+(i%2?40000000:0),now+=2000)==G::JUMP);
+    // A cleared gate has no base and no candidate.
+    g.reset();assert(read(g,5,now+=2000)==G::ACCEPT);
+  }
+}
 int main(){
+  testEnergyGate();
   {
     constexpr uint32_t start=UINT32_MAX-100;
     static_assert(buzzerPeriod(STARTUP_NOTES)>=800&&buzzerPeriod(STARTUP_NOTES)<=1200,"startup melody duration");

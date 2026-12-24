@@ -31,6 +31,7 @@
 #include "board.h"
 #include "device_identity.h"
 #include "energy.h"
+#include "energy_gate.h"
 #include "checkpoint_log.h"
 #include "debounce.h"
 #include "web_ui.h"
@@ -623,8 +624,8 @@ const char *storageBootAction="not_checked"; // core 0 at boot, immutable therea
 bool storageNoSuperblock=false; // core 0 at boot, immutable thereafter.
 uint32_t ct=0,ptNum=0,ptDen=0,lastSave=0,lastRatio=0,lastPoll=0,lastGood=0,lastRatioTry=0,lastContactTry=0;
 bool haveSample=false,muted=false;
-uint32_t previousRaw=0,previousMono=0;
-bool rawKnown=false,clockKnown=false;
+EnergyGate energyGate;
+bool clockKnown=false;
 uint32_t lastClockMono=0,lastClockUTC=0;
 
 struct Checkpoint { uint32_t magic=0x46524432; Day day{}; uint16_t crc=0; };
@@ -879,7 +880,7 @@ void serviceGasArchive(uint32_t utc){
   state.gasArchiveOK=durable&&(!utc||flow_meter::loadHourlyHistory(fsMutex,end,state.source.rollover,state.gasHistory));
 }
 void restoreAfterScan() {
-  ++state.modeRevision;startBus();state.ratios=false;haveSample=false;rawKnown=false;state.power=NAN;
+  ++state.modeRevision;startBus();state.ratios=false;haveSample=false;energyGate.reset();state.power=NAN;
   lastRatio=0;lastPoll=millis();
   setError(scanner.progress.phase==SCAN_FOUND?"Scan finished. Result not applied":scanner.progress.phase==SCAN_CANCELLED?"Scan cancelled. Previous settings restored":"Scan finished without a match",
     scanner.progress.phase==SCAN_FOUND?"scan_result_pending":scanner.progress.phase==SCAN_CANCELLED?"scan_was_cancelled":"scan_no_meter");
@@ -2048,7 +2049,7 @@ void enterDiagnostic(){
   if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
   if(!attachDiagnosticLog()){entryRequested=false;Serial.println("[Diagnostic] not enough memory for the log. Close dashboard tabs and retry.");return;}
   ++state.modeRevision;diagnosticActive=true;state.diagnosticActive=true;publish();
-  interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
+  interruptRecording();saveCheckpoint(true);haveSample=false;energyGate.reset();state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
   // Normal reader retains shared library defaults and register plans.
   diagnostic.options=normalReader.options;diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;
@@ -2065,7 +2066,7 @@ void leaveDiagnostic(){
   diagnostic.emergencyStop();diagnostic.serialInputEnabled=false;
   ++state.modeRevision;diagnosticActive=false;state.diagnosticActive=false;resumeRequested=false;
   diagnostic.activeBaud=0;normalReader.activeBaud=0;normalReader.options=DiagnosticEngine::DebugOptions{};startBus();
-  haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
+  haveSample=false;energyGate.reset();state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
   diagnostic.logf("[RESUMED] Saved production settings restored. Test readings were never fed into interval records.\n");publishDiagnostic();publish();
 }
 // USB-console Enterprise provisioning. It stores the SSID, the PEAP login and
@@ -2255,7 +2256,7 @@ void completeCommand(const Command &cmd,const char *error=""){
 }
 void resetMeterMeasurements(){
   state.lastEnergyUTC=0;lastGood=0;
-  haveSample=false;rawKnown=false;state.lastContactMs=0;state.lastMeterMs=0;state.lastCurrentMs=0;state.ratios=false;state.energy=0;state.meterEnergy=NAN;state.currentA=NAN;state.voltageA=NAN;state.frequency=NAN;state.power=NAN;state.powerFactor=NAN;state.reactiveEnergy=NAN;state.readingQuality=ReadingQuality{};state.ratio=0;
+  haveSample=false;energyGate.reset();state.lastContactMs=0;state.lastMeterMs=0;state.lastCurrentMs=0;state.ratios=false;state.energy=0;state.meterEnergy=NAN;state.currentA=NAN;state.voltageA=NAN;state.frequency=NAN;state.power=NAN;state.powerFactor=NAN;state.reactiveEnergy=NAN;state.readingQuality=ReadingQuality{};state.ratio=0;
   ct=ptNum=ptDen=0;lastRatio=lastPoll=lastRatioTry=0;lastContactTry=millis()-3000;normalReader.activeBaud=0;
 }
 bool saveMeterSource(const flow_meter::Settings &settings){
@@ -2644,7 +2645,7 @@ void processCommands(){
           Serial.println("[RTC] Hardware verification failed; active NVS kept.");
           break;
         }
-        interruptRecording();clockKnown=false;rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;
+        interruptRecording();clockKnown=false;energyGate.reset();state.lastEnergyUTC=0;++state.clockRevision;
         if(repairing){
           const uint32_t wantedDay=(uint64_t(effectiveUTC)+LOCAL_OFFSET)/86400;
           const char *issue=quarantineTargetLegacyDay(wantedDay);
@@ -2684,7 +2685,7 @@ void processCommands(){
       case START_SCAN:
         if(!scanner.begin(cmd.first,cmd.last,state.config,millis(),cmd.currentOnly)){error="Invalid scan request";break;}
         ++state.modeRevision;state.scanAddress=cmd.address;state.scanWords=cmd.words;state.scanException=false;
-        interruptRecording();saveCheckpoint(true);rawKnown=false;haveSample=false;state.ratios=false;state.power=NAN;
+        interruptRecording();saveCheckpoint(true);energyGate.reset();haveSample=false;state.ratios=false;state.power=NAN;
         setError("Scan running. Recording paused","scanning");break;
       case CANCEL_SCAN:
         if(scanner.cancel(millis()))restoreAfterScan();else error="Scan already finished";break;
@@ -2834,14 +2835,14 @@ void acquisition(void *) {
       Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
       // The full hour is a single reading: it stays due when the new clock agrees with the old one.
       interruptRecording(clockKnown&&source!=ClockSource::NONE&&clockContinues(lastClockUTC,utc,millis()-lastClockMono));
-      rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
+      energyGate.reset();clockKnown=false;state.lastEnergyUTC=0;
     }
     state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
     if(rtcReadable&&!rtcAccepted&&!state.rtc)
       setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
     if(state.rtc) {
       if(clockKnown) {
-        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
+        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();energyGate.reset();state.lastEnergyUTC=0;++state.clockRevision;}
       }
       lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){
@@ -2892,7 +2893,7 @@ void acquisition(void *) {
     if(scanner.running()) {
       scanStep();publish();vTaskDelay(pdMS_TO_TICKS(10));continue;
     }
-    if(!configOK){haveSample=false;rawKnown=false;interruptRecording();setError(configMissing?"Select the installed meter and save its settings before recording":"Save verified meter settings before production resumes",configMissing?"config_required":"config_corrupt");publish();vTaskDelay(pdMS_TO_TICKS(100));continue;}
+    if(!configOK){haveSample=false;energyGate.reset();interruptRecording();setError(configMissing?"Select the installed meter and save its settings before recording":"Save verified meter settings before production resumes",configMissing?"config_required":"config_corrupt");publish();vTaskDelay(pdMS_TO_TICKS(100));continue;}
     if(!captureUrgent&&(!state.lastContactMs||uint32_t(millis()-state.lastContactMs)>15000)){
       if(uint32_t(millis()-lastContactTry)<3000){publish();vTaskDelay(pdMS_TO_TICKS(50));continue;}
       lastContactTry=millis();uint8_t handshake[4];
@@ -2909,7 +2910,7 @@ void acquisition(void *) {
           uint16_t a=0,b=0,c=0;
           if(profiles::ratios(profile,p,a,b,c)) {
             double ratio=double(a)/b*c;
-            if(ct&&(a!=ptNum||b!=ptDen||c!=ct)){interruptRecording();rawKnown=false;haveSample=false;}
+            if(ct&&(a!=ptNum||b!=ptDen||c!=ct)){interruptRecording();energyGate.reset();haveSample=false;}
             ptNum=a;ptDen=b;ct=c;state.ratio=ratio;state.ratios=true;lastRatio=millis();
           }else {state.ratios=false;interruptRecording();setError("CT/PT ratio outside the manual range","ratio_out_of_range");}
         }else if(state.ratios&&millis()-lastRatio>120000){state.ratios=false;interruptRecording();}
@@ -2932,19 +2933,17 @@ void acquisition(void *) {
       else if(profiles::coherentSnapshot(profile)){interruptRecording();setError("Required meter snapshot incomplete or invalid. Inspect UART frames","snapshot_rejected");}
       bool energyOK=state.ratios&&energyRead;
       if(energyOK) {
-        uint32_t raw=reading.rawEnergy;bool accepted=true;
-        if(rawKnown&&raw<previousRaw) {
+        const uint32_t raw=reading.rawEnergy;
+        const double energy=profiles::primaryEnergy(profile.id,raw,ptNum,ptDen,ct);
+        const EnergyGate::Verdict verdict=energyGate.judge(raw,energy,profiles::energyResolution(profile,raw)*state.ratio,millis());
+        if(verdict==EnergyGate::DECREASED){
           // A wrap cannot be distinguished reliably from a reset: invalidate continuity.
           interruptRecording();++state.rejected;setError("Counter decreased. Continuity interrupted","counter_reset");
-        }
-        double energy=profiles::primaryEnergy(profile.id,raw,ptNum,ptDen,ct);
-        // Physical sanity limit: editable compile-time plant limit (100 MW).
-        if(rawKnown&&raw>=previousRaw&&millis()!=previousMono) {
-          double maxDelta=100000.0*(millis()-previousMono)/3600000.0+2*profiles::energyResolution(profile,raw)*state.ratio;
-          if((profile.energy.encoding==profiles::F32?energy-profiles::primaryEnergy(profile.id,previousRaw,ptNum,ptDen,ct):(raw-previousRaw)*profile.energy.scale*state.ratio)>maxDelta){accepted=false;++state.rejected;setError("Energy increase exceeds configured limit","energy_jump");}
-        }
-        if(accepted) {
-          state.energy=energy;setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;previousRaw=raw;previousMono=millis();rawKnown=true;
+        }else if(verdict==EnergyGate::JUMP){
+          ++state.rejected;setError("Energy increase exceeds configured limit","energy_jump");
+        }else if(verdict==EnergyGate::REBASED)interruptRecording();
+        if(verdict!=EnergyGate::JUMP) {
+          state.energy=energy;setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;
           uint32_t local=endUTC+LOCAL_OFFSET;
           if(beginOK&&endOK&&endUTC>=beginUTC&&endUTC-beginUTC<=2&&millis()-beginMono<=2500&&local/86400==tracker.day.number) {
             CaptureSource source;source.meterId=selectedMeterId;source.profile=state.config.profile;source.slave=state.config.slave;source.baud=state.config.baud;source.parity=state.config.parity;source.direction=state.config.direction;source.ptNum=ptNum;source.ptDen=ptDen;source.ct=ct;

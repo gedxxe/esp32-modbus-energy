@@ -109,7 +109,7 @@ A step of the clock interrupts recording and never stores one time twice. A forw
 | PT and CT | Every 60 s. A failure is retried after 5 s. After 120 s without success the ratio is invalid |
 | Energy request and its two clock reads | Clock difference at most 2 s, group at most 2.5 s |
 | Gap that breaks continuity | More than 15 s |
-| Largest accepted energy increase | 100 MW times the elapsed time, plus two counter steps |
+| Largest accepted energy increase | 100 MW times the elapsed time, plus two counter steps. At least three refused readings that agree with each other for 10 s become a new base without a difference |
 
 ### What the firmware must not do
 

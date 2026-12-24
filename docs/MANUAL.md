@@ -680,8 +680,8 @@ To erase the credential, save **Energy Station wire v1**, restart, then select *
 | `cursor_read_retry` | Position not readable at this moment. The station tries again |
 | `archive_…`, `gas_archive_…` | As in [section 8.5](#website-status) |
 | `record_time_in_future` | The next record lies after the station clock. Check the clock |
-| `payload_not_admitted` | The Gateway refused the size three times in a row. LoRa delivery stops. Use the same payload ceiling on both sides, then restart |
-| `payload_too_large` | The record does not fit into a frame. LoRa delivery stops. Check the versions, then restart |
+| `payload_not_admitted` | The Gateway refused the size three times in a row. The station offers one record every 15 minutes until one is admitted. Use the same payload ceiling on both sides. No restart is needed |
+| `payload_too_large` | The record does not fit into a frame. The station offers it again every 15 minutes and skips no record. Check the versions |
 | `adaptive_start_failed` | Adaptive-LoRa did not start. HTTPS uploads continue. Read the link code |
 
 A record ends as `accepted`, as `missing`, `unknown` or `inactive` (sent again after 15 seconds), or as `not_admitted` or `too_large`. `skippedInvalid` counts records outside the limits of the website. They stay on the station.

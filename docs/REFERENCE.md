@@ -1169,8 +1169,8 @@ These checks do not replace a type approval or a site permission.
 | --- | ---: | --- |
 | Accepted | 1 | Saves the position. If that fails it tries again after 2 s |
 | Missing, unknown, inactive | 2, 3, 5 | Offers the same record again after 15 s |
-| Not admitted | 4 | Stops delivery over LoRa after 3 results in a row |
-| Too large | 6 | Stops delivery over LoRa. Station and Gateway do not agree on the payload limit |
+| Not admitted | 4 | After 3 results in a row it reports the stop and offers one record every 15 min. The first admitted offer starts normal delivery |
+| Too large | 6 | Reports the stop and offers the same record every 15 min. All records of a stream have one size, so it skips none |
 
 - One record is on offer at a time. A stored record is never skipped because of a radio result. A power reading is offered once.
 - Only an accepted bitmap moves the position. It means that the Gateway took the bytes, not that the website has them.

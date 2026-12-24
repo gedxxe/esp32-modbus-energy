@@ -1768,7 +1768,7 @@ constexpr uint32_t ADAPTIVE_STATUS_MS=2UL*60000UL;
 uint32_t adaptiveLastStatus=0;
 bool adaptiveStatusEver=false,adaptiveStatusConfirmed=false;
 void selectAdaptiveStatus(uint32_t now,const adaptive::LinkView &link){
-  if(!adaptiveSender.idle()||adaptiveSender.stop)return;
+  if(!adaptiveSender.idle()||adaptiveSender.held())return;
   if(link.phase!=adaptive::LINK_ONLINE)return;
   if(adaptiveStatusEver&&uint32_t(now-adaptiveLastStatus)<(adaptiveStatusConfirmed?ADAPTIVE_STATUS_MS:30000UL))return;
   const bool flow=state.sourceReady&&flowReader(state);
@@ -1851,6 +1851,7 @@ void serviceAdaptiveLoRa(){
       (intoHour<=flow_meter::CAPTURE_WINDOW_SECONDS||intoHour>=flow_meter::HOUR_SECONDS-2):window;
   if(!leaseHold)serviceAdaptiveAirtime();
   if(!window&&state.adaptive.credentialStored)serviceAdaptiveFloor(now);
+  adaptiveSender.tick(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
     const bool alreadyStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
@@ -1863,7 +1864,9 @@ void serviceAdaptiveLoRa(){
     }
     if(event!=adaptive::EVENT_NONE)state.adaptive.lastAcceptedMs=uint64_t(esp_timer_get_time()/1000);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
-    if(!alreadyStopped&&adaptiveSender.stop)Serial.printf("[Adaptive] %s\n",adaptiveSenderError());
+    if(!alreadyStopped&&adaptiveSender.stop)
+      Serial.printf("[Adaptive] %s; one offer every %lu min until one is admitted\n",adaptiveSenderError(),(unsigned long)(adaptive::STOP_RETRY_MS/60000UL));
+    if(alreadyStopped&&!adaptiveSender.stop)Serial.println("[Adaptive] an offer was admitted; normal delivery");
   }
   if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
@@ -1931,7 +1934,7 @@ void serviceAdaptiveLoRa(){
      adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
                           adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision))
     adaptiveDurable.length=0;
-  if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)
+  if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveSender.held()&&!adaptiveScanDay&&!window)
     selectAdaptiveTelemetry(telemetryEnabled);
   if(synced&&adaptiveSender.readyToOffer(now)){
     adaptive::Offer offer;offer.id=p.id;

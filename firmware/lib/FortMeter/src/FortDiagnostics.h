@@ -3,6 +3,7 @@
 #pragma once
 #include <Arduino.h>
 #include "FortTransport.h"
+#include "HeltecBoardPins.h"
 #include "MeterDiscovery.h"
 #include "MeterReadings.h"
 #include <atomic>
@@ -398,7 +399,8 @@ void help(){
   LOG("AUDIT: stats clear | plan clear | plan add 0080 1 | plan show (8-query limit)\n");
   LOG("DECODE: energy 0082 | ratios 002C | scale 0.001 | order normal or swap | decode on or off\n");
   LOG("x aborts and clears queued work, even in a UART wait. The queue holds up to 16 lines, and # starts a comment.\n");
-  LOG("Default TX17->DI, RX18<-RO, DIR16->DE+/RE. Manual direction with 100us settling. direction auto is an explicit alternative. Passive silence alone does not identify hardware.\n");
+  LOG("Default TX%d->DI, RX%d<-RO, DIR%d->DE+/RE. Manual direction with 100us settling. direction auto is an explicit alternative. Passive silence alone does not identify hardware.\n",
+      heltec_board::PIN_TX,heltec_board::PIN_RX,heltec_board::PIN_RS485_DE);
 }
 void command(const char *line) {
   if(!strcmp(line,"resume")){if(onResume)onResume();return;}

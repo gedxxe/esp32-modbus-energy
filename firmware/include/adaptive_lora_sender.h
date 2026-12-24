@@ -15,7 +15,8 @@
 namespace fort { namespace adaptive {
 
 constexpr uint32_t RETRY_MS = 15000;          // re-offer after MISSING, UNKNOWN or INACTIVE
-constexpr uint8_t NOT_ADMITTED_LIMIT = 3;     // consecutive refusals that stop delivery
+constexpr uint8_t NOT_ADMITTED_LIMIT = 3;     // consecutive refusals that hold delivery
+constexpr uint32_t STOP_RETRY_MS = 15UL * 60000UL; // one offer in this time while delivery is held
 constexpr uint32_t CURSOR_RETRY_MS = 2000;    // re-attempt a failed cursor write
 
 enum : uint8_t {
@@ -86,14 +87,25 @@ class Sender {
     uint8_t notAdmittedStreak = 0, stop = STOP_NONE, lastResult = 0;
     uint32_t offered = 0, accepted = 0, retried = 0, droppedTelemetry = 0;
 
+    // `stop` stays visible until an offer is admitted. Until the next offer is
+    // due, held() is true; a change of path or meter does not shorten the hold.
+    bool held() const { return holding; }
+    // Call in every cycle. A wait that has passed stays passed, also when the
+    // Gateway is away for longer than half the range of millis().
+    void tick(uint32_t now) {
+        if (holding && reached(now, holdUntil)) holding = false;
+        if (pending.retryArmed && reached(now, pending.retryAt)) pending.retryArmed = false;
+    }
     bool idle() const { return !pending.active; }
 
     // An outstanding snapshot must never block an archive during a long
     // beacon outage. The radio task finishes any already committed turn.
-    bool canSelect() const { return !stop && (idle() || pending.kind == KIND_TELEMETRY); }
+    bool canSelect() const { return idle() || pending.kind == KIND_TELEMETRY; }
     bool begin(uint8_t kind, uint8_t stream, uint32_t day, uint8_t index,
                const uint8_t *bytes, size_t length, uint32_t clockRevision = 0) {
         if (!canSelect() || !bytes || !length || length > lora_app::MAX_BYTES) return false;
+        // A stored record can wait for the end of the hold, a snapshot would grow old.
+        if (holding && kind == KIND_TELEMETRY) return false;
         if (pending.active) ++droppedTelemetry;
         Pending p;
         p.active = true; p.kind = kind; p.stream = stream; p.day = day; p.index = index;
@@ -106,7 +118,7 @@ class Sender {
     }
 
     bool readyToOffer(uint32_t now) const {
-        return pending.active && !pending.waiting && !pending.saving && !stop &&
+        return pending.active && !pending.waiting && !pending.saving && !holding &&
                (!pending.retryArmed || reached(now, pending.retryAt));
     }
     // Call after the offer was handed to core 0.
@@ -117,16 +129,17 @@ class Sender {
         pending.waiting = false;
         lastResult = outcome;
         if (outcome != RESULT_NOT_ADMITTED) notAdmittedStreak = 0;
+        // The radio reports these three only after the Gateway granted a turn.
+        if (outcome == RESULT_ACCEPTED || outcome == RESULT_MISSING || outcome == RESULT_UNKNOWN) stop = STOP_NONE;
         if (outcome == RESULT_ACCEPTED) {
-            notAdmittedStreak = 0; ++accepted;
+            ++accepted;
             if (pending.kind == KIND_DURABLE) { pending.saving = true; return EVENT_SAVE_CURSOR; }
             pending = Pending{};
             return EVENT_TELEMETRY_SENT;
         }
-        if (outcome == RESULT_TOO_LARGE) { stop = STOP_TOO_LARGE; return EVENT_NONE; }
-        if (outcome == RESULT_NOT_ADMITTED && ++notAdmittedStreak >= NOT_ADMITTED_LIMIT) {
-            stop = STOP_NOT_ADMITTED; return EVENT_NONE;
-        }
+        if (outcome == RESULT_NOT_ADMITTED && notAdmittedStreak < NOT_ADMITTED_LIMIT) ++notAdmittedStreak;
+        if (outcome == RESULT_TOO_LARGE && pending.kind == KIND_DURABLE) hold(STOP_TOO_LARGE, now);
+        if (outcome == RESULT_NOT_ADMITTED && (stop || notAdmittedStreak >= NOT_ADMITTED_LIMIT)) hold(STOP_NOT_ADMITTED, now);
         if (pending.kind == KIND_TELEMETRY) { pending = Pending{}; ++droppedTelemetry; return EVENT_NONE; }
         // Same bytes, new offer ID, so a late result for the old ID is ignored.
         pending.id = takeId(); pending.retryArmed = true; pending.retryAt = now + RETRY_MS; ++retried;
@@ -158,7 +171,26 @@ class Sender {
     }
 
  private:
+    bool holding = false;
+    uint32_t holdUntil = 0;
+    void hold(StopReason reason, uint32_t now) { stop = reason; holding = true; holdUntil = now + STOP_RETRY_MS; }
     uint32_t takeId() { uint32_t id = nextId++; if (!nextId) nextId = 1; return id ? id : takeId(); }
+};
+
+// The Gateway tags a record with the last card fingerprint that it heard from
+// this station. After a change of the card that is the old one, until a status
+// of this start arrives. A Gateway that never accepts a status must not hold the
+// records for ever: the wait ends after LIMIT statuses that had a turn on the air.
+struct StationIdentity {
+    static constexpr uint8_t LIMIT = 20; // one in 30 s, so about 10 minutes
+    bool announced = false;
+    uint8_t refused = 0;
+    void result(uint8_t outcome) {
+        if (outcome == RESULT_ACCEPTED) announced = true;
+        else if ((outcome == RESULT_MISSING || outcome == RESULT_UNKNOWN) && refused < LIMIT) ++refused;
+    }
+    bool unconfirmed() const { return !announced && refused >= LIMIT; }
+    bool open() const { return announced || unconfirmed(); }
 };
 
 enum class Transport : uint8_t { None, Https, LoRa };

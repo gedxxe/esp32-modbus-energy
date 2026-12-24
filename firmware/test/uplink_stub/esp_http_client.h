@@ -3,7 +3,7 @@
 #include "esp_err.h"
 // The test defines these functions and plays one scripted answer per request.
 typedef struct TestHttpClient *esp_http_client_handle_t;
-enum esp_http_client_event_id_t { HTTP_EVENT_ON_HEADER, HTTP_EVENT_ON_DATA };
+enum esp_http_client_event_id_t { HTTP_EVENT_ON_CONNECTED, HTTP_EVENT_ON_HEADER, HTTP_EVENT_ON_DATA };
 enum esp_http_client_method_t { HTTP_METHOD_GET, HTTP_METHOD_POST };
 struct esp_http_client_event_t {
     esp_http_client_event_id_t event_id;

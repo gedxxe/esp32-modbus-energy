@@ -127,10 +127,11 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `L3` Do not call polling TDMA, and do not claim a link with several stations from software tests.
 - `L4` Adaptive-LoRa is vendored from commit `c95ee94`, wire 7. Never edit it. The one local patch (2026-12-14, board band 863 to 928 MHz) is recorded in `provenance.json` and is the same in the Gateway.
 - `L5` One owner of the SX1262, chosen at the start. The Adaptive task and its objects exist only when that protocol is selected, because they need about 45 KB of heap.
-- `L6` The position of the LoRa stream moves only after the bitmap of the Gateway accepted the record. A stored record is never skipped. Delivery stops, and reports it, after three answers "not admitted" in a row or a record that is too large.
+- `L6` The position of the LoRa stream moves only after the bitmap of the Gateway accepted the record. A stored record is never skipped. After three answers "not admitted" in a row or a record that is too large, delivery reports the stop and makes one offer every 15 minutes (`U1`). The first admitted offer starts normal delivery. A record that is too large is not skipped, because all records of a stream have one size.
 - `L7` Never accept the credential of a Gateway on a station, and never change the radio profile on one side only.
 - `L8` HTTPS and Adaptive-LoRa never run in the same turn. Wire v1 does not suspend HTTPS. When both are set up, 10 minutes without success restart the station into the other path. The time grows to 20, 40 and 60 minutes while both paths fail. A LoRa turn without a Beacon always ends after 10 minutes, any other after 60 at the latest.
 - `L9` Never derive a LoRa Node ID from the MAC address. It is assigned by the operator, and two stations with one ID would take each other's records.
+- `L10` (2026-12-24) After every start the Gateway hears a station status first. Records and live values wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go anyway and the page reports it (`U1`).
 
 ## Diagnostics and crashes
 

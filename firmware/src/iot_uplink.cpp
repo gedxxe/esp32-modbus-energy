@@ -5,6 +5,7 @@
 #include "iot_uplink.h"
 #include "heap_gate.h"
 #include "server_answer.h"
+#include "request_clock.h"
 #include "uplink_cursor.h"
 #include "refused_records.h"
 #include "uplink_policy.h"
@@ -29,6 +30,7 @@
 #include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
+#include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 #include <Preferences.h>
@@ -294,7 +296,10 @@ bool gasLiveReceiptMatches(const Response &response,int http,uint32_t utc){
   applyGasWatch(reply,utc);
   return true;
 }
+RequestClock requestClock;              // of the running or the last request
+TaskHandle_t requestTask=nullptr;       // the only task that has one
 esp_err_t onHttp(esp_http_client_event_t *event){
+  if(event->event_id==HTTP_EVENT_ON_CONNECTED)requestClock.handshakeDone(uptimeMs());
   Response *r=static_cast<Response*>(event->user_data);
   if(!r)return ESP_OK;
   if(event->event_id==HTTP_EVENT_ON_DATA&&event->data_len>0){
@@ -316,7 +321,16 @@ bool outOfMemory(const PostResult &r){
   return !r.http&&noReplyCause(r.deferred,r.tlsFlags!=0,tlsAllocationFailure(r.tlsError),
                                r.transportError==ESP_ERR_NO_MEM)==NoReply::Memory;
 }
-PostResult request(const Event *event,Response &response){
+// One line for each request: which step takes the time, or in which one it ended.
+// Formatted here, because Serial.printf() takes heap for a long line.
+__attribute__((noinline)) void logRequest(const char *kind,int http){
+  char steps[80],line[144];
+  requestClock.text(steps,sizeof(steps));
+  snprintf(line,sizeof(line),"[Upload] %s http=%d %lu ms: %s ms%s",kind,http,
+           (unsigned long)(requestClock.end-requestClock.start),steps,requestClock.stopped?", time limit":"");
+  Serial.println(line);
+}
+PostResult request(const Event *event,Response &response,const char *kind){
   PostResult result{};
   lastDeferred=false;
   if(event){
@@ -359,7 +373,10 @@ PostResult request(const Event *event,Response &response){
       return result;
     }
   }
+  requestTask=xTaskGetCurrentTaskHandle();
+  requestClock.begin(uptimeMs());
   const esp_err_t transport=esp_http_client_perform(client);
+  requestClock.finish(uptimeMs());
   if(transport==ESP_OK)result.http=esp_http_client_get_status_code(client);
   else{
     result.transportError=transport;
@@ -373,9 +390,10 @@ PostResult request(const Event *event,Response &response){
   response.httpStatus=transport==ESP_OK?result.http:esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
   memset(auth,0,sizeof(auth));
+  logRequest(kind,response.httpStatus);
   return result;
 }
-PostResult post(const Event &event,Response &response){return request(&event,response);}
+PostResult post(const Event &event,Response &response,const char *kind){return request(&event,response,kind);}
 uint64_t backoffUntil(unsigned failures,uint32_t retrySeconds=0){
   return uptimeMs()+retryDelayMs(failures,retrySeconds)+esp_random()%1500UL;
 }
@@ -524,7 +542,7 @@ bool transmitHeartbeat(uint32_t utc){
   Response response{};
   // request() uses the same verified CA bundle, no redirects, bounded timeout,
   // X-Device-ID and bearer headers as an ordinary reading POST.
-  const PostResult result=post(contact,response);
+  const PostResult result=post(contact,response,"heartbeat");
   if(result.deferred){
     --status.heartbeatAttempts;lastHeartbeatAttempt=previousAttempt;
     deferLocally();return false;
@@ -554,7 +572,7 @@ bool transmitHeartbeat(uint32_t utc){
     status.lastHeartbeatUTC=utc;
     heartbeatRetry.accepted();
     status.heartbeatError[0]=0;
-    readHeartbeatAnswer(response,utc,!gas);
+    readHeartbeatAnswer(response,utc+requestClock.writtenAfterSeconds(),!gas);
     if(gas){
       gasHeartbeatSeconds=gasReply.heartbeat;
       applyGasWatch(gasReply,utc+uint32_t(millis()-lastHeartbeatAttempt)/1000);
@@ -650,7 +668,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   }
   report("uploading",2);
   lastSend=millis();
-  const PostResult result=post(event,response);
+  const PostResult result=post(event,response,checkpointEvent?"record":"live");
   if(result.deferred){deferLocally();return Sent::Deferred;}
   const int code=result.http;
   status.httpStatus=code;
@@ -723,7 +741,7 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
   lastSend=millis();
-  lastTrendPost=post(outstandingLive,response);
+  lastTrendPost=post(outstandingLive,response,"trend");
   if(lastTrendPost.deferred){deferLocally();return TrendReply::Retry;}
   if(lastTrendPost.memory)waitForMemory();
   const int completedHttp=lastTrendPost.http;
@@ -1022,7 +1040,7 @@ void worker(void *){
        !suspendedForLoRa.load(std::memory_order_relaxed)){
       probeRequested.store(false,std::memory_order_relaxed);
       Response probeResponse{};
-      const PostResult probe=request(nullptr,probeResponse);
+      const PostResult probe=request(nullptr,probeResponse,"probe");
       if(probe.deferred)Serial.println("[IoT] probe not started: memory is in use, retry shortly");
       Serial.printf("[IoT] probe endpoint=%s trust=%s http=%d transport=0x%lx errno=%ld tls=-0x%lx flags=0x%lx free_before=%lu\n",
                     siteEndpoint[0]?"usb":"compiled",siteCa[0]?"private_ca":"public_bundle",probe.http,
@@ -1446,6 +1464,29 @@ void worker(void *){
   }
 }
 } // namespace
+// The TLS library reads and writes its socket through these two functions. The
+// linker puts them in front of the originals (tools/pio_tls_wrap.py).
+extern "C" int __real_mbedtls_net_recv(void *socket,unsigned char *bytes,size_t size);
+extern "C" int __real_mbedtls_net_send(void *socket,const unsigned char *bytes,size_t size);
+extern "C" int __wrap_mbedtls_net_recv(void *socket,unsigned char *bytes,size_t size){
+  if(xTaskGetCurrentTaskHandle()==requestTask){
+    const uint64_t now=uptimeMs();
+    if(!requestClock.mayGoOn(now))return MBEDTLS_ERR_NET_RECV_FAILED;
+    requestClock.reading(now);
+  }
+  return __real_mbedtls_net_recv(socket,bytes,size);
+}
+extern "C" int __wrap_mbedtls_net_send(void *socket,const unsigned char *bytes,size_t size){
+  const bool ours=xTaskGetCurrentTaskHandle()==requestTask;
+  if(ours){
+    const uint64_t now=uptimeMs();
+    if(!requestClock.mayGoOn(now))return MBEDTLS_ERR_NET_SEND_FAILED;
+    requestClock.writing(now);
+  }
+  const int sent=__real_mbedtls_net_send(socket,bytes,size);
+  if(ours&&sent>0)requestClock.wrote(uptimeMs());
+  return sent;
+}
 
 constexpr char SITE_NAMESPACE[]="iotsite",SITE_KEY[]="rec";
 constexpr size_t SITE_HEADER=9,SITE_RECORD_MAX=SITE_HEADER+255+SITE_CA_MAX+2;

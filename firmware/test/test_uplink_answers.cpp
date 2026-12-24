@@ -41,6 +41,7 @@ struct Answer {
     bool admitted = true, client = true;
     std::string more;        // a second piece of the body
     esp_err_t prepared = ESP_OK; // result of setting the headers
+    unsigned dripHandshake = 0, dripAnswer = 0; // bytes that arrive one by one, 5.9 s apart
 } answer;
 constexpr uint32_t REQUEST_MS = 3000, JITTER = 700; // duration of a request, esp_random()
 unsigned requests = 0;
@@ -61,15 +62,35 @@ esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char 
     c->json.assign(data, size_t(size));
     return ESP_OK;
 }
+// The socket under the TLS library. Every read and write passes the functions
+// of the firmware that the linker puts in front of it.
+bool readBytes(unsigned count, uint32_t ms) {
+    uint8_t byte;
+    for (unsigned i = 0; i < count; ++i) {
+        testMicros += ms * 1000ULL;
+        if (__wrap_mbedtls_net_recv(nullptr, &byte, 1) != 1) return false;
+    }
+    return true;
+}
+bool writeBytes() { const uint8_t byte = 0; return __wrap_mbedtls_net_send(nullptr, &byte, 1) == 1; }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     ++requests;
+    esp_http_client_event_t event{};
+    event.user_data = c->config.user_data;
+    const auto handshake = [&] {
+        if (!writeBytes() || !readBytes(answer.dripHandshake, 5900)) return false;
+        event.event_id = HTTP_EVENT_ON_CONNECTED;
+        c->config.event_handler(&event);
+        return writeBytes();
+    };
     if (website) answer = website(c->json);
     during = status.error;
     testMicros += REQUEST_MS * 500;
     if (website) choosePath(); // the station decides while a request runs, too
+    if (!handshake()) { answer.tls = -MBEDTLS_ERR_NET_RECV_FAILED; return ESP_FAIL; }
     testMicros += REQUEST_MS * 500;
-    esp_http_client_event_t event{};
-    event.user_data = c->config.user_data;
+    if (!readBytes(answer.dripAnswer, 5900)) return ESP_FAIL;
+    readBytes(1, 0);
     if (answer.retryAfter) {
         std::string key = "Retry-After", value = answer.retryAfter;
         event.event_id = HTTP_EVENT_ON_HEADER;
@@ -437,7 +458,7 @@ void heartbeats() {
             CHECK(same(readingRetry, before.reading) && same(durableRefusal, before.stored) && status.readingFailed);
             CHECK(gasHeartbeatSeconds == (gas ? 20u : 60u) && status.gasLive.liveLeaseSeenUTC == (gas ? 1766448003u : 0u));
             // No reading may leave before this, and only a power station reads the request here.
-            CHECK(heartbeatAcceptedThisBoot && status.clockSkewKnown && status.clockSkewSeconds == 7 && pendingManualUTC == (gas ? 0u : 1766447990u));
+            CHECK(heartbeatAcceptedThisBoot && status.clockSkewKnown && status.clockSkewSeconds == 5 && pendingManualUTC == (gas ? 0u : 1766447990u));
             checkPublished();
             CHECK(!status.heartbeatError[0] && status.phase == 1 && status.httpStatus == 200);
             CHECK(!strcmp(status.error, storage ? "heartbeat_accepted" : "heartbeat_accepted_storage_unavailable"));
@@ -1710,6 +1731,50 @@ void watchedStation() {
     }
 }
 
+// One byte every 5.9 s never reaches the limit of a single read. The whole
+// request has a limit, so the task is free again and asks once more.
+void drippingServer() {
+    for (bool inHandshake : {true, false}) for (int kind = 0; kind < 3; ++kind) {
+        rowName = std::string("a byte every 5.9 s in the ") + (inHandshake ? "handshake " : "answer ") + std::to_string(kind);
+        reset(true);
+        Answer a;
+        a.http = 200;
+        (inHandshake ? a.dripHandshake : a.dripAnswer) = 2400;
+        play(a);
+        if (kind == 0) CHECK(!transmitHeartbeat(1766448000));
+        else CHECK(send(kind == 1 ? STORED : WATCHED) == Sent::Failed);
+        CHECK(requests == 1 && uptimeMs() - NOW >= RequestClock::LIMIT_MS && uptimeMs() - NOW <= RequestClock::LIMIT_MS + 6000);
+        CHECK(requestClock.stopped && strstr(status.error, inHandshake ? "tls_handshake_failed" : "transport_failed"));
+        // The same wait as after any request without an answer.
+        CHECK((kind ? readingRetry : heartbeatRetry).at == uptimeMs() + 5000 + JITTER);
+        // The next request has its own time.
+        Answer good;
+        good.http = 200;
+        good.body = "{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\"}";
+        play(good);
+        CHECK(transmitHeartbeat(1766448070) && !requestClock.stopped && requestClock.end - requestClock.start == REQUEST_MS);
+    }
+}
+
+// The time of the website belongs to the moment when it got the request. A slow
+// handshake is not a clock that is wrong.
+void clockAfterASlowHandshake() {
+    for (bool gas : {false, true}) for (unsigned slow : {0u, 1u, 3u, 7u}) {
+        rowName = "handshake of " + std::to_string(slow * 5900) + " ms";
+        reset(gas);
+        Answer a;
+        a.http = 200;
+        a.dripHandshake = slow;
+        const uint32_t station = 1766448000, site = station + (slow * 5900 + REQUEST_MS / 2 + 999) / 1000;
+        char text[21];
+        utcText(site, text);
+        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"server_time\":\"") + text + "\"}";
+        play(a);
+        CHECK(transmitHeartbeat(station) && status.clockSkewKnown && std::abs(status.clockSkewSeconds) <= 1);
+        CHECK(status.rawClockSkewKnown && std::abs(status.rawClockSkewSeconds) <= 1 && status.lastHeartbeatUTC == station);
+    }
+}
+
 // The names in the root folder, for the search of the newest checkpoint day.
 void folderNames() {
     rowName = "names in the folder";
@@ -1733,7 +1798,8 @@ void folderNames() {
 int main(int argc, char **argv) {
     void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
                                setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
-                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation, folderNames};
+                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation, folderNames, drippingServer,
+                               clockAfterASlowHandshake};
     const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
     if (only >= count) return 2;
     if (only >= 0) testMount += std::to_string(only);

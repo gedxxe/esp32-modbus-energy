@@ -93,6 +93,7 @@ A command also carries the mode revision. Core 1 refuses it when the mode change
 | No answer with an extra server | SNTP starts again after 15 min |
 | Controlled restart | The clock is kept once, only over a software reset that takes less than 5 min |
 | DS3231 does not answer | Probe again after 5 s, doubled up to 5 min. Never restart the I2C bus at run time, because `Wire.end()` can block forever |
+| Change between DS3231 and SNTP, or a break without a clock | Uploads go on when the time agrees within 2 s. Otherwise the website clock is asked again and the waiting record is chosen again |
 | Difference to the website | Warning above 10 s |
 
 SNTP is not authenticated. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.
@@ -716,6 +717,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | --- | --- |
 | Accepted or already known | Moves the position |
 | No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s |
+| A request takes 60 s | Ends it at the next byte, at most 6 s later, also when the server still sends. Counts as no answer |
 | No memory for the session | Asks again after 2 s. Not a network failure |
 | Out of memory during the session | Tries again after 30 s. Not a network failure |
 | Heartbeat refused with 400, 409, 413 or 415 | Tries again after 15 min |
@@ -1171,8 +1173,8 @@ These checks do not replace a type approval or a site permission.
 | --- | ---: | --- |
 | Accepted | 1 | Saves the position. If that fails it tries again after 2 s |
 | Missing, unknown, inactive | 2, 3, 5 | Offers the same record again after 15 s |
-| Not admitted | 4 | Stops delivery over LoRa after 3 results in a row |
-| Too large | 6 | Stops delivery over LoRa. Station and Gateway do not agree on the payload limit |
+| Not admitted | 4 | After 3 results in a row it reports the stop and offers one record every 15 min. The first admitted offer starts normal delivery |
+| Too large | 6 | Reports the stop and offers the same record every 15 min. All records of a stream have one size, so it skips none |
 
 - One record is on offer at a time. A stored record is never skipped because of a radio result. A power reading is offered once.
 - Only an accepted bitmap moves the position. It means that the Gateway took the bytes, not that the website has them.
@@ -1181,6 +1183,7 @@ These checks do not replace a type approval or a site permission.
 - A record from the future ends the scan with `record_time_in_future`. After a change of the clock the station chooses again. Without a clock it chooses nothing.
 - An hour that reaches its day file late is offered as well, also when the scan was already at the next day.
 - The status record goes out when nothing else waits: at first contact, about every 2 min, and 30 s after a failure.
+- After every start, stored records and power readings wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go out anyway, and the page shows `station_status_not_accepted`.
 
 ### Choice of the transport
 

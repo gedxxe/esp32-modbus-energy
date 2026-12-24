@@ -68,6 +68,7 @@ s.open()   # read for N seconds; drop every line with Authorization, bearer or t
 | `[HeapUse]` | Need of the last HTTPS session and page. `rescue` above 0: only emergency uploads |
 | `[HTTPS]` | Heartbeats accepted and failed, last error, memory failures |
 | `[Upload]` | Position (`ack day= slot=`), waiting, dropped, refused, set aside, seconds to the next attempt |
+| `[Upload] live http=200 2310 ms: connect 420, TLS 1380, request 12, answer 498 ms` | One line for each request: `heartbeat`, `live`, `record`, `trend` or `probe`. `connect` is the name and the TCP connection, `TLS` the handshake, `answer` the time of the website. A failed request ends with the step in which it stopped |
 | `[Gas live]` | Decision and result of live values |
 | `[Stack]` | Least free stack of each task |
 

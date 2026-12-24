@@ -161,6 +161,10 @@ def check_api():
     source = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "firmware/src").glob("*.cpp")))
     device = set(re.findall(r'server\.on\("(/api/[a-z0-9_/-]+)"', source))
     need(device, "No API route found in firmware/src")
+    # A website can point its own name to the station, so every route checks the Host header first.
+    for route, start in re.findall(r'server\.on\("(/api/[a-z0-9_/-]+)",HTTP_\w+,\[[^\]]*\](?:\(\))?\{\s*(?://.*\s*)*(.{0,60})', source):
+        need(re.match(r"if\(!(?:authorizePost|admitRead|requestedByAddress|hooks\.(?:admit|authorize|authorized\|\|!hooks\.authorized)|authorized)\b", start),
+             f"{route}: the handler does not check the Host header first")
     page = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "web").rglob("*")
                      if p.suffix in (".jsx", ".js") and "vendor" not in p.parts)
     # The storage recovery page is HTML inside the firmware, a real user of /api/storage/retry.

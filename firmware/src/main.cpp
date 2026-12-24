@@ -3088,6 +3088,7 @@ bool requestedByAddress(){
   if(hostIsAddress(server.hostHeader().c_str()))return true;
   jsonReply(403,"Open the station by its IP address","address_required");return false;
 }
+bool admitRead(){return requestedByAddress()&&webMemoryReady();}
 bool authorizePost() {
   if(!requestedByAddress())return false;
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
@@ -3299,7 +3300,7 @@ void webSetup() {
   }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
   MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.lock=lockMeterLab;labHooks.unlock=unlockMeterLab;
-  labHooks.admit=webMemoryReady;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
+  labHooks.admit=admitRead;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
   labHooks.stop=[](uint32_t run){const bool current=lockMeterLab().discovery.run==run;unlockMeterLab();if(!current){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
   registerMeterLabWeb(server,labHooks);
@@ -3325,8 +3326,7 @@ void webSetup() {
   server.on("/api/status",HTTP_GET,[]{
     // The answer holds the token. A page that read it under its own name could
     // send a form with it to the address afterwards.
-    if(!requestedByAddress())return;
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObjectStream status;if(!status.begin())return;
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=jsonText(s.commandError);control["pending"]=uxQueueMessagesWaiting(commandQueue);
@@ -3501,7 +3501,7 @@ void webSetup() {
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
@@ -3515,7 +3515,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/uart",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
     const FlowRange range=uartHistory.flowRange();
@@ -3529,7 +3529,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     DiagnosticView view;JsonDocument d;
     xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // jsonText values are copied into d.
     if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView?diagnosticLogView:"");else{view.active=false;view.busy=false;d["log"]="";}
@@ -3572,6 +3572,7 @@ void webSetup() {
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
   });
   server.on("/api/storage/inspect",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
     if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
@@ -3605,13 +3606,13 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/crash",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;addCrashJSON(d.to<JsonObject>(),true);sendJson(200,d);
   });
   // The raw dump holds RAM contents (task stacks, possibly credentials in
   // transit), so it leaves the station only through the protected AP.
   server.on("/api/crash/download",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
@@ -3672,7 +3673,7 @@ void webSetup() {
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
   server.on("/api/trace",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;JsonArray frames;
     uartHistory.readTrace([&](const TraceInfo &trace){
       d.clear();d["version"]=FIRMWARE_VERSION;d["generation"]=trace.generation;d["active"]=trace.active;
@@ -3710,6 +3711,7 @@ void webSetup() {
     enqueueCommand(c);
   });
   server.on("/api/network/scan",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=jsonText(wifiScan.error);d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
     JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=jsonText(e.ssid);row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
     sendJson(200,d);
@@ -3869,7 +3871,7 @@ void webSetup() {
   });
   server.on("/api/mute",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=TOGGLE_MUTE;enqueueCommand(c);});
   server.on("/api/history",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;JsonArray a=d.to<JsonArray>();
     bool captures=server.arg("kind")=="checkpoints";
     bool locked=fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE;
@@ -3881,7 +3883,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/checkpoints",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.captures.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid checkpoint date","invalid_archive_date");return;}
     if(!day||day>s.captures.number||s.captures.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Checkpoint record is not available","archive_missing");return;}
@@ -3894,7 +3896,7 @@ void webSetup() {
     JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid archive date","invalid_archive_date");return;}
     if(!day||day>s.day.number||s.day.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Archive is not available","archive_missing");return;}

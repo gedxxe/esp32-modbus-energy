@@ -93,6 +93,7 @@ A command also carries the mode revision. Core 1 refuses it when the mode change
 | No answer with an extra server | SNTP starts again after 15 min |
 | Controlled restart | The clock is kept once, only over a software reset that takes less than 5 min |
 | DS3231 does not answer | Probe again after 5 s, doubled up to 5 min. Never restart the I2C bus at run time, because `Wire.end()` can block forever |
+| Change between DS3231 and SNTP, or a break without a clock | Uploads go on when the time agrees within 2 s. Otherwise the website clock is asked again and the waiting record is chosen again |
 | Difference to the website | Warning above 10 s |
 
 SNTP is not authenticated. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.

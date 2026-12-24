@@ -52,10 +52,20 @@ inline bool clockContinues(uint32_t before,uint32_t now,uint32_t elapsedMs){
   const int64_t delta=int64_t(now)-int64_t(before),error=delta-int64_t(elapsedMs/1000);
   return delta>=0&&error>=-2&&error<=2;
 }
-inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision){
+// Another source that shows the same time, two seconds more or less, is no new
+// time. A break without any clock is none either: the clock that returns is
+// compared with the last known time. Without this a DS3231 with a loose wire
+// starts the uploads again at every change, and nothing stored gets out.
+inline bool sameTime(ClockSource next,uint32_t before,uint32_t now,uint32_t elapsedMs){
+  const int64_t error=int64_t(now)-int64_t(before)-int64_t(elapsedMs/1000);
+  return before&&(next==ClockSource::NONE||(error>=-2&&error<=2));
+}
+// The revision counts new times. It ends the measured difference to the
+// website, a live lease and the record that waits for its turn.
+inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision,bool same=false){
   if(current==next)return false;
   current=next;
-  ++revision;
+  if(!same)++revision;
   return true;
 }
 } // namespace fort

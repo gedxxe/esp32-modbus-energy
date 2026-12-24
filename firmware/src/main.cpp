@@ -2830,7 +2830,8 @@ void acquisition(void *) {
     const ClockSource source=selectClock(rtcAccepted,ntpOK);
     const uint32_t utc=source==ClockSource::RTC?rtcUTC:ntpUTC;
     const ClockSource previousSource=state.clockSource;
-    if(updateClockSource(state.clockSource,source,state.clockRevision)){
+    if(updateClockSource(state.clockSource,source,state.clockRevision,
+                         sameTime(source,lastClockUTC,utc,millis()-lastClockMono))){
       Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
       // The full hour is a single reading: it stays due when the new clock agrees with the old one.
       interruptRecording(clockKnown&&source!=ClockSource::NONE&&clockContinues(lastClockUTC,utc,millis()-lastClockMono));

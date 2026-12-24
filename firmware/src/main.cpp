@@ -3985,6 +3985,7 @@ void drawApproval(uint32_t now){
   oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
   oled.printf("Hold USER:  no   %2lus",(unsigned long)approval.secondsLeft(now));
   oled.display();
+  approval.painted(millis());
 }
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;

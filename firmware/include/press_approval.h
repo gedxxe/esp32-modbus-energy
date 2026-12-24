@@ -28,19 +28,20 @@ class PressApproval {
     const uint32_t age=now-started;
     return open()&&age<ANSWER_MS?(ANSWER_MS-age+999)/1000:0;
   }
+  // The time counts from the first paint. A request can hold the loop for seconds before
+  // it, and a press must not answer a question that was not on the screen yet.
+  void painted(uint32_t now){if(state==ASKED){state=SHOWN;started=quietSince=now;}}
   // `current` is the subject as it is now, 0 when nothing is left to approve.
   // `event` comes from the Debouncer: 1 is a short press, 2 a long one.
   Answer poll(uint32_t now,uint32_t current,bool pressed,uint8_t event){
     if(state==IDLE)return NONE;
-    // The time counts from the first poll, because the screen shows the question only
-    // then: the HTTP answer to the request can hold the loop for seconds.
-    if(state==ASKED){state=SHOWN;started=quietSince=now;}
     // Rest counts from the first poll that sees the button released. A held loop is no rest.
     if(pressed||wasPressed||event)quietSince=now;
     wasPressed=pressed;
     const bool quiet=uint32_t(now-quietSince)>=QUIET_MS;
     if(state==CLOSING){if(quiet)state=IDLE;return NONE;}
     if(current!=asked||uint32_t(now-started)>=ANSWER_MS)return close(NO);
+    if(state==ASKED)return NONE;
     if(state==SHOWN){if(quiet&&uint32_t(now-started)>=READ_MS)state=READY;return NONE;}
     return event==1?close(YES):event?close(NO):NONE;
   }

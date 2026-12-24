@@ -99,7 +99,7 @@ struct ApprovalBench {
   PressApproval approval;
   Debouncer button;
   uint32_t now;
-  uint32_t subject=7;
+  uint32_t subject=7,paintEvery=1,lastPaint=0;
   unsigned yes=0,no=0,other=0; // other: events that reach the pages and the mute function
   explicit ApprovalBench(uint32_t start):now(start){run(50,false);}
   void step(bool pressed){
@@ -109,6 +109,7 @@ struct ApprovalBench {
     const auto answer=approval.poll(now,subject,pressed,event);
     if(answer==PressApproval::YES)++yes;
     if(answer==PressApproval::NO)++no;
+    if(now-lastPaint>=paintEvery){lastPaint=now;if(approval.open())approval.painted(now);} // drawOLED() ends the pass
   }
   void run(uint32_t ms,bool pressed){while(ms--)step(pressed);}
   void press(uint32_t ms){run(ms,true);run(200,false);}
@@ -136,6 +137,13 @@ static void testPressApproval(){
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.subject=0;b.press(100);assert(b.result(0,1,0));} // nothing left to approve
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.now+=5000;b.run(500,false);b.press(100);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held, nothing was on the screen
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(1800,false);b.run(50,true);b.now+=400;b.run(300,false);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held during an early press
+    // loop() was held between the first pass and the first paint: the question appears only afterwards.
+    for(uint32_t wait=0;wait<300;wait+=7){ApprovalBench b(start);b.paintEvery=300;b.lastPaint=b.now-wait;b.approval.ask(b.now,7);
+      b.step(false);b.now+=4000;b.step(false);b.press(100);
+      assert(b.result(0,0,0)&&b.approval.open());
+      b.run(2500,false);b.press(100);assert(b.result(1,0,0));}
+    {ApprovalBench b(start);b.paintEvery=0xFFFFFFFFu;b.lastPaint=b.now;b.approval.ask(b.now,7);b.run(3000,false);b.press(100);assert(b.result(0,0,0)); // never painted
+      b.run(60000,false);assert(b.result(0,1,0));}
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.press(20);assert(b.result(0,0,0)&&b.approval.open());} // contact noise
   }
   // Random presses against the rule itself.

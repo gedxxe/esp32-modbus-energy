@@ -235,6 +235,26 @@ int main(){
       assert(s.readyToOffer(now));
     }
   }
+  // ---- the Gateway hears whose station this is before it gets a record ---------
+  {
+    StationIdentity id;
+    assert(!id.open()&&!id.unconfirmed());
+    // The first status is lost: records still wait.
+    id.result(RESULT_MISSING);assert(!id.open());
+    // No turn on the air says nothing.
+    for(unsigned i=0;i<300;++i)for(uint8_t none:{RESULT_INACTIVE,RESULT_NOT_ADMITTED,RESULT_TOO_LARGE})id.result(none);
+    assert(!id.open());
+    id.result(RESULT_ACCEPTED);assert(id.open()&&!id.unconfirmed());
+    for(unsigned i=0;i<300;++i)id.result(RESULT_MISSING);
+    assert(id.open()&&!id.unconfirmed()); // heard once in this start is enough
+    // An old Gateway refuses every status of 17 bytes: the wait has an end and is reported.
+    StationIdentity old;
+    for(unsigned i=0;i+1<StationIdentity::LIMIT;++i){old.result(i&1?RESULT_MISSING:RESULT_UNKNOWN);assert(!old.open());}
+    old.result(RESULT_MISSING);assert(old.open()&&old.unconfirmed());
+    for(unsigned i=0;i<300;++i)old.result(RESULT_MISSING);
+    assert(old.unconfirmed());
+    old.result(RESULT_ACCEPTED);assert(old.open()&&!old.unconfirmed());
+  }
   // ---- telemetry is offered once ---------------------------------------------
   {
     Sender s;assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));

@@ -682,6 +682,7 @@ Untuk menghapus credential, simpan **Energy Station wire v1**, restart, lalu pil
 | `record_time_in_future` | Waktu rekaman berikutnya melewati jam station. Periksa jam |
 | `payload_not_admitted` | Gateway menolak ukurannya tiga kali berturut-turut. Station menawarkan satu rekaman tiap 15 menit sampai Gateway menerima ukurannya. Pakai batas payload yang sama di kedua sisi. Tidak perlu restart |
 | `payload_too_large` | Rekaman tidak muat dalam satu frame. Station menawarkannya lagi tiap 15 menit dan tidak melewati rekaman apa pun. Periksa versinya |
+| `station_status_not_accepted` | Gateway tidak menerima satu pun dari 20 status station sejak start. Rekaman tetap dikirim tanpa status itu. Perbarui Gateway |
 | `adaptive_start_failed` | Adaptive-LoRa tidak start. Upload HTTPS tetap berjalan. Baca kode koneksi |
 
 Hasil satu rekaman adalah `accepted`, atau `missing`, `unknown`, atau `inactive` (dikirim lagi setelah 15 detik), atau `not_admitted` atau `too_large`. `skippedInvalid` menghitung rekaman di luar batas website. Rekaman itu tetap di station.

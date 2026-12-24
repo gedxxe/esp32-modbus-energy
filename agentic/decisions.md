@@ -130,6 +130,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `L7` Never accept the credential of a Gateway on a station, and never change the radio profile on one side only.
 - `L8` HTTPS and Adaptive-LoRa never run in the same turn. Wire v1 does not suspend HTTPS. When both are set up, 10 minutes without success restart the station into the other path. The time grows to 20, 40 and 60 minutes while both paths fail. A LoRa turn without a Beacon always ends after 10 minutes, any other after 60 at the latest.
 - `L9` Never derive a LoRa Node ID from the MAC address. It is assigned by the operator, and two stations with one ID would take each other's records.
+- `L10` (2026-12-24) After every start the Gateway hears a station status first. Records and live values wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go anyway and the page reports it (`U1`).
 
 ## Diagnostics and crashes
 

@@ -177,6 +177,22 @@ class Sender {
     uint32_t takeId() { uint32_t id = nextId++; if (!nextId) nextId = 1; return id ? id : takeId(); }
 };
 
+// The Gateway tags a record with the last card fingerprint that it heard from
+// this station. After a change of the card that is the old one, until a status
+// of this start arrives. A Gateway that never accepts a status must not hold the
+// records for ever: the wait ends after LIMIT statuses that had a turn on the air.
+struct StationIdentity {
+    static constexpr uint8_t LIMIT = 20; // one in 30 s, so about 10 minutes
+    bool announced = false;
+    uint8_t refused = 0;
+    void result(uint8_t outcome) {
+        if (outcome == RESULT_ACCEPTED) announced = true;
+        else if ((outcome == RESULT_MISSING || outcome == RESULT_UNKNOWN) && refused < LIMIT) ++refused;
+    }
+    bool unconfirmed() const { return !announced && refused >= LIMIT; }
+    bool open() const { return announced || unconfirmed(); }
+};
+
 enum class Transport : uint8_t { None, Https, LoRa };
 
 inline Transport preferredTransport(bool wifiUp, bool websiteReady, bool loraSynced) {

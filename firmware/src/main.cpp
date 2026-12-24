@@ -1767,6 +1767,7 @@ const char *adaptiveSenderError(){
 constexpr uint32_t ADAPTIVE_STATUS_MS=2UL*60000UL;
 uint32_t adaptiveLastStatus=0;
 bool adaptiveStatusEver=false,adaptiveStatusConfirmed=false;
+adaptive::StationIdentity adaptiveIdentity; // of this start
 void selectAdaptiveStatus(uint32_t now,const adaptive::LinkView &link){
   if(!adaptiveSender.idle()||adaptiveSender.held())return;
   if(link.phase!=adaptive::LINK_ONLINE)return;
@@ -1804,7 +1805,8 @@ void publishAdaptiveStatus(){
   a.deliveryStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
   const char *bootError=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.active?a.credentialError:"";
   const char *senderError=adaptiveSenderError();
-  strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
+  strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:*adaptiveDeliveryError?adaptiveDeliveryError:
+    adaptiveIdentity.unconfirmed()?"station_status_not_accepted":"",sizeof(a.deliveryError));
 }
 // Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
@@ -1861,6 +1863,10 @@ void serviceAdaptiveLoRa(){
     if(statusResult){
       adaptiveLastStatus=now;
       adaptiveStatusConfirmed=event==adaptive::EVENT_TELEMETRY_SENT;
+      const bool opened=adaptiveIdentity.open();
+      adaptiveIdentity.result(result.outcome);
+      if(!opened&&adaptiveIdentity.unconfirmed())
+        Serial.printf("[Adaptive] the Gateway accepted none of %u station statuses; records go without it\n",unsigned(adaptive::StationIdentity::LIMIT));
     }
     if(event!=adaptive::EVENT_NONE)state.adaptive.lastAcceptedMs=uint64_t(esp_timer_get_time()/1000);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
@@ -1930,11 +1936,11 @@ void serviceAdaptiveLoRa(){
     adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
     selectAdaptiveDurable();
   }
-  if(preferred==adaptive::Transport::LoRa&&!statusPending&&!window&&adaptiveDurable.length&&
+  if(preferred==adaptive::Transport::LoRa&&!statusPending&&adaptiveIdentity.open()&&!window&&adaptiveDurable.length&&
      adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
                           adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision))
     adaptiveDurable.length=0;
-  if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveSender.held()&&!adaptiveScanDay&&!window)
+  if(!statusPending&&adaptiveIdentity.open()&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveSender.held()&&!adaptiveScanDay&&!window)
     selectAdaptiveTelemetry(telemetryEnabled);
   if(synced&&adaptiveSender.readyToOffer(now)){
     adaptive::Offer offer;offer.id=p.id;

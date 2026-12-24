@@ -1179,6 +1179,7 @@ These checks do not replace a type approval or a site permission.
 - A record from the future ends the scan with `record_time_in_future`. After a change of the clock the station chooses again. Without a clock it chooses nothing.
 - An hour that reaches its day file late is offered as well, also when the scan was already at the next day.
 - The status record goes out when nothing else waits: at first contact, about every 2 min, and 30 s after a failure.
+- After every start, stored records and power readings wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go out anyway, and the page shows `station_status_not_accepted`.
 
 ### Choice of the transport
 

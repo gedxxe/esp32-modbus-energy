@@ -859,6 +859,8 @@ struct Station {
     uint32_t revision = 1;
     std::map<uint32_t, CaptureDay> power;          // the newest day is not in the archive yet
     bool heartbeats = true;                        // the website answers them
+    const char *live = nullptr;                    // somebody watches: ACCEPT, SILENT or an error text for live values
+    unsigned liveTries = 0;
     int saved = -1;                                // meter mode: -1 as the card, 0 the other one, 1 none
     std::vector<uint64_t> contacts;                // times of the heartbeats
     std::function<const char *(const std::string &id)> decide; // ACCEPT, SILENT or an error text
@@ -882,6 +884,20 @@ int statusOf(const char *text) {
 }
 Answer stationWebsite(const std::string &json) {
     Answer a;
+    if (valueOf(json, "event_type") == "live") {
+        ++station.liveTries;
+        if (station.live == SILENT) {
+            a.transport = ESP_FAIL;
+        } else if (station.live != ACCEPT) {
+            a.http = statusOf(station.live);
+            a.body = error(station.live);
+        } else {
+            a.http = 200;
+            a.body = "{\"event_type\":\"live\",\"device_id\":\"station-01\",\"live_until_utc\":" +
+                     std::to_string(websiteUTC() + 300) + "}";
+        }
+        return a;
+    }
     const std::string id = valueOf(json, "event_id");
     const char *verdict = id.empty() ? station.heartbeats ? ACCEPT : SILENT : station.decide(id);
     if (id.empty()) station.contacts.push_back(uptimeMs());
@@ -899,7 +915,7 @@ Answer stationWebsite(const std::string &json) {
         utcText(websiteUTC(), now);
         a.http = 200;
         // Somebody looks at the page and asks for a reading.
-        const std::string watch = station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
+        const std::string watch = station.live || station.saved == 0 ? std::to_string(websiteUTC() + 300) : "0";
         a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"live_until_utc\":") + watch +
                              ",\"refresh_after_utc\":" + (station.saved == 0 ? std::to_string(websiteUTC()) : "0") + std::string(","
                              "\"heartbeat_interval_seconds\":60,\"server_time\":\"") + now + "\"}";
@@ -934,6 +950,13 @@ BaseType_t testReceive(void *item, unsigned size, uint32_t wait) {
     in.flow.archiveRevision = station.revision;
     in.flow.clockSampleMs = millis();
     in.flow.clockRevision = station.clockRevision;
+    if (station.live) { // a new sample every second
+        in.flow.samplePresent = true;
+        in.flow.sample = trendPoint().sample;
+        in.flow.receivedAtMs = millis() / 1000 * 1000;
+        in.flow.capturedUTC = stationUTC() / 300 * 300 + 100;
+        in.flow.queuedUTC = stationUTC();
+    }
     memcpy(item, &in, sizeof(in));
     return pdTRUE;
 }
@@ -1673,12 +1696,26 @@ void otherMeterMode() {
     }
 }
 
+// Somebody watches the page the whole time. Live values that fail must not take
+// the turn of the stored hours, whatever the website answers to them.
+void watchedStation() {
+    for (const char *live : {static_cast<const char *>(nullptr), ACCEPT, "IOT_NOT_CONFIGURED", SILENT, "INVALID_IOT_EVENT"}) {
+        newStation(true, !live ? "not watched" : live == ACCEPT ? "watched" : live == SILENT ? "watched, live values without an answer" : live);
+        const auto ids = backlog(6);
+        station.live = live;
+        run(240);
+        CHECK(live ? station.liveTries > 0 : !station.liveTries);
+        CHECK(deliveredOnce(ids));
+        CHECK(station.change == adaptive::TransportSwitch::Stay && !published.durableWaiting);
+    }
+}
+
 // Without an argument all parts run. With a number only that part runs, in a
 // folder of its own, so that several can run at the same time.
 int main(int argc, char **argv) {
     void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
                                setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
-                               listAndItsStation, waitAfterARefusal, otherMeterMode};
+                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation};
     const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
     if (only >= count) return 2;
     if (only >= 0) testMount += std::to_string(only);

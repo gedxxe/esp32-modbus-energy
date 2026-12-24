@@ -1356,7 +1356,7 @@ void worker(void *){
       else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
       else if(intervalDue&&sameSample)reason=LiveDecision::SameSample;
       observeLive(reason,input.flow.samplePresent?input.flow.receivedAtMs:0,monotonic);
-      liveInARow=0;
+      if(!readingPaused)liveInARow=0; // a failed live value keeps the turn of the stored records
       // Trend backlog, oldest first, one record streamed from flash per POST.
       if(turn==Durable::Trend){
         TrendPoint point;

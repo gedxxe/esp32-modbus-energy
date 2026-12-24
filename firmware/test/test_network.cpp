@@ -135,6 +135,7 @@ static void testPressApproval(){
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.run(100,true);b.subject=8;b.press(100);assert(b.result(0,1,0));} // other certificate
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.subject=0;b.press(100);assert(b.result(0,1,0));} // nothing left to approve
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.now+=5000;b.run(500,false);b.press(100);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held, nothing was on the screen
+    {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(1800,false);b.run(50,true);b.now+=400;b.run(300,false);assert(b.result(0,0,0)&&b.approval.open());} // loop() was held during an early press
     {ApprovalBench b(start);b.approval.ask(b.now,7);b.run(3000,false);b.press(20);assert(b.result(0,0,0)&&b.approval.open());} // contact noise
   }
   // Random presses against the rule itself.

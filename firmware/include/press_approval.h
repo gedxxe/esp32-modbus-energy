@@ -17,7 +17,7 @@ class PressApproval {
   // An open question is not replaced and its time is not extended.
   bool ask(uint32_t now,uint32_t subject){
     if(state!=IDLE||!subject)return false;
-    state=ASKED;started=now;asked=subject;
+    state=ASKED;started=now;asked=subject;wasPressed=false;
     return true;
   }
   bool open()const{return state==ASKED||state==SHOWN||state==READY;}
@@ -35,7 +35,9 @@ class PressApproval {
     // The time counts from the first poll, because the screen shows the question only
     // then: the HTTP answer to the request can hold the loop for seconds.
     if(state==ASKED){state=SHOWN;started=quietSince=now;}
-    if(pressed||event)quietSince=now;
+    // Rest counts from the first poll that sees the button released. A held loop is no rest.
+    if(pressed||wasPressed||event)quietSince=now;
+    wasPressed=pressed;
     const bool quiet=uint32_t(now-quietSince)>=QUIET_MS;
     if(state==CLOSING){if(quiet)state=IDLE;return NONE;}
     if(current!=asked||uint32_t(now-started)>=ANSWER_MS)return close(NO);
@@ -45,6 +47,7 @@ class PressApproval {
  private:
   enum State:uint8_t { IDLE, ASKED, SHOWN, READY, CLOSING };
   State state=IDLE;
+  bool wasPressed=false;
   uint32_t started=0,quietSince=0,asked=0;
   Answer close(Answer answer){state=CLOSING;return answer;}
 };

@@ -209,7 +209,7 @@ Langkah 5, di jendela yang sama dan hanya jika salinannya lengkap (8.388.608 byt
 ### 4.1 Buka halaman
 
 1. Nyalakan station. Jangan tekan USER.
-2. Di ponsel atau komputer, sambungkan ke Wi-Fi **Midea Engineering-XXXXXXXXXXXX**. 12 karakter itu adalah Device ID board. Password bawaan: **betahdijre12345**. Password ini publik, jadi perhatikan siapa yang ada di dekat station selama pengaturan.
+2. Di ponsel atau komputer, sambungkan ke Wi-Fi **Midea Engineering-XXXXXXXXXXXX**. 12 karakter itu adalah Device ID board. Password: **betahdijre12345**. Password ini publik, sama di semua station dan tidak dapat diubah. Selama access point aktif, siapa pun di dekat station dapat tersambung, membaca nilai dan mengubah pengaturan. Mode **Client dengan pemulihan AP** menutupnya selama station tersambung ([bagian 7.1](#connect-to-wi-fi)).
 3. Tetap tersambung jika ponsel melaporkan tidak ada internet.
 4. Buka `http://192.168.4.1` di browser.
 5. Pilih **English** atau **Indonesia** di daftar bahasa di atas. Versi firmware ada di bawah.
@@ -474,6 +474,7 @@ Password dan key disimpan di flash tanpa enkripsi.
 | --- | --- |
 | SSID tidak ditemukan | Periksa nama, jarak, dan 2,4 GHz |
 | Autentikasi gagal atau ditolak | Periksa username, password, nama server, dan CA dengan IT. Setelah login ditolak, simpan sekali untuk mencoba lagi |
+| Sidik jari server gagal diverifikasi di penyimpanan | Sidik jari tersimpan rusak. Halaman tidak dapat menggantinya. Pakai login lewat USB |
 | `enterprise_heap_wait` | Memori bebas kurang untuk login. Station mencoba lagi sendiri |
 | Tidak ada alamat IP | Tanyakan DHCP dan aturan akses kepada IT |
 

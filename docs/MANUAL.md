@@ -209,7 +209,7 @@ Step 5, in the same window and only when the copy is complete (8,388,608 bytes):
 ### 4.1 Open the page
 
 1. Power the station. Do not press USER.
-2. On a phone or computer, join the Wi-Fi network **Midea Engineering-XXXXXXXXXXXX**. The 12 characters are the Device ID of the board. The default password is **betahdijre12345**. It is public, so watch who is near the station during the setup.
+2. On a phone or computer, join the Wi-Fi network **Midea Engineering-XXXXXXXXXXXX**. The 12 characters are the Device ID of the board. The password is **betahdijre12345**. It is public, the same on every station and cannot be changed. While the access point is on, anybody near the station can join it, read the values and change settings. Mode **Client with AP recovery** closes it while the station is connected ([section 7.1](#connect-to-wi-fi)).
 3. Stay connected if the phone reports no internet.
 4. Open `http://192.168.4.1` in the browser.
 5. Select **English** or **Indonesia** in the language list at the top. The firmware version is at the bottom.
@@ -474,6 +474,7 @@ Passwords and keys are stored in flash without encryption.
 | --- | --- |
 | SSID not found | Check name, distance and 2.4 GHz |
 | Authentication failed or rejected | Check username, password, server name and CA with IT. After a rejected login, save once to try again |
+| The server fingerprint could not be verified in storage | The saved fingerprint is damaged. The page cannot replace it. Use the login over USB |
 | `enterprise_heap_wait` | Too little free memory for the login. The station tries again by itself |
 | No IP address | Ask IT about DHCP and access rules |
 

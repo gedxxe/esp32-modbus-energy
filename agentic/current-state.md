@@ -24,6 +24,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 - No long run, no power cuts and no failing flash were tested on hardware. RS485 and clock battery are not fully checked at the stations.
 - For the next firmware change: the help text in `FortDiagnostics.h` prints the old pins TX17, RX18 and DIR16 (Rev.5 has 42, 40 and 41), and `MeterProfiles.h` names the APM terminals A / B instead of 21/A1 and 22/B1.
 - The page bundle is 26 bytes below its limit (`I6`). The next change of the page must also save space.
+- Leftover checkpoint files of days without recording are not deleted. A day change retires one exact day (`R11`).
 - Known and left as it is: the comparison of radio packets for the OLED uses about 52 KB flash.
 
 ## Check this file

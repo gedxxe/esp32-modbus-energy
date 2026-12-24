@@ -131,29 +131,26 @@ int main(){
   assert(!index.observe("c20763.bin")&&!index.complete);
   assert(index.days[0]==20761); // A partial scan is never considered complete.
  }
- // More than 64 distinct canonical days require explicit operator review.
- {CaptureRecoveryIndex index;
-  for(unsigned n=0;n<CaptureRecoveryIndex::MaxDays;++n){
-    const std::string name="c"+std::to_string(20000+n)+".bin";
-    assert(index.observe(name.c_str()));
+ // Changed on purpose: a 65th day used to make the scan incomplete, and with
+ // that all recording of checkpoints stopped. A station that is off one day a
+ // week keeps one file for each such day (R11 retires one exact day), so it
+ // came to 65 files in normal use. The index only serves to find the newest
+ // day, so days older than the newest 64 cannot change the result.
+ {const unsigned total=200;
+  for(unsigned order=0;order<4;++order){
+   CaptureRecoveryIndex index;
+   for(unsigned n=0;n<total;++n){
+    const unsigned at=order==0?n:order==1?total-1-n:order==2?n*77%total:(n%2?total-1-n/2:n/2);
+    const std::string name="c"+std::to_string(20000+at)+".bin";
+    assert(index.observe(name.c_str())&&index.observe((name+".bak").c_str()));
+   }
+   assert(index.complete&&index.count==CaptureRecoveryIndex::MaxDays);
+   for(unsigned i=0;i<index.count;++i)assert(index.days[i]==20000+total-1-i);
+   // The newest file is damaged: the day before it is found, as with few files.
+   CaptureDay found;uint32_t day=0;
+   const auto read=[&](uint32_t number,CaptureDay &out){out.number=number;return number==20199?FileRead::Invalid:FileRead::Valid;};
+   assert(latestCaptureDay(index.days,index.count,read,found,day)==FileRead::Valid&&day==20198&&found.number==20198);
   }
-  assert(index.complete&&index.count==CaptureRecoveryIndex::MaxDays);
-  assert(index.observe("c19999.bin"));
-  assert(!index.complete); // Never silently omit an older distinct day.
-  assert(index.days[0]==20063);
- }
- // Regression: an ascending 65th day used to replace the lowest entry
- // without marking the scan incomplete. The index may keep the newest 64
- // for diagnosis but must prevent writes until history is reconciled.
- {CaptureRecoveryIndex index;
-  for(unsigned n=0;n<CaptureRecoveryIndex::MaxDays;++n){
-   const std::string name="c"+std::to_string(20000+n)+".bin";
-   assert(index.observe(name.c_str()));
-  }
-  assert(index.complete&&index.days[0]==20063&&index.days[63]==20000);
-  assert(index.observe("c20064.bin"));
-  assert(!index.complete&&index.count==64&&index.days[0]==20064&&index.days[63]==20001);
-  assert(index.observe("c20064.bin.bak")&&index.count==64);
  }
  {CaptureDay a,b;assert(decodeCaptureDay(old.data(),old.size(),a));b=a;++b.generation;assert(newerCaptureDay(b,a));CaptureTracker reboot;reboot.restore(a);assert(!reboot.continuous&&reboot.day.points[0].status==CAPTURE_RECORDED);}
  Frame sent;sent.type=HELLO;sent.network=1;sent.source=2;sent.destination=1;sent.sequence=7;sent.session=0x0807060504030201ULL;sent.length=3;sent.payload[0]=3;sent.payload[1]=7;sent.payload[2]=0;

@@ -1090,33 +1090,13 @@ void noteUnreadCapture(uint32_t day){
   if(captureUnreadDay!=day)Serial.printf("[Capture] file of day %lu cannot be read now, trying again\n",(unsigned long)day);
   captureUnreadDay=day;
 }
-bool writeCaptureFile(const CaptureDay &day){
+// `day` gets the points that only the flash holds.
+bool writeCaptureFile(CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
   if(!captureScan.complete()||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
-  // Rescue a fully flushed staging record before opening that name with truncation.
-  auto &staged=captureArchiveStaged;
-  auto &verify=captureArchiveReadBytes;
-  const FileRead stagedRead=readCapturePathLocked("/capture.pending",staged);
-  const bool stagedOK=stagedRead==FileRead::Valid;
-  if(stagedRead==FileRead::Unreadable){xSemaphoreGive(fsMutex);return false;} // it may be good, try again
-  if(stagedRead==FileRead::Invalid){
-    // Corrupt staging may contain partial measurements from a brownout.
-    // Preserve it before opening the same name with truncation.
-    if(!preserveCorruptCaptureStaging(stationFiles,String("/capture.pending"))){
-      xSemaphoreGive(fsMutex);return false;
-    }
-  }
-  if(stagedOK){
-    if(newerCaptureDay(staged,day)){xSemaphoreGive(fsMutex);return false;}
-    String target=capturePath(staged.number),backup=target+".bak";
-    if(!promoteCapture(stationFiles,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
-  }
-  auto &bytes=captureArchiveWriteBytes;
-  encodeCaptureDay(day,bytes);
-  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";
-  const bool ok=writeChecked(stationFiles,temp,bytes,verify,sizeof(bytes))&&promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
+  const bool ok=storeCapture(stationFiles,day,captureArchiveStaged,captureArchiveWriteBytes,captureArchiveReadBytes);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));

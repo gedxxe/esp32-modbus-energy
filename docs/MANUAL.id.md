@@ -899,8 +899,15 @@ Dashboard menampilkan alasan terakhir di **Perangkat & arsip → Restart dan pem
 
 1. Sambungkan ke access point dan buka alamatnya. Lewat jaringan client, station menjawab `ap_required`.
 2. Di **Perangkat & arsip → Catatan crash tersimpan**, pilih **Unduh core dump**.
-3. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
-4. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
+3. OLED menampilkan `DOWNLOAD CORE DUMP?`. Ketuk USER dalam 60 detik, lalu halaman mengunduh file-nya. Menahan USER, menunggu, atau restart berarti menolak. Tekan hanya jika halaman Anda sendiri yang memintanya.
+4. Rahasiakan filenya, karena dapat memuat password dan key. Berikan hanya kepada orang yang memelihara firmware.
+5. Pilih **Hapus catatan crash**. Crash baru menggantikan catatan ini.
+
+Station tanpa OLED menolak unduhan ini. Di sana, baca catatannya lewat USB dengan port COM board. Perintah ini me-restart station, jadi jauhi jam penuh (gas) atau checkpoint (listrik):
+
+```text
+& $pioPython -m esptool --chip esp32s3 --port COM5 read-flash 0x7F0000 0x10000 coredump.bin
+```
 
 Untuk membacanya Anda perlu `firmware.elf` dari build yang persis sama. Panel menampilkan awal SHA-256-nya. Di **terminal komputer** di folder utama repository:
 
@@ -977,7 +984,7 @@ POST, `/api/storage/inspect`, dan `/api/crash/download` perlu `token` dari jawab
 | `/api/storage/inspect` | Laporan penyimpanan, hanya saat tidak ter-mount |
 | `/api/device/restart` | Restart dengan `confirm=restart` |
 | `/api/crash` | Ringkasan crash dan riwayat reset |
-| `/api/crash/download`, `/api/crash/erase` | Core dump, hanya lewat access point |
+| `/api/crash/download`, `/api/crash/erase` | Core dump, hanya lewat access point. Unduhan juga perlu USER |
 
 <a id="discovery-and-named-device-api"></a>
 

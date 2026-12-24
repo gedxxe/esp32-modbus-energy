@@ -128,8 +128,12 @@ QueueHandle_t peerSaveQueue,peerResultQueue;
 struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};};
 struct PeerSaveResult {PeerStorage peer{};bool saved=false;};
 bool peerSavePending=false;
-// Holds the number of the connection attempt whose certificate is on the OLED.
-PressApproval peerApproval;
+// One question at a time. The subject is the number of the connection attempt whose
+// certificate is on the OLED, or DUMP_SUBJECT for the download of the core dump.
+PressApproval approval;
+bool approvesDump=false;
+constexpr uint32_t DUMP_SUBJECT=1;
+ApprovedDownload dumpDownload;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
@@ -3353,7 +3357,7 @@ void webSetup() {
     network["activeRadiusNameCheckConfigured"]=activeNetwork.mode==NETWORK_AP||peapServerNameConfigured(activeNetwork);
     network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!activeNetwork.pinServer&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
     if(activeNetwork.mode!=NETWORK_AP&&activeNetwork.pinServer){
-      network["peerError"]=peerApproval.open()?"enterprise_peer_press":peerError;
+      network["peerError"]=approval.open()&&!approvesDump?"enterprise_peer_press":peerError;
       if(activePeer.certificate.present())writePeerView(network["peer"].to<JsonObject>(),activePeer.certificate);
       const auto candidate=peerCandidate();
       if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
@@ -3612,12 +3616,32 @@ void webSetup() {
     JsonDocument d;addCrashJSON(d.to<JsonObject>(),true);sendJson(200,d);
   });
   // The raw dump holds RAM contents (task stacks, possibly credentials in
-  // transit), so it leaves the station only through the protected AP.
+  // transit). It leaves the station only through the protected AP, whose password
+  // is published, so a person at the unit must also press USER.
+  server.on("/api/crash/download",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
+    if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    if(!oledOK){jsonReply(409,"The station has no display. Read the crash dump over USB","crash_display");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    const bool waiting=approval.open()&&approvesDump&&dumpDownload.asked(client);
+    if(!waiting&&!dumpDownload.allows(monotonicMs(),client)){
+      if(!approval.ask(millis(),DUMP_SUBJECT)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+      approvesDump=true;dumpDownload.askedBy(client);
+    }
+    jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+  });
   server.on("/api/crash/download",HTTP_GET,[]{
     if(!admitRead())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    if(!dumpDownload.allows(monotonicMs(),client)){
+      if(approval.open()&&approvesDump&&dumpDownload.asked(client))jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+      else jsonReply(403,"The download was not approved with USER","crash_refused");
+      return;
+    }
     const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_COREDUMP,nullptr);
     size_t address=0,size=0,partitionOffset=0;
     if(!partition||esp_core_dump_image_get(&address,&size)!=ESP_OK||
@@ -3646,7 +3670,7 @@ void webSetup() {
     if(server.arg("confirm")!="erase"){jsonReply(400,"Confirm erasing the crash dump","confirmation_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
     if(esp_core_dump_image_erase()!=ESP_OK){jsonReply(500,"Crash dump erase failed","crash_erase_failed");return;}
-    crashSummary=crash::Summary{};jsonReply(200,"Crash dump erased","crash_erased");
+    crashSummary=crash::Summary{};dumpDownload.end();jsonReply(200,"Crash dump erased","crash_erased");
   });
   server.on("/api/device/restart",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3805,9 +3829,11 @@ void webSetup() {
     const auto candidate=peerCandidate();
     char fingerprint[65];formatCAHash(candidate.hash,fingerprint);
     // The password of the access point is published, so this request alone proves nothing.
-    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||!peerApproval.ask(millis(),networkAttempt.id)){
+    if(!candidate.present()||server.arg("fingerprint")!=fingerprint){
       jsonReply(409,"Refresh the dashboard and confirm the displayed fingerprint","enterprise_peer_retry");return;
     }
+    if(!approval.ask(millis(),networkAttempt.id)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+    approvesDump=false;
     jsonReply(202,"Press USER at the station within 60 seconds","enterprise_peer_press");
   });
   server.on("/api/meter-source",HTTP_POST,[]{
@@ -3942,20 +3968,23 @@ void drawGasHours(const flow_meter::HourlyHistory &history){
   oled.print("Last 24 h WIB / Nm3");
 }
 
-// The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
-void drawPeerApproval(uint32_t now){
-  char digits[65];formatCAHash(peerCandidate().hash,digits);
-  oled.println("APPROVE LOGIN SERVER?");
-  oled.setTextSize(2);
-  for(unsigned row=0;row<2;++row){oled.setCursor(10,13+17*row);oled.printf("%.4s %.4s",digits+8*row,digits+8*row+4);}
+void drawApproval(uint32_t now){
+  if(approvesDump)oled.println("DOWNLOAD CORE DUMP?\n\nThe file can contain\npasswords and keys.");
+  else{
+    // The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
+    char digits[65];formatCAHash(peerCandidate().hash,digits);
+    oled.println("APPROVE LOGIN SERVER?");
+    oled.setTextSize(2);
+    for(unsigned row=0;row<2;++row){oled.setCursor(10,13+17*row);oled.printf("%.4s %.4s",digits+8*row,digits+8*row+4);}
+  }
   oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
-  oled.printf("Hold USER:  no   %2lus",(unsigned long)peerApproval.secondsLeft(now));
+  oled.printf("Hold USER:  no   %2lus",(unsigned long)approval.secondsLeft(now));
   oled.display();
 }
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
-  if(peerApproval.open()){drawPeerApproval(millis());return;}
+  if(approval.open()){drawApproval(millis());return;}
   const bool gas=flowReader(s);
   const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
   const char *title=gas&&page==0?"GAS TURBINE FLOW":gas&&page==1?"HOURLY CONSUMPTION":titles[page];
@@ -4388,15 +4417,18 @@ void loop() {
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;
   const bool released=physicalReleased||waitForUserRelease;
-  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK&&!peerApproval.open());
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK&&!approval.open());
   if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
   uint8_t event=userButton.update(released,now);
-  if(peerApproval.holdsButton()){
-    const auto answer=peerApproval.poll(now,!restartRequested&&peerCandidate().present()?networkAttempt.id:0,!released,event);
+  if(approval.holdsButton()){
+    const uint32_t subject=restartRequested?0:approvesDump?(crashSummary.present?DUMP_SUBJECT:0):peerCandidate().present()?networkAttempt.id:0;
+    const auto answer=approval.poll(now,subject,!released,event);
     event=0; // no other use of the button while the question is open
     if(answer!=PressApproval::NONE){
-      Serial.printf("[WiFi] certificate approval %s\n",answer==PressApproval::YES?"confirmed with USER":"refused or expired");
-      if(answer==PressApproval::YES&&!queuePeerSave(peerCandidate()))Serial.println("[WiFi] certificate approval not saved, ask again");
+      const bool yes=answer==PressApproval::YES;
+      Serial.printf("[USER] %s %s\n",approvesDump?"core dump download":"certificate approval",yes?"confirmed with USER":"refused or expired");
+      if(approvesDump){if(yes)dumpDownload.approve(monotonicMs());else dumpDownload.end();}
+      else if(yes&&!queuePeerSave(peerCandidate()))Serial.println("[WiFi] certificate approval not saved, ask again");
       lastPaint=now-300;
     }
   }

@@ -88,14 +88,21 @@ export default function DeviceRecords({ device }) {
     try {
       const readError = async (response) => {
         const { code } = await response.json();
-        setCrashError(["ap_required", "invalid_token", "crash_absent", "crash_unreadable", "low_memory"].includes(code)
+        setCrashError(["ap_required", "invalid_token", "crash_absent", "crash_unreadable", "low_memory", "crash_display", "crash_refused", "approval_busy"].includes(code)
           ? code : "crash_download_failed");
       };
       const preflight = await deviceFetch("/api/crash", { cache: "no-store" });
       if (!preflight.ok) { await readError(preflight); return; }
       if (!(await preflight.json()).coreDump) { setCrashError("crash_absent"); return; }
-      const url = `/api/crash/download?token=${encodeURIComponent(s.token || "")}`;
-      const response = await deviceFetch(url, { cache: "no-store" });
+      const url = "/api/crash/download", body = new URLSearchParams({ token: s.token || "" });
+      let response = await deviceFetch(url, { method: "POST", body });
+      // The station answers 202 until a person at the unit has pressed USER.
+      for (let i = 0; i < 40 && response.status === 202; ++i) {
+        setCrashError("crash_press");
+        await new Promise((next) => setTimeout(next, i ? 2000 : 0));
+        response = await deviceFetch(`${url}?${body}`, { cache: "no-store" });
+      }
+      setCrashError("");
       if (!response.ok || response.headers.get("Content-Type")?.includes("application/json")) {
         await readError(response);
         return;

@@ -139,7 +139,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `D3` A search over several addresses goes on after a silent first probe. Two valid answers, also exceptions, prove communication, not a correct energy map. Compare only complete tests with equal settings.
 - `D4` The page shows received bytes only when bytes were captured. Animation time is not UART time.
 - `D5` The standalone sketch reads only and uses the same library as the firmware. Its recipes in `cases/` are run by host tests.
-- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point, the download with the session token. A dump of another build is marked and is not the cause of the present restart.
+- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point. The download also needs a press of USER (2026-12-24), because the password of the access point is published. A dump of another build is marked and is not the cause of the present restart.
 
 ## Interface
 
@@ -147,7 +147,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `I2` The kWh counter animates only accepted readings, with three decimals and a placeholder for a missing value. Animation stops under reduced motion.
 - `I3` The page clock runs from the time of the station and never writes it back.
 - `I4` An unsaved form is never shown as the active configuration. A form error opens the closed section that holds the field. Save of LoRa settings stays separate from Pair and Sample.
-- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer. While a certificate waits for approval (`W4`), the button only answers that question.
+- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer. While the OLED asks a question (`W4`, `D6`), the button only answers that question.
 - `I6` React Bits parts are vendored with their licence and hashes. The compressed page stays under 168 KiB (2026-12-02). Fonts are separate.
 
 ## Security

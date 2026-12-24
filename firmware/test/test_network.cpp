@@ -161,6 +161,13 @@ static void testPressApproval(){
     ++(expected==YES?confirmed:refused);
   }
   assert(confirmed>50&&refused>50);
+  {ApprovedDownload d;const uint32_t me=0xC0A80402u,other=0xC0A80403u;const uint64_t now=0xFFFFFFF0ull; // across 32 bits
+    assert(!d.asked(0)&&!d.allows(now,0)&&!d.allows(now,me));
+    d.askedBy(me);assert(d.asked(me)&&!d.asked(other)&&!d.allows(now,me)); // asked is not approved
+    d.approve(now);assert(d.allows(now,me)&&d.allows(now+59999,me)&&!d.allows(now+60000,me)&&!d.allows(now,other)&&!d.allows(now,0));
+    assert(!d.allows(now+(uint64_t(1)<<32),me));
+    d.askedBy(other);assert(!d.allows(now,me)&&!d.allows(now,other)); // a new question ends the old answer
+    d.approve(now);d.end();assert(!d.asked(other)&&!d.allows(now,other));}
   std::cout<<"PASS: only a new short press within 60 s approves; early, long, late and unrelated presses never do\n";
 }
 int main(){

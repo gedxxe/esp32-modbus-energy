@@ -488,7 +488,7 @@ def oled_screens():
     idle = int(find("firmware/include/screen_saver.h", r"idleSeconds=(\d+)"))
     f = Figure("oled-screens", 1200, 566, "Pages of the OLED",
                "Pages of the OLED, 128 × 64 points, with example values. A short press of USER shows the next page. A long press on a capture page of a power meter shows the next time, "
-               "and on every other page it switches the alarm sound off or on. The first press during the idle animation only wakes the screen. While the station asks for the approval of a certificate, a short press approves and a long one refuses.")
+               "and on every other page it switches the alarm sound off or on. The first press during the idle animation only wakes the screen. While the station asks a question, before a new certificate or the download of a core dump, a short press says yes and a long one no.")
     title = lambda text: glyphs(0, 0, text) + '<path d="M0 11h128v1h-128z" fill="#fff"/>'
     rows = lambda *lines: "".join(glyphs(*line) for line in lines)
     foot = rows((0, 45, "08:42:16 WIB"), (98, 45, "OK"), (0, 56, "192.168.4.1"))

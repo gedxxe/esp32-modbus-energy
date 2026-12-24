@@ -899,8 +899,15 @@ The dashboard shows the last reason in **Device & records → Restart and checkp
 
 1. Join the access point and open its address. Over the client network the station answers `ap_required`.
 2. In **Device & records → Stored crash record**, select **Download core dump**.
-3. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
-4. Select **Erase crash record**. A new crash replaces the record.
+3. The OLED shows `DOWNLOAD CORE DUMP?`. Tap USER within 60 seconds, and the page downloads the file. Holding USER, waiting or a restart refuses it. Press only when your own page asks for it.
+4. Keep the file private, because it can contain passwords and keys. Give it only to the person who maintains the firmware.
+5. Select **Erase crash record**. A new crash replaces the record.
+
+A station without an OLED refuses the download. Read the record over USB there, with the COM port of the board. The command restarts the station, so keep away from a full hour (gas) or a checkpoint (power):
+
+```text
+& $pioPython -m esptool --chip esp32s3 --port COM5 read-flash 0x7F0000 0x10000 coredump.bin
+```
 
 To decode it you need `firmware.elf` of exactly the same build. The panel shows the start of its SHA-256. In a **computer terminal** at the repository root:
 
@@ -977,7 +984,7 @@ A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the
 | `/api/storage/inspect` | Storage report, only while the storage is not mounted |
 | `/api/device/restart` | Restart with `confirm=restart` |
 | `/api/crash` | Crash summary and reset history |
-| `/api/crash/download`, `/api/crash/erase` | Core dump, access point only |
+| `/api/crash/download`, `/api/crash/erase` | Core dump, access point only. The download also needs USER |
 
 <a id="discovery-and-named-device-api"></a>
 

@@ -1,7 +1,7 @@
 {
   "version": "4.2.0-rc.16",
   "transport": "gzip",
-  "compressed_total": 171998,
+  "compressed_total": 171979,
   "libraries": {
     "gsap": "3.15.0",
     "motion": "14.7.1",
@@ -21,9 +21,9 @@
     "/assets/app.js": {
       "symbol": "WEB_APP_GZIP",
       "mime": "application/javascript; charset=utf-8",
-      "raw": 519840,
-      "gzip": 159154,
-      "sha256": "74f827d2e4832825d8bd0627dd6f05a353c56d2b2a7e64d4c101db8ec7131e7e"
+      "raw": 519742,
+      "gzip": 159135,
+      "sha256": "8f7f35d7c1fc382aecff560faab49ecc6e80931324c9bbdb9e129ef85ac6d7f6"
     },
     "/assets/app.css": {
       "symbol": "WEB_STYLE_GZIP",
@@ -72,9 +72,9 @@
     "web/enterprise-i18n.js": "354381c76323146c1b110d88e4c6a8dd3e58a964ef5a24d8674022d6cf50c2f6",
     "web/flow-playback.js": "bfb3dd0dd5f2861afca60b04d8e9a5800ba17aa25663c4147a3871c1398ed36e",
     "web/form-validation.js": "7609ddbadd3a0a712c9f3a2dc281e55a581384a576bc9b8d1fed0a1d4dcf8c54",
-    "web/i18n.js": "ec6ba76145f154e471047696b601c80700f3159d32f03adb61bdc6aa67edd1d2",
+    "web/i18n.js": "fd04eeca69a55419d75236de30639519e4c9d91be56269bf7b82c604bf30980f",
     "web/index.html": "e5ea589dab070704146e1de47c176f2b09f4e1b59ed022fc7af9f7a8532740c8",
-    "web/lora-i18n.js": "db4ce3108bdc51a01cbed2f475bc9296207cfcd7fd612b2974bc1fde16b4ded1",
+    "web/lora-i18n.js": "eee87794e5b1724eaef0d1c2eaba214f31f6f52965cfa1cde5f07621c1075274",
     "web/meter-lab-i18n.js": "82cdf8527561683832a8a0d75f90a7fd2e58022f690ef0a06e730de8c77c5d70",
     "web/meter-lab.js": "bdb341dd355c5fb93310a01b984088a99f5bd76a02a972991922f3398b372586",
     "web/meter-profile.js": "95fdf72684f51ffd1961e11ed39e2714ceecc9af77df5b42be78db57c23a286f",
@@ -95,10 +95,10 @@
     "web/vendor/react-bits/WakeSlider.css": "2b8153f1bc069ef6974e0ba6cd5bba6e88641097562f28f0e21317d1c31106e4",
     "web/vendor/react-bits/WakeSlider.jsx": "f0184a8248b78ef359e088ae24a6565faf09e867bdacb96761d48f02b3badc32",
     "web/vendor/react-bits/upstream.json": "365e1a35fb29bbd42aa7fa5d39461bac789d67c533c274e3d52d5eb1596d517c",
-    "web/views/DeviceRecords.jsx": "9788e64a60cc88afe3e042f79708736e96b684844f84475878202a90be00227b",
+    "web/views/DeviceRecords.jsx": "bca4559d7d17065f04f427765c3b14de1f3e34f9ba502265eb70410685c6f35f",
     "web/views/FlowOverview.jsx": "b2a331a8995e9583d42b2543480ce9004ab0da03855f56a02abf291155e7ff8b",
     "web/views/MeterSetup.jsx": "9fe31b9b2a6f80c7d2fe3c3b5e7cd468698c01049ebcc4b97bf2169277f2ac50",
     "web/views/Overview.jsx": "d9ae3524abf9cdfb64905101e898953ed550ed812e3b9930eda45655695d156a"
   },
-  "header_sha256": "66e5e051e4705b8f73a2b4b12fffa8d8029655f1adb8cb89651972a8d99f5fda"
+  "header_sha256": "ca397aef80e16dbd2804d70c21c81f20aed53695f412d6e014193f8694ca234d"
 }

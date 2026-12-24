@@ -51,4 +51,17 @@ class PressApproval {
   uint32_t started=0,quietSince=0,asked=0;
   Answer close(Answer answer){state=CLOSING;return answer;}
 };
+// What the answer YES opens for the network address that asked, and for no other.
+// 64-bit milliseconds, so that an old answer never becomes valid again.
+class ApprovedDownload {
+ public:
+  void askedBy(uint32_t client){asker=client;until=0;}
+  bool asked(uint32_t client)const{return client&&client==asker;}
+  void approve(uint64_t now){until=now+PressApproval::ANSWER_MS;}
+  void end(){asker=0;until=0;}
+  bool allows(uint64_t now,uint32_t client)const{return asked(client)&&now<until;}
+ private:
+  uint32_t asker=0;
+  uint64_t until=0;
+};
 } // namespace fort

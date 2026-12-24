@@ -679,7 +679,7 @@ Rules for a route:
 1. Copy every character array into JSON with `fort::jsonText()`. ArduinoJson 7 stores only the pointer of a `const char[N]`, and the text can be gone when the answer is sent.
 2. Check the largest free block after the document is built. Close the connection below 4 KB.
 3. Send `/api/status` in chunks, large arrays one element at a time.
-4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point. Its password is published, so the approval of a certificate also needs a press of USER.
+4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point. Its password is published, so the approval of a certificate and the download of the crash dump also need a press of USER. One question is open at a time, and the dump goes only to the address that asked.
 5. Every `/api` route needs an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token and the readings. `tools/check_docs.py` checks each handler.
 6. Pages carry `X-Frame-Options: DENY`. Another site cannot show the dashboard in a frame and lead a click to it.
 
@@ -1258,7 +1258,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | Power cuts while writing, NVS brownout | Host test | | Not tested on a board |
 | Format of a partition without superblock from the dashboard | Host test | rc.5 | Not tested on a board. The start on an erased partition is proven in the field |
 | Enterprise login (PEAP) | Bench board | rc.13 | A login during an upload is not measured |
-| Certificate approval with USER | Host test | after rc.16 | No record on a board |
+| Certificate approval and core dump download with USER | Host test | after rc.16 | No record on a board |
 | Dashboard with 3 tabs and a poller, no HTTPS | Field station | rc.6 | Least free heap 12,816 bytes. Four phones, and several clients during uploads, are open |
 | Heap during uploads | Bench board, no meter | rc.13, rc.14 | With a meter, over 24 h and with LoRa and TLS in one run are open |
 | Reset evidence and stored core dump | Field station over USB | rc.4, rc.5 | Download through the access point is open |

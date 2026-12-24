@@ -9,6 +9,7 @@
 #include "device_identity.h"
 #include "meter_config.h"
 #include "network_settings.h"
+#include <functional>
 #include <map>
 #include <vector>
 #include <string>
@@ -151,6 +152,53 @@ int main(){
    const auto read=[&](uint32_t number,CaptureDay &out){out.number=number;return number==20199?FileRead::Invalid:FileRead::Valid;};
    assert(latestCaptureDay(index.days,index.count,read,found,day)==FileRead::Valid&&day==20198&&found.number==20198);
   }
+ }
+ // A scan that failed at the start is repeated, one that hit the limit is not.
+ {struct Folder{std::vector<std::string> list;bool opens=true;size_t endsAfter=SIZE_MAX;unsigned scans=0;
+   bool names(std::function<bool(const char*)> name){
+    ++scans;if(!opens)return false;
+    for(size_t i=0;i<list.size();++i){if(i==endsAfter)return false;if(!name(list[i].c_str()))return true;}
+    return true;
+   }} folder;
+  for(unsigned n=0;n<100;++n)folder.list.push_back("c"+std::to_string(20000+n)+".bin");
+  folder.opens=false;
+  CaptureScanState scan;assert(scan.complete()&&!scan.due(0,false)&&!scan.due(60000,false));
+  unsigned pauses=0;const uint32_t start=UINT32_MAX-7000;uint32_t now=start,previous=start; // over the overflow of millis()
+  const auto once=[&]{CaptureRecoveryIndex index;const auto result=scanCaptureDays(folder,index,[&]{++pauses;});scan.finish(result,now);return index.days[0];};
+  once();assert(scan.result==CaptureScan::Failed&&!scan.complete()&&folder.scans==1);
+  uint32_t newest=0;
+  for(uint32_t passed=50;passed<=60000;passed+=50){
+   now=start+passed;
+   folder.opens=passed>=12000;folder.endsAfter=passed<18000?50:SIZE_MAX; // the folder opens, but ends early
+   const bool near=passed>=20000&&passed<41000;
+   if(!scan.due(now,near))continue;
+   assert(!near&&uint32_t(now-previous)>=5000);previous=now;
+   newest=once();
+  }
+  // Tries at 5, 10 and 15 s, one after the protected window, and none after it.
+  assert(scan.complete()&&folder.scans==5&&newest==20099&&pauses>=3&&previous==uint32_t(start+41000));
+  while(folder.list.size()<=CaptureRecoveryIndex::MaxEntries)folder.list.push_back("q-forensic.bin");
+  once();assert(scan.result==CaptureScan::Limit&&!scan.complete());
+  for(uint32_t passed=0;passed<3600000;passed+=1000)assert(!scan.due(now+passed,false));
+ }
+ // What the late scan finds is joined with the day that is recorded meanwhile.
+ {CaptureDay file;assert(decodeCaptureDay(old.data(),old.size(),file));
+  unsigned kept=0;bool storage=true;const auto keep=[&]{++kept;return storage;};
+  CaptureTracker log;assert(adoptLatestCapture(log,FileRead::Valid,file,keep)&&log.day.number==file.number&&!kept); // nothing in NVS
+  assert(log.day.points[0].status==CAPTURE_RECORDED&&!log.continuous);
+  CaptureTracker later;later.newDay(file.number+1);
+  assert(adoptLatestCapture(later,FileRead::Valid,file,keep)&&later.day.number==file.number+1&&!kept); // an older file
+  CaptureTracker earlier;earlier.newDay(file.number-1);storage=false;
+  assert(!adoptLatestCapture(earlier,FileRead::Valid,file,keep)&&kept==1&&earlier.day.number==file.number-1); // not lost
+  storage=true;
+  assert(adoptLatestCapture(earlier,FileRead::Valid,file,keep)&&kept==2&&earlier.day.number==file.number);
+  CaptureTracker same;same.newDay(file.number);CaptureDay fuller=file;fuller.revision=same.day.revision+1;
+  assert(adoptLatestCapture(same,FileRead::Valid,fuller,keep)&&same.day.points[0].status==CAPTURE_RECORDED&&kept==2);
+  CaptureTracker more;more.restore(file);++more.day.revision; // the current day already has more
+  const uint32_t revision=more.day.revision;
+  assert(adoptLatestCapture(more,FileRead::Valid,file,keep)&&more.day.revision==revision&&kept==2);
+  for(FileRead none:{FileRead::Absent,FileRead::Invalid,FileRead::Unreadable})
+   assert(adoptLatestCapture(more,none,CaptureDay{},keep)&&more.day.revision==revision&&kept==2);
  }
  {CaptureDay a,b;assert(decodeCaptureDay(old.data(),old.size(),a));b=a;++b.generation;assert(newerCaptureDay(b,a));CaptureTracker reboot;reboot.restore(a);assert(!reboot.continuous&&reboot.day.points[0].status==CAPTURE_RECORDED);}
  Frame sent;sent.type=HELLO;sent.network=1;sent.source=2;sent.destination=1;sent.sequence=7;sent.session=0x0807060504030201ULL;sent.length=3;sent.payload[0]=3;sent.payload[1]=7;sent.payload[2]=0;

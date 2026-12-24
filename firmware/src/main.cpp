@@ -616,7 +616,7 @@ SettingsBank<flow_meter::SETTINGS_BYTES> sourceBank;
 SettingsBank<NETWORK_RECORD_SIZE> networkSettingsBank;
 bool configMissing=true;
 bool fsOK=false,nvsOK=false,archiveOK=true,checkpointOK=true,configOK=false;
-bool captureRecoveryScanComplete=true; // Never assume a partial boot scan is complete.
+CaptureScanState captureScan; // acquisition only, a partial scan is never complete
 const char *storageBootAction="not_checked"; // core 0 at boot, immutable thereafter.
 bool storageNoSuperblock=false; // core 0 at boot, immutable thereafter.
 uint32_t ct=0,ptNum=0,ptDen=0,lastSave=0,lastRatio=0,lastPoll=0,lastGood=0,lastRatioTry=0,lastContactTry=0;
@@ -1020,7 +1020,7 @@ void saveArchive() {
   // The same boot-recovery fail-closed rule applies to legacy CSV exports:
   // an incomplete binary archive index must not permit unrelated filesystem
   // writes or legacy retention cleanup while operator recovery is pending.
-  if(!captureRecoveryScanComplete||!fsOK||!tracker.day.number){archiveOK=false;return;}
+  if(!captureScan.complete()||!fsOK||!tracker.day.number){archiveOK=false;return;}
   if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE){archiveOK=false;return;}
   String path=dayPath(tracker.day.number),temp="/pending.csv",backup=path+".bak",csv=csvDay(tracker.day);
   // Verify the canonical bytes before performing another five-minute write.
@@ -1088,7 +1088,7 @@ void noteUnreadCapture(uint32_t day){
 bool writeCaptureFile(const CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
-  if(!captureRecoveryScanComplete||!fsOK||!day.number||
+  if(!captureScan.complete()||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
   // Rescue a fully flushed staging record before opening that name with truncation.
   auto &staged=captureArchiveStaged;
@@ -1143,45 +1143,64 @@ void saveCaptures(){
   if(captureFSOK){captureFSDate=captureLog.day.number;captureFSRevision=captureLog.day.revision;captureFSGeneration=captureLog.day.generation;}
   lastCaptureSave=millis();
 }
+void captureScanError(){
+  if(captureScan.result==CaptureScan::Limit)
+    setError("Too many files in flash. Checkpoints stopped, inspect storage","capture_recovery_scan_limit");
+  else
+    setError("Archive folder not read yet. Checkpoints wait, trying again","capture_recovery_scan_busy");
+}
+// The newest archived day, for the acquisition task only. Its own frame: the
+// index must not add to the stack of the main loop.
+__attribute__((noinline)) FileRead findLatestCapture(uint32_t waitMs,CaptureDay &archived,uint32_t &archivedDay){
+  CaptureRecoveryIndex index;
+  CaptureScan result=CaptureScan::Failed;
+  esp_task_wdt_reset();
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(waitMs))==pdTRUE){
+    // Bounded cooperative scan on the acquisition core.
+    result=scanCaptureDays(stationFiles,index,[]{esp_task_wdt_reset();vTaskDelay(1);});
+    xSemaphoreGive(fsMutex);
+  }
+  esp_task_wdt_reset();
+  captureScan.finish(result,millis());
+  if(!captureScan.complete())captureScanError();
+  if(result==CaptureScan::Failed){archivedDay=0;return FileRead::Absent;}
+  return latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+}
+// Save the current day before another one takes its place.
+bool keepCaptureDay(){
+  saveCaptures();
+  if(captureFSOK)return true;
+  // One previous day can remain in NVS during a filesystem failure. Never overwrite it.
+  if(!canRetainCaptureBeforeRollover(captureLog.day.number,capturePending.number,false,nvsOK))return false;
+  if(!writeCaptureNVS("capture_prev",captureLog.day))return false;
+  capturePending=captureLog.day;captureBacklog=true;return true;
+}
+// Repeat a failed scan of the start until it is complete. Its own frame, as above.
+__attribute__((noinline)) void retryCaptureScan(){
+  if(!fsOK||!captureScan.due(millis(),storageMaintenanceWindow(state)))return;
+  CaptureDay archived;uint32_t archivedDay=0;
+  const FileRead latest=findLatestCapture(250,archived,archivedDay);
+  if(!captureScan.complete())return;
+  retryCaptureBacklog();
+  if(!adoptLatestCapture(captureLog,latest,archived,keepCaptureDay)){
+    captureScan.finish(CaptureScan::Failed,millis());captureScanError();return;
+  }
+  if(latest==FileRead::Unreadable&&!captureUnreadDay)noteUnreadCapture(archivedDay);
+  if(!strncmp(state.errorCode,"capture_recovery_scan_",22))setError("Waiting for a response","waiting_for_meter");
+  Serial.println("[Capture] archive folder read, checkpoints continue");
+}
 void loadCaptures(){
   CaptureDay saved;bool found=readCaptureNVS("captures",saved);captureNVSOK=found;captureRecoverySource=found?"nvs":"none";
   // Also recover the latest complete on-flash record if NVS lagged or was damaged.
   if(fsOK){
    // Startup cursor reads and an active archive recovery can briefly own
-   // fsMutex. Allow a bounded boot handoff rather than permanently disabling
-   // capture advancement after a single 100-ms contention.
-   esp_task_wdt_reset();
-   if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(1000))==pdTRUE){
-    CaptureRecoveryIndex index;
-    File root=LittleFS.open("/");
-    if(root){
-      File item=root.openNextFile();
-      while(item){
-        String name=item.name();item.close();
-        if(!index.observe(name.c_str()))break;
-        // Bounded cooperative scan on the acquisition core.
-        if((index.inspected&31u)==0){esp_task_wdt_reset();vTaskDelay(1);}
-        item=root.openNextFile();
-      }
-      root.close();
-    }else index.complete=false;
-    xSemaphoreGive(fsMutex);
-    if(!index.complete){
-      captureRecoveryScanComplete=false;
-      setError("Archive directory scan incomplete. Preserve flash and inspect files",
-               "capture_recovery_scan_limit");
-    }
-    CaptureDay archived;uint32_t archivedDay=0;
-    const FileRead latest=latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
-    if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
-      saved=archived;found=true;captureRecoverySource="filesystem";
-    }
-    if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
-   }else{
-     captureRecoveryScanComplete=false;
-     setError("Capture recovery scan cannot acquire filesystem lock",
-              "capture_recovery_scan_busy");
+   // fsMutex. Allow a bounded boot handoff. retryCaptureScan() repeats a failed scan.
+   CaptureDay archived;uint32_t archivedDay=0;
+   const FileRead latest=findLatestCapture(1000,archived,archivedDay);
+   if(latest==FileRead::Valid&&(!found||newerCaptureDay(archived,saved))){
+     saved=archived;found=true;captureRecoverySource="filesystem";
    }
+   if(latest==FileRead::Unreadable)noteUnreadCapture(archivedDay);
   }
   // A flushed temporary record can survive power loss before its final rename.
   if(fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE){
@@ -1193,7 +1212,11 @@ void loadCaptures(){
   }
   bool hasPending=readCaptureNVS("capture_prev",capturePending);
   if(hasPending&&(!found||newerCaptureDay(capturePending,saved))){saved=capturePending;found=true;captureRecoverySource="previous-day";}
-  if(found)captureLog.restore(saved);
+  if(found){
+    // Until the scan is complete, a fuller copy of this day may exist.
+    if(captureScan.result==CaptureScan::Failed)noteUnreadCapture(saved.number);
+    captureLog.restore(saved);
+  }
   if(hasPending)retryCaptureBacklog();
 }
 // Recover only empty, future-dated records, keeping original archives under
@@ -1338,7 +1361,7 @@ const char *quarantineTargetLegacyDay(uint32_t wantedDay){
 }
 
 bool advanceCaptureDay(uint32_t number){
-  if(!captureRecoveryScanComplete)return false;
+  if(!captureScan.complete())return false;
   if(captureLog.day.number==number){
     if(captureUnreadDay==number&&uint32_t(millis()-lastCaptureAdvanceTry)>=1000){
       lastCaptureAdvanceTry=millis();CaptureDay saved;
@@ -1351,13 +1374,8 @@ bool advanceCaptureDay(uint32_t number){
   blockedCaptureDay=number;lastCaptureAdvanceTry=millis();
   retryCaptureBacklog();
   if(captureLog.day.number){
-    captureLog.tick(captureTarget(captureLog.day.number,CAPTURE_COUNT-1)+CAPTURE_WINDOW+1);saveCaptures();
-    if(!captureFSOK){
-      // One previous day can remain in NVS during a filesystem failure. Never overwrite it.
-      if(!canRetainCaptureBeforeRollover(captureLog.day.number,capturePending.number,false,nvsOK))return false;
-      if(!writeCaptureNVS("capture_prev",captureLog.day))return false;
-      capturePending=captureLog.day;captureBacklog=true;
-    }
+    captureLog.tick(captureTarget(captureLog.day.number,CAPTURE_COUNT-1)+CAPTURE_WINDOW+1);
+    if(!keepCaptureDay())return false;
   }
   CaptureDay saved;
   if(!openCaptureDay(captureLog,number,readCaptureDay(number,saved),saved)){noteUnreadCapture(number);return false;}
@@ -2831,13 +2849,12 @@ void acquisition(void *) {
         for(int i=0;i<SLOT_COUNT;++i)if(before[i]!=tracker.day.slots[i].quality){saveCheckpoint(true);break;}
       }
     }else state.utc=0;
+    retryCaptureScan();
     if(state.rtc&&!flowReader(state)){
       uint32_t number=(utc+LOCAL_OFFSET)/86400;
       if(!advanceCaptureDay(number)){
         captureBacklog=true;
-        if(!captureRecoveryScanComplete)
-          setError("Capture recovery incomplete. Flash archive writes paused; inspect storage",
-                   "capture_recovery_scan_limit");
+        if(!captureScan.complete())captureScanError();
         else
           setError("Checkpoint storage is full. Earlier records protected",
                    "capture_storage_blocked");

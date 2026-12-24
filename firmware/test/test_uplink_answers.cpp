@@ -1710,12 +1710,30 @@ void watchedStation() {
     }
 }
 
+// The names in the root folder, for the search of the newest checkpoint day.
+void folderNames() {
+    rowName = "names in the folder";
+    const StationFiles files;
+    const uint8_t byte = 1;
+    for (const char *path : {"/c20001.bin", "/c20002.bin"}) CHECK(files.write(FilePath(path), &byte, 1));
+    std::set<std::string> found;
+    CHECK(files.names([&](const char *name) { found.insert(name); return true; }));
+    CHECK(found.count("c20001.bin") && found.count("c20002.bin"));
+    unsigned seen = 0;
+    CHECK(files.names([&](const char *) { return ++seen < 2; }) && seen == 2);
+    for (const char *path : {"/c20001.bin", "/c20002.bin"}) CHECK(files.remove(FilePath(path)));
+    const std::string mount = testMount;
+    testMount += "/absent";
+    CHECK(!files.names([](const char *) { return true; })); // not taken for an empty folder
+    testMount = mount;
+}
+
 // Without an argument all parts run. With a number only that part runs, in a
 // folder of its own, so that several can run at the same time.
 int main(int argc, char **argv) {
     void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
                                setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
-                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation};
+                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation, folderNames};
     const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
     if (only >= count) return 2;
     if (only >= 0) testMount += std::to_string(only);

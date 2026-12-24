@@ -29,4 +29,31 @@ struct CaptureRecoveryIndex {
     return true;
   }
 };
+// Failed: the lock was busy or the folder could not be read to its end. That
+// can pass. Limit: MaxEntries names were not enough, and a repeat ends the same way.
+enum class CaptureScan:uint8_t{Complete,Failed,Limit};
+template<class FS,class Pause>
+CaptureScan scanCaptureDays(FS &fs,CaptureRecoveryIndex &index,Pause pause){
+  const bool whole=fs.names([&](const char *name){
+    if(!index.observe(name))return false;
+    if((index.inspected&31u)==0)pause();
+    return true;
+  });
+  if(!index.complete)return CaptureScan::Limit;
+  index.complete=whole;
+  return whole?CaptureScan::Complete:CaptureScan::Failed;
+}
+// Result of the last scan and the time of the next one. Until a scan is
+// complete, no checkpoint file is written and the day does not change. One task
+// owns this object and the scan, so two scans never run at the same time.
+struct CaptureScanState {
+  static constexpr uint32_t REPEAT_MS=5000;
+  CaptureScan result=CaptureScan::Complete;
+  uint32_t finishedMs=0;
+  bool complete()const{return result==CaptureScan::Complete;}
+  void finish(CaptureScan value,uint32_t now){result=value;finishedMs=now;}
+  bool due(uint32_t now,bool captureNear)const{
+    return result==CaptureScan::Failed&&!captureNear&&uint32_t(now-finishedMs)>=REPEAT_MS;
+  }
+};
 } // namespace fort

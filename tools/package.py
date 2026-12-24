@@ -24,10 +24,9 @@ release = root / "output/releases" / stem
 release_firmware = release / "firmware"
 
 root_files = [".editorconfig", ".gitattributes", ".gitignore", ".node-version",
-              "README.md", "README.id.md", "AGENTS.md", "CHANGELOG.md", "CHANGELOG.id.md",
-              "CONTRIBUTING.md", "CONTRIBUTING.id.md", "LICENSE", "NOTICE",
+              "README.md", "AGENTS.md", "CHANGELOG.md", "LICENSE", "NOTICE",
               "requirements-dev.txt", "package.json", "package-lock.json"]
-folders = ["docs", "web", "tools", ".github", "firmware/src", "firmware/include",
+folders = ["docs", "agentic", "web", "tools", ".github", "firmware/src", "firmware/include",
            "firmware/lib", "firmware/assets", "firmware/test", "examples/FortSerialDebug"]
 skip = {".pio", ".dummy", "node_modules", "__pycache__", "managed_components"}
 files = [root / name for name in root_files]
@@ -101,11 +100,14 @@ images = {
 for name, image in images.items():
     (release_firmware / name).write_bytes(image)
 manual = (root / "docs/MANUAL.md").read_text(encoding="utf-8")
-flashing_chapter = manual.split('<a id="building-and-flashing"></a>', 1)[1]
-guide = flashing_chapter.split('<a id="first-commissioning"></a>', 1)[0].strip()
-guide = re.sub(r"^<p align=.*</p>\n", "", guide, flags=re.M)
+chapter = re.search(r"^## 3\. .*?(?=^## 4\. )", manual, re.M | re.S)
+if not chapter:
+    raise SystemExit("docs/MANUAL.md has no chapter 3 followed by chapter 4 for FLASHING.md.")
+# Figures and anchors have no use in a single file next to the images.
+guide = re.sub(r"^(?:<a id=.*</a>|!\[.*\]\(.*\))\n+", "", chapter.group(0), flags=re.M)
 guide = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", guide)
-(release_firmware / "FLASHING.md").write_text(guide.strip() + "\n", encoding="utf-8")
+(release_firmware / "FLASHING.md").write_text(
+    guide.strip() + "\n\nSection numbers refer to docs/MANUAL.md of this release.\n", encoding="utf-8")
 subprocess.run([sys.executable, str(root / "tools/package-library.py")], check=True)
 library = root / f"output/FortMeter-library-v{version}.zip"
 shutil.copy2(library, release / library.name)

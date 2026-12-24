@@ -713,7 +713,8 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | Answer or state | What the station does |
 | --- | --- |
 | Accepted or already known | Moves the position |
-| No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s |
+| No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s. Heartbeats, stored records, trend points and live values wait separately, a live gas sample at most 15 s of its own accord. A 429 holds all of them |
+| Accepted, but flash does not save the position | Sends the same record again after 5 s, doubled up to 15 min. The rest goes on |
 | A request takes 60 s | Ends it at the next byte, at most 6 s later, also when the server still sends. Counts as no answer |
 | No memory for the session | Asks again after 2 s. Not a network failure |
 | Out of memory during the session | Tries again after 30 s. Not a network failure |

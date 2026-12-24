@@ -575,7 +575,7 @@ Update aplikasi mempertahankan alamat dan CA. `website-endpoint-clear` menghapus
 | `local_memory_wait` | Menunggu memori, halaman, atau scan. Normal selama beberapa detik |
 | `…rate_limited` | Station menunggu selama yang diminta website, paling lama 15 menit. Pastikan hanya satu station memakai `device_id` ini |
 | `…ack_mismatch`, `receipt_id_mismatch`, `…unverified_http_error`, `…unexpected…` | Bukan jawaban sah dari website. Periksa alamat dan proxy |
-| `ack_storage_failed`, `refused_list_storage_failed` | Kemajuan tidak tersimpan di flash, jadi rekaman dikirim lagi. Jika berulang, periksa penyimpanan |
+| `ack_storage_failed`, `refused_list_storage_failed` | Kemajuan tidak tersimpan di flash, jadi rekaman dikirim lagi, setelah 5 detik dan kemudian paling lama setiap 15 menit. Jika berulang, periksa penyimpanan |
 | `checkpoint_window_hold` | Jeda upload normal, dari 15 detik sebelum checkpoint listrik sampai 20 detik sesudahnya |
 | `clock_ahead_of_website` | Jam lebih cepat dari 240 detik. Perbaiki. Rekaman menunggu |
 | `clock_reference_unknown` | Normal setelah start sampai heartbeat berikutnya |

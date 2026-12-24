@@ -95,6 +95,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `U9` The [website contract](../docs/engineering/WEBSITE_CONTRACT_V0_2_0.md) is byte-equal in Client, Gateway and website. Change all three or none, with a time in which old and new work together.
 - `U10` "Connected" on the website means a heartbeat. It says nothing about records.
 - `U11` Without the private header the upload is switched off. Without a network the station measures and records as before.
+- `U12` (2026-12-24) Live values, stored records, trend points and heartbeats have separate retry states. A position that flash does not save has its own wait up to 15 minutes, because each attempt writes to flash.
 
 ## Memory and HTTP
 

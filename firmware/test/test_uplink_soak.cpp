@@ -1097,7 +1097,8 @@ void boot() { // nothing in RAM survives
     snprintf(binding.profile, sizeof(binding.profile), "%s", run.gas ? flow_meter::PROFILE_KEY : "fort");
     fingerprint = bindingFingerprint(binding);
     ack = Cursor{};
-    readingRetry = heartbeatRetry = RetryState{};
+    readingRetry = liveRetry = heartbeatRetry = RetryState{};
+    positionRetry = PositionRetry{};
     durableRefusal = heartbeatRefusal = Refusal{};
     serverRateLimitUntil = localRetryAt = outstandingCreatedAt = 0;
     pendingManualUTC = outstandingManualUTC = servedManualUTC = refusedManualUTC = 0;

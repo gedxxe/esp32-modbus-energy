@@ -575,7 +575,7 @@ An application update keeps address and CA. `website-endpoint-clear` removes the
 | `local_memory_wait` | Waits for memory, a page or a scan. Normal for some seconds |
 | `…rate_limited` | The station waits as long as the website asks, at most 15 minutes. Check that only one station uses this `device_id` |
 | `…ack_mismatch`, `receipt_id_mismatch`, `…unverified_http_error`, `…unexpected…` | Not a valid answer of the website. Check address and proxy |
-| `ack_storage_failed`, `refused_list_storage_failed` | Flash did not save the progress, so the record is sent again. If it repeats, check the storage |
+| `ack_storage_failed`, `refused_list_storage_failed` | Flash did not save the progress, so the record is sent again, after 5 seconds and later every 15 minutes at most. If it repeats, check the storage |
 | `checkpoint_window_hold` | Normal pause of the uploads, from 15 seconds before a power checkpoint to 20 seconds after it |
 | `clock_ahead_of_website` | The clock is more than 240 seconds ahead. Correct it. Records wait |
 | `clock_reference_unknown` | Normal after a start until the next heartbeat |

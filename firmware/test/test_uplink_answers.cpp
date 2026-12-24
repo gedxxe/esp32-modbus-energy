@@ -458,7 +458,7 @@ void heartbeats() {
             CHECK(same(readingRetry, before.reading) && same(durableRefusal, before.stored) && status.readingFailed);
             CHECK(gasHeartbeatSeconds == (gas ? 20u : 60u) && status.gasLive.liveLeaseSeenUTC == (gas ? 1766448003u : 0u));
             // No reading may leave before this, and only a power station reads the request here.
-            CHECK(heartbeatAcceptedThisBoot && status.clockSkewKnown && status.clockSkewSeconds == 7 && pendingManualUTC == (gas ? 0u : 1766447990u));
+            CHECK(heartbeatAcceptedThisBoot && status.clockSkewKnown && status.clockSkewSeconds == 5 && pendingManualUTC == (gas ? 0u : 1766447990u));
             checkPublished();
             CHECK(!status.heartbeatError[0] && status.phase == 1 && status.httpStatus == 200);
             CHECK(!strcmp(status.error, storage ? "heartbeat_accepted" : "heartbeat_accepted_storage_unavailable"));
@@ -1756,6 +1756,25 @@ void drippingServer() {
     }
 }
 
+// The time of the website belongs to the moment when it got the request. A slow
+// handshake is not a clock that is wrong.
+void clockAfterASlowHandshake() {
+    for (bool gas : {false, true}) for (unsigned slow : {0u, 1u, 3u, 7u}) {
+        rowName = "handshake of " + std::to_string(slow * 5900) + " ms";
+        reset(gas);
+        Answer a;
+        a.http = 200;
+        a.dripHandshake = slow;
+        const uint32_t station = 1766448000, site = station + (slow * 5900 + REQUEST_MS / 2 + 999) / 1000;
+        char text[21];
+        utcText(site, text);
+        a.body = std::string("{\"event_type\":\"heartbeat\",\"device_id\":\"station-01\",\"server_time\":\"") + text + "\"}";
+        play(a);
+        CHECK(transmitHeartbeat(station) && status.clockSkewKnown && std::abs(status.clockSkewSeconds) <= 1);
+        CHECK(status.rawClockSkewKnown && std::abs(status.rawClockSkewSeconds) <= 1 && status.lastHeartbeatUTC == station);
+    }
+}
+
 // The names in the root folder, for the search of the newest checkpoint day.
 void folderNames() {
     rowName = "names in the folder";
@@ -1779,7 +1798,8 @@ void folderNames() {
 int main(int argc, char **argv) {
     void (*const PARTS[])() = {heartbeats, readings, trends, pathAfterRefusal, recordFromTheFuture, setAsideInABacklog,
                                setAsideAfterARestart, fullList, conflictsMakeRoom, listAndPositionFiles, listNotReadable,
-                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation, folderNames, drippingServer};
+                               listAndItsStation, waitAfterARefusal, otherMeterMode, watchedStation, folderNames, drippingServer,
+                               clockAfterASlowHandshake};
     const int count = int(sizeof(PARTS) / sizeof(PARTS[0])), only = argc > 1 ? atoi(argv[1]) : -1;
     if (only >= count) return 2;
     if (only >= 0) testMount += std::to_string(only);

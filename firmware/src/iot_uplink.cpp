@@ -572,7 +572,7 @@ bool transmitHeartbeat(uint32_t utc){
     status.lastHeartbeatUTC=utc;
     heartbeatRetry.accepted();
     status.heartbeatError[0]=0;
-    readHeartbeatAnswer(response,utc,!gas);
+    readHeartbeatAnswer(response,utc+requestClock.writtenAfterSeconds(),!gas);
     if(gas){
       gasHeartbeatSeconds=gasReply.heartbeat;
       applyGasWatch(gasReply,utc+uint32_t(millis()-lastHeartbeatAttempt)/1000);

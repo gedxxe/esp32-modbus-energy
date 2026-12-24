@@ -354,7 +354,7 @@ Never run both boards with the same `device_id`. If both recorded the same hour,
 
 - A row is the cumulative kWh with its real read time. An empty CSV field is not zero.
 - **Show differences between checkpoints** needs two recorded rows with the same meter and settings and no restart between them. There is no difference from 08:00 to 17:00.
-- A falling counter is stored but breaks the difference. An increase above 100 MW is refused. When the refused readings agree with each other for 10 seconds, for example after a meter exchange, the station continues from the new counter without a difference.
+- A falling counter is stored but breaks the difference. An increase above 100 MW is refused. When the refused readings agree with each other for 10 seconds, for example after a meter exchange, the station continues from the new counter without a difference. A reading that returns to the old counter within 15 seconds after a fall is accepted at once.
 - The station keeps today and 30 days before it.
 - Rows are missed without power, clock or meter answer, and during a scan, a survey or a diagnostic test.
 - **CSV records** and **Previous interval schedule and analysis** hold half-hour estimates. For the meter reading, use the checkpoints.

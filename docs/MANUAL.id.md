@@ -354,7 +354,7 @@ Jangan pernah menjalankan kedua board dengan `device_id` yang sama. Jika keduany
 
 - Satu baris adalah kWh kumulatif dengan waktu baca sebenarnya. Kolom CSV kosong bukan nol.
 - **Tampilkan selisih antar-checkpoint** perlu dua baris tercatat dengan meter dan pengaturan yang sama, tanpa restart di antaranya. Tidak ada selisih dari 08.00 ke 17.00.
-- Counter yang turun tetap disimpan tetapi memutus selisih. Kenaikan di atas 100 MW ditolak. Jika pembacaan yang ditolak saling cocok selama 10 detik, misalnya setelah meter diganti, stasiun melanjutkan dari counter baru tanpa selisih.
+- Counter yang turun tetap disimpan tetapi memutus selisih. Kenaikan di atas 100 MW ditolak. Jika pembacaan yang ditolak saling cocok selama 10 detik, misalnya setelah meter diganti, stasiun melanjutkan dari counter baru tanpa selisih. Pembacaan yang kembali ke counter lama dalam 15 detik setelah turun langsung diterima.
 - Station menyimpan hari ini dan 30 hari sebelumnya.
 - Baris terlewat jika tidak ada listrik, jam, atau jawaban meter, dan selama scan, survei, atau tes diagnostik.
 - **Arsip CSV** dan **Jadwal interval sebelumnya dan analisis** berisi estimasi setengah jam. Untuk pembacaan meter, pakai checkpoint.

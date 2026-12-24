@@ -56,6 +56,7 @@
 #include "meter_registry_store.h"
 #include "meter_lab_web.h"
 #include "led.h"
+#include "host_header.h"
 #include "heap_gate.h"
 #include "uplink_cursor.h"
 #include "uplink_policy.h"
@@ -3059,7 +3060,12 @@ class JsonObjectStream {
 void jsonReply(int code,const String &msg,const char *messageCode) {
   JsonDocument d;d["message"]=msg;d["code"]=messageCode;sendJson(code,d,false);
 }
+bool requestedByAddress(){
+  if(hostIsAddress(server.hostHeader().c_str()))return true;
+  jsonReply(403,"Open the station by its IP address","address_required");return false;
+}
 bool authorizePost() {
+  if(!requestedByAddress())return false;
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
   if(restartRequested){jsonReply(409,"Device restart is pending.","restart_queued");return false;}
   size_t argumentBytes=0;for(int i=0;i<server.args();++i)argumentBytes+=server.argName(i).length()+server.arg(i).length();
@@ -3293,6 +3299,9 @@ void webSetup() {
   server.on("/assets/app.css",HTTP_GET,[]{serveAsset(WEB_STYLE_GZIP,WEB_STYLE_GZIP_LEN,"text/css; charset=utf-8",&styleTag);});
   server.on("/assets/third-party.txt",HTTP_GET,[]{serveAsset(WEB_NOTICES_GZIP,WEB_NOTICES_GZIP_LEN,"text/plain; charset=utf-8");});
   server.on("/api/status",HTTP_GET,[]{
+    // The answer holds the token. A page that read it under its own name could
+    // send a form with it to the address afterwards.
+    if(!requestedByAddress())return;
     if(!webMemoryReady())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObjectStream status;if(!status.begin())return;

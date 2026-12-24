@@ -679,6 +679,7 @@ Rules for a route:
 2. Check the largest free block after the document is built. Close the connection below 4 KB.
 3. Send `/api/status` in chunks, large arrays one element at a time.
 4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point.
+5. `/api/status` and every change need an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token.
 
 ### SDK settings
 

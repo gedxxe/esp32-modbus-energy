@@ -1037,7 +1037,8 @@ void saveArchive() {
   if(current)current.close();
   // A leftover staging file still needs reconciliation; never skip it merely
   // because the canonical record happens to match the current RAM view.
-  if(LittleFS.exists(temp))ok=false;
+  StationFiles files; // a failed look must not make a file look absent
+  if(files.exists(temp))ok=false;
   if(!ok){
     File f=LittleFS.open(temp,"w");ok=bool(f);
     if(ok){ok=f.print(csv)==csv.length();f.flush();f.close();}
@@ -1049,7 +1050,7 @@ void saveArchive() {
       if(staged)staged.close();
     }
     // Keep old copy if power is lost before the replacement is installed.
-    if(ok)ok=installArchive(LittleFS,temp,path,backup);
+    if(ok)ok=installArchive(files,temp,path,backup);
   }
   // Retire just two known paths on the exact expired day, with no directory scan.
   // A multi-year RTC jump must not sweep historical or quarantined records.

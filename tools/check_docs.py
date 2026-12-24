@@ -18,7 +18,7 @@ MANUALS = ("docs/MANUAL.md", "docs/MANUAL.id.md")
 # People get few documents. A new file needs a decision of the owner (agentic/decisions.md, N1).
 DOCUMENTS = {"README.md", "CHANGELOG.md", "AGENTS.md", *MANUALS, "docs/REFERENCE.md",
              "docs/engineering/WEBSITE_CONTRACT_V0_2_0.md", "agentic/current-state.md",
-             "agentic/decisions.md", "agentic/guardrails.md", "agentic/operations.md"}
+             "agentic/decisions.md", "agentic/figure-style.md", "agentic/guardrails.md", "agentic/operations.md"}
 VENDORED_DOCUMENTS = {"web/vendor/react-bits/LICENSE.md", "web/vendor/react-bits/README.md",
                       "firmware/lib/AdaptiveLoRa/PROVENANCE.md"}
 # Vendored code names documents of its own repository. The two tools name removed documents on purpose.

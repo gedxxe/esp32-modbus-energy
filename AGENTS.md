@@ -144,6 +144,7 @@ Flash, serial capture, bench checks, release and CI: [operations](agentic/operat
 - [agentic/guardrails.md](agentic/guardrails.md): before you touch a board, storage, memory or upload code.
 - [agentic/operations.md](agentic/operations.md): to build, flash, observe, test on a bench or release.
 - [agentic/current-state.md](agentic/current-state.md): at the start of a session, and before a station visit.
+- [agentic/figure-style.md](agentic/figure-style.md): before you draw or change a figure.
 - [docs/MANUAL.md](docs/MANUAL.md): wiring, commissioning, operation, recovery, troubleshooting.
 - [docs/REFERENCE.md](docs/REFERENCE.md): register maps, record formats, protocols, memory, evidence.
 - [Website contract](docs/engineering/WEBSITE_CONTRACT_V0_2_0.md): messages between Client, Gateway and website.

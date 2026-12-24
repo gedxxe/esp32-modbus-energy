@@ -169,7 +169,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 ## Documents
 
 - `N1` (2026-12-24) People get `README.md`, the manual in English and Indonesian, one reference and one changelog in English. Agents get `AGENTS.md` and `agentic/`. No other document. `tools/check_docs.py` refuses more files.
-- `N2` Figures come from `tools/generate_docs.py` with the library `tools/figures.py`, in one style. Never edit an SVG by hand. No badges.
+- `N2` (2026-12-24) Every figure has the style of the memory heap map, which the owner chose for all future figures: [figure style](figure-style.md). Figures come from `tools/generate_docs.py` with the library `tools/figures.py`. Never edit an SVG by hand. No badges.
 - `N3` A mock screenshot, a drawn OLED page or a host test is never presented as a hardware result.
 - `N4` Every command example names its place: computer terminal, dashboard or Serial Monitor input with baud rate and line ending. Output that a reader copies is named as output.
 - `N5` Plain sentences, no em dash, no claim of certification. Never invent a test result.

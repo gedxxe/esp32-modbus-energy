@@ -21,6 +21,18 @@ const header = fs.readFileSync(
   path.join(root, "firmware/include/web_ui.h"),
   "utf8",
 );
+// The console reference names the pins of the board in both languages.
+const boardPins = fs.readFileSync(
+  path.join(root, "firmware/lib/FortMeter/src/HeltecBoardPins.h"), "utf8");
+const boardPin = (name) => boardPins.match(new RegExp(`\\b${name} = (\\d+)`))[1];
+const [pinTx, pinRx, pinDe] = ["PIN_TX", "PIN_RX", "PIN_RS485_DE"].map(boardPin);
+const references = fs.readFileSync(path.join(root, "web/i18n.js"), "utf8")
+  .match(/diag_reference: ".*"/g);
+assert.equal(references.length, 2);
+for (const text of references)
+  assert.match(text, new RegExp(`RX ${pinRx}, TX ${pinTx}, direction manual \\w+ ${pinDe},`));
+assert(fs.readFileSync(path.join(root, "web/components/DiagnosticConsole.jsx"), "utf8")
+  .includes(`pins ${pinRx} ${pinTx} `));
 const embedded = Object.fromEntries(
   [
     ...header.matchAll(
@@ -396,7 +408,7 @@ const server = http.createServer((req, res) => {
   }
   if (req.url === "/api/status") {
     if (fail) {
-      res.statusCode = 503;
+      res.statusCode = fail === true ? 503 : fail;
       res.end("{}");
       return;
     }
@@ -1906,6 +1918,15 @@ async function checkVectors(browser, out) {
     await page.locator("#nav-device").click();
     assert(await page.locator("#led-save").isDisabled());
     assert((await page.locator("#led-title").innerText()).includes("bawaan"));
+    assert.equal(await page.getByText("Buka stasiun lewat alamat IP.").count(), 0);
+    // The station answers 403 when the page was opened by a name.
+    fail = 403;
+    const named = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await named.goto(origin);
+    await named.locator("#message").getByText("Open the station by its IP address.").waitFor();
+    await named.locator("#language").selectOption("id");
+    await named.locator("#message").getByText("Buka stasiun lewat alamat IP.").waitFor();
+    await named.close();
     fail = false;
     online = true;
     const reduced = await browser.newPage({

@@ -24,8 +24,7 @@ Last updated: 24 December 2026. Only what is true now and what is open. Replace 
 - No long run, no power cuts and no failing flash were tested on hardware. RS485 and clock battery are not fully checked at the stations.
 - Owner decision: how a changed certificate of the login server is approved. Proposal: also ask for a press of USER at the unit.
 - Owner decision: whether the station needs IP forwarding between its access point and the Wi-Fi network. Proposal: switch it off with the next change of SDK options (`B2`).
-- For the next change of the page: `diag_reference` in `web/i18n.js` names the old direction pin DIR16 in both languages. Leaving the pin out also saves bytes.
-- The page bundle is 26 bytes below its limit (`I6`). The next change of the page must also save space.
+- The page bundle is 17 bytes below its limit (`I6`). The next change of the page must also save space.
 - Known and left as it is: the comparison of radio packets for the OLED uses about 52 KB flash.
 
 ## Check this file

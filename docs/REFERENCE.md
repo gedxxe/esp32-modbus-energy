@@ -96,7 +96,7 @@ A command also carries the mode revision. Core 1 refuses it when the mode change
 | Change between DS3231 and SNTP, or a break without a clock | Uploads go on when the time agrees within 2 s. Otherwise the website clock is asked again and the waiting record is chosen again |
 | Difference to the website | Warning above 10 s |
 
-SNTP is not authenticated. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.
+SNTP is not authenticated. The station compares each answer with its running clock (120 s) and with the website time (60 s). An answer that does not agree is used only when a second equal answer comes at least 50 minutes later, or 6 hours later when the running time was already confirmed. It asks again every 10 minutes until then. While the website agrees with the station, a different answer is never used. The first answer after a start must also be less than 32 days after the newest record, or be repeated. A DS3231 without a valid time is set only after the website or a second answer has confirmed the time. A false first answer after a start without a DS3231 cannot be noticed without the website. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.
 
 A step of the clock interrupts recording and never stores one time twice. A forward step of more than 2 s can skip one gas hour, and one of more than 5 s a power checkpoint, when it jumps over that time.
 

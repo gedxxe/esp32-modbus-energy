@@ -53,6 +53,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `C1` Day boundaries, checkpoints and displays use WIB, UTC+7. The DS3231 stores UTC.
 - `C2` (2026-12-02) The DS3231 is first. Recording must survive its failure, so a valid SNTP answer is the substitute, for 72 hours after the answer.
 - `C3` A present DS3231 without a valid time is repaired at most once in each start, only from an answer less than six hours old that was received in this run. A wrong write would rule the clock for months.
+- `C8` SNTP has no authentication, and a false later day would stop the recording (`C4`). An answer that differs from the running clock by more than 120 s, or from the website by more than 60 s, waits for a second equal answer after 50 minutes, or after 6 hours when the running time was confirmed. While the website agrees with the station, no repetition helps, and the clock runs on. The website alone never takes the time from a station, because it can be wrong too. The DS3231 is repaired only from a confirmed time.
 - `C4` No correction may move the clock before the newest recorded day. That day would be recorded twice.
 - `C5` Core 0 owns SNTP and the system clock for TLS. Core 1 gets copies and decides. The browser clock never sets the RTC by itself.
 - `C6` Without a valid clock nothing is stored. A record from the future is kept and waits for its time; it is not sent and not deleted (`U7`).

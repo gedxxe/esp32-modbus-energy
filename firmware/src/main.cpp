@@ -92,6 +92,7 @@
 #include "json_text.h"
 #include "enterprise_wifi.h"
 #include "press_approval.h"
+#include "clock_trust.h"
 #include "build_clock.h"
 #include <esp_heap_caps.h>
 #include "screen_saver.h"
@@ -633,6 +634,9 @@ bool haveSample=false,muted=false;
 EnergyGate energyGate;
 bool clockKnown=false;
 uint32_t lastClockMono=0,lastClockUTC=0;
+uint64_t lastClockMs=0; // does not wrap while the station waits for a clock
+NtpFilter ntpFilter; // acquisition only
+std::atomic<bool> ntpAskAgain{false};
 
 struct Checkpoint { uint32_t magic=0x46524432; Day day{}; uint16_t crc=0; };
 
@@ -840,7 +844,8 @@ void pollFlowMeter(uint32_t utc){
 // The website offset counts only for the clock setting it was measured with.
 __attribute__((noinline)) bool gasHourAhead(uint32_t hour,uint32_t utc){
   uint32_t networkUTC=0;
-  if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
+  // A single answer that is the active clock itself is no second source.
+  if((state.clockSource==ClockSource::NTP&&!ntpFilter.confirmed())||!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
   const auto cloud=iot::readStatus();
   return flow_meter::hourAhead(hour,utc,networkUTC,
     cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,cloud.rawClockSkewSeconds);
@@ -2774,6 +2779,24 @@ __attribute__((noinline)) void loadAcquisitionState(){
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
 }
+// Its own frame: the status copy must not add to the stack of the task.
+__attribute__((noinline)) WebsiteTime websiteTime(){
+  const auto cloud=iot::readStatus();
+  const uint32_t since=lastClockUTC>cloud.lastHeartbeatUTC?lastClockUTC-cloud.lastHeartbeatUTC:0;
+  return WebsiteTime(cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,
+                     cloud.rawClockSkewSeconds,uint64_t(since)*1000);
+}
+void takeNtpAnswer(uint32_t recordedDay){
+  NtpSync answer{};
+  const uint64_t now=monotonicMs();
+  if(xQueuePeek(ntpClockQueue,&answer,0)!=pdTRUE||answer.receivedMs==ntpFilter.last()||now<answer.receivedMs)return;
+  if(!ntpFilter.take(answer,now,ClockReference(lastClockUTC,lastClockMs),recordedDay,LOCAL_OFFSET,websiteTime(),state.lastNtp))
+    Serial.printf("[NTP] answer UTC=%lu refused, the station knows %lu. A later equal answer or the website decides\n",
+                  (unsigned long)answer.utc,(unsigned long)lastClockUTC);
+  ntpAskAgain=ntpFilter.askAgain();
+}
+// The DS3231 rules the clock for months, so one answer alone is not written into it.
+bool ntpRepairAllowed(){return ntpFilter.confirmed()||websiteTime().confirmsStation();}
 void acquisition(void *) {
   startRtcBus();
   esp_task_wdt_add(nullptr);
@@ -2815,7 +2838,7 @@ void acquisition(void *) {
     bool rtcPresent=false;
     const bool rtcReadable=rtcRead(rtcUTC,&readIssue,&rtcPresent);
     const uint32_t recordedDay=retainedDay();
-    xQueuePeek(ntpClockQueue,&state.lastNtp,0);
+    takeNtpAnswer(recordedDay);
     const bool ntpOK=state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,recordedDay,ntpUTC);
     const bool rtcAccepted=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
     const char *rtcIssue=rtcReadable?(rtcAccepted?"ok":"before_retained_records"):readIssue;
@@ -2830,7 +2853,8 @@ void acquisition(void *) {
     state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)&&
+       state.clockSource==ClockSource::NTP&&ntpRepairAllowed()){
       rtcRepairAttempted=true;
       const bool repaired=rtcWrite(ntpUTC);
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
@@ -2853,7 +2877,7 @@ void acquisition(void *) {
       if(clockKnown) {
         if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();energyGate.reset();state.lastEnergyUTC=0;++state.clockRevision;}
       }
-      lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
+      lastClockMono=millis();lastClockMs=monotonicMs();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){
         uint32_t local=utc+LOCAL_OFFSET,n=local/86400;
         if(tracker.day.number!=n) {
@@ -3193,6 +3217,12 @@ void tickSntp(){
     NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
     if(ntp_server::restartDue(true,startedMs,last.utc?last.receivedMs:0,esp_timer_get_time()/1000,CONFIG_LWIP_SNTP_UPDATE_DELAY)){
       Serial.println("[NTP] no answer; starting the time requests again");
+      esp_netif_sntp_deinit();running=false;
+    }
+  }
+  if(running){
+    NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
+    if(ntpAskAgainDue(ntpAskAgain,startedMs,last.receivedMs,esp_timer_get_time()/1000)){
       esp_netif_sntp_deinit();running=false;
     }
   }
@@ -4372,7 +4402,7 @@ void loop() {
     restartRequestedAt=millis();restartRequested=true;
   }
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
-    NtpSync ntp{};xQueuePeek(ntpClockQueue,&ntp,0);
+    const NtpSync ntp=s.lastNtp; // the answer that was accepted
     const uint64_t nowMs=esp_timer_get_time()/1000;
     if(ntp_carry::store(ntp,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCarry))
       Serial.printf("[Clock] NTP clock kept over the restart, answer age=%lu s\n",(unsigned long)(ntp.ageMs(nowMs)/1000));

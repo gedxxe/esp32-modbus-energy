@@ -66,8 +66,7 @@ void clockStep(int step, uint32_t stepAt, Missing &missing) {
         }
         const uint32_t utc = uint32_t(clock);
         if (previous) {
-            const int64_t delta = clock - int64_t(previous);
-            if (delta < 0 || std::llabs(delta - 1) > 2) { gate.interrupt(); log.interrupt(); }
+            if (!clockContinues(previous, utc, 1000)) { gate.interrupt(); log.interrupt(); }
         }
         previous = utc;
         const uint32_t hour = gate.begin(utc);
@@ -98,12 +97,79 @@ void clockStep(int step, uint32_t stepAt, Missing &missing) {
         ++missing.checkpoints;
     }
 }
+
+// The DS3231 gives no answer from `failAt` on, for `length` ms. The NTP clock is
+// `ahead` seconds away from it. The loop repeats main.cpp four times a second
+// with the real gate: choice of the source, start time, reading, end time.
+// Returns the number of records of the hour.
+int sourceChange(int ahead, uint32_t failAt, uint32_t length) {
+    flow_meter::HourGate gate;
+    ClockSource current = ClockSource::RTC;
+    uint32_t revision = 1, lastUTC = 0, lastMs = 0, retryAt = 0;
+    bool known = false;
+    int records = 0;
+    const uint32_t first = HOUR - 60;
+    const auto rtc = [&](uint32_t ms, uint32_t &utc) {
+        utc = first + ms / 1000;
+        return ms < failAt || ms >= failAt + length;
+    };
+    const auto ntp = [&](uint32_t ms) { return uint32_t(int64_t(first + ms / 1000) + ahead); };
+    for (uint32_t ms = 0; ms < 90000; ms += 250) {
+        uint32_t utc = 0;
+        const ClockSource source = selectClock(rtc(ms, utc), true);
+        if (source == ClockSource::NTP) utc = ntp(ms);
+        updateClockSource(current, source, revision);
+        if (known && !clockContinues(lastUTC, utc, ms - lastMs)) gate.interrupt();
+        known = true;
+        lastUTC = utc;
+        lastMs = ms;
+        if (!gate.due(utc) || ms < retryAt) continue;
+        const auto read = [&](uint32_t at, uint32_t &out) {
+            if (current == ClockSource::RTC) return rtc(at, out);
+            out = ntp(at);
+            return true;
+        };
+        uint32_t started = 0, captured = 0;
+        if (!read(ms + 20, started)) { retryAt = ms + 500; continue; }
+        const uint32_t hour = gate.begin(started);
+        if (!read(ms + 120, captured)) captured = 0;
+        if (gate.finish(hour, started, captured)) {
+            CHECK(hour == HOUR && started >= HOUR && captured >= started && captured <= HOUR + 5);
+            ++records;
+        } else if (hour && !captured) {
+            retryAt = ms + 500;
+        }
+    }
+    return records;
+}
+void sourceChanges() {
+    unsigned jumps = 0;
+    for (uint32_t failAt = 50000; failAt < 70000; failAt += 10) {
+        for (uint32_t length : {5u, 300u, 2000u, 200000u}) {
+            // The clocks agree: the hour is read once, whenever the DS3231 fails.
+            CHECK(sourceChange(0, failAt, length) == 1);
+            // The way back from a clock that is ahead is a step back, and that can lose the hour.
+            if (length == 200000) CHECK(sourceChange(1, failAt, length) == 1);
+            for (int ahead : {-15, -2, -1, 1, 2, 3, 6, 15}) CHECK(sourceChange(ahead, failAt, length) <= 1);
+        }
+        // The NTP clock jumps over the hour: it stays lost, also when the new
+        // time lies inside the five seconds.
+        const uint32_t before = HOUR - 60 + (failAt + 249) / 250 * 250 / 1000;
+        for (int ahead : {4, 6, 15}) {
+            if (before >= HOUR || before + uint32_t(ahead) < HOUR) continue;
+            CHECK(sourceChange(ahead, failAt, 200000) == 0);
+            ++jumps;
+        }
+    }
+    CHECK(jumps > 1000);
+}
 } // namespace
 
 int main() {
     ageLimits();
+    sourceChanges();
     const struct { int step, hours, checkpoints; } cases[] = {
-        {-15, 0, 0}, {-10, 0, 0}, {-3, 0, 0}, {-2, 0, 0}, {-1, 0, 0}, {1, 0, 0},
+        {-15, 0, 0}, {-10, 0, 0}, {-3, 0, 0}, {-2, 0, 0}, {-1, 0, 0}, {0, 0, 0}, {1, 0, 0},
         {2, 0, 0}, {3, 4, 0}, {5, 6, 0}, {6, 7, 1}, {10, 11, 5}, {15, 16, 10}};
     for (const auto &item : cases) {
         Missing missing;
@@ -113,6 +179,6 @@ int main() {
             return 1;
         }
     }
-    std::puts("PASS: NTP clock holds 72 h, DS3231 repair only from an answer under 6 h, clock step records no hour or checkpoint twice and can miss only the one it jumps over");
+    std::puts("PASS: NTP clock holds 72 h, DS3231 repair only from an answer under 6 h, clock step records no hour or checkpoint twice and can miss only the one it jumps over, a change to a clock that agrees keeps the hour");
     return 0;
 }

@@ -46,6 +46,12 @@ inline bool canRepairRtcFrom(const NtpSync &sync,uint64_t now,bool present,bool 
   return sync.priorAgeMs==0&&sync.ageMs(now)<NTP_REPAIR_MAX_AGE_MS&&
          canRepairRtc(present,rtcReadable,attempted,ntpUTC,offset,retainedDay);
 }
+// The clock went on with the elapsed time, also from one source to the other.
+// More than two seconds away, or backwards, is a jump.
+inline bool clockContinues(uint32_t before,uint32_t now,uint32_t elapsedMs){
+  const int64_t delta=int64_t(now)-int64_t(before),error=delta-int64_t(elapsedMs/1000);
+  return delta>=0&&error>=-2&&error<=2;
+}
 inline bool updateClockSource(ClockSource &current,ClockSource next,uint32_t &revision){
   if(current==next)return false;
   current=next;

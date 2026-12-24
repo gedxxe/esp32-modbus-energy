@@ -599,7 +599,7 @@ uint32_t lastCaptureSave=0,lastCaptureAdvanceTry=0,blockedCaptureDay=0;
 uint32_t captureUnreadDay=0; // its file exists but could not be read yet
 uint32_t captureNVSDate=0,captureNVSRevision=0,captureNVSGeneration=0;
 uint32_t captureFSDate=0,captureFSRevision=0,captureFSGeneration=0;
-void interruptRecording(){tracker.interrupt();captureLog.interrupt();gasHourGate.interrupt();state.gas.capturedUTC=0;}
+void interruptRecording(bool keepHour=false){tracker.interrupt();captureLog.interrupt();if(!keepHour)gasHourGate.interrupt();state.gas.capturedUTC=0;}
 uint32_t retainedDay(){
   uint32_t day=fmax(tracker.day.number,fmax(captureLog.day.number,capturePending.number));
   if(state.sourceReady&&state.source.source==flow_meter::FLOW&&gasLatestCapturedHour){
@@ -787,16 +787,17 @@ void pollFlowMeter(uint32_t utc){
   }
   uint32_t started=0;
   uint32_t hour=0;
+  const auto waitForRetry=[](){gasHourFailedAtMs=millis();gasHourRetryWait=true;};
   if(hourDue){
     if(readActiveClock(started))hour=gasHourGate.begin(started);
-    else gasHourGate.interrupt();
+    else waitForRetry(); // the main loop decides whether the clock is lost
   }
   const uint32_t startedMs=millis();
   uint8_t bytes[flow_meter::WORD_COUNT*2];
   const auto retryHour=[&](){
     if(!hour)return;
     gasHourGate.retry(hour);
-    gasHourFailedAtMs=millis();gasHourRetryWait=true;
+    waitForRetry();
   };
   if(!readWordsFor(flowSerial(state.source),flow_meter::ADDRESS,flow_meter::WORD_COUNT,bytes,1,true,sizeof(bytes))){
     retryHour();
@@ -815,7 +816,9 @@ void pollFlowMeter(uint32_t utc){
   state.gas.accept(sample,received,startedMs,captured);
   updateGasAlarms(&sample,false);
   setError("Reading valid","acquisition_ok");
-  if(hour>gasLatestCapturedHour&&flow_meter::admitted(hour,started,captured)&&
+  const bool hourRead=gasHourGate.finish(hour,started,captured);
+  if(hour&&!captured)waitForRetry();
+  if(hour>gasLatestCapturedHour&&hourRead&&
       uint32_t(received-startedMs)<=flow_meter::REQUEST_WINDOW_SECONDS*1000){
     flow_meter::HourlyRecord record;
     record.started=started;record.captured=captured;record.sample=sample;
@@ -2828,16 +2831,16 @@ void acquisition(void *) {
     const ClockSource previousSource=state.clockSource;
     if(updateClockSource(state.clockSource,source,state.clockRevision)){
       Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
-      interruptRecording();rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
+      // The full hour is a single reading: it stays due when the new clock agrees with the old one.
+      interruptRecording(clockKnown&&source!=ClockSource::NONE&&clockContinues(lastClockUTC,utc,millis()-lastClockMono));
+      rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
     }
     state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
     if(rtcReadable&&!rtcAccepted&&!state.rtc)
       setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
     if(state.rtc) {
       if(clockKnown) {
-        int64_t delta=int64_t(utc)-lastClockUTC;
-        uint32_t elapsed=(millis()-lastClockMono)/1000;
-        if(delta<0||llabs(delta-int64_t(elapsed))>2){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
+        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
       }
       lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){

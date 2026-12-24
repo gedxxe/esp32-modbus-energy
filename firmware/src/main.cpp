@@ -2,7 +2,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Wire.h>
-#include <Preferences.h>
+#include "station_nvs.h"
 #include <LittleFS.h>
 #include <Adafruit_SSD1306.h>
 #include <RTClib.h>
@@ -31,6 +31,7 @@
 #include "board.h"
 #include "device_identity.h"
 #include "energy.h"
+#include "energy_gate.h"
 #include "checkpoint_log.h"
 #include "debounce.h"
 #include "web_ui.h"
@@ -90,6 +91,8 @@
 #include "crash_report.h"
 #include "json_text.h"
 #include "enterprise_wifi.h"
+#include "press_approval.h"
+#include "clock_trust.h"
 #include "build_clock.h"
 #include <esp_heap_caps.h>
 #include "screen_saver.h"
@@ -124,9 +127,15 @@ PeerStorage activePeer{},pendingPeer{};
 NetworkPolicy networkPolicy;
 QueueHandle_t networkCAQueue,networkEventQueue;
 QueueHandle_t peerSaveQueue,peerResultQueue;
-struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};bool approval=false;};
+struct PeerSave {char ssid[33]={};PeerCertificate previous{},candidate{};};
 struct PeerSaveResult {PeerStorage peer{};bool saved=false;};
-bool peerSavePending=false,peerApprovalPending=false,peerStationGotIP=false;
+bool peerSavePending=false;
+// One question at a time. The subject is the number of the connection attempt whose
+// certificate is on the OLED, or DUMP_SUBJECT for the download of the core dump.
+PressApproval approval;
+bool approvesDump=false;
+constexpr uint32_t DUMP_SUBJECT=1;
+ApprovedDownload dumpDownload;
 const char *peerError="";
 QueueHandle_t ntpClockQueue;
 struct NetworkCAInput {uint32_t token=0;char pem[NETWORK_CA_MAX+1]={};};
@@ -162,8 +171,7 @@ void writePeerView(JsonObject view,const PeerCertificate &certificate){
 void startStation(){
   if(activeNetwork.mode==NETWORK_AP)return;
   networkAttempt.prepare(millis(),activeNetwork.auth==NETWORK_PEAP);
-  stationDriver.authenticationPaused=false;
-  peerStationGotIP=false;
+  stationDriver.authenticationPaused=false;peerError="";
   // Cancel association without waiting on Arduino's cached WL_CONNECTED flag.
   // A station with no current association needs no DISCONNECTED event.
   esp_err_t code=esp_wifi_disconnect();
@@ -266,17 +274,21 @@ void failStationPeer(const char *error){
   WiFi.disconnectAsync(false,false);
   Serial.printf("[WiFi] attempt=%lu result=%s\n",(unsigned long)networkAttempt.id,error);
 }
-bool queuePeerSave(const PeerCertificate &candidate,bool approval){
-  if(peerSavePending||networkAwaitingSave||networkPending||!activeNetwork.pinServer||
-     !peerSaveAllowed(activePeer,activePeer.certificate,candidate)||
-     approval!=activePeer.certificate.present())return false;
+// The certificate that waits for an operator, or an empty one. An attempt never changes it.
+PeerCertificate peerCandidate(){
+  if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||peerSavePending||networkAwaitingSave||networkPending||
+     (strcmp(peerError,"enterprise_peer_changed")&&strcmp(peerError,"enterprise_peer_new")))return {};
+  const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+  return peerSaveAllowed(activePeer,activePeer.certificate,candidate)?candidate:PeerCertificate{};
+}
+bool queuePeerSave(const PeerCertificate &candidate){
+  if(!candidate.present())return false;
   PeerSave request;
   strlcpy(request.ssid,activeNetwork.ssid,sizeof(request.ssid));
   request.previous=activePeer.certificate;
   request.candidate=candidate;
-  request.approval=approval;
   if(xQueueSend(peerSaveQueue,&request,0)!=pdTRUE)return false;
-  peerSavePending=true;peerApprovalPending=approval;peerError="";
+  peerSavePending=true;peerError="";
   return true;
 }
 void tickPeerResult(){
@@ -288,17 +300,17 @@ void tickPeerResult(){
     failStationPeer("enterprise_peer_storage");
     return;
   }
-  Serial.printf("[WiFi] RADIUS leaf fingerprint %s\n",peerApprovalPending?"replaced by operator":"saved after authentication");
-  if(peerApprovalPending)startStation();
-  else if(networkAttempt.stage==NetworkAttempt::ADDRESSING&&peerStationGotIP&&stationHasAddress())confirmStationOnline();
+  Serial.println("[WiFi] RADIUS leaf fingerprint approved with USER and saved");
+  startStation();
 }
+void failUnknownPeer(){failStationPeer(activePeer.certificate.present()?"enterprise_peer_changed":"enterprise_peer_new");}
 void tickNetwork(){
   syncNetworkCommandResult();tickWiFiScan();syncSystemClock();
   tickPeerResult();
   if(activeNetwork.pinServer&&!peerSavePending&&!peerError[0]&&
      networkAttempt.stage!=NetworkAttempt::IDLE&&networkAttempt.stage!=NetworkAttempt::PREPARING&&
      enterprisePeerObservation(networkAttempt.id).changed.present())
-    failStationPeer("enterprise_peer_changed");
+    failUnknownPeer();
   NetworkEvent event;
   while(xQueueReceive(networkEventQueue,&event,0)==pdTRUE){
     if(activeNetwork.mode==NETWORK_AP||!networkAttempt.accepts(event.at))continue;
@@ -313,19 +325,15 @@ void tickNetwork(){
       if(strcmp(event.ssid,activeNetwork.ssid)||networkAttempt.stage!=NetworkAttempt::CONNECTING)continue;
       if(activeNetwork.pinServer){
         const auto observation=enterprisePeerObservation(networkAttempt.id);
-        if(observation.changed.present()){failStationPeer("enterprise_peer_changed");continue;}
-        const bool pinned=activePeer.certificate.present();
-        if(!observation.accepted.present()||(pinned&&!samePeer(activePeer.certificate,observation.accepted))){
+        if(observation.changed.present()){failUnknownPeer();continue;}
+        if(!observation.accepted.present()||!samePeer(activePeer.certificate,observation.accepted)){
           failStationPeer("enterprise_peer_no_leaf");continue;
         }
-        if(!pinned&&!queuePeerSave(observation.accepted,false)){failStationPeer("enterprise_peer_storage");continue;}
       }
       networkAttempt.associated(event.at);
     }else if(event.type==ARDUINO_EVENT_WIFI_STA_GOT_IP){
-      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress()){
-        if(peerSavePending)peerStationGotIP=true;
-        else confirmStationOnline();
-      }
+      if((networkAttempt.stage==NetworkAttempt::ADDRESSING||networkAttempt.stage==NetworkAttempt::ONLINE)&&stationHasAddress())
+        confirmStationOnline();
     }else{
       stationDriver.disconnected(event.reason);
       const char *error=event.type==ARDUINO_EVENT_WIFI_STA_LOST_IP?"dhcp_timeout":stationDriver.error[0]?stationDriver.error:"link_lost";
@@ -366,6 +374,11 @@ void tickNetwork(){
   }else if(apOK&&WiFi.enableAP(false)){apOK=false;}
   if(stationDriver.authenticationPaused)resumeStationAfterScan=false;
   if((retry||resumeStationAfterScan)&&!wifiScanRunning()&&!stationDriver.authenticationPaused&&!peerSavePending){resumeStationAfterScan=false;startStation();}
+  else if(stationDriver.authenticationPaused&&!wifiScanRunning()&&peerCandidate().present()&&
+          peerRetryDue(enterprisePeerObservation(networkAttempt.id),approval.holdsButton(),now,networkAttempt.failedAt)){
+    Serial.println("[WiFi] refused certificate: next attempt");
+    startStation();
+  }
 }
 struct WiFiEntry {char ssid[33]={};int32_t rssi=0;uint8_t auth=0,channel=0;};
 struct WiFiScanView:WiFiScanPolicy {WiFiEntry rows[16]{};uint8_t count=0;uint32_t generation=0;int32_t driverCode=0;};
@@ -441,7 +454,7 @@ void tickWiFiScan(){
   wifiScan.driverCode=readWiFiScanRecords([&](const wifi_ap_record_t &record){
     if(wifiBenchRunning)wifiBench.report(record);
     size_t length=strnlen(reinterpret_cast<const char*>(record.ssid),sizeof(record.ssid));
-    if(!length||length>32)return;
+    if(!validNetworkName(reinterpret_cast<const char*>(record.ssid),length))return;
     WiFiEntry entry;memcpy(entry.ssid,record.ssid,length);entry.rssi=record.rssi;entry.auth=record.authmode;entry.channel=record.primary;
     bool duplicate=false;for(uint8_t j=0;j<count;++j)if(!strcmp(entry.ssid,rows[j].ssid)&&entry.auth==rows[j].auth){if(entry.rssi>rows[j].rssi)rows[j]=entry;duplicate=true;break;}
     if(!duplicate){if(count<16)rows[count++]=entry;
@@ -493,7 +506,7 @@ struct Snapshot {
   // Physical RTC read and protected archived calendar are separate conditions.
   bool rtcReadable=false;uint32_t rtcRawUTC=0,rtcRetainedDay=0;
   ClockSource clockSource=ClockSource::NONE;
-  NtpSync lastNtp{};
+  NtpSync lastNtp{},ntpCandidate{};
   char rtcIssue[32]="not_checked";
   RtcBusPolicy rtcBus{};
   char error[64]="Waiting for a response";
@@ -610,7 +623,8 @@ uint32_t retainedDay(){
   return day;
 }
 ScanController scanner;
-Preferences prefs;
+StationNvs prefs;
+void EspNvs::pause(){vTaskDelay(pdMS_TO_TICKS(20));}
 NetworkSettings ownerNetwork{};
 lora::SettingsStore radioSettingsStore;
 SettingsBank<METER_CONFIG_BYTES> meterSettingsBank;
@@ -623,9 +637,12 @@ const char *storageBootAction="not_checked"; // core 0 at boot, immutable therea
 bool storageNoSuperblock=false; // core 0 at boot, immutable thereafter.
 uint32_t ct=0,ptNum=0,ptDen=0,lastSave=0,lastRatio=0,lastPoll=0,lastGood=0,lastRatioTry=0,lastContactTry=0;
 bool haveSample=false,muted=false;
-uint32_t previousRaw=0,previousMono=0;
-bool rawKnown=false,clockKnown=false;
+EnergyGate energyGate;
+bool clockKnown=false;
 uint32_t lastClockMono=0,lastClockUTC=0;
+uint64_t lastClockMs=0; // does not wrap while the station waits for a clock
+NtpFilter ntpFilter; // acquisition only
+std::atomic<bool> ntpAskAgain{false};
 
 struct Checkpoint { uint32_t magic=0x46524432; Day day{}; uint16_t crc=0; };
 
@@ -648,7 +665,7 @@ void servicePeerSave(){
   result.peer=loadPeer(ownerNetwork);
   char key[16];
   if(ownerNetwork.mode!=NETWORK_AP&&ownerNetwork.auth==NETWORK_PEAP&&ownerNetwork.pinServer&&
-     !strcmp(ownerNetwork.ssid,request.ssid)&&request.approval==request.previous.present()&&
+     !strcmp(ownerNetwork.ssid,request.ssid)&&
      peerSaveAllowed(result.peer,request.previous,request.candidate)&&enterprisePeerStorageKey(request.ssid,key)){
     uint8_t bytes[PEER_RECORD_SIZE],verify[PEER_RECORD_SIZE];
     encodePeer(request.ssid,request.candidate,bytes);
@@ -833,7 +850,8 @@ void pollFlowMeter(uint32_t utc){
 // The website offset counts only for the clock setting it was measured with.
 __attribute__((noinline)) bool gasHourAhead(uint32_t hour,uint32_t utc){
   uint32_t networkUTC=0;
-  if(!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
+  // A single answer that is the active clock itself is no second source.
+  if((state.clockSource==ClockSource::NTP&&!ntpFilter.confirmed())||!state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,0,networkUTC))networkUTC=0;
   const auto cloud=iot::readStatus();
   return flow_meter::hourAhead(hour,utc,networkUTC,
     cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,cloud.rawClockSkewSeconds);
@@ -879,7 +897,7 @@ void serviceGasArchive(uint32_t utc){
   state.gasArchiveOK=durable&&(!utc||flow_meter::loadHourlyHistory(fsMutex,end,state.source.rollover,state.gasHistory));
 }
 void restoreAfterScan() {
-  ++state.modeRevision;startBus();state.ratios=false;haveSample=false;rawKnown=false;state.power=NAN;
+  ++state.modeRevision;startBus();state.ratios=false;haveSample=false;energyGate.reset();state.power=NAN;
   lastRatio=0;lastPoll=millis();
   setError(scanner.progress.phase==SCAN_FOUND?"Scan finished. Result not applied":scanner.progress.phase==SCAN_CANCELLED?"Scan cancelled. Previous settings restored":"Scan finished without a match",
     scanner.progress.phase==SCAN_FOUND?"scan_result_pending":scanner.progress.phase==SCAN_CANCELLED?"scan_was_cancelled":"scan_no_meter");
@@ -1037,7 +1055,8 @@ void saveArchive() {
   if(current)current.close();
   // A leftover staging file still needs reconciliation; never skip it merely
   // because the canonical record happens to match the current RAM view.
-  if(LittleFS.exists(temp))ok=false;
+  StationFiles files; // a failed look must not make a file look absent
+  if(files.exists(temp))ok=false;
   if(!ok){
     File f=LittleFS.open(temp,"w");ok=bool(f);
     if(ok){ok=f.print(csv)==csv.length();f.flush();f.close();}
@@ -1049,7 +1068,7 @@ void saveArchive() {
       if(staged)staged.close();
     }
     // Keep old copy if power is lost before the replacement is installed.
-    if(ok)ok=installArchive(LittleFS,temp,path,backup);
+    if(ok)ok=installArchive(files,temp,path,backup);
   }
   // Retire just two known paths on the exact expired day, with no directory scan.
   // A multi-year RTC jump must not sweep historical or quarantined records.
@@ -1090,33 +1109,13 @@ void noteUnreadCapture(uint32_t day){
   if(captureUnreadDay!=day)Serial.printf("[Capture] file of day %lu cannot be read now, trying again\n",(unsigned long)day);
   captureUnreadDay=day;
 }
-bool writeCaptureFile(const CaptureDay &day){
+// `day` gets the points that only the flash holds.
+bool writeCaptureFile(CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
   if(!captureScan.complete()||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
-  // Rescue a fully flushed staging record before opening that name with truncation.
-  auto &staged=captureArchiveStaged;
-  auto &verify=captureArchiveReadBytes;
-  const FileRead stagedRead=readCapturePathLocked("/capture.pending",staged);
-  const bool stagedOK=stagedRead==FileRead::Valid;
-  if(stagedRead==FileRead::Unreadable){xSemaphoreGive(fsMutex);return false;} // it may be good, try again
-  if(stagedRead==FileRead::Invalid){
-    // Corrupt staging may contain partial measurements from a brownout.
-    // Preserve it before opening the same name with truncation.
-    if(!preserveCorruptCaptureStaging(stationFiles,String("/capture.pending"))){
-      xSemaphoreGive(fsMutex);return false;
-    }
-  }
-  if(stagedOK){
-    if(newerCaptureDay(staged,day)){xSemaphoreGive(fsMutex);return false;}
-    String target=capturePath(staged.number),backup=target+".bak";
-    if(!promoteCapture(stationFiles,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
-  }
-  auto &bytes=captureArchiveWriteBytes;
-  encodeCaptureDay(day,bytes);
-  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";
-  const bool ok=writeChecked(stationFiles,temp,bytes,verify,sizeof(bytes))&&promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
+  const bool ok=storeCapture(stationFiles,day,captureArchiveStaged,captureArchiveWriteBytes,captureArchiveReadBytes);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));
@@ -1170,6 +1169,19 @@ __attribute__((noinline)) FileRead findLatestCapture(uint32_t waitMs,CaptureDay 
   if(!captureScan.complete())captureScanError();
   if(result==CaptureScan::Failed){archivedDay=0;return FileRead::Absent;}
   return latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+}
+// Once for each recorded day and after a start. Also when writing fails, because
+// a full flash needs it. Its own frame, as above.
+__attribute__((noinline)) void cleanLeftoverDays(){
+  static uint32_t cleanedDay=0,lastTry=0;
+  const uint32_t today=captureLog.day.number;
+  if(!fsOK||!today||today==cleanedDay||!captureScan.complete()||storageMaintenanceWindow(state)||
+     (lastTry&&uint32_t(millis()-lastTry)<5000))return;
+  lastTry=millis();if(!lastTry)lastTry=1;
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return;
+  esp_task_wdt_reset();
+  if(retireLeftoverDays(stationFiles,today,capturePath,dayPath))cleanedDay=today;
+  xSemaphoreGive(fsMutex);
 }
 // Save the current day before another one takes its place.
 bool keepCaptureDay(){
@@ -1453,7 +1465,7 @@ uint8_t adaptiveFloorRecord[adaptive::FLOOR_SIZE]={};
 uint32_t savedFloor=0;
 
 const char *loadAdaptiveCredential(adaptive::Credential &out){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(adaptive::CREDENTIAL_NAMESPACE,true))return "credential_absent";
   if(!store.isKey(adaptive::EXPERIMENT_KEY)){
     const bool legacy=store.isKey(adaptive::CREDENTIAL_KEY);
@@ -1488,7 +1500,7 @@ void serviceAdaptiveFloor(uint32_t now){
   attempt=now;
   uint8_t verify[sizeof(adaptiveFloorRecord)];
   lora::put32(adaptiveFloorRecord+adaptive::GENERATION_BYTES,floor);
-  Preferences store;
+  StationNvs store;
   if(store.begin(adaptive::CREDENTIAL_NAMESPACE,false)){
     if(verifiedPut(store,FLOOR_KEY,adaptiveFloorRecord,verify,sizeof(verify)))savedFloor=floor;
     store.end();
@@ -1516,16 +1528,9 @@ void serviceAdaptiveAirtime(){
   using namespace airtime_ledger;
   const Record *record=adaptive::claimAirtimeWrite();
   if(!record)return;
-  nvs_handle_t handle;
-  bool ok=false;
-  if(nvs_open(kNamespace,NVS_READWRITE,&handle)==ESP_OK){
-    Record readback;
-    size_t size=readback.bytes.size();
-    ok=nvs_set_blob(handle,kKey,record->bytes.data(),record->bytes.size())==ESP_OK&&nvs_commit(handle)==ESP_OK&&
-       nvs_get_blob(handle,kKey,readback.bytes.data(),&size)==ESP_OK&&
-       size==readback.bytes.size()&&readback.bytes==record->bytes;
-    nvs_close(handle);
-  }
+  StationNvs store;Record readback;
+  const bool ok=store.begin(kNamespace,false)&&
+    verifiedPut(store,kKey,record->bytes.data(),readback.bytes.data(),record->bytes.size());
   adaptive::finishAirtimeWrite(ok);
 }
 
@@ -1534,7 +1539,7 @@ const char *storeAdaptiveCredential(const uint8_t *device,const uint8_t *record)
   if(const char *error=adaptive::validateCredential(device,adaptive::PROFILE_SIZE,
       record,adaptive::BOUND_SIZE,parsed))return error;
   if(const char *error=adaptive::validateProfile(parsed))return error;
-  Preferences store;
+  StationNvs store;
   if(!nvsOK||!store.begin(adaptive::CREDENTIAL_NAMESPACE,false))return "adaptive_storage_failed";
   adaptive::ProfilePair pair;
   uint8_t verify[sizeof(pair)];
@@ -1569,7 +1574,7 @@ const char *eraseAdaptiveCredential(){
   if(loraStackStore.settings.stack!=adaptive::STACK_V1)return "select_wire_v1_first";
   if(state.adaptive.bootStack!=adaptive::STACK_V1)return "restart_wire_v1_first";
   if(!nvsOK)return "adaptive_storage_failed";
-  Preferences store;bool ok=true;
+  StationNvs store;bool ok=true;
   auto removeKey=[&](const char *key){
     if(store.isKey(key)&&(!store.remove(key)||store.isKey(key)))ok=false;
   };
@@ -1767,8 +1772,9 @@ const char *adaptiveSenderError(){
 constexpr uint32_t ADAPTIVE_STATUS_MS=2UL*60000UL;
 uint32_t adaptiveLastStatus=0;
 bool adaptiveStatusEver=false,adaptiveStatusConfirmed=false;
+adaptive::StationIdentity adaptiveIdentity; // of this start
 void selectAdaptiveStatus(uint32_t now,const adaptive::LinkView &link){
-  if(!adaptiveSender.idle()||adaptiveSender.stop)return;
+  if(!adaptiveSender.idle()||adaptiveSender.held())return;
   if(link.phase!=adaptive::LINK_ONLINE)return;
   if(adaptiveStatusEver&&uint32_t(now-adaptiveLastStatus)<(adaptiveStatusConfirmed?ADAPTIVE_STATUS_MS:30000UL))return;
   const bool flow=state.sourceReady&&flowReader(state);
@@ -1804,10 +1810,12 @@ void publishAdaptiveStatus(){
   a.deliveryStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
   const char *bootError=a.bootStack==adaptive::STACK_ADAPTIVE&&!a.active?a.credentialError:"";
   const char *senderError=adaptiveSenderError();
-  strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:adaptiveDeliveryError,sizeof(a.deliveryError));
+  strlcpy(a.deliveryError,*senderError?senderError:*bootError?bootError:*adaptiveDeliveryError?adaptiveDeliveryError:
+    adaptiveIdentity.unconfirmed()?"station_status_not_accepted":"",sizeof(a.deliveryError));
 }
 // Core 1 owns both the active trial and the RTC handoff. Only a software restart reuses it.
 RTC_NOINIT_ATTR uint32_t transportMagic,transportMode;
+RTC_NOINIT_ATTR ntp_carry::Record ntpCandidateCarry; // the same for the answer that waits for its repetition
 RTC_NOINIT_ATTR ntp_carry::Record ntpCarry; // core 0: written before a controlled restart, read once in setup()
 RTC_NOINIT_ATTR adaptive::OfflineBackoff transportBackoff;
 bool transportSucceeded=false;
@@ -1851,6 +1859,7 @@ void serviceAdaptiveLoRa(){
       (intoHour<=flow_meter::CAPTURE_WINDOW_SECONDS||intoHour>=flow_meter::HOUR_SECONDS-2):window;
   if(!leaseHold)serviceAdaptiveAirtime();
   if(!window&&state.adaptive.credentialStored)serviceAdaptiveFloor(now);
+  adaptiveSender.tick(now);
   adaptive::Result result;
   while(adaptive::takeAdaptiveResult(result)){
     const bool alreadyStopped=adaptiveSender.stop!=adaptive::STOP_NONE;
@@ -1860,10 +1869,16 @@ void serviceAdaptiveLoRa(){
     if(statusResult){
       adaptiveLastStatus=now;
       adaptiveStatusConfirmed=event==adaptive::EVENT_TELEMETRY_SENT;
+      const bool opened=adaptiveIdentity.open();
+      adaptiveIdentity.result(result.outcome);
+      if(!opened&&adaptiveIdentity.unconfirmed())
+        Serial.printf("[Adaptive] the Gateway accepted none of %u station statuses; records go without it\n",unsigned(adaptive::StationIdentity::LIMIT));
     }
     if(event!=adaptive::EVENT_NONE)state.adaptive.lastAcceptedMs=uint64_t(esp_timer_get_time()/1000);
     if(event==adaptive::EVENT_TELEMETRY_SENT)++state.adaptive.telemetrySent;
-    if(!alreadyStopped&&adaptiveSender.stop)Serial.printf("[Adaptive] %s\n",adaptiveSenderError());
+    if(!alreadyStopped&&adaptiveSender.stop)
+      Serial.printf("[Adaptive] %s; one offer every %lu min until one is admitted\n",adaptiveSenderError(),(unsigned long)(adaptive::STOP_RETRY_MS/60000UL));
+    if(alreadyStopped&&!adaptiveSender.stop)Serial.println("[Adaptive] an offer was admitted; normal delivery");
   }
   if(!window&&adaptiveSender.cursorSaveDue(now)){
     const auto &p=adaptiveSender.pending;
@@ -1927,11 +1942,11 @@ void serviceAdaptiveLoRa(){
     adaptiveLastScan=now;if(!adaptiveLastScan)adaptiveLastScan=1;
     selectAdaptiveDurable();
   }
-  if(preferred==adaptive::Transport::LoRa&&!statusPending&&!window&&adaptiveDurable.length&&
+  if(preferred==adaptive::Transport::LoRa&&!statusPending&&adaptiveIdentity.open()&&!window&&adaptiveDurable.length&&
      adaptiveSender.begin(adaptive::KIND_DURABLE,adaptiveStream,adaptiveDurable.day,
                           adaptiveDurable.index,adaptiveDurable.bytes,adaptiveDurable.length,adaptiveDurable.clockRevision))
     adaptiveDurable.length=0;
-  if(!statusPending&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveScanDay&&!window)
+  if(!statusPending&&adaptiveIdentity.open()&&!adaptiveDurable.length&&adaptiveSender.canSelect()&&!adaptiveSender.held()&&!adaptiveScanDay&&!window)
     selectAdaptiveTelemetry(telemetryEnabled);
   if(synced&&adaptiveSender.readyToOffer(now)){
     adaptive::Offer offer;offer.id=p.id;
@@ -2048,7 +2063,7 @@ void enterDiagnostic(){
   if(!powerReader(state)||diagnosticActive||meterLabActive||scanner.running()||uxQueueMessagesWaiting(commandQueue))return;
   if(!attachDiagnosticLog()){entryRequested=false;Serial.println("[Diagnostic] not enough memory for the log. Close dashboard tabs and retry.");return;}
   ++state.modeRevision;diagnosticActive=true;state.diagnosticActive=true;publish();
-  interruptRecording();saveCheckpoint(true);haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;
+  interruptRecording();saveCheckpoint(true);haveSample=false;energyGate.reset();state.lastContactMs=0;state.ratios=false;state.power=NAN;
   currentAttempt=1;entryRequested=false;resumeRequested=false;diagnostic.activeBaud=0;
   // Normal reader retains shared library defaults and register plans.
   diagnostic.options=normalReader.options;diagnostic.options.rx=PIN_RX;diagnostic.options.tx=PIN_TX;diagnostic.options.dir=PIN_RS485_DE;diagnostic.options.manualDirection=state.config.direction==DIRECTION_MANUAL;
@@ -2065,7 +2080,7 @@ void leaveDiagnostic(){
   diagnostic.emergencyStop();diagnostic.serialInputEnabled=false;
   ++state.modeRevision;diagnosticActive=false;state.diagnosticActive=false;resumeRequested=false;
   diagnostic.activeBaud=0;normalReader.activeBaud=0;normalReader.options=DiagnosticEngine::DebugOptions{};startBus();
-  haveSample=false;rawKnown=false;state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
+  haveSample=false;energyGate.reset();state.lastContactMs=0;state.ratios=false;state.power=NAN;lastRatio=0;lastPoll=millis();
   diagnostic.logf("[RESUMED] Saved production settings restored. Test readings were never fed into interval records.\n");publishDiagnostic();publish();
 }
 // USB-console Enterprise provisioning. It stores the SSID, the PEAP login and
@@ -2255,7 +2270,7 @@ void completeCommand(const Command &cmd,const char *error=""){
 }
 void resetMeterMeasurements(){
   state.lastEnergyUTC=0;lastGood=0;
-  haveSample=false;rawKnown=false;state.lastContactMs=0;state.lastMeterMs=0;state.lastCurrentMs=0;state.ratios=false;state.energy=0;state.meterEnergy=NAN;state.currentA=NAN;state.voltageA=NAN;state.frequency=NAN;state.power=NAN;state.powerFactor=NAN;state.reactiveEnergy=NAN;state.readingQuality=ReadingQuality{};state.ratio=0;
+  haveSample=false;energyGate.reset();state.lastContactMs=0;state.lastMeterMs=0;state.lastCurrentMs=0;state.ratios=false;state.energy=0;state.meterEnergy=NAN;state.currentA=NAN;state.voltageA=NAN;state.frequency=NAN;state.power=NAN;state.powerFactor=NAN;state.reactiveEnergy=NAN;state.readingQuality=ReadingQuality{};state.ratio=0;
   ct=ptNum=ptDen=0;lastRatio=lastPoll=lastRatioTry=0;lastContactTry=millis()-3000;normalReader.activeBaud=0;
 }
 bool saveMeterSource(const flow_meter::Settings &settings){
@@ -2342,6 +2357,10 @@ void logStackMargins(uint32_t now){
   Serial.printf("[Stack] min free bytes: loopTask=%u acquisition=%u/%lu uplink=%u adaptive=%u heap_min=%u\n",
                 free(xTaskGetCurrentTaskHandle()),free(acquisitionTask),(unsigned long)ACQUISITION_STACK,
                 free(iot::uplinkTaskHandle()),free(adaptive::adaptiveTaskHandle()),unsigned(heap::lifetimeMinimum()));
+  size_t nvsFree=0;const bool nvsReadable=StationNvs::healthy(nvsFree)&&!StationNvs::unread();
+  if(!nvsReadable||nvsFree<NVS_LOW_ENTRIES)
+    Serial.printf("[NVS] WARNING: %s, free entries=%u. New settings may be refused\n",
+      nvsReadable?"settings memory nearly full":"stored settings cannot be read",unsigned(nvsFree));
   // Website (HTTPS) path in the same minute: phase, last error and heartbeat
   // counts, so a bench without dashboard access can see why Wi-Fi delivery stops.
   const iot::Status u=iot::readStatus();
@@ -2354,13 +2373,13 @@ void logStackMargins(uint32_t now){
   const auto wait=[uptime](uint64_t at){return (unsigned long)(at>uptime?(at-uptime+999)/1000:0);};
   Serial.printf("[Upload] trend sent=%lu queued=%lu oldest=%lu dropped=%lu held=%d http=%ld transport=0x%lx tls=%ld | "
                 "ack day=%lu slot=%u waiting=%d refused=%d bad_days=%lu live_refused=%lu set_aside=%u | "
-                "retry_s heartbeat=%lu readings=%lu trend=%lu all=%lu | rssi=%d\n",
+                "retry_s heartbeat=%lu readings=%lu live=%lu trend=%lu all=%lu | rssi=%d\n",
                 (unsigned long)u.trendSent,(unsigned long)u.trendQueued,(unsigned long)u.trendBacklogOldestUTC,
                 (unsigned long)(u.trendDropped+u.trendBacklogDropped),int(u.trendHeld),(long)u.trendHttp,
                 (unsigned long)u.trendTransportError,(long)u.trendTlsError,
                 (unsigned long)u.lastAckDay,unsigned(u.lastAckSlot),int(u.durableWaiting),int(u.readingsBlocked),
                 (unsigned long)u.unreadableDays,(unsigned long)u.liveRejected,unsigned(u.recordsSetAside),
-                wait(u.heartbeatRetryAtMs),wait(u.readingRetryAtMs),wait(u.trendRetryAtMs),wait(u.localRetryAtMs),
+                wait(u.heartbeatRetryAtMs),wait(u.readingRetryAtMs),wait(u.liveRetryAtMs),wait(u.trendRetryAtMs),wait(u.localRetryAtMs),
                 stationReady()?int(WiFi.RSSI()):0);
 }
 // Boot-only: decode the stored Wi-Fi record and hand it to core 0. A separate
@@ -2644,7 +2663,7 @@ void processCommands(){
           Serial.println("[RTC] Hardware verification failed; active NVS kept.");
           break;
         }
-        interruptRecording();clockKnown=false;rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;
+        interruptRecording();clockKnown=false;energyGate.reset();state.lastEnergyUTC=0;++state.clockRevision;
         if(repairing){
           const uint32_t wantedDay=(uint64_t(effectiveUTC)+LOCAL_OFFSET)/86400;
           const char *issue=quarantineTargetLegacyDay(wantedDay);
@@ -2684,7 +2703,7 @@ void processCommands(){
       case START_SCAN:
         if(!scanner.begin(cmd.first,cmd.last,state.config,millis(),cmd.currentOnly)){error="Invalid scan request";break;}
         ++state.modeRevision;state.scanAddress=cmd.address;state.scanWords=cmd.words;state.scanException=false;
-        interruptRecording();saveCheckpoint(true);rawKnown=false;haveSample=false;state.ratios=false;state.power=NAN;
+        interruptRecording();saveCheckpoint(true);energyGate.reset();haveSample=false;state.ratios=false;state.power=NAN;
         setError("Scan running. Recording paused","scanning");break;
       case CANCEL_SCAN:
         if(scanner.cancel(millis()))restoreAfterScan();else error="Scan already finished";break;
@@ -2701,9 +2720,89 @@ void processCommands(){
   }
 }
 
+// The Wi-Fi library loads up to 143 entries from here that another program on this
+// board stored. This firmware makes it use RAM and holds the settings in its own banks,
+// and a new board starts without them, so also an older image does not need them.
+constexpr char SDK_WIFI_NAMESPACE[]="nvs.net80211";
+constexpr size_t SDK_WIFI_OWN_ENTRIES=8; // what the library may write itself at a start
+bool sdkWifiLeftovers(bool erase){
+  nvs_handle_t handle=0;size_t used=0;
+  if(nvs_open(SDK_WIFI_NAMESPACE,erase?NVS_READWRITE:NVS_READONLY,&handle)!=ESP_OK)return false;
+  bool left=nvs_get_used_entry_count(handle,&used)==ESP_OK&&used>SDK_WIFI_OWN_ENTRIES;
+  if(left&&erase&&nvs_erase_all(handle)==ESP_OK&&nvs_commit(handle)==ESP_OK){
+    left=false;Serial.printf("[NVS] removed %u entries of the Wi-Fi library\n",unsigned(used));
+  }
+  nvs_close(handle);return left;
+}
+// Reads every stored record of the firmware once, before a setting is used.
+__attribute__((noinline)) void checkStoredSettings(){
+  nvsOK=prefs.begin("fort",false);
+  size_t available=0;
+  if(!nvsOK||!StationNvs::healthy(available)){StationNvs::unread()=true;return;}
+  unsigned records=0;
+  nvs_iterator_t item=nullptr;
+  esp_err_t found=nvs_entry_find("nvs",nullptr,NVS_TYPE_BLOB,&item);
+  while(found==ESP_OK){
+    nvs_entry_info_t info;nvs_entry_info(item,&info);
+    if(strcmp(info.namespace_name,"phy")&&strcmp(info.namespace_name,SDK_WIFI_NAMESPACE)){
+      StationNvs store;
+      if(store.begin(info.namespace_name,true)){
+        const size_t size=store.getBytesLength(info.key);
+        std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[size?size:1]);
+        if(!bytes)StationNvs::unread()=true;
+        else if(size)store.getBytes(info.key,bytes.get(),size);
+        ++records;
+      }
+    }
+    esp_task_wdt_reset();
+    found=nvs_entry_next(&item);
+  }
+  nvs_release_iterator(item);
+  if(found!=ESP_ERR_NVS_NOT_FOUND||!StationNvs::healthy(available))StationNvs::unread()=true;
+  nvs_stats_t stats{};nvs_get_stats(nullptr,&stats);
+  Serial.printf("[NVS] records=%u entries used=%u free=%u %s\n",records,unsigned(stats.used_entries),unsigned(available),
+    StationNvs::unread()?"SOME CANNOT BE READ":available<NVS_LOW_ENTRIES?"WARNING: nearly full":"ok");
+}
+// Settings that cannot be read must not look absent or let an older copy win. Only a
+// start reads the pages again, so wait, show the fault and start again.
+RTC_NOINIT_ATTR uint32_t settingsRetryMagic,settingsRetries;
+constexpr uint32_t SETTINGS_RETRY_MAGIC=0x53525431;
+void serviceUnreadSettings(){
+  static bool reported=false;static uint64_t since=0;
+  const uint64_t now=monotonicMs();
+  if(!StationNvs::unread()){if(now>3600000)settingsRetries=0;return;}
+  if(!reported){
+    reported=true;since=now;
+    if(esp_reset_reason()!=ESP_RST_SW||settingsRetryMagic!=SETTINGS_RETRY_MAGIC)settingsRetries=0;
+    settingsRetryMagic=SETTINGS_RETRY_MAGIC;
+    Serial.printf("[NVS] stored settings cannot be read. Nothing is written over them. Restart in %lu s\n",
+      (unsigned long)(nvsRetryMs(settingsRetries)/1000));
+  }
+  const uint64_t waited=now-since;
+  if(transportRestartPending.load(std::memory_order_relaxed)||waited<nvsRetryMs(settingsRetries)||
+     flow_meter::restartHeld(flowReader(state),state.utc,!gasHours.empty(),waited))return;
+  ++settingsRetries;
+  transportRestartPending.store(true,std::memory_order_release);
+}
+__attribute__((noinline)) void waitForSettings(){
+  while(StationNvs::unread()){
+    setError("Stored settings cannot be read now. Restarting to try again","settings_unreadable");
+    serviceUnreadSettings();publish();
+    esp_task_wdt_reset();vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+__attribute__((noinline)) void removeUnusedSettings(){
+  const bool meter=meterSettingsBank.bank>=0&&!meterSettingsBank.degraded;
+  const bool wifi=networkSettingsBank.bank>=0&&!networkSettingsBank.degraded;
+  const bool source=sourceBank.bank>=0&&!sourceBank.degraded;
+  const NvsOldKey keys[]={{"config",meter},{"wifi",wifi},
+    {flow_meter::LEGACY_SETTINGS_A,source},{flow_meter::LEGACY_SETTINGS_B,source}};
+  const unsigned removed=removeOldKeys(prefs,keys,sdkWifiLeftovers);
+  if(removed)Serial.printf("[NVS] removed %u single records of an older version\n",removed);
+}
 // A frame of its own: inlined, these buffers would lie below the task loop for good.
 __attribute__((noinline)) void loadAcquisitionState(){
-  nvsOK=prefs.begin("fort",false);configOK=false;Settings config{};
+  configOK=false;Settings config{};
   recordBootHistory();
   const bool meterBankOK=nvsOK&&meterSettingsBank.load(prefs,"config_a","config_b",[](const uint8_t *bytes,size_t size){Settings parsed;uint16_t id=0;return decodeMeterConfig(bytes,size,parsed,id);});
   const bool legacyConfig=nvsOK&&prefs.isKey("config");
@@ -2765,10 +2864,31 @@ __attribute__((noinline)) void loadAcquisitionState(){
   diagnostic.pinReserved=diagnosticPinReserved;
   normalReader.service=serviceDiagnostic;normalReader.event=uartEvent;diagnostic.service=serviceDiagnostic;diagnostic.event=uartEvent;diagnostic.directionPinReserved=!RS485_AUTO_DIRECTION;diagnostic.onResume=[](){resumeRequested=true;diagnostic.emergencyStop();};
 }
+// Its own frame: the status copy must not add to the stack of the task.
+__attribute__((noinline)) WebsiteTime websiteTime(){
+  const auto cloud=iot::readStatus();
+  const uint32_t since=lastClockUTC>cloud.lastHeartbeatUTC?lastClockUTC-cloud.lastHeartbeatUTC:0;
+  return WebsiteTime(cloud.rawClockSkewKnown&&cloud.clockSkewRevision==state.clockRevision,
+                     cloud.rawClockSkewSeconds,uint64_t(since)*1000);
+}
+void takeNtpAnswer(uint32_t recordedDay){
+  NtpSync answer{};
+  const uint64_t now=monotonicMs();
+  if(xQueuePeek(ntpClockQueue,&answer,0)!=pdTRUE||answer.receivedMs==ntpFilter.last()||now<answer.receivedMs)return;
+  if(!ntpFilter.take(answer,now,ClockReference(lastClockUTC,lastClockMs),recordedDay,LOCAL_OFFSET,websiteTime(),state.lastNtp))
+    Serial.printf("[NTP] answer UTC=%lu refused, the station knows %lu. A later equal answer or the website decides\n",
+                  (unsigned long)answer.utc,(unsigned long)lastClockUTC);
+  state.ntpCandidate=ntpFilter.candidate();
+  ntpAskAgain=ntpFilter.askAgain();
+}
+// The DS3231 rules the clock for months, so one answer alone is not written into it.
+bool ntpRepairAllowed(){return ntpFilter.confirmed()||websiteTime().confirmsStation();}
 void acquisition(void *) {
   startRtcBus();
   esp_task_wdt_add(nullptr);
-  loadAcquisitionState();
+  checkStoredSettings();waitForSettings();
+  loadAcquisitionState();waitForSettings();
+  removeUnusedSettings();
   startBus();publishDiagnostic();uint32_t previousCycle=millis();lastRatioTry=0;lastContactTry=millis()-3000;
   heap::bootStage("settings loaded");
   bool rtcRepairAttempted=false;
@@ -2777,6 +2897,7 @@ void acquisition(void *) {
     if(!(state.rtc&&captureLog.urgent(state.utc))&&takeLoRaArchiveQuery(query))answerLoRaArchive(query);
     serviceAdaptiveLoRa();
     serviceTransport();
+    serviceUnreadSettings();
     state.acquisitionCycleMs=millis()-previousCycle;previousCycle=millis();
     esp_task_wdt_reset();pollDebugEntry();
     serviceDiagnostic();
@@ -2806,7 +2927,7 @@ void acquisition(void *) {
     bool rtcPresent=false;
     const bool rtcReadable=rtcRead(rtcUTC,&readIssue,&rtcPresent);
     const uint32_t recordedDay=retainedDay();
-    xQueuePeek(ntpClockQueue,&state.lastNtp,0);
+    takeNtpAnswer(recordedDay);
     const bool ntpOK=state.lastNtp.read(esp_timer_get_time()/1000,LOCAL_OFFSET,recordedDay,ntpUTC);
     const bool rtcAccepted=rtcReadable&&protectsRecordedDay(rtcUTC,LOCAL_OFFSET,recordedDay);
     const char *rtcIssue=rtcReadable?(rtcAccepted?"ok":"before_retained_records"):readIssue;
@@ -2821,7 +2942,8 @@ void acquisition(void *) {
     state.rtcReadable=rtcReadable;state.rtcRawUTC=rtcReadable?rtcUTC:0;
     state.rtcRetainedDay=recordedDay;
     strlcpy(state.rtcIssue,rtcIssue,sizeof(state.rtcIssue));
-    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)){
+    if(ntpOK&&canRepairRtcFrom(state.lastNtp,esp_timer_get_time()/1000,rtcPresent,rtcReadable,rtcRepairAttempted,ntpUTC,LOCAL_OFFSET,recordedDay)&&
+       state.clockSource==ClockSource::NTP&&ntpRepairAllowed()){
       rtcRepairAttempted=true;
       const bool repaired=rtcWrite(ntpUTC);
       Serial.printf("[RTC] NTP repair %s, reason=%s UTC=%lu\n",
@@ -2830,20 +2952,21 @@ void acquisition(void *) {
     const ClockSource source=selectClock(rtcAccepted,ntpOK);
     const uint32_t utc=source==ClockSource::RTC?rtcUTC:ntpUTC;
     const ClockSource previousSource=state.clockSource;
-    if(updateClockSource(state.clockSource,source,state.clockRevision)){
+    if(updateClockSource(state.clockSource,source,state.clockRevision,
+                         sameTime(source,lastClockUTC,utc,millis()-lastClockMono))){
       Serial.printf("[Clock] source=%s previous=%s\n",clockSourceName(source),clockSourceName(previousSource));
       // The full hour is a single reading: it stays due when the new clock agrees with the old one.
       interruptRecording(clockKnown&&source!=ClockSource::NONE&&clockContinues(lastClockUTC,utc,millis()-lastClockMono));
-      rawKnown=false;clockKnown=false;state.lastEnergyUTC=0;
+      energyGate.reset();clockKnown=false;state.lastEnergyUTC=0;
     }
     state.rtc=source!=ClockSource::NONE; // Legacy API field for an available recording clock.
     if(rtcReadable&&!rtcAccepted&&!state.rtc)
       setError("RTC precedes protected archive. Back up and reconcile date before clock reset","rtc_before_records");
     if(state.rtc) {
       if(clockKnown) {
-        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();rawKnown=false;state.lastEnergyUTC=0;++state.clockRevision;}
+        if(!clockContinues(lastClockUTC,utc,millis()-lastClockMono)){interruptRecording();energyGate.reset();state.lastEnergyUTC=0;++state.clockRevision;}
       }
-      lastClockMono=millis();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
+      lastClockMono=millis();lastClockMs=monotonicMs();lastClockUTC=utc;clockKnown=true;state.utc=utc;state.utcSampleMs=millis();
       if(!flowReader(state)){
         uint32_t local=utc+LOCAL_OFFSET,n=local/86400;
         if(tracker.day.number!=n) {
@@ -2867,6 +2990,7 @@ void acquisition(void *) {
       }
       // No point is declared missed while a fuller copy of the day may exist.
       if(captureUnreadDay!=captureLog.day.number&&captureLog.tick(utc))saveCaptures();
+      cleanLeftoverDays();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
     if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))
@@ -2892,7 +3016,7 @@ void acquisition(void *) {
     if(scanner.running()) {
       scanStep();publish();vTaskDelay(pdMS_TO_TICKS(10));continue;
     }
-    if(!configOK){haveSample=false;rawKnown=false;interruptRecording();setError(configMissing?"Select the installed meter and save its settings before recording":"Save verified meter settings before production resumes",configMissing?"config_required":"config_corrupt");publish();vTaskDelay(pdMS_TO_TICKS(100));continue;}
+    if(!configOK){haveSample=false;energyGate.reset();interruptRecording();setError(configMissing?"Select the installed meter and save its settings before recording":"Save verified meter settings before production resumes",configMissing?"config_required":"config_corrupt");publish();vTaskDelay(pdMS_TO_TICKS(100));continue;}
     if(!captureUrgent&&(!state.lastContactMs||uint32_t(millis()-state.lastContactMs)>15000)){
       if(uint32_t(millis()-lastContactTry)<3000){publish();vTaskDelay(pdMS_TO_TICKS(50));continue;}
       lastContactTry=millis();uint8_t handshake[4];
@@ -2909,7 +3033,7 @@ void acquisition(void *) {
           uint16_t a=0,b=0,c=0;
           if(profiles::ratios(profile,p,a,b,c)) {
             double ratio=double(a)/b*c;
-            if(ct&&(a!=ptNum||b!=ptDen||c!=ct)){interruptRecording();rawKnown=false;haveSample=false;}
+            if(ct&&(a!=ptNum||b!=ptDen||c!=ct)){interruptRecording();energyGate.reset();haveSample=false;}
             ptNum=a;ptDen=b;ct=c;state.ratio=ratio;state.ratios=true;lastRatio=millis();
           }else {state.ratios=false;interruptRecording();setError("CT/PT ratio outside the manual range","ratio_out_of_range");}
         }else if(state.ratios&&millis()-lastRatio>120000){state.ratios=false;interruptRecording();}
@@ -2932,19 +3056,17 @@ void acquisition(void *) {
       else if(profiles::coherentSnapshot(profile)){interruptRecording();setError("Required meter snapshot incomplete or invalid. Inspect UART frames","snapshot_rejected");}
       bool energyOK=state.ratios&&energyRead;
       if(energyOK) {
-        uint32_t raw=reading.rawEnergy;bool accepted=true;
-        if(rawKnown&&raw<previousRaw) {
+        const uint32_t raw=reading.rawEnergy;
+        const double energy=profiles::primaryEnergy(profile.id,raw,ptNum,ptDen,ct);
+        const EnergyGate::Verdict verdict=energyGate.judge(raw,energy,profiles::energyResolution(profile,raw)*state.ratio,millis());
+        if(verdict==EnergyGate::DECREASED){
           // A wrap cannot be distinguished reliably from a reset: invalidate continuity.
           interruptRecording();++state.rejected;setError("Counter decreased. Continuity interrupted","counter_reset");
-        }
-        double energy=profiles::primaryEnergy(profile.id,raw,ptNum,ptDen,ct);
-        // Physical sanity limit: editable compile-time plant limit (100 MW).
-        if(rawKnown&&raw>=previousRaw&&millis()!=previousMono) {
-          double maxDelta=100000.0*(millis()-previousMono)/3600000.0+2*profiles::energyResolution(profile,raw)*state.ratio;
-          if((profile.energy.encoding==profiles::F32?energy-profiles::primaryEnergy(profile.id,previousRaw,ptNum,ptDen,ct):(raw-previousRaw)*profile.energy.scale*state.ratio)>maxDelta){accepted=false;++state.rejected;setError("Energy increase exceeds configured limit","energy_jump");}
-        }
-        if(accepted) {
-          state.energy=energy;setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;previousRaw=raw;previousMono=millis();rawKnown=true;
+        }else if(verdict==EnergyGate::JUMP){
+          ++state.rejected;setError("Energy increase exceeds configured limit","energy_jump");
+        }else if(verdict==EnergyGate::REBASED)interruptRecording();
+        if(verdict!=EnergyGate::JUMP) {
+          state.energy=energy;if(verdict!=EnergyGate::DECREASED)setError("Reading valid","acquisition_ok");haveSample=true;lastGood=millis();state.lastEnergyUTC=endOK?endUTC:0;
           uint32_t local=endUTC+LOCAL_OFFSET;
           if(beginOK&&endOK&&endUTC>=beginUTC&&endUTC-beginUTC<=2&&millis()-beginMono<=2500&&local/86400==tracker.day.number) {
             CaptureSource source;source.meterId=selectedMeterId;source.profile=state.config.profile;source.slave=state.config.slave;source.baud=state.config.baud;source.parity=state.config.parity;source.direction=state.config.direction;source.ptNum=ptNum;source.ptDen=ptDen;source.ct=ct;
@@ -3086,6 +3208,7 @@ bool requestedByAddress(){
   if(hostIsAddress(server.hostHeader().c_str()))return true;
   jsonReply(403,"Open the station by its IP address","address_required");return false;
 }
+bool admitRead(){return requestedByAddress()&&webMemoryReady();}
 bool authorizePost() {
   if(!requestedByAddress())return false;
   if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return false;}
@@ -3163,7 +3286,7 @@ extern "C" void sntp_sync_time(struct timeval *time){
 // Set over USB; read once in setup() before the tasks start. lwIP keeps the pointer.
 char ntpServerName[ntp_server::NAME_BYTES+1]={};
 void loadNtpServer(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin("fort",true))return; // a new board has no namespace yet
   const auto loaded=ntp_server::load(store,ntpServerName);
   store.end();
@@ -3183,6 +3306,12 @@ void tickSntp(){
     NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
     if(ntp_server::restartDue(true,startedMs,last.utc?last.receivedMs:0,esp_timer_get_time()/1000,CONFIG_LWIP_SNTP_UPDATE_DELAY)){
       Serial.println("[NTP] no answer; starting the time requests again");
+      esp_netif_sntp_deinit();running=false;
+    }
+  }
+  if(running){
+    NtpSync last{};xQueuePeek(ntpClockQueue,&last,0);
+    if(ntpAskAgainDue(ntpAskAgain,startedMs,last.receivedMs,esp_timer_get_time()/1000)){
       esp_netif_sntp_deinit();running=false;
     }
   }
@@ -3253,6 +3382,7 @@ AssetTag assetTag(const uint8_t *bytes,size_t length){
 AssetTag indexTag,appTag,styleTag;
 constexpr uint32_t ASSET_SEND_DEADLINE_MS=5000;
 void serveAsset(const uint8_t *bytes,size_t length,const char *mime,const AssetTag *tag=nullptr) {
+  server.sendHeader("X-Frame-Options","DENY");
   server.sendHeader("X-Content-Type-Options","nosniff");
   if(tag){
     server.sendHeader("ETag",tag->value);server.sendHeader("Cache-Control","no-cache");
@@ -3297,7 +3427,7 @@ void webSetup() {
   }
   setupLoRaWeb(server,authorizePost,[](const lora::Settings &settings,uint32_t revision){Command c{};c.type=SET_LORA;c.radio=settings;c.radioRevision=revision;enqueueCommand(c);});
   MeterLabHooks labHooks;labHooks.authorize=authorizePost;labHooks.lock=lockMeterLab;labHooks.unlock=unlockMeterLab;
-  labHooks.admit=webMemoryReady;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
+  labHooks.admit=admitRead;labHooks.send=[](const JsonDocument &document){sendJson(200,document);};
   labHooks.submit=[](const MeterLabRequest &request){Command command{};command.type=METER_LAB;command.lab=request;enqueueCommand(command);};
   labHooks.stop=[](uint32_t run){const bool current=lockMeterLab().discovery.run==run;unlockMeterLab();if(!current){jsonReply(409,"Discovery run changed","mode_changed");return;}meterLabStopRun.store(run,std::memory_order_relaxed);jsonReply(202,"Discovery stop queued","accepted");};
   registerMeterLabWeb(server,labHooks);
@@ -3313,6 +3443,7 @@ void webSetup() {
   // Recovery is independent of both OLED and the LittleFS mount.
   server.on("/dashboard",HTTP_GET,[]{serveAsset(WEB_INDEX_GZIP,WEB_INDEX_GZIP_LEN,"text/html; charset=utf-8",&indexTag);});
   server.on("/storage-recovery",HTTP_GET,[]{
+    server.sendHeader("X-Frame-Options","DENY");
     server.sendHeader("Cache-Control","no-store");
     server.sendHeader("X-Content-Type-Options","nosniff");
     server.send_P(200,"text/html; charset=utf-8",STORAGE_RECOVERY_HTML);
@@ -3323,8 +3454,7 @@ void webSetup() {
   server.on("/api/status",HTTP_GET,[]{
     // The answer holds the token. A page that read it under its own name could
     // send a form with it to the address afterwards.
-    if(!requestedByAddress())return;
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
     JsonObjectStream status;if(!status.begin())return;
     JsonObject control=d["control"].to<JsonObject>();control["accepted"]=acceptedCommand;control["completed"]=s.completedCommand;control["rejected"]=s.rejectedCommand;control["lastError"]=jsonText(s.commandError);control["pending"]=uxQueueMessagesWaiting(commandQueue);
@@ -3349,12 +3479,10 @@ void webSetup() {
     network["activeRadiusNameCheckConfigured"]=activeNetwork.mode==NETWORK_AP||peapServerNameConfigured(activeNetwork);
     network["radiusIdentityWarning"]=activeNetwork.mode!=NETWORK_AP&&!activeNetwork.pinServer&&!peapServerNameConfigured(activeNetwork)?"missing_radius_server_name":"";
     if(activeNetwork.mode!=NETWORK_AP&&activeNetwork.pinServer){
-      network["peerError"]=peerError;
+      network["peerError"]=approval.open()&&!approvesDump?"enterprise_peer_press":peerError;
       if(activePeer.certificate.present())writePeerView(network["peer"].to<JsonObject>(),activePeer.certificate);
-      if(!strcmp(peerError,"enterprise_peer_changed")){
-        const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
-        if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
-      }
+      const auto candidate=peerCandidate();
+      if(candidate.present())writePeerView(network["peerCandidate"].to<JsonObject>(),candidate);
     }
     char fingerprint[65];formatCAHash(shownNetwork.caHash,fingerprint);network["caFingerprint"]=shownNetwork.auth==NETWORK_PEAP&&hasCustomNetworkCA(shownNetwork)?fingerprint:"";
     network["error"]=networkAttempt.error;network["disconnectReason"]=networkAttempt.reason;network["apiCode"]=networkAttempt.apiCode;network["attempts"]=stationDriver.attempts;
@@ -3501,9 +3629,11 @@ void webSetup() {
   });
   // Short event pages preserve order and make loss explicit. No UART reads here.
   server.on("/api/system",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     static CoreLoadSample samples;samples.update(millis());Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;
-    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();d["sampledAt"]=samples.sampledAt;
+    d["uptime"]=uint64_t(esp_timer_get_time())/1000000;d["cpuMHz"]=getCpuFrequencyMhz();d["heapFree"]=ESP.getFreeHeap();d["heapMin"]=heap::lifetimeMinimum();d["heapLargest"]=ESP.getMaxAllocHeap();d["heapTotal"]=ESP.getHeapSize();d["psramFree"]=ESP.getFreePsram();d["psramTotal"]=ESP.getPsramSize();d["taskCount"]=uxTaskGetNumberOfTasks();
+    nvs_stats_t nvs{};const bool nvsReadable=nvs_get_stats(nullptr,&nvs)==ESP_OK&&!StationNvs::unread();
+    d["nvsReadable"]=nvsReadable;d["nvsUsed"]=nvs.used_entries;d["nvsFree"]=nvs.available_entries;d["sampledAt"]=samples.sampledAt;
     d["diagnosticActive"]=s.diagnosticActive;d["scanActive"]=s.scan.phase==SCAN_RUNNING||s.discoveryRunning;d["uiCycleMs"]=uiCycleMs;d["acquisitionCycleMs"]=s.acquisitionCycleMs;
     d["commandQueue"]=uxQueueMessagesWaiting(commandQueue);d["diagnosticQueue"]=uxQueueMessagesWaiting(diagnosticInputQueue);
     JsonArray cores=d["cores"].to<JsonArray>();for(unsigned i=0;i<2;++i){JsonObject core=cores.add<JsonObject>();core["id"]=i;core["load"]=nullptr;if(samples.ready[i])core["load"]=samples.percent[i];core["method"]="sampled_non_idle_ticks";}
@@ -3515,7 +3645,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/uart",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t after=0;
     if(server.hasArg("after")&&!parseNumber(server.arg("after"),after)){jsonReply(400,"Invalid event cursor","invalid_cursor");return;}
     const FlowRange range=uartHistory.flowRange();
@@ -3529,7 +3659,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/diagnostic",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     DiagnosticView view;JsonDocument d;
     xSemaphoreTake(diagnosticViewMutex,portMAX_DELAY); // jsonText values are copied into d.
     if(xQueuePeek(diagnosticViewQueue,&view,0)==pdTRUE)d["log"]=jsonText(diagnosticLogView?diagnosticLogView:"");else{view.active=false;view.busy=false;d["log"]="";}
@@ -3572,6 +3702,7 @@ void webSetup() {
     Command cmd{};cmd.type=FORMAT_STORAGE;enqueueCommand(cmd);
   });
   server.on("/api/storage/inspect",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     Snapshot &s=webRequestSnapshot;readSnapshot(s);
     if(storageFormatBusy(s)){jsonReply(409,"LittleFS format is pending or running","storage_busy");return;}
@@ -3605,16 +3736,37 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/crash",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;addCrashJSON(d.to<JsonObject>(),true);sendJson(200,d);
   });
   // The raw dump holds RAM contents (task stacks, possibly credentials in
-  // transit), so it leaves the station only through the protected AP.
+  // transit). It leaves the station only through the protected AP, whose password
+  // is published, so a person at the unit must also press USER.
+  server.on("/api/crash/download",HTTP_POST,[]{
+    if(!authorizePost())return;
+    if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
+    if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    if(!oledOK){jsonReply(409,"The station has no display. Read the crash dump over USB","crash_display");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    const bool waiting=approval.open()&&approvesDump&&dumpDownload.asked(client);
+    if(!waiting&&!dumpDownload.allows(monotonicMs(),client)){
+      if(!approval.ask(millis(),DUMP_SUBJECT)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+      approvesDump=true;dumpDownload.askedBy(client);
+    }
+    JsonDocument d;d["message"]="Press USER at the station within 60 seconds";d["code"]="crash_press";
+    d["address"]=ipv4Address(client).toString();sendJson(202,d,false);
+  });
   server.on("/api/crash/download",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     if(server.arg("token")!=apiToken){jsonReply(403,"Session expired. Reload this page.","invalid_token");return;}
     if(!requestFromProtectedAP()){jsonReply(403,"Connect to the station access point to download the crash dump","ap_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
+    const uint32_t client=ipv4(server.client().remoteIP());
+    if(!dumpDownload.allows(monotonicMs(),client)){
+      if(approval.open()&&approvesDump&&dumpDownload.asked(client))jsonReply(202,"Press USER at the station within 60 seconds","crash_press");
+      else jsonReply(403,"The download was not approved with USER","crash_refused");
+      return;
+    }
     const auto *partition=esp_partition_find_first(ESP_PARTITION_TYPE_DATA,ESP_PARTITION_SUBTYPE_DATA_COREDUMP,nullptr);
     size_t address=0,size=0,partitionOffset=0;
     if(!partition||esp_core_dump_image_get(&address,&size)!=ESP_OK||
@@ -3643,7 +3795,7 @@ void webSetup() {
     if(server.arg("confirm")!="erase"){jsonReply(400,"Confirm erasing the crash dump","confirmation_required");return;}
     if(!crashSummary.present){jsonReply(404,"No crash dump is stored","crash_absent");return;}
     if(esp_core_dump_image_erase()!=ESP_OK){jsonReply(500,"Crash dump erase failed","crash_erase_failed");return;}
-    crashSummary=crash::Summary{};jsonReply(200,"Crash dump erased","crash_erased");
+    crashSummary=crash::Summary{};dumpDownload.end();jsonReply(200,"Crash dump erased","crash_erased");
   });
   server.on("/api/device/restart",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3672,7 +3824,7 @@ void webSetup() {
     if(xQueueSend(diagnosticInputQueue,&input,0)==pdTRUE)jsonReply(202,"Diagnostic command queued. Recording will pause","accepted");else jsonReply(503,"Diagnostic queue full","queue_busy");
   });
   server.on("/api/trace",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     JsonDocument d;JsonArray frames;
     uartHistory.readTrace([&](const TraceInfo &trace){
       d.clear();d["version"]=FIRMWARE_VERSION;d["generation"]=trace.generation;d["active"]=trace.active;
@@ -3710,6 +3862,7 @@ void webSetup() {
     enqueueCommand(c);
   });
   server.on("/api/network/scan",HTTP_GET,[]{
+    if(!requestedByAddress())return;
     JsonDocument d;d["ageMs"]=wifiScan.finished?uint32_t(millis()-wifiScan.finished):0;d["generation"]=wifiScan.generation;d["attempts"]=wifiScan.attempts;d["error"]=jsonText(wifiScan.error);d["driverCode"]=wifiScan.driverCode;d["elapsedMs"]=uint32_t((wifiScan.running?millis():wifiScan.finished)-wifiScan.started);d["phase"]=wifiScan.running?"scanning":wifiScan.failed?"failed":wifiScan.generation?"ready":"idle";
     JsonArray rows=d["networks"].to<JsonArray>();for(uint8_t i=0;i<wifiScan.count;++i){const WiFiEntry &e=wifiScan.rows[i];JsonObject row=rows.add<JsonObject>();row["ssid"]=jsonText(e.ssid);row["rssi"]=e.rssi;row["channel"]=e.channel;row["open"]=e.auth==WIFI_AUTH_OPEN;row["supported"]=supportedWiFiAuth(e.auth);row["security"]=e.auth==WIFI_AUTH_WPA2_ENTERPRISE?"wpa2-enterprise":e.auth==WIFI_AUTH_OPEN?"open":e.auth==WIFI_AUTH_WPA_PSK?"wpa-personal":e.auth==WIFI_AUTH_WPA2_PSK?"wpa2-personal":e.auth==WIFI_AUTH_WPA_WPA2_PSK?"wpa-mixed":e.auth==WIFI_AUTH_WPA3_PSK?"wpa3-personal":e.auth==WIFI_AUTH_WPA2_WPA3_PSK?"wpa2-wpa3-personal":"unsupported";}
     sendJson(200,d);
@@ -3796,17 +3949,17 @@ void webSetup() {
     if(!apOK||server.client().localIP()!=WiFi.softAPIP()){
       jsonReply(403,"Open the recovery AP to approve the RADIUS certificate","enterprise_ap_required");return;
     }
-    if(activeNetwork.mode==NETWORK_AP||!activeNetwork.pinServer||!activePeer.certificate.present()||
-       strcmp(peerError,"enterprise_peer_changed")){
-      jsonReply(409,"The replacement certificate is no longer pending","enterprise_peer_retry");return;
-    }
-    const auto candidate=enterprisePeerObservation(networkAttempt.id).changed;
+    // Without a display a press would answer a question that nobody can read.
+    if(!oledOK){jsonReply(409,"The station has no display. Enter the login with its fingerprint over USB","enterprise_peer_display");return;}
+    const auto candidate=peerCandidate();
     char fingerprint[65];formatCAHash(candidate.hash,fingerprint);
-    if(!candidate.present()||server.arg("fingerprint")!=fingerprint||
-       !queuePeerSave(candidate,true)){
+    // The password of the access point is published, so this request alone proves nothing.
+    if(!candidate.present()||server.arg("fingerprint")!=fingerprint){
       jsonReply(409,"Refresh the dashboard and confirm the displayed fingerprint","enterprise_peer_retry");return;
     }
-    jsonReply(202,"Certificate approval queued","accepted");
+    if(!approval.ask(millis(),networkAttempt.id)){jsonReply(409,"The OLED shows another question. Try again in a minute","approval_busy");return;}
+    approvesDump=false;
+    jsonReply(202,"Press USER at the station within 60 seconds","enterprise_peer_press");
   });
   server.on("/api/meter-source",HTTP_POST,[]{
     if(!authorizePost())return;
@@ -3871,7 +4024,7 @@ void webSetup() {
   });
   server.on("/api/mute",HTTP_POST,[]{if(!authorizePost())return;Command c{};c.type=TOGGLE_MUTE;enqueueCommand(c);});
   server.on("/api/history",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);JsonDocument d;JsonArray a=d.to<JsonArray>();
     bool captures=server.arg("kind")=="checkpoints";
     bool locked=fsOK&&xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))==pdTRUE;
@@ -3883,7 +4036,7 @@ void webSetup() {
     sendJson(200,d);
   });
   server.on("/api/checkpoints",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.captures.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid checkpoint date","invalid_archive_date");return;}
     if(!day||day>s.captures.number||s.captures.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Checkpoint record is not available","archive_missing");return;}
@@ -3896,7 +4049,7 @@ void webSetup() {
     JsonDocument d;addCaptureJSON(d.to<JsonObject>(),record,durable,archived,s.captureBacklog);sendJson(200,d,false);
   });
   server.on("/api/export",HTTP_GET,[]{
-    if(!webMemoryReady())return;
+    if(!admitRead())return;
     Snapshot &s=webRequestSnapshot;readSnapshot(s);uint32_t day=s.day.number;
     if(server.hasArg("day")&&!parseNumber(server.arg("day"),day)){jsonReply(400,"Invalid archive date","invalid_archive_date");return;}
     if(!day||day>s.day.number||s.day.number-day>=ARCHIVE_HISTORY_DAYS){jsonReply(404,"Archive is not available","archive_missing");return;}
@@ -3940,9 +4093,28 @@ void drawGasHours(const flow_meter::HourlyHistory &history){
   oled.print("Last 24 h WIB / Nm3");
 }
 
+void drawApproval(uint32_t now){
+  if(approvesDump){
+    // Another person on the access point can ask first, so the page shows its own address to compare.
+    oled.println("DOWNLOAD CORE DUMP?\n\nAsked by address");oled.println(ipv4Address(dumpDownload.client()).toString());
+    oled.println("Same on your page?");
+  }
+  else{
+    // The first 16 digits, as on the page. Fewer could be imitated with a searched certificate.
+    char digits[65];formatCAHash(peerCandidate().hash,digits);
+    oled.println("APPROVE LOGIN SERVER?");
+    oled.setTextSize(2);
+    for(unsigned row=0;row<2;++row){oled.setCursor(10,13+17*row);oled.printf("%.4s %.4s",digits+8*row,digits+8*row+4);}
+  }
+  oled.setTextSize(1);oled.setCursor(0,48);oled.println("Tap USER:   yes");
+  oled.printf("Hold USER:  no   %2lus",(unsigned long)approval.secondsLeft(now));
+  oled.display();
+  approval.painted(millis());
+}
 void drawOLED(const Snapshot &s) {
   if(!oledOK)return;
   oled.clearDisplay();oled.setTextColor(SSD1306_WHITE);oled.setTextSize(1);oled.setCursor(0,0);
+  if(approval.open()){drawApproval(millis());return;}
   const bool gas=flowReader(s);
   const char *titles[]={"MIDEA | ENERGY","MORNING CAPTURES","EVENING CAPTURES","WI-FI / LORA","DIAGNOSTICS"};
   const char *title=gas&&page==0?"GAS TURBINE FLOW":gas&&page==1?"HOURLY CONSUMPTION":titles[page];
@@ -4151,6 +4323,9 @@ void setup() {
   NtpSync carriedNtp{};
   const bool ntpCarried=ntp_carry::take(ntpCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
                                         esp_timer_get_time()/1000,LOCAL_OFFSET,carriedNtp);
+  NtpSync candidate{};
+  if(ntp_carry::take(ntpCandidateCarry,bootResetReason==ESP_RST_SW,esp_rtc_get_time_us(),
+                     esp_timer_get_time()/1000,LOCAL_OFFSET,candidate))ntpFilter.resume(candidate); // before the tasks start
   readCrashSummary();
   Serial.printf("[Boot] reset=%s core_dump=%s\n",crash::resetReasonName(bootResetReason),crashSummary.present?"stored":"none");
   if(crashSummary.present)Serial.printf("[Boot] Stored dump task=%s pc=0x%08lx elf=%s match=%s\n",crashSummary.task,(unsigned long)crashSummary.pc,crashSummary.elfSha,crash::elfMatchName(crashSummary.elfMatch));
@@ -4327,8 +4502,9 @@ void loop() {
     restartRequestedAt=millis();restartRequested=true;
   }
   if(restartRequested&&adaptive::restartDelayElapsed(millis(),restartRequestedAt)){
-    NtpSync ntp{};xQueuePeek(ntpClockQueue,&ntp,0);
+    const NtpSync ntp=s.lastNtp; // the answer that was accepted
     const uint64_t nowMs=esp_timer_get_time()/1000;
+    ntp_carry::store(s.ntpCandidate,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCandidateCarry);
     if(ntp_carry::store(ntp,nowMs,esp_rtc_get_time_us(),LOCAL_OFFSET,ntpCarry))
       Serial.printf("[Clock] NTP clock kept over the restart, answer age=%lu s\n",(unsigned long)(ntp.ageMs(nowMs)/1000));
     Serial.println("[Boot] Controlled restart");ESP.restart();
@@ -4375,9 +4551,21 @@ void loop() {
   const bool physicalReleased=digitalRead(PIN_USER)==HIGH;
   if(physicalReleased)waitForUserRelease=false;
   const bool released=physicalReleased||waitForUserRelease;
-  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK);
+  IdleResult idle=idleScreen.poll(now,released?0:1,s.display.idleSeconds,oledOK&&!approval.open());
   if(idle.woke){page=0;lastIdleFrame=0xffff;lastPaint=now-300;}
-  const uint8_t event=userButton.update(released,now);
+  uint8_t event=userButton.update(released,now);
+  if(approval.holdsButton()){
+    const uint32_t subject=restartRequested?0:approvesDump?(crashSummary.present?DUMP_SUBJECT:0):peerCandidate().present()?networkAttempt.id:0;
+    const auto answer=approval.poll(now,subject,!released,event);
+    event=0; // no other use of the button while the question is open
+    if(answer!=PressApproval::NONE){
+      const bool yes=answer==PressApproval::YES;
+      Serial.printf("[USER] %s %s\n",approvesDump?"core dump download":"certificate approval",yes?"confirmed with USER":"refused or expired");
+      if(approvesDump){if(yes)dumpDownload.approve(monotonicMs());else dumpDownload.end();}
+      else if(yes&&!queuePeerSave(peerCandidate()))Serial.println("[WiFi] certificate approval not saved, ask again");
+      lastPaint=now-300;
+    }
+  }
   if(gas&&page==2)page=1;
   if(!idle.consume&&event==1){page=(page+1)%5;if(gas&&page==2)page=3;lastPaint=now-300;}
   if(!idle.consume&&event==2){

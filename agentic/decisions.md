@@ -33,7 +33,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `M5` Loss or change of the clock, a restart, a counter reset, a changed CT or PT, a changed profile and a long gap break the continuity of an interval. Completed intervals stay.
 - `M6` Keep the direction times of `FortTransport.h`, tested in the field. Both paths wait 100 µs after GPIO41 goes HIGH. The ModbusMaster path (Fort, Habuer, ACR, APM, gas) waits 100 µs more after it goes LOW. The raw path (ADL400, Schneider) holds it HIGH for 150 µs after the last byte and then listens at once. Automatic direction is an explicit choice, never a guess.
 - `M7` There is one Modbus transport, `FortTransport.h`, for firmware, search and sketch. Do not add a second parser. Power diagnostics keep their small read limit; only the gas map reads 12 words.
-- `M8` A counter that goes down is accepted and breaks the interval, because a wrap cannot be told from a reset. An increase that means more than 100 MW is rejected.
+- `M8` A counter that goes down is accepted and breaks the interval, because a wrap cannot be told from a reset. An increase that means more than 100 MW is rejected. Rejected readings that agree with each other for 10 s become a new base and break the interval, because one wrong low reading would otherwise block all correct ones for hours. A reading that continues the counter from before a fall within 15 s is accepted at once, so that a checkpoint after one wrong low reading is not missed (`energy_gate.h`).
 - `M9` ModbusMaster 2.0.1 is vendored with a recorded patch. A change updates patch and hashes, checked by `tools/check_meter.py`.
 
 ## Meter profiles
@@ -53,6 +53,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `C1` Day boundaries, checkpoints and displays use WIB, UTC+7. The DS3231 stores UTC.
 - `C2` (2026-12-02) The DS3231 is first. Recording must survive its failure, so a valid SNTP answer is the substitute, for 72 hours after the answer.
 - `C3` A present DS3231 without a valid time is repaired at most once in each start, only from an answer less than six hours old that was received in this run. A wrong write would rule the clock for months.
+- `C8` SNTP has no authentication, and a false later day would stop the recording (`C4`). An answer that differs from the running clock by more than 120 s, or from the website by more than 60 s, waits for a second equal answer after 50 minutes, or after 6 hours when the running time was confirmed. While the website agrees with the station, no repetition helps, and the clock runs on. The website alone never takes the time from a station, because it can be wrong too. The DS3231 is repaired only from a confirmed time.
 - `C4` No correction may move the clock before the newest recorded day. That day would be recorded twice.
 - `C5` Core 0 owns SNTP and the system clock for TLS. Core 1 gets copies and decides. The browser clock never sets the RTC by itself.
 - `C6` Without a valid clock nothing is stored. A record from the future is kept and waits for its time; it is not sent and not deleted (`U7`).
@@ -64,14 +65,15 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `R2` A checkpoint holds the real cumulative reading with the real request and response time. Never interpolate, backfill, or take a value from the live page. A stored point is never replaced.
 - `R3` The nine consumption windows are an older, separate analysis. They interpolate between samples and never overwrite checkpoints.
 - `R4` Schema 3 of the day record is 446 bytes with the ID of the saved device. Keep the readers of schema 1 and 2 with 426 bytes: such files still exist.
-- `R5` Core 1 writes a checkpoint at once to NVS and LittleFS, reads it back and only then promotes the staging file. An unfinished previous day is saved before the day changes. When both recovery slots are in use, the day does not change.
+- `R5` Core 1 writes a checkpoint at once to NVS and LittleFS, reads it back and only then promotes the staging file. An unfinished previous day is saved before the day changes. When both recovery slots are in use, the day does not change. Two valid copies of one day that disagree are joined (`joinCaptureDay()`), because a copy that can never be promoted would stop all later saves. A reading wins over a missed point in both directions (2026-12-24).
 - `R6` Reading an archive file has four results: absent, valid, invalid, unreadable. Only `Invalid` may skip a day, refuse an hour, start an empty day or rename a file. It means wrong content in two reads, or a flash fault (`EIO`, `EBADMSG`, short read) in five attempts over at least one minute. Everything else is tried again without a limit.
 - `R7` Never use `LittleFS.exists()` or a failed open to decide that a file is absent. Both allocate memory, so an intact file looks absent when the heap is short. Use `station_files.h`.
 - `R8` Never format automatically after a failed mount. Only a partition that reads completely as 0xFF is initialised at the start, because it holds no data. Format from the page needs a failed mount, a present partition, the typed confirmation and a time outside a capture. At the board it needs USER held for five seconds after a failed mount.
 - `R9` A damaged file is kept under a `.bad` name through `setAside()`. When `.bad` to `.bad9` are used, the newest replaces `.bad9`. The trend file keeps only its first one, `/gt.bad`. A full set of names never stops recording.
 - `R10` Settings live in two banks with generation, CRC and read back (`settings_bank.h`). Old single records are imported only while no bank exists. When no bank is valid, measurement stops until an operator saves the settings: a guessed meter setup would store wrong energy.
-- `R11` Power days are kept for 31 days, hourly gas records for 62, trend points for 14. A day change retires one exact day and never a range, so that a clock error cannot delete the archive.
+- `R11` Power days are kept for 31 days, hourly gas records for 62, trend points for 14. A day change retires one exact day and never a range, so that a clock error cannot delete the archive. A day without a record leaves one file behind, and these filled the flash after about two years. So above 62 stored days the oldest one is removed as well, at most one for each recorded day and each start. 62 later days prove its age without the clock (2026-12-24).
 - `R12` A controlled restart waits while a capture is near or an hour is only in RAM (`pending_hours.h`).
+- `R13` Every access to NVS goes through `StationNvs` (`nvs_guard.h`). "Cannot be read" is never "absent" or a reason for the older bank: nothing is written, the fault is shown and the station starts again with growing pauses. A write that does not fit is refused before the SDK sees it, because the SDK can destroy the old value, and a record over 500 bytes leaves 40 entries free. Old keys go only at a later start, when their bank was read back (2026-12-24).
 
 ## Gas
 
@@ -91,10 +93,11 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `U5` Never move the position for a record of the list that is offered again.
 - `U6` A LoRa scan starts after the later of the LoRa and the HTTPS position. HTTPS never uses the LoRa position, because a record that LoRa delivered may have reached only the Gateway.
 - `U7` A LoRa scan stops at a record from the future and chooses nothing without a clock.
-- `U8` Gas order: heartbeat, newest trend point, live value, stored records. After three live values in a row a stored record gets a turn. Trend backlog and hourly records take turns.
+- `U8` Gas order: heartbeat, newest trend point, live value, stored records. After three live values in a row a stored record gets a turn. Trend backlog and hourly records take turns. While live values are accepted a heartbeat goes every 45 s, because their answers renew the lease; after a failed one or 15 s without one the normal interval counts again (2026-12-24).
 - `U9` The [website contract](../docs/engineering/WEBSITE_CONTRACT_V0_2_0.md) is byte-equal in Client, Gateway and website. Change all three or none, with a time in which old and new work together.
 - `U10` "Connected" on the website means a heartbeat. It says nothing about records.
 - `U11` Without the private header the upload is switched off. Without a network the station measures and records as before.
+- `U12` (2026-12-24) Live values, stored records, trend points and heartbeats have separate retry states. A position that flash does not save has its own wait up to 15 minutes, because each attempt writes to flash.
 
 ## Memory and HTTP
 
@@ -114,10 +117,11 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `W1` The station offers its own access point, joins a network, or both. A connection counts only after a fresh GOT_IP event of the same attempt. Every stage has a time limit and keeps its last failure for the page.
 - `W2` Core 0 makes the Wi-Fi calls, core 1 stores the settings. Status answers never contain a saved password.
 - `W3` Enterprise login is PEAP with MSCHAPv2 only. Certificate checks and the method selection stay on. The public CA bundle is the default, a private CA is optional. After a rejected login (reasons 23 and 202) the station stops trying, because repeated attempts can lock the account.
-- `W4` (2026-12-02) Trust on first connection is a choice for each saved network, made through the station's own access point. The station pins the server certificate and stores it before it reports online. A changed certificate is refused before the inner login, until an operator approves the exact fingerprint at the access point.
+- `W4` (2026-12-24) Pinning by fingerprint is a choice for each saved network, made through the station's own access point. A certificate that is not stored is refused before the inner login, the first one too: the station keeps the login in flash before it meets the server, and a false access point could otherwise be the first. An operator approves the exact fingerprint at the access point and with a short press of USER within 60 seconds, because `W7` publishes the password. The first setup stays possible, since new logins need the access point (`W5`) and so a person near the unit. Without an OLED only the login over USB with a known fingerprint works: a press would answer a question that nobody can read. This replaced trust on first connection. After a refused certificate the station tries again every 5 minutes, but not while the OLED asks: a false access point or a second server must not keep it offline until somebody comes, and a refused server never got the login, so this cannot lock the account. An attempt in which the stored certificate was accepted stays under `W3`.
 - `W5` New Enterprise credentials are accepted only through the access point. An unchanged saved login may be tried again from the client side.
 - `W6` The certificate hook uses an internal SDK interface. Keep the SDK guards and check the hook again after every SDK update.
 - `W7` The published default password of the access point stays, also without an OLED, because it is the way back into a station that lost its network. `tools/security_audit.py` checks it.
+- `W8` (2026-12-24) IP forwarding and NAT stay off in `custom_sdkconfig`, because `W7` lets anybody nearby join the access point. `tools/sdk_bootstrap.py` refuses an SDK in which an option is on that the project sets to `n`.
 
 ## LoRa
 
@@ -126,10 +130,11 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `L3` Do not call polling TDMA, and do not claim a link with several stations from software tests.
 - `L4` Adaptive-LoRa is vendored from commit `c95ee94`, wire 7. Never edit it. The one local patch (2026-12-14, board band 863 to 928 MHz) is recorded in `provenance.json` and is the same in the Gateway.
 - `L5` One owner of the SX1262, chosen at the start. The Adaptive task and its objects exist only when that protocol is selected, because they need about 45 KB of heap.
-- `L6` The position of the LoRa stream moves only after the bitmap of the Gateway accepted the record. A stored record is never skipped. Delivery stops, and reports it, after three answers "not admitted" in a row or a record that is too large.
+- `L6` The position of the LoRa stream moves only after the bitmap of the Gateway accepted the record. A stored record is never skipped. After three answers "not admitted" in a row or a record that is too large, delivery reports the stop and makes one offer every 15 minutes (`U1`). The first admitted offer starts normal delivery. A record that is too large is not skipped, because all records of a stream have one size.
 - `L7` Never accept the credential of a Gateway on a station, and never change the radio profile on one side only.
 - `L8` HTTPS and Adaptive-LoRa never run in the same turn. Wire v1 does not suspend HTTPS. When both are set up, 10 minutes without success restart the station into the other path. The time grows to 20, 40 and 60 minutes while both paths fail. A LoRa turn without a Beacon always ends after 10 minutes, any other after 60 at the latest.
 - `L9` Never derive a LoRa Node ID from the MAC address. It is assigned by the operator, and two stations with one ID would take each other's records.
+- `L10` (2026-12-24) After every start the Gateway hears a station status first. Records and live values wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go anyway and the page reports it (`U1`).
 
 ## Diagnostics and crashes
 
@@ -138,7 +143,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `D3` A search over several addresses goes on after a silent first probe. Two valid answers, also exceptions, prove communication, not a correct energy map. Compare only complete tests with equal settings.
 - `D4` The page shows received bytes only when bytes were captured. Animation time is not UART time.
 - `D5` The standalone sketch reads only and uses the same library as the firmware. Its recipes in `cases/` are run by host tests.
-- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point, the download with the session token. A dump of another build is marked and is not the cause of the present restart.
+- `D6` The crash dump can contain credentials. Download and erase work only through the station's access point. The download also needs a press of USER (2026-12-24), because the password of the access point is published. The OLED shows the address that asks and the page its own, so that the press cannot serve somebody else who asked first. A dump of another build is marked and is not the cause of the present restart.
 
 ## Interface
 
@@ -146,7 +151,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 - `I2` The kWh counter animates only accepted readings, with three decimals and a placeholder for a missing value. Animation stops under reduced motion.
 - `I3` The page clock runs from the time of the station and never writes it back.
 - `I4` An unsaved form is never shown as the active configuration. A form error opens the closed section that holds the field. Save of LoRa settings stays separate from Pair and Sample.
-- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer.
+- `I5` The first USER press wakes the screen and does nothing else. A short press changes the page. A long press changes the capture slot or mutes the buzzer. While the OLED asks a question (`W4`, `D6`), the button only answers that question.
 - `I6` React Bits parts are vendored with their licence and hashes. The compressed page stays under 168 KiB (2026-12-02). Fonts are separate.
 
 ## Security
@@ -169,7 +174,7 @@ Every rule that still applies, by topic, with its reason. A date is the day the 
 ## Documents
 
 - `N1` (2026-12-24) People get `README.md`, the manual in English and Indonesian, one reference and one changelog in English. Agents get `AGENTS.md` and `agentic/`. No other document. `tools/check_docs.py` refuses more files.
-- `N2` Figures come from `tools/generate_docs.py` with the library `tools/figures.py`, in one style. Never edit an SVG by hand. No badges.
+- `N2` (2026-12-24) Every figure has the style of the memory heap map, which the owner chose for all future figures: [figure style](figure-style.md). Figures come from `tools/generate_docs.py` with the library `tools/figures.py`. Never edit an SVG by hand. No badges.
 - `N3` A mock screenshot, a drawn OLED page or a host test is never presented as a hardware result.
 - `N4` Every command example names its place: computer terminal, dashboard or Serial Monitor input with baud rate and line ending. Output that a reader copies is named as output.
 - `N5` Plain sentences, no em dash, no claim of certification. Never invent a test result.

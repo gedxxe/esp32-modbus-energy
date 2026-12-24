@@ -388,7 +388,9 @@ int main() {
         CaptureDay conflict = today;
         conflict.revision = 9;
         conflict.points[0].status = CAPTURE_WAITING;
-        assert(openCaptureDay(log, BASE_DAY, FileRead::Valid, conflict) && log.day.revision == 4);
+        // The missed point stays, and the revision passes the file: else no save could replace it.
+        assert(openCaptureDay(log, BASE_DAY, FileRead::Valid, conflict) && log.day.revision == 10 &&
+               log.day.points[0].status == CAPTURE_MISSED);
         // Boot: the newest day is unreadable, so the older one must not win.
         put(disk, pathOf(BASE_DAY), today);
         put(disk, pathOf(BASE_DAY - 1), older);

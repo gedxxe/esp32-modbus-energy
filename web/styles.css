@@ -1526,3 +1526,4 @@ input,select{background:rgba(255,255,255,.85);border-color:#bdcce8;border-radius
   .gas-history svg text{ font-size: 14px }
 }
 @media (prefers-reduced-motion: reduce) { .flow-needle,.flow-level{ transition: none } }
+.network-panel{overflow-wrap:anywhere}

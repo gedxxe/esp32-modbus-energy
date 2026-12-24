@@ -3,6 +3,7 @@
 #include "oled_menu.h"
 #include "network_settings.h"
 #include "energy.h"
+#include "energy_gate.h"
 #include "checkpoint_log.h"
 #include "debounce.h"
 #include "recovery.h"
@@ -235,6 +236,9 @@ void testNetwork(){
   bytes[42]^=1;assert(!decodeNetwork(bytes,sizeof(bytes),restored));assert(!decodeNetwork(bytes,20,restored));
   memset(s.password,'a',64);s.password[64]=0;assert(validNetwork(s));s.password[10]='z';assert(!validNetwork(s));
   memset(s.ssid,'x',33);assert(!validNetwork(s));
+  // The scan list keeps every name that can be saved and drops every other one.
+  assert(validNetworkName("Plant \"<b>\\ WiFi",15)&&validNetworkName("\xe5\xae\xa4",3)&&!validNetworkName("",0)&&!validNetworkName(s.ssid,33));
+  for(int byte=0;byte<256;++byte){const char name[]={'a',char(byte),'b'};assert(validNetworkName(name,3)==(byte>=32&&byte!=127));}
   NetworkPolicy policy;policy.begin(NETWORK_CLIENT,0);assert(policy.apWanted(0));
   assert(!policy.update(29999,false)&&!policy.fallback);assert(policy.update(30000,false)&&policy.fallback);
   assert(!policy.update(30001,false));assert(!policy.update(31000,true)&&!policy.fallback);
@@ -284,7 +288,110 @@ void testMeterCheckpoints(){
   std::cout<<"PASS: ten raw kWh checkpoints, exact schedule, request-time guard, capture deadline, immutable rows, source/continuity deltas, reboot and CRC codec\n";
 }
 
+static void testEnergyGate(){
+  typedef EnergyGate G;
+  const double step=0.01;
+  auto read=[&](G &g,uint32_t raw,uint32_t now){return g.judge(raw,raw*step,step,now);};
+  for(uint32_t start:{1000u,0xffffe000u}){
+    // Wrong low readings must not lock out the correct ones after them.
+    G g;uint32_t now=start,raw=123000000,refused=0;
+    assert(read(g,raw,now)==G::ACCEPT&&read(g,raw+1,now+=2000)==G::ACCEPT);
+    assert(read(g,0,now+=2000)==G::DECREASED&&read(g,0,now+=14000)==G::ACCEPT);
+    G::Verdict v=G::JUMP;const uint32_t first=now+2000;
+    while(refused<100&&(v=read(g,raw+1,now+=2000))==G::JUMP)++refused;
+    assert(v==G::REBASED&&uint32_t(now-first)>=10000&&uint32_t(now-first)<=12000);
+    assert(read(g,raw+2,now+=2000)==G::ACCEPT);
+    // A single jump, and a short burst of fast polls, stay refused.
+    assert(read(g,raw+50000000,now+=2000)==G::JUMP&&read(g,raw+2,now+=2000)==G::ACCEPT);
+    for(int i=0;i<20;++i)assert(read(g,raw+50000000,now+=250)==G::JUMP);
+    assert(read(g,raw+3,now+=250)==G::ACCEPT);
+    // The confirmation starts again after a valid reading and after a long gap.
+    assert(read(g,raw+50000000,now+=2000)==G::JUMP&&read(g,raw+50000000,now+=15001)==G::JUMP);
+    // Values that do not agree with each other are never accepted.
+    for(int i=0;i<200;++i)assert(read(g,raw+50000000+(i%2?40000000:0),now+=2000)==G::JUMP);
+    // A cleared gate has no base and no candidate.
+    g.reset();assert(read(g,5,now+=2000)==G::ACCEPT);
+    // One wrong low reading: the counter from before it goes on at once, also after a small dip.
+    for(uint32_t low:{0u,raw-1}){
+      g.reset();assert(read(g,raw,now+=2000)==G::ACCEPT&&read(g,low,now+=2000)==G::DECREASED);
+      assert(read(g,raw,now+=250)==G::REBASED&&read(g,raw+1,now+=250)==G::ACCEPT);
+    }
+    // A jump above the counter from before the fall is still a jump.
+    assert(read(g,0,now+=2000)==G::DECREASED&&read(g,raw+50000000,now+=2000)==G::JUMP);
+  }
+}
+
+// The path of a reading in acquisition(): gate, break of the interval, checkpoint.
+struct EnergyStation {
+  EnergyGate gate;CaptureTracker log;Tracker slots;CaptureSource source;uint32_t zero;
+  EnergyStation():zero(captureTarget(DAY,0)-3600){
+    log.newDay(DAY);slots.newDay(DAY);source.slave=1;source.baud=9600;source.parity='N';source.ptNum=source.ptDen=source.ct=1;
+  }
+  void interrupt(){slots.interrupt();log.interrupt();}
+  EnergyGate::Verdict read(uint32_t utc,uint32_t raw){
+    const double kwh=profiles::primaryEnergy(source.profile,raw,1,1,1);
+    const auto v=gate.judge(raw,kwh,profiles::energyResolution(profiles::get(source.profile),raw),(utc-zero)*1000);
+    if(v==EnergyGate::JUMP)return v;
+    if(v!=EnergyGate::ACCEPT)interrupt();
+    log.sample(utc,utc,raw,source);slots.sample(utc+CAPTURE_OFFSET,kwh);
+    return v;
+  }
+  // Correct readings every 2 s from `from` up to `to`, one counter step a minute.
+  void run(uint32_t from,uint32_t to,uint32_t raw){
+    for(uint32_t at=from;at<=to;at+=2)read(at,raw+(at-zero)/60);
+    log.tick(to+CAPTURE_WINDOW);
+  }
+  bool recorded(unsigned index){return log.day.points[index].status==CAPTURE_RECORDED;}
+  bool difference(unsigned index){double value=0;return captureDifference(log.day,index,value);}
+};
+static void testEnergyBreaks(){
+  typedef EnergyGate G;
+  typedef EnergyStation S;
+  const uint32_t t0=captureTarget(DAY,0),t1=captureTarget(DAY,1),t2=captureTarget(DAY,2),mid=t0+900;
+  const uint32_t OLD=1000000,HIGH=900000000;
+  // Correct readings follow. The break is in the stored day, and only the interval with the event has no difference.
+  auto finish=[&](S &s,uint32_t from,uint32_t raw){
+    s.run(from,t2+4,raw);
+    assert(s.recorded(0)&&s.recorded(1)&&s.recorded(2)&&!s.difference(0));
+    assert(s.log.day.points[0].generation!=s.log.day.points[1].generation);
+    uint8_t bytes[CAPTURE_RECORD_SIZE];encodeCaptureDay(s.log.day,bytes);CaptureDay stored;double value=0;
+    assert(decodeCaptureDay(bytes,sizeof(bytes),stored)&&!captureDifference(stored,0,value));
+    assert(captureDifference(stored,1,value)&&value>=0&&value<100);
+    assert(s.slots.day.slots[0].quality==PARTIAL&&s.slots.day.slots[1].quality==COMPLETE);
+  };
+  {S s;s.run(t0-60,t1+4,OLD);assert(s.difference(0)&&s.slots.day.slots[0].quality==COMPLETE);} // without an event
+  // Another meter behind the same address with a higher or a lower counter, and a counter that rolled over.
+  for(uint32_t raw:{HIGH,5000u,0u}){S s;s.run(t0-60,mid,OLD);finish(s,mid+2,raw);}
+  // A higher counter just before a checkpoint: that checkpoint is missed, and nothing is bridged.
+  {S s;s.run(t0-60,t1-4,OLD);s.run(t1-2,t2+4,HIGH);
+   assert(s.log.day.points[1].status==CAPTURE_MISSED&&s.recorded(2)&&!s.difference(0)&&!s.difference(1));}
+  // A corrected word order is a save of the settings: gate cleared, interval broken, first reading accepted.
+  for(uint32_t raw:{HIGH,5000u}){S s;s.run(t0-60,mid,OLD);s.interrupt();s.gate.reset();
+    assert(s.read(mid+2,raw)==G::ACCEPT);finish(s,mid+4,raw);}
+  // A wrong high value three times in ten seconds becomes the base. The correct counter falls from it at once.
+  {S s;s.run(t0-60,mid,OLD);
+   assert(s.read(mid+2,HIGH)==G::JUMP&&s.read(mid+7,HIGH)==G::JUMP&&s.read(mid+12,HIGH)==G::REBASED);
+   assert(s.read(mid+14,OLD+100)==G::DECREASED);finish(s,mid+16,OLD);}
+  // The same value with a correct reading between: nothing changes.
+  {S s;s.run(t0-60,mid,OLD);
+   for(int i=0;i<3;++i)assert(s.read(mid+2+i*4,HIGH)==G::JUMP&&s.read(mid+4+i*4,OLD+75)==G::ACCEPT);
+   s.run(mid+14,t1+4,OLD);assert(s.difference(0)&&s.slots.day.slots[0].quality==COMPLETE);}
+  // One wrong low value two seconds before a checkpoint: the checkpoint holds the correct counter.
+  {S s;s.run(t0-60,t1-4,OLD);assert(s.read(t1-2,0)==G::DECREASED);
+   assert(s.read(t1,OLD+90)==G::REBASED&&s.recorded(1)&&s.log.day.points[1].raw==OLD+90);
+   s.run(t1+2,t2+4,OLD);assert(!s.difference(0)&&s.difference(1));}
+  // A small dip that is the checkpoint itself stays stored (M8), but no difference is taken from it.
+  {S s;s.run(t0-60,t1-2,OLD);assert(s.read(t1,OLD-400)==G::DECREASED&&s.recorded(1));
+   s.run(t1+2,t2+4,OLD);assert(s.recorded(2)&&!s.difference(0)&&!s.difference(1));}
+  // A restart while a new counter waits for its confirmation: the next reading is the base, the interval is broken.
+  {S s;s.run(t0-60,mid,OLD);assert(s.read(mid+2,HIGH)==G::JUMP&&s.read(mid+4,HIGH)==G::JUMP);
+   uint8_t bytes[CAPTURE_RECORD_SIZE];encodeCaptureDay(s.log.day,bytes);CaptureDay stored;assert(decodeCaptureDay(bytes,sizeof(bytes),stored));
+   S after;after.log.restore(stored);after.slots.day=s.slots.day;after.interrupt();
+   assert(after.read(mid+30,HIGH)==G::ACCEPT);finish(after,mid+32,HIGH);}
+  std::cout<<"PASS: energy gate with meter exchange, rollover, word order, repeated wrong values and restart\n";
+}
 int main(){
+  testEnergyGate();testEnergyBreaks();
   {
     constexpr uint32_t start=UINT32_MAX-100;
     static_assert(buzzerPeriod(STARTUP_NOTES)>=800&&buzzerPeriod(STARTUP_NOTES)<=1200,"startup melody duration");

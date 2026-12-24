@@ -120,7 +120,7 @@ module.exports=async({page,origin,state,calls,root})=>{
   await page.locator("#network-auth").selectOption("peap");
   const toggle=page.locator("#enterprise-pin");
   await page.waitForFunction(()=>!document.querySelector("#enterprise-pin")?.disabled);
-  assert(!(await toggle.isChecked()),"First-connection trust must start disabled");
+  assert(!(await toggle.isChecked()),"Approval by fingerprint must start disabled");
   await toggle.check();
   await page.locator("#enterprise-username").fill("pin-test-user");
   await page.locator("#enterprise-password").fill("pin-test-secret");
@@ -145,14 +145,32 @@ module.exports=async({page,origin,state,calls,root})=>{
   await page.waitForFunction(()=>!document.querySelector("#enterprise-peer-confirm")?.disabled);
   assert(await approve.isDisabled(),"Approval requires fresh confirmation");
   await confirm.check();
-  await approve.click();await page.waitForSelector("#enterprise-peer-status",{state:"detached"});
+  await approve.click();await approve.waitFor({state:"detached"});
+  assert.match(await page.locator("#enterprise-peer-status").innerText(),/Tap USER within 60 seconds/);
+  assert.equal(state.network.peer.fingerprint,old.fingerprint,"The request alone approves nothing");
+  assert(await page.locator(".enterprise-fingerprint").filter({hasText:replacement.fingerprint}).count(),"The fingerprint stays visible for the comparison with the OLED");
+  // Nobody pressed USER: the page offers the request again, without the old confirmation.
+  state.network.peerError="enterprise_peer_changed";
+  await approve.waitFor();assert(await approve.isDisabled()&&!(await confirm.isChecked()));
+  await confirm.check();await approve.click();await approve.waitFor({state:"detached"});
+  Object.assign(state.network,{peer:replacement,peerCandidate:null,peerError:"",connected:true,phase:"online"});
+  await page.waitForSelector("#enterprise-peer-status",{state:"detached"});
   const approval=calls.filter(c=>c.url==="/api/network/approve-peer").at(-1).data;
   assert.equal(approval.get("fingerprint"),replacement.fingerprint);
   assert(!approval.has("username")&&!approval.has("eapPassword"));
-  assert.equal(state.network.peer.fingerprint,replacement.fingerprint);
+  // A station without a saved certificate asks in the same way.
+  Object.assign(state.network,{peer:null,peerCandidate:old,peerError:"enterprise_peer_new",connected:false,phase:"failed"});
+  await approve.waitFor();
+  assert.match(await page.locator("#enterprise-peer-status").innerText(),/New server certificate/);
+  await page.locator("#language").selectOption("id");
+  assert.match(await page.locator("#enterprise-peer-status").innerText(),/Sertifikat server baru/);
+  assert(await approve.isDisabled());await confirm.check();assert(await approve.isEnabled());
+  await page.locator("#language").selectOption("en");
+  Object.assign(state.network,{peer:old,peerCandidate:null,peerError:"",connected:true,phase:"online"});
+  await page.waitForSelector("#enterprise-peer-status",{state:"detached"});
   Object.assign(state.network,{mode:"ap",activeMode:"ap",connected:false,associated:false,pending:false,apActive:false,apIP:"",clientIP:"",address:"",phase:"ap_unavailable",error:""});
   await page.waitForFunction(()=>document.querySelector("#network-result-stage")?.innerText.includes("retry automatically"));
   assert(!(await page.locator("#network-status").innerText()).includes("Client connected"));
   console.log("PASS: shipped Enterprise scan classification, username-first PEAP, mandatory DNS server name on new enrollment, trusted public/custom CA, legacy reuse, exact-name guard, credentials and CA submission, reuse/reload without secret echo, clock diagnostics, visible connection progress/timeout/history, replacement credentials, AP-only provisioning, EN/ID and mobile layout");
-  console.log("PASS: shipped PEAP leaf pin opt-in with blank DNS name, changed certificate, protected AP confirmation and exact-fingerprint approval");
+  console.log("PASS: shipped PEAP leaf pin opt-in with blank DNS name, new and changed certificate, protected AP confirmation, exact-fingerprint request and wait for USER");
 };

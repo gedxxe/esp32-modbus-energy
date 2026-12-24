@@ -18,18 +18,26 @@ inline bool samePeer(const PeerCertificate &a,const PeerCertificate &b){
 struct PeerObservation {
   PeerCertificate accepted{},changed{};
 };
-// An unpinned attempt accepts the first leaf only. A second leaf, or a leaf
-// different from the stored fingerprint, cannot reach inner authentication.
+// Only the stored fingerprint reaches inner authentication. The first other leaf of an
+// attempt, also when nothing is stored yet, is kept for the approval by an operator.
 inline bool verifyPeerPin(const PeerCertificate &saved,const PeerCertificate &candidate,
                           PeerObservation &observed){
   if(!candidate.present()||observed.changed.present())return false;
-  const PeerCertificate &expected=saved.present()?saved:observed.accepted;
-  if(expected.present()&&!samePeer(expected,candidate)){
+  if(!samePeer(saved,candidate)){
     observed.changed=candidate;
     return false;
   }
   observed.accepted=candidate;
   return true;
+}
+
+// A false access point or a second server can answer once. Its refused certificate never got the
+// login, so another attempt cannot lock the account. An attempt in which the stored certificate
+// was accepted may have cost a login: it stays paused. An open question is not interrupted.
+constexpr uint32_t PEER_RETRY_MS=300000;
+inline bool peerRetryDue(const PeerObservation &observed,bool questionOpen,uint32_t now,uint32_t failedAt){
+  return observed.changed.present()&&!observed.accepted.present()&&!questionOpen&&
+         uint32_t(now-failedAt)>=PEER_RETRY_MS;
 }
 
 struct PeerStorage {

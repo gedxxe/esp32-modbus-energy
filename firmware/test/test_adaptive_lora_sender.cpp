@@ -165,19 +165,97 @@ int main(){
     s.onResult(s.pending.id,RESULT_MISSING,now);
     assert(!s.readyToOffer(now+RETRY_MS-1)&&s.readyToOffer(now+RETRY_MS));
   }
-  // ---- NOT_ADMITTED stops delivery after three in a row ---------------------
+  // ---- three NOT_ADMITTED in a row: reported, then one offer every 15 minutes
   {
     Sender s;assert(s.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
     for(unsigned i=0;i<NOT_ADMITTED_LIMIT-1;++i){s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,0);assert(!s.stop);}
     s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,0);
-    assert(s.stop==STOP_NOT_ADMITTED&&!s.readyToOffer(1000000)&&s.pending.active);
+    assert(s.stop==STOP_NOT_ADMITTED&&!s.readyToOffer(STOP_RETRY_MS-1)&&s.pending.active);
     assert(!s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,sizeof(bytes)));
+    // One offer with the same bytes and a new ID. Refused again: the next one after 15 minutes.
+    for(uint32_t at=STOP_RETRY_MS;at<=4*STOP_RETRY_MS;at+=STOP_RETRY_MS){
+      s.tick(at-1);assert(s.held()&&!s.readyToOffer(at-1));
+      s.tick(at);assert(!s.held()&&s.readyToOffer(at)&&s.stop==STOP_NOT_ADMITTED);
+      const uint32_t id=s.pending.id;
+      s.offeredNow();s.onResult(id,RESULT_NOT_ADMITTED,at);
+      assert(s.stop==STOP_NOT_ADMITTED&&s.held()&&s.pending.id!=id&&!memcmp(s.pending.bytes,bytes,sizeof(bytes)));
+    }
+    // A radio that was busy says nothing about admission: the stop stays, the offer comes again soon.
+    uint32_t at=5*STOP_RETRY_MS;
+    s.tick(at);s.offeredNow();s.onResult(s.pending.id,RESULT_INACTIVE,at);
+    assert(s.stop&&!s.readyToOffer(at+RETRY_MS-1)&&s.readyToOffer(at+RETRY_MS));
+    // Admitted, also without a receipt: normal delivery again.
+    at+=RETRY_MS;s.offeredNow();s.onResult(s.pending.id,RESULT_MISSING,at);
+    assert(!s.stop&&!s.held()&&s.readyToOffer(at+RETRY_MS));
+    s.offeredNow();assert(s.onResult(s.pending.id,RESULT_ACCEPTED,at)==EVENT_SAVE_CURSOR);
     Sender reset;assert(reset.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
     reset.offeredNow();reset.onResult(reset.pending.id,RESULT_NOT_ADMITTED,0);
     reset.offeredNow();reset.onResult(reset.pending.id,RESULT_ACCEPTED,0);
     assert(reset.notAdmittedStreak==0&&!reset.stop);
     Sender big;assert(big.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
     big.offeredNow();big.onResult(big.pending.id,RESULT_TOO_LARGE,0);assert(big.stop==STOP_TOO_LARGE);
+    // Never skipped: all records of a stream have one size, so the next one would not fit either.
+    big.tick(STOP_RETRY_MS-1);assert(!big.readyToOffer(STOP_RETRY_MS-1)&&big.pending.active);
+    big.tick(STOP_RETRY_MS);assert(big.readyToOffer(STOP_RETRY_MS));
+    big.offeredNow();assert(big.onResult(big.pending.id,RESULT_ACCEPTED,STOP_RETRY_MS)==EVENT_SAVE_CURSOR&&!big.stop);
+  }
+  // A snapshot does not keep its old value through the hold, and a change of path
+  // or meter does not shorten the hold. A stored record may wait in place.
+  {
+    Sender s;
+    for(unsigned i=0;i<NOT_ADMITTED_LIMIT;++i){
+      assert(s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));
+      s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,1000);
+      assert(s.idle());
+    }
+    assert(s.stop==STOP_NOT_ADMITTED&&s.held()&&!s.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));
+    assert(s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    assert(!s.readyToOffer(1000));
+    s.abandon();assert(s.held()&&s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    s.tick(1000+STOP_RETRY_MS);assert(s.readyToOffer(1000+STOP_RETRY_MS));
+    // A path change while the hold is over: the next offer still decides alone.
+    s.offeredNow();s.onResult(s.pending.id,RESULT_INACTIVE,1000+STOP_RETRY_MS);s.abandon();
+    assert(s.begin(KIND_DURABLE,STREAM_POWER,20809,3,bytes,sizeof(bytes)));
+    s.offeredNow();s.onResult(s.pending.id,RESULT_NOT_ADMITTED,2000+STOP_RETRY_MS);
+    assert(s.held());
+    // A snapshot that does not fit says nothing about the stored records.
+    Sender t;assert(t.begin(KIND_TELEMETRY,STREAM_POWER,0,0,bytes,25));
+    t.offeredNow();t.onResult(t.pending.id,RESULT_TOO_LARGE,0);assert(t.idle()&&!t.stop);
+  }
+  // A Gateway that is away for weeks: a wait that has passed stays passed.
+  for(uint8_t result:{RESULT_MISSING,RESULT_NOT_ADMITTED,RESULT_TOO_LARGE}){
+    Sender s;assert(s.begin(KIND_DURABLE,STREAM_POWER,1,0,bytes,sizeof(bytes)));
+    uint32_t now=0;
+    for(unsigned i=0;i<NOT_ADMITTED_LIMIT;++i){
+      if(s.readyToOffer(now)){s.offeredNow();s.onResult(s.pending.id,result,now);}
+      s.tick(now+=RETRY_MS);
+    }
+    for(unsigned hour=0;hour<60*24;++hour){
+      s.tick(now+=3600000);
+      assert(s.readyToOffer(now));
+    }
+  }
+  // ---- the Gateway hears whose station this is before it gets a record ---------
+  {
+    // The Gateway admits by size: whoever admits a record also admits a status.
+    static_assert(fort::lora_app::detail::STATUS_BYTES<=fort::lora_app::detail::CHECKPOINT_BYTES&&fort::lora_app::detail::STATUS_BYTES<=fort::lora_app::detail::GAS_BYTES,"a status must fit where a record fits");
+    StationIdentity id;
+    assert(!id.open()&&!id.unconfirmed());
+    // The first status is lost: records still wait.
+    id.result(RESULT_MISSING);assert(!id.open());
+    // No turn on the air says nothing.
+    for(unsigned i=0;i<300;++i)for(uint8_t none:{RESULT_INACTIVE,RESULT_NOT_ADMITTED,RESULT_TOO_LARGE})id.result(none);
+    assert(!id.open());
+    id.result(RESULT_ACCEPTED);assert(id.open()&&!id.unconfirmed());
+    for(unsigned i=0;i<300;++i)id.result(RESULT_MISSING);
+    assert(id.open()&&!id.unconfirmed()); // heard once in this start is enough
+    // An old Gateway refuses every status of 17 bytes: the wait has an end and is reported.
+    StationIdentity old;
+    for(unsigned i=0;i+1<StationIdentity::LIMIT;++i){old.result(i&1?RESULT_MISSING:RESULT_UNKNOWN);assert(!old.open());}
+    old.result(RESULT_MISSING);assert(old.open()&&old.unconfirmed());
+    for(unsigned i=0;i<300;++i)old.result(RESULT_MISSING);
+    assert(old.unconfirmed());
+    old.result(RESULT_ACCEPTED);assert(old.open()&&!old.unconfirmed());
   }
   // ---- telemetry is offered once ---------------------------------------------
   {

@@ -57,7 +57,7 @@ int verifyLeaf(void *context,mbedtls_x509_crt *crt,int depth,uint32_t *flags){
   portENTER_CRITICAL(&peerMux);
   const bool differentPin=expectedPeer.present()&&!samePeer(expectedPeer,leaf);
   // Preserve mismatch evidence even if the new leaf also has a date/name
-  // error. An invalid leaf can never become the accepted first observation.
+  // error. Without a pin an invalid leaf is not offered for approval.
   const bool accepted=attempt&&peerAttempt==attempt&&
                       (differentPin||!*flags)&&verifyPeerPin(expectedPeer,leaf,peerObserved);
   portEXIT_CRITICAL(&peerMux);

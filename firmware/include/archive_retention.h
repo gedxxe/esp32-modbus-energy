@@ -53,4 +53,37 @@ void retireProductionCopies(FS &fs,const Path &canonical){
   const Path backup=canonical+".bak";
   if(fs.exists(backup))fs.remove(backup);
 }
+
+// A day without a record leaves the file of 31 days before it in flash. Those
+// files are removed one by one, always the oldest. The number of files decides
+// besides the clock: at least 62 later days are recorded, so no upload reaches
+// this day any more (30 days), and a clock that is ahead cannot make it old.
+constexpr unsigned LEFTOVER_KEEP_DAYS=62;
+struct LeftoverDay{
+  uint32_t oldest=0;
+  unsigned days=0;
+  void observe(const char *name,ArchiveNameKind kind){
+    uint32_t day=0;
+    if(!productionArchiveDay(name,kind,day))return;
+    if(!oldest||day<oldest)oldest=day;
+    if(std::strcmp(name+std::strlen(name)-4,".bak"))++days; // a day counts once
+  }
+  uint32_t expired(uint32_t today)const{
+    return days>LEFTOVER_KEEP_DAYS&&validCaptureDayNumber(today)&&oldest<today-ARCHIVE_HISTORY_DAYS?oldest:0;
+  }
+};
+// Removes at most one day of each kind. False: the folder was not read to its
+// end, nothing was removed. The path functions give the canonical names.
+template<class FS,class CapturePath,class CsvPath>
+bool retireLeftoverDays(FS &fs,uint32_t today,CapturePath capturePath,CsvPath csvPath){
+  LeftoverDay captures,windows;
+  if(!fs.names([&](const char *name){
+    captures.observe(name,ArchiveNameKind::CaptureBinary);
+    windows.observe(name,ArchiveNameKind::LegacyCSV);
+    return true;
+  }))return false;
+  if(const uint32_t day=captures.expired(today))retireProductionCopies(fs,capturePath(day));
+  if(const uint32_t day=windows.expired(today))retireProductionCopies(fs,csvPath(day));
+  return true;
+}
 } // namespace fort

@@ -1,19 +1,19 @@
 {
  "code": 73984,
  "codeInDram": 57600,
- "data": 56418,
- "bss": 56792,
+ "data": 56386,
+ "bss": 55960,
  "dataStart": 1070162176,
- "bssStart": 1070218600,
- "heapStart": 1070275392,
+ "bssStart": 1070218568,
+ "heapStart": 1070274528,
  "heap": [
-  228304,
+  229168,
   26864,
   32768,
   8152
  ],
  "rtcFastStatic": 0,
- "rtcSlowStatic": 68,
+ "rtcSlowStatic": 128,
  "symbols": {
   "_ZN4fort3iot12_GLOBAL__N_16siteCaE": 2049,
   "_ZZ15processCommandsvE3cmd": 1340,
@@ -26,15 +26,15 @@
   "normalReader": 5856,
   "serialEap": 1140,
   "server": 2508,
-  "state": 3280,
+  "state": 3296,
   "uartHistory": 2388,
-  "webRequestSnapshot": 3280
+  "webRequestSnapshot": 3296
  },
  "staticByOwner": {
-  "Application": 65169,
-  "Other libraries": 19712,
+  "Application": 64373,
+  "Other libraries": 19661,
   "Wi-Fi": 18552,
   "Scheduler": 5324,
-  "TCP/IP": 4453
+  "TCP/IP": 4436
  }
 }

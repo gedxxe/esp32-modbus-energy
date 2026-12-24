@@ -342,11 +342,11 @@ def network_states():
 
 
 def enterprise_wifi():
-    f = Sheet("enterprise-wifi", 1200, 680, "Enterprise login",
+    f = Sheet("enterprise-wifi", 1200, 624, "Enterprise login",
               "Login to a network with 802.1X and PEAP. The station checks the certificate of the login server before it sends the password. "
               "A server with a wrong certificate therefore never receives it. The boxes on the left show what stops the login.")
     station, point, server = 520, 800, 1080
-    f.lifelines(16, 664, (station, 190, ["Station", "core 0"], "core0", (92, 154), (296, 400), (514, 576)), (point, 190, ["Access point", "passes the login on"], None), (server, 160, ["Login server", "RADIUS"], None))
+    f.lifelines(16, 608, (station, 190, ["Station", "core 0"], "core0", (92, 154), (296, 400)), (point, 190, ["Access point", "passes the login on"], None), (server, 160, ["Login server", "RADIUS"], None))
     def stop(y, h, lines):
         f.box(40, y, 300, h, lines, size=16, bold=True)
         f.arrow([(station - 95, y + h / 2), (340, y + h / 2)], dash="7 4")
@@ -358,13 +358,12 @@ def enterprise_wifi():
     f.message(station, server, 232, "Outer name, start of TLS", at=660)
     f.message(server, station, 274, "Certificate of the server", at=660)
     f.box(station - 95, 296, 190, 104, ["Check the certificate", "dates and use", "server name if set", "CA list, own CA or", "saved fingerprint"], "core0", bold=True, size=16)
-    stop(296, 104, ["Certificate not accepted", "the password is not sent", "changed fingerprint: a person", "must approve the new one"])
+    stop(296, 104, ["Certificate not accepted", "the password is not sent", "unknown fingerprint: a person", "approves it with USER"])
     f.message(station, server, 436, "User name and password", detail="inside the TLS tunnel, MSCHAPv2", at=660)
     f.message(server, station, 492, "Accepted or refused", at=660)
-    f.box(station - 95, 514, 190, 62, ["Save the fingerprint", "only at the first login"], "core0", bold=True, size=16)
     f.box(40, 461, 300, 62, ["Login refused", "no new attempt until a person acts"], size=16, bold=True)
     f.arrow([(station, 492), (340, 492)], dash="7 4")
-    f.message(station, point, 612, "Address by DHCP", detail="then the station is online")
+    f.message(station, point, 556, "Address by DHCP", detail="then the station is online")
     f.save()
 
 

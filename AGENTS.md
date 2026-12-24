@@ -69,7 +69,7 @@ Only the coordinator merges, after an audit and green CI on that exact commit. N
 - `firmware/src/main.cpp`: drivers, tasks, persistence, HTTP API. The other sources hold one subject each.
 - `firmware/include/`: most logic, in headers that host tests can run.
   - Meter: `meter_config.h`, `meter_registry*.h`, `meter_lab.h`, `meter_mode.h`, `trace.h`, `uart_history.h`.
-  - Power records: `checkpoint_log.h`, `energy.h`, `capture_archive.h`.
+  - Power records: `checkpoint_log.h`, `energy.h`, `energy_gate.h`, `capture_archive.h`.
   - Gas: `flow_*.h`, `pending_hours.h`, `hourly_files.h`, `gas_trend_store.h`.
   - Storage: `archive_file.h`, `station_files.h`, `settings_bank.h`, `verified_record.h`, `recovery.h`, `storage_*.h`.
   - Clock: `clock_*.h`, `rtc_*.h`, `ntp_carry.h`, `ntp_server.h`.
@@ -144,6 +144,7 @@ Flash, serial capture, bench checks, release and CI: [operations](agentic/operat
 - [agentic/guardrails.md](agentic/guardrails.md): before you touch a board, storage, memory or upload code.
 - [agentic/operations.md](agentic/operations.md): to build, flash, observe, test on a bench or release.
 - [agentic/current-state.md](agentic/current-state.md): at the start of a session, and before a station visit.
+- [agentic/figure-style.md](agentic/figure-style.md): before you draw or change a figure.
 - [docs/MANUAL.md](docs/MANUAL.md): wiring, commissioning, operation, recovery, troubleshooting.
 - [docs/REFERENCE.md](docs/REFERENCE.md): register maps, record formats, protocols, memory, evidence.
 - [Website contract](docs/engineering/WEBSITE_CONTRACT_V0_2_0.md): messages between Client, Gateway and website.

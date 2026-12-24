@@ -163,9 +163,42 @@ void sourceChanges() {
     }
     CHECK(jumps > 1000);
 }
+
+// A DS3231 with a loose wire fails and answers again for ten minutes. NTP is
+// `ahead` ms away from it, or there is none. Returns how often the uplink had
+// to start again with its clock; the loop repeats main.cpp every 50 ms.
+uint32_t looseWire(bool ntp, int ahead, uint32_t goodMs, uint32_t badMs) {
+    ClockSource current = ClockSource::NONE;
+    uint32_t revision = 0, lastUTC = 0, lastMs = 0;
+    for (uint32_t ms = 0; ms < 600000; ms += 50) {
+        const bool rtc = ms % (goodMs + badMs) < goodMs;
+        const ClockSource source = selectClock(rtc, ntp);
+        const uint32_t utc = source == ClockSource::NONE ? 0
+            : HOUR + uint32_t(int64_t(ms) + 5000 + (source == ClockSource::NTP ? ahead : 0)) / 1000;
+        updateClockSource(current, source, revision, sameTime(source, lastUTC, utc, ms - lastMs));
+        if (source != ClockSource::NONE) { lastUTC = utc; lastMs = ms; }
+    }
+    return revision;
+}
+void looseWires() {
+    for (uint32_t good : {50u, 700u, 1000u, 5000u, 20350u}) {
+        for (uint32_t bad : {50u, 5000u, 10000u, 40150u}) {
+            for (int ahead : {-1000, -999, -400, 0, 1, 400, 999, 1000}) CHECK(looseWire(true, ahead, good, bad) == 1);
+            CHECK(looseWire(false, 0, good, bad) == 1);
+            // Clocks that disagree: every change is a new time.
+            for (int ahead : {-4000, 4000}) CHECK(looseWire(true, ahead, good, bad) > 10);
+        }
+    }
+    // The limit, a first clock, and a clock that returns after a break.
+    for (int error = -5; error <= 5; ++error)
+        CHECK(sameTime(ClockSource::RTC, HOUR, uint32_t(int(HOUR) + 60 + error), 60000) == (error >= -2 && error <= 2));
+    CHECK(!sameTime(ClockSource::RTC, 0, HOUR, 0) && !sameTime(ClockSource::NONE, 0, 0, 0));
+    CHECK(sameTime(ClockSource::NONE, HOUR, 0, 50) && !sameTime(ClockSource::NTP, HOUR, HOUR + 90, 60000));
+}
 } // namespace
 
 int main() {
+    looseWires();
     ageLimits();
     sourceChanges();
     const struct { int step, hours, checkpoints; } cases[] = {

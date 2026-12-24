@@ -2,6 +2,44 @@
 
 The latest version stands first. What was tested on which board stands under [Evidence](docs/REFERENCE.md#evidence).
 
+## 4.2.0-rc.17
+
+Not run on a board.
+
+Records:
+
+- One wrong low energy reading no longer stops the recording for hours. Before, every correct reading after it was refused as too large an increase.
+- One false answer of a time server no longer moves the clock. An answer that does not agree with the running clock or the website needs a second equal answer. Before, a false later day could stop the recording until somebody cleared it.
+- A waiting answer of a time server is kept over the restart between Wi-Fi and LoRa. Before, a station without a working DS3231 could record with a wrong time for up to 72 hours.
+- Checkpoint files of days without recording are deleted when they are older than 62 days. Before, they could fill the flash after about two years.
+- Two copies of a power day that disagree are joined. Before, one of them was dropped.
+- Stored settings that cannot be read for a moment no longer count as absent. The station writes nothing over them, shows the fault and restarts with growing pauses until they can be read.
+- A write into nearly full settings memory is refused. Before, the SDK could destroy the old value.
+- Old single setting records are removed at a later start. **After that, a firmware from before the two setting banks would start with default settings.**
+- LoRa delivery that the Gateway refused is tried again every 15 minutes. Before, it stopped until a restart.
+- After a start the Gateway hears the card of the station before the first record. Before, a record of a new meter could go to the old card.
+
+Uploads:
+
+- A change between the two clocks that agree within 2 seconds no longer restarts the uploads.
+- After a refused certificate the station tries again every 5 minutes. Before, one wrong server could keep it offline until somebody came.
+- Live gas values, stored records and trend points no longer share one waiting time, so a fault of one does not silence the others.
+- One request ends after 60 seconds at the latest. A line `[Upload]` on USB serial shows the time of each step.
+- While live values are accepted, a heartbeat goes every 45 seconds instead of 15, so more live values reach the page.
+
+Security:
+
+- A new or changed certificate of the login server is approved with a press of USER at the unit. The published password of the access point is not enough. **A station with a pinned certificate but without a saved fingerprint needs this press once after the update.**
+- The core dump is downloaded only after a press of USER. The OLED shows the address that asks, and the page shows its own. Both must be equal.
+- A press counts only when the question was visible on the OLED.
+- The access point no longer forwards packets to the factory network.
+- Every page and every command answers only when the page is opened by its IP address, and other sites cannot show the page in a frame.
+
+Page:
+
+- One network name with control characters no longer hides the whole Wi-Fi list.
+- A long network name no longer widens the page on a phone.
+
 ## 4.2.0-rc.16
 
 Not run on a board.

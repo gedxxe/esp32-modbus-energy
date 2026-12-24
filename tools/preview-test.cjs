@@ -100,6 +100,7 @@ const trace = {
 const calls = [],
   assetRequests = new Set();
 let crashDownloadError = [403, "ap_required"];
+let crashAnswers = []; // answers to the download before the dump itself
 const crashBytes = Buffer.from([0, 1, 2, 255]);
 const meterCatalog=[
  {key:"fort",name:"Fort",primaryFloat:138,terminals:"58 / A · 59 / B",maxBaud:38400,energyScale:.001,ratios:44,ratioWords:3,currentA:{address:88,words:2},voltageA:{address:66,words:2},power:{address:106,words:2},frequency:{address:128,words:1},secondaryEnergy:{address:130,words:2}},
@@ -286,10 +287,20 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({coreDump:Boolean(state.recovery.crash),...state.recovery}));
     return;
   }
+  if(req.method==="POST" && req.url==="/api/crash/download"){
+    let body="";req.on("data",(part)=>{body+=part;}).on("end",()=>{
+      const data=new URLSearchParams(body);
+      calls.push({url:"/api/crash/download",data});
+      const answer=data.get("token")!==state.token?[403,"invalid_token"]:crashDownloadError||[202,"crash_press"];
+      res.statusCode=answer[0];
+      res.end(JSON.stringify({code:answer[1],address:answer[0]===202?"192.168.4.3":undefined}));
+    });
+    return;
+  }
   if(req.method==="GET" && req.url.startsWith("/api/crash/download?")){
     const data=new URL(req.url,"http://localhost").searchParams;
     calls.push({url:"/api/crash/download",data});
-    const failure=data.get("token")===state.token?crashDownloadError:[403,"invalid_token"];
+    const failure=data.get("token")===state.token?crashAnswers.shift():[403,"invalid_token"];
     if(failure){
       res.statusCode=failure[0];
       res.end(JSON.stringify({code:failure[1]}));
@@ -631,7 +642,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(409,{"Content-Type":"application/json"});
           res.end(JSON.stringify({code:"enterprise_peer_retry"}));return;
         }
-        Object.assign(state.network,{peer:peerCandidate,peerCandidate:null,peerError:"",error:"",connected:true,phase:"online"});
+        state.network.peerError="enterprise_peer_press";
       }
       if (req.url === "/api/config"){
         Object.assign(state, {
@@ -713,7 +724,7 @@ const server = http.createServer((req, res) => {
       if (normalControl && delayedControls) setTimeout(apply, delayedControls);
       else apply();
       res.statusCode = 202;
-      res.end(JSON.stringify({ code: "accepted", message: "Command queued.", ...(normalControl ? { accepted: true, commandId } : {}) }));
+      res.end(JSON.stringify({ code: req.url==="/api/network/approve-peer" ? "enterprise_peer_press" : "accepted", message: "Command queued.", ...(normalControl ? { accepted: true, commandId } : {}) }));
     });
     return;
   }
@@ -896,6 +907,8 @@ async function checkVectors(browser, out) {
         [403,"invalid_token","Session expired. Reload this page."],
         [404,"crash_absent","No crash record is stored."],
         [409,"crash_unreadable","The crash record could not be located in flash."],
+        [409,"crash_display","The station has no display. Read the core dump over USB."],
+        [409,"approval_busy","The OLED shows another question. Try again in a minute."],
         [503,"low_memory","The station is low on memory. Wait a few seconds and try the download again."],
       ]){
         crashDownloadError=[status,code];
@@ -903,6 +916,14 @@ async function checkVectors(browser, out) {
         await panel.getByRole("alert").getByText(message).waitFor();
       }
       crashDownloadError=null;
+      // The station waits for USER, then refuses.
+      crashAnswers=[[202,"crash_press"],[403,"crash_refused"]];
+      await button.click();
+      await panel.getByRole("alert").getByText("Your address is 192.168.4.3. If the OLED shows the same, tap USER").waitFor();
+      assert(await button.isDisabled(),"One question at a time");
+      await panel.getByRole("alert").getByText("The download was not allowed with USER.").waitFor();
+      assert.deepEqual(crashAnswers,[]);
+      crashAnswers=[[202,"crash_press"]];
       const downloadEvent=page.waitForEvent("download");
       await button.click();
       const download=await downloadEvent;
@@ -917,7 +938,7 @@ async function checkVectors(browser, out) {
       await button.waitFor({state:"detached"});
       assert(await panel.getByText(/Before the last restart/).isVisible());
       assert.equal(count("/api/crash/erase"),before+1);
-      console.log("PASS: crash panel shows retained heap evidence, checks the session and displays download errors, saves the binary and erases only after confirmation");
+      console.log("PASS: crash panel shows retained heap evidence, checks the session and displays download errors, waits for USER, shows a refusal, saves the binary and erases only after confirmation");
       return;
     }
     if(process.argv.includes("--flow-meter-only")){

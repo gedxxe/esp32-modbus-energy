@@ -1,6 +1,6 @@
 # Midea Energy Station technical reference
 
-This page describes firmware 4.2.0-rc.16 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
+This page describes firmware 4.2.0-rc.17 for the Heltec WiFi LoRa 32 V3.4. The operator guide is the [manual](MANUAL.md). Addresses are zero-based Modbus PDU addresses unless a table says otherwise. Fields of stored records and radio frames are little-endian unless a table says otherwise. PDF page numbers count the cover as page 1.
 
 ## Design rules and limits
 
@@ -93,9 +93,10 @@ A command also carries the mode revision. Core 1 refuses it when the mode change
 | No answer with an extra server | SNTP starts again after 15 min |
 | Controlled restart | The clock is kept once, only over a software reset that takes less than 5 min |
 | DS3231 does not answer | Probe again after 5 s, doubled up to 5 min. Never restart the I2C bus at run time, because `Wire.end()` can block forever |
+| Change between DS3231 and SNTP, or a break without a clock | Uploads go on when the time agrees within 2 s. Otherwise the website clock is asked again and the waiting record is chosen again |
 | Difference to the website | Warning above 10 s |
 
-SNTP is not authenticated. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.
+SNTP is not authenticated. The station compares each answer with its running clock (120 s) and with the website time (60 s). An answer that does not agree is used only when a second equal answer comes at least 50 minutes later, or 6 hours later when the running time was already confirmed. It asks again every 10 minutes until then. While the website agrees with the station, a different answer is never used. The first answer after a start must also be less than 32 days after the newest record, or be repeated. A DS3231 without a valid time is set only after the website or a second answer has confirmed the time. A false first answer after a start without a DS3231 cannot be noticed without the website. After a power cut, a crash or a watchdog reset, a station without a usable DS3231 waits for an SNTP answer. Without a clock it records nothing.
 
 A step of the clock interrupts recording and never stores one time twice. A forward step of more than 2 s can skip one gas hour, and one of more than 5 s a power checkpoint, when it jumps over that time.
 
@@ -109,7 +110,7 @@ A step of the clock interrupts recording and never stores one time twice. A forw
 | PT and CT | Every 60 s. A failure is retried after 5 s. After 120 s without success the ratio is invalid |
 | Energy request and its two clock reads | Clock difference at most 2 s, group at most 2.5 s |
 | Gap that breaks continuity | More than 15 s |
-| Largest accepted energy increase | 100 MW times the elapsed time, plus two counter steps |
+| Largest accepted energy increase | 100 MW times the elapsed time, plus two counter steps. At least three refused readings that agree with each other for 10 s become a new base without a difference. A reading that continues the old counter within 15 s after a fall is accepted at once, also without a difference |
 
 ### What the firmware must not do
 
@@ -534,8 +535,8 @@ Each has two files that the station writes in turn. The highest valid sequence w
 
 | File | Content | Kept |
 | --- | --- | --- |
-| `/c<day>.bin`, `.bak` | Power day | 31 days |
-| `/d<day>.csv`, `.bak` | Older windows | 31 days |
+| `/c<day>.bin`, `.bak` | Power day | 31 days, leftovers longer |
+| `/d<day>.csv`, `.bak` | Older windows | 31 days, leftovers longer |
 | `/gh<day mod 62>.bin`, `.bak` | Gas day | 62 days |
 | `/gt<day mod 14>.bin` | Gas trend | 14 days |
 | `/capture.pending`, `/pending.csv`, `/gas-hour.pending` | Staging copies | Until promoted |
@@ -546,7 +547,7 @@ Each has two files that the station writes in turn. The highest valid sequence w
 | `/q*` | Files that a clock repair set aside: empty future days, and the older windows of the repaired day, which can hold real values | Not removed |
 | `/wifi-ca-<hash>.pem` | Private CA for the Enterprise login, at most 8 files | Not in the budget below |
 
-A power station that was off for more than a day can keep power files longer than 31 days, because each change of day removes one day.
+A change of day removes the file of 31 days before. A day without a record leaves that file behind. When more than 62 days of one kind are in flash, the station also removes the oldest one, at most one for each recorded day and each start, and only when it is older than 31 days. So there are never fewer than 62 of them after a clean-up, also when the clock is wrong. `/q*` and `.bad` files are not touched.
 
 <a id="storage-budget"></a>
 
@@ -554,16 +555,16 @@ A power station that was off for more than a day can keep power files longer tha
 
 | Content | Blocks |
 | --- | ---: |
-| Power CSV, 31 days × 1,080 bytes | 31 |
+| Power CSV, 62 days with leftovers × 1,080 bytes | 62 |
 | Gas days, 62 × 778 bytes | 62 |
 | Staging copies | 3 |
 | Damaged copies, only after a fault | 18 |
-| Directory blocks | 50 |
+| Directory blocks | 86 |
 | Superblock and copy reserve | 6 |
 | Trend ring, 14 × 19,216 bytes, 5 blocks each | 70 |
 | Damaged trend file | 5 |
-| **Worst case** | **245 (51.0 %)** |
-| **Free** | **235 (49.0 %)** |
+| **Worst case** | **312 (65.0 %)** |
+| **Free** | **168 (35.0 %)** |
 
 ### Reading and writing archives
 
@@ -578,7 +579,7 @@ Every read has one of four results. [archive_file.h](../firmware/include/archive
 
 A flash fault is `EIO`, `EBADMSG` or a short read in 5 attempts over at least 60 s without a good read. It does not count while the largest free block is below 4,096 bytes, because LittleFS reports missing memory as `EIO` too. Only Invalid may skip a day, refuse an hour, start an empty day or rename a file.
 
-A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. NVS writes are read back and compared.
+A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. When a staging file and the day file of one power day disagree, the readings of the day file win, the other points are added, a reading wins over a missed point, and the old staging file becomes a `.bad` file. NVS writes are read back and compared.
 
 ### Settings in NVS
 
@@ -616,6 +617,12 @@ Most banks use the envelope of [settings_bank.h](../firmware/include/settings_ba
 | Display | `OS`, u8 version 2 (2), u8 flags (3), u16 idle time 0 or 10 to 3600 s (4), CRC (6) |
 | Website, `SITE` | u8 version 1 (4), u16 URL length (5), u16 CA length (7), URL (9), CA in PEM, CRC. The CA has one to three certificates, each of them a CA |
 
+**Reading.** A read of NVS has three results ([nvs_guard.h](../firmware/include/nvs_guard.h)): value, absent, unreadable. After one failed flash read the library drops the whole page until the next start, and every key of it looks absent. So "absent" counts only while the statistics of NVS answer. The start reads every record once. When something stays unreadable, nothing is written to NVS, the error is `settings_unreadable`, and the station starts again after 10 s. The pause doubles up to 640 s.
+
+**Room.** NVS has 504 usable entries of 32 bytes. A record takes 2 entries and one for each 32 bytes: 16 for a power day, 27 for a network bank, 91 for a bank of saved meters, 75 for a root CA of 2,048 bytes, 11 for each pinned login server. The SDK can destroy the old value when a write does not fit. So a write that does not fit is refused first, and a record over 500 bytes must leave 40 entries free for the checkpoints. Below 40 free entries the serial log warns at the start and each minute. `/api/system` shows `nvsReadable`, `nvsUsed` and `nvsFree`.
+
+**Old keys.** `config`, `wifi`, `source_a` and `source_b` of older versions are removed one by one when their new bank was read back, and leftovers of the Wi-Fi library (`nvs.net80211`, up to 143 entries) with them. The first start only sets the mark `old_keys`, a later start removes. Versions before the two banks then find no settings.
+
 NVS is not encrypted. Whoever holds the board can read the passwords and keys. Network records of 104 and 108 bytes from older firmware remain readable.
 
 ### Kept in RAM over a software restart
@@ -640,7 +647,7 @@ NVS is not encrypted. Whoever holds the board can read the passwords and keys. N
 | --- | --- |
 | Preparation, DHCP | 5 s, 15 s |
 | Whole attempt | 30 s, enterprise login 60 s |
-| Next attempt | After 30 s, enterprise 60 s, doubled up to three times, plus a random time of at most 10 s. Never more than 300 s |
+| Next attempt | After 30 s, enterprise 60 s, doubled up to three times, plus a random time of at most 10 s. Never more than 300 s. After a refused certificate 300 s, and not while the OLED asks for an approval |
 | Changed settings | Applied 8 s after the save, so that the browser gets its answer |
 | Access point in client mode | Off 15 s after an address is received, on again after the link is lost |
 | Access point address | Saved address, by default 192.168.4.1. It moves to 192.168.5.1, 10.42.0.1 or 172.23.42.1 when the client network overlaps |
@@ -655,7 +662,9 @@ Only an address event of the current attempt confirms a connection. The search u
 - The public certificate bundle of the SDK is the default. A private CA file has at most 4,096 bytes and is stored under its hash.
 - Certificate dates are always checked. Without a DS3231 or SNTP time the check uses the build date of the firmware. Records never use that date. There is no switch that turns the check off.
 - A login starts only with 40,960 bytes of free heap and a largest block of 18,432 bytes. Otherwise it waits with `enterprise_heap_wait` and does not contact the login server.
-- First-connection pinning is a choice for one saved SSID, set through the protected access point. It accepts the first server certificate that passes the date, key usage and name checks. It stores the SHA-256 before the station counts as online. A changed certificate stops the login until an operator approves its fingerprint through the access point.
+- Pinning by fingerprint is a choice for one saved SSID, set through the protected access point. A certificate that is not the stored one stops the login before the inner authentication, also when nothing is stored yet. Without a stored one, the certificate must also pass the date, key usage and name checks before it can be approved.
+- The approval names the exact fingerprint through the access point and needs a short press of USER within 60 seconds ([press_approval.h](../firmware/include/press_approval.h)). The OLED shows the first 16 digits. A press counts when it began at least 2 seconds after the first paint of the question. A long press, the end of the time, a new connection attempt, changed settings and a restart refuse. The station then stores the SHA-256 and starts a new login.
+- After a refused certificate the next attempt starts 300 s later (`peerRetryDue` in [enterprise_peer.h](../firmware/include/enterprise_peer.h)). It waits for an open question on the OLED. The refused server got the outer identity, but not the password. An attempt in which the stored certificate was accepted does not count as refused.
 - Driver reasons 23 and 202 stop further attempts, so that a wrong password does not lock the account.
 - The check uses an internal hook of ESP-IDF 5.5.5. Review it again when the SDK changes.
 
@@ -678,8 +687,9 @@ Rules for a route:
 1. Copy every character array into JSON with `fort::jsonText()`. ArduinoJson 7 stores only the pointer of a `const char[N]`, and the text can be gone when the answer is sent.
 2. Check the largest free block after the document is built. Close the connection below 4 KB.
 3. Send `/api/status` in chunks, large arrays one element at a time.
-4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point.
-5. `/api/status` and every change need an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token.
+4. Require the session token for a change. New enterprise logins, certificate approval and the crash dump also need the protected access point. Its password is published, so the approval of a certificate and the download of the crash dump also need a press of USER. One question is open at a time, and the dump goes only to the address that asked.
+5. Every `/api` route needs an IPv4 address in the `Host` header. Another value, or none, gets 403 `address_required`. Otherwise a website could point its own name to the station and read the token and the readings. `tools/check_docs.py` checks each handler.
+6. Pages carry `X-Frame-Options: DENY`. Another site cannot show the dashboard in a frame and lead a click to it.
 
 ### SDK settings
 
@@ -692,6 +702,7 @@ These values in `custom_sdkconfig` belong together. Measure on a board after a c
 | TCP send buffer | 2,872 bytes | Memory of each connection |
 | TLS records | 16 KB in, 4 KB out | Symmetric 16 KB buffers made every handshake fail |
 | Dynamic TLS buffers | On, with DTLS off | The certificate check ran out of memory without them. ESP-IDF ignores the option while DTLS is on |
+| IP forwarding and NAT | Off | The access point has a published password. A device on it reaches the station and not the client network behind it |
 
 Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.py` adds them. After an SDK change check that the ELF contains `__wrap_mbedtls_ssl_setup`.
 
@@ -702,7 +713,7 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | Record | Period | Event ID |
 | --- | --- | --- |
 | Heartbeat, power | 60 s | |
-| Heartbeat, gas | 15 s, the website can set 10 to 60 s | |
+| Heartbeat, gas | 15 s, the website can set 10 to 60 s. At least 45 s while the website accepts live samples, because their answers renew the live request too | |
 | Power reading | 10 min, or on a request that is at most 120 s old | `live_<boot>_<sequence>` |
 | Power checkpoint | When stored, up to 30 days back | `cp_<day>_<slot>` |
 | Gas live sample | 2 s while somebody watches, the website can set 1 to 10 s | |
@@ -712,7 +723,9 @@ Arduino does not take over the `--wrap` options of ESP-IDF. `tools/pio_tls_wrap.
 | Answer or state | What the station does |
 | --- | --- |
 | Accepted or already known | Moves the position |
-| No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s |
+| No answer, 5xx, 429 | Waits 5 s, doubled up to 300 s. `Retry-After` counts up to 900 s. Heartbeats, stored records, trend points and live values wait separately, a live gas sample at most 15 s of its own accord. A 429 holds all of them |
+| Accepted, but flash does not save the position | Sends the same record again after 5 s, doubled up to 15 min. The rest goes on |
+| A request takes 60 s | Ends it at the next byte, at most 6 s later, also when the server still sends. Counts as no answer |
 | No memory for the session | Asks again after 2 s. Not a network failure |
 | Out of memory during the session | Tries again after 30 s. Not a network failure |
 | Heartbeat refused with 400, 409, 413 or 415 | Tries again after 15 min |
@@ -784,12 +797,12 @@ The board has no external RAM. Program code, caches, meter data, web pages, Wi-F
 | Area | Bytes | Notes |
 | --- | ---: | --- |
 | Program code in RAM | 73 984 | code that must run while flash is busy |
-| Static data | 113 210 | `.data` and `.bss` |
-| Heap area 1, main RAM | 228 304 | largest area |
+| Static data | 112 346 | `.data` and `.bss` |
+| Heap area 1, main RAM | 229 168 | largest area |
 | Heap area 2, reused boot ROM area | 26 864 |  |
 | Heap area 3, separate SRAM | 32 768 |  |
 | Heap area 4, RTC fast RAM | 8 152 | no DMA |
-| RTC slow RAM, in use | 68 | kept over a restart: transport, last run and NTP clock |
+| RTC slow RAM, in use | 128 | kept over a restart: transport, last run and NTP clock |
 | Caches | 49 152 | 16 KiB instructions, 32 KiB data |
 
 <!-- /memory -->
@@ -811,8 +824,8 @@ Static data exists from start to restart. Objects below 1 KB, the C library and 
 | Meter readers, two | 11 712 | 1 | Modbus state of normal polling and of the diagnostic console | linked firmware |
 | Meter registry | 8 448 | 1 | Saved meters with address, profile and ratios | linked firmware |
 | Meter discovery view | 5 856 | 0 and 1 | Result of a meter search, written by core 1 and read by the dashboard under a lock | linked firmware |
-| Live station state | 3 280 | 1 | Readings, day record and storage state | linked firmware |
-| State copy for the page | 3 280 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
+| Live station state | 3 296 | 1 | Readings, day record and storage state | linked firmware |
+| State copy for the page | 3 296 | 0 | One consistent copy for the screen and the dashboard | linked firmware |
 | Command copies, two | 2 680 | 0 and 1 | Command in work on core 1 and credential check on core 0 | linked firmware |
 | Web server | 2 508 | 0 | Request parser and send buffer | linked firmware |
 | UART history | 2 388 | 0 and 1 | Last meter frames and one raw capture, written by core 1 and copied entry by entry for a page | linked firmware |
@@ -858,7 +871,7 @@ Queues:
 | Block | Bytes | Core | Used for | Source of the number |
 | --- | ---: | --- | --- | --- |
 | Commands to the meter | 5 360 | 0 and 1 | Four commands, core 0 to core 1 | linked firmware |
-| State snapshot | 3 280 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
+| State snapshot | 3 296 | 0 and 1 | Latest station state, core 1 to core 0 | linked firmware |
 | Diagnostic input | 1 600 | 0 and 1 | Console steps, core 0 to core 1 | source code |
 | Upload records | 1 088 | 0 | Readings for the upload task | source code |
 | Network settings update | 1 004 | 0 and 1 | Changed Wi-Fi settings, core 0 to core 1 | linked firmware |
@@ -1168,8 +1181,8 @@ These checks do not replace a type approval or a site permission.
 | --- | ---: | --- |
 | Accepted | 1 | Saves the position. If that fails it tries again after 2 s |
 | Missing, unknown, inactive | 2, 3, 5 | Offers the same record again after 15 s |
-| Not admitted | 4 | Stops delivery over LoRa after 3 results in a row |
-| Too large | 6 | Stops delivery over LoRa. Station and Gateway do not agree on the payload limit |
+| Not admitted | 4 | After 3 results in a row it reports the stop and offers one record every 15 min. The first admitted offer starts normal delivery |
+| Too large | 6 | Reports the stop and offers the same record every 15 min. All records of a stream have one size, so it skips none |
 
 - One record is on offer at a time. A stored record is never skipped because of a radio result. A power reading is offered once.
 - Only an accepted bitmap moves the position. It means that the Gateway took the bytes, not that the website has them.
@@ -1178,6 +1191,7 @@ These checks do not replace a type approval or a site permission.
 - A record from the future ends the scan with `record_time_in_future`. After a change of the clock the station chooses again. Without a clock it chooses nothing.
 - An hour that reaches its day file late is offered as well, also when the scan was already at the next day.
 - The status record goes out when nothing else waits: at first contact, about every 2 min, and 30 s after a failure.
+- After every start, stored records and power readings wait for one accepted status, because the Gateway tags them with the last card that it heard. After 20 statuses without acceptance they go out anyway, and the page shows `station_status_not_accepted`.
 
 ### Choice of the transport
 
@@ -1233,6 +1247,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | --- | --- | --- | --- |
 | Changes of 4.2.0-rc.15, late gas hour over LoRa | Host test | rc.15 | Not run on a board |
 | Changes of 4.2.0-rc.16, gas hours, checkpoints, page requests | Host test | rc.16 | Not run on a board |
+| Changes of 4.2.0-rc.17, clock, energy gate, uploads, storage, approval with USER | Host test and simulation | rc.17 | Not run on a board |
 | Fort energy and wiring map | Field, working sketch | Before 4.0 | The integrated Rev.5 firmware is not compared with the display |
 | ADL400 total energy, PT and CT, voltage, frequency | Field, standalone reader | Before 4.0 | Integrated firmware against the display, active power scale and forward, reverse, total together are open |
 | Habuer map | Field, working sketch | Before 4.0 | Model unknown. Integrated firmware against the display and the timing are open |
@@ -1255,7 +1270,7 @@ The table shows the strongest proof of each capability. "Host test" means native
 | Power cuts while writing, NVS brownout | Host test | | Not tested on a board |
 | Format of a partition without superblock from the dashboard | Host test | rc.5 | Not tested on a board. The start on an erased partition is proven in the field |
 | Enterprise login (PEAP) | Bench board | rc.13 | A login during an upload is not measured |
-| First-connection pinning, changed certificate | Host test | rc.1 | No record on a board |
+| Certificate approval and core dump download with USER | Host test | after rc.16 | No record on a board |
 | Dashboard with 3 tabs and a poller, no HTTPS | Field station | rc.6 | Least free heap 12,816 bytes. Four phones, and several clients during uploads, are open |
 | Heap during uploads | Bench board, no meter | rc.13, rc.14 | With a meter, over 24 h and with LoRa and TLS in one run are open |
 | Reset evidence and stored core dump | Field station over USB | rc.4, rc.5 | Download through the access point is open |

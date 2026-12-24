@@ -39,14 +39,43 @@ constexpr uint32_t localWaitMs(NoReply cause) {
     return cause == NoReply::Deferred ? LOCAL_DEFER_MS : cause == NoReply::Memory ? MEMORY_RETRY_MS : 0;
 }
 
+// Live gas values are sent only while the website asks for them, for 45 s at a
+// time, so their wait may stay short: a lost request must not silence them for minutes.
+constexpr uint32_t WATCHED_RETRY_MAX_MS = 15000;
+
+// The answer to a live value renews the lease like a heartbeat, so a heartbeat only
+// takes the place of a live value while they are accepted. The page renews 45 s
+// every 20 s, so an answer leaves at least 25 s: a station whose live values stop
+// goes back to the normal interval after 15 s, and at once when one fails.
+// `renewed`: a lease is known and the last live value was accepted.
+constexpr uint32_t WATCHED_HEARTBEAT_SECONDS = 45, LIVE_RENEWS_MS = 15000;
+inline uint32_t gasHeartbeatInterval(uint32_t seconds, bool renewed, uint64_t now, uint64_t liveAcceptedAt) {
+    return renewed && liveAcceptedAt && now - liveAcceptedAt < LIVE_RENEWS_MS ? std::max(seconds, WATCHED_HEARTBEAT_SECONDS) : seconds;
+}
+
 // Failure count and next attempt of one stream.
 struct RetryState {
     uint8_t failures = 0;
     uint64_t at = 0;
     void accepted() { failures = 0; at = 0; }
-    void failed(uint64_t now, uint32_t retrySeconds, uint32_t jitter) {
+    // `longest` limits the own backoff, never a time that the server asked for.
+    void failed(uint64_t now, uint32_t retrySeconds, uint32_t jitter, uint32_t longest = 300000) {
         if (failures < 7) ++failures;
-        at = now + retryDelayMs(failures, retrySeconds) + jitter;
+        const uint32_t delay = retryDelayMs(failures, retrySeconds);
+        at = now + (retrySeconds ? delay : std::min(delay, longest)) + jitter;
+    }
+};
+
+// The website has the record, but the station cannot save its new position. Each
+// attempt writes to flash, so its wait grows by itself. Live values and trends that
+// are accepted in between do not shorten it. 5 s, doubled up to 15 minutes.
+struct PositionRetry {
+    uint8_t failures = 0;
+    uint64_t at = 0;
+    void saved() { failures = 0; at = 0; }
+    void failed(uint64_t now) {
+        at = now + std::min<uint32_t>(5000UL << failures, 15UL * 60000UL);
+        if (failures < 8) ++failures;
     }
 };
 

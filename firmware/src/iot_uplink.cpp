@@ -5,6 +5,7 @@
 #include "iot_uplink.h"
 #include "heap_gate.h"
 #include "server_answer.h"
+#include "request_clock.h"
 #include "uplink_cursor.h"
 #include "refused_records.h"
 #include "uplink_policy.h"
@@ -29,9 +30,10 @@
 #include <esp_err.h>
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
+#include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
-#include <Preferences.h>
+#include "station_nvs.h"
 #include <sdkconfig.h>
 #include <algorithm>
 #include <cmath>
@@ -143,7 +145,10 @@ uint32_t fingerprint=0;
 uint32_t bootId=0,liveSequence=0,lastSend=0,lastLive=0;
 // 64-bit monotonic deadlines must not revive after millis() wraps or a long
 // offline outage. The selected UTC source supplies capture and TLS time.
-RetryState readingRetry,heartbeatRetry;
+// Live values have their own retry state: a stored record that fails does not
+// silence them, and one that is accepted does not end the wait of the other.
+RetryState readingRetry,liveRetry,heartbeatRetry;
+PositionRetry positionRetry;
 uint64_t serverRateLimitUntil=0,localRetryAt=0;
 uint32_t pendingManualUTC=0,outstandingManualUTC=0,servedManualUTC=0,refusedManualUTC=0;
 uint64_t outstandingCreatedAt=0;
@@ -151,6 +156,7 @@ uint32_t lastHeartbeatAttempt=0;
 uint32_t observedClockRevision=0; // station clock changes seen by the worker
 uint32_t gasHeartbeatSeconds=GAS_HEARTBEAT_DEFAULT,gasLiveSeconds=GAS_LIVE_DEFAULT;
 uint32_t gasLiveUntil=0,lastGasLiveAttempt=0;
+uint64_t gasLiveAcceptedAt=0;
 Event outstandingLive{};
 bool hasOutstandingLive=false;
 bool heartbeatAcceptedThisBoot=false,rawSkewKnown=false;
@@ -294,7 +300,10 @@ bool gasLiveReceiptMatches(const Response &response,int http,uint32_t utc){
   applyGasWatch(reply,utc);
   return true;
 }
+RequestClock requestClock;              // of the running or the last request
+TaskHandle_t requestTask=nullptr;       // the only task that has one
 esp_err_t onHttp(esp_http_client_event_t *event){
+  if(event->event_id==HTTP_EVENT_ON_CONNECTED)requestClock.handshakeDone(uptimeMs());
   Response *r=static_cast<Response*>(event->user_data);
   if(!r)return ESP_OK;
   if(event->event_id==HTTP_EVENT_ON_DATA&&event->data_len>0){
@@ -316,7 +325,16 @@ bool outOfMemory(const PostResult &r){
   return !r.http&&noReplyCause(r.deferred,r.tlsFlags!=0,tlsAllocationFailure(r.tlsError),
                                r.transportError==ESP_ERR_NO_MEM)==NoReply::Memory;
 }
-PostResult request(const Event *event,Response &response){
+// One line for each request: which step takes the time, or in which one it ended.
+// Formatted here, because Serial.printf() takes heap for a long line.
+__attribute__((noinline)) void logRequest(const char *kind,int http){
+  char steps[80],line[144];
+  requestClock.text(steps,sizeof(steps));
+  snprintf(line,sizeof(line),"[Upload] %s http=%d %lu ms: %s ms%s",kind,http,
+           (unsigned long)(requestClock.end-requestClock.start),steps,requestClock.stopped?", time limit":"");
+  Serial.println(line);
+}
+PostResult request(const Event *event,Response &response,const char *kind){
   PostResult result{};
   lastDeferred=false;
   if(event){
@@ -359,7 +377,10 @@ PostResult request(const Event *event,Response &response){
       return result;
     }
   }
+  requestTask=xTaskGetCurrentTaskHandle();
+  requestClock.begin(uptimeMs());
   const esp_err_t transport=esp_http_client_perform(client);
+  requestClock.finish(uptimeMs());
   if(transport==ESP_OK)result.http=esp_http_client_get_status_code(client);
   else{
     result.transportError=transport;
@@ -373,9 +394,10 @@ PostResult request(const Event *event,Response &response){
   response.httpStatus=transport==ESP_OK?result.http:esp_http_client_get_status_code(client);
   esp_http_client_cleanup(client);
   memset(auth,0,sizeof(auth));
+  logRequest(kind,response.httpStatus);
   return result;
 }
-PostResult post(const Event &event,Response &response){return request(&event,response);}
+PostResult post(const Event &event,Response &response,const char *kind){return request(&event,response,kind);}
 uint64_t backoffUntil(unsigned failures,uint32_t retrySeconds=0){
   return uptimeMs()+retryDelayMs(failures,retrySeconds)+esp_random()%1500UL;
 }
@@ -391,11 +413,11 @@ void waitForMemory(){
   ++status.memoryFailures;
   localRetryAt=uptimeMs()+localWaitMs(NoReply::Memory);
 }
-void backoff(const char *reason,uint32_t retrySeconds=0){
+void backoff(RetryState &stream,const char *reason,uint32_t retrySeconds,uint32_t longest){
   ++status.failures;
-  readingRetry.failed(uptimeMs(),retrySeconds,esp_random()%1500UL);
+  stream.failed(uptimeMs(),retrySeconds,esp_random()%1500UL,longest);
   if(reason&&!strcmp(reason,"http_rate_limited"))
-    serverRateLimitUntil=readingRetry.at;
+    serverRateLimitUntil=stream.at;
   report(reason,3,status.httpStatus);
 }
 // Error text of the latest answer that was not accepted. Read once per POST.
@@ -524,7 +546,7 @@ bool transmitHeartbeat(uint32_t utc){
   Response response{};
   // request() uses the same verified CA bundle, no redirects, bounded timeout,
   // X-Device-ID and bearer headers as an ordinary reading POST.
-  const PostResult result=post(contact,response);
+  const PostResult result=post(contact,response,"heartbeat");
   if(result.deferred){
     --status.heartbeatAttempts;lastHeartbeatAttempt=previousAttempt;
     deferLocally();return false;
@@ -554,7 +576,7 @@ bool transmitHeartbeat(uint32_t utc){
     status.lastHeartbeatUTC=utc;
     heartbeatRetry.accepted();
     status.heartbeatError[0]=0;
-    readHeartbeatAnswer(response,utc,!gas);
+    readHeartbeatAnswer(response,utc+requestClock.writtenAfterSeconds(),!gas);
     if(gas){
       gasHeartbeatSeconds=gasReply.heartbeat;
       applyGasWatch(gasReply,utc+uint32_t(millis()-lastHeartbeatAttempt)/1000);
@@ -582,6 +604,14 @@ bool transmitHeartbeat(uint32_t utc){
   if(gas&&answer==AnswerClass::RateLimited)gasLiveUntil=0;
   heartbeatBackoff(reason,answer==AnswerClass::RateLimited?response.retrySeconds:0);
   return false;
+}
+// The record is sent again after the wait; the website knows its event ID.
+void positionNotSaved(const char *failure){
+  ++status.failures;
+  positionRetry.failed(uptimeMs());
+  snprintf(status.archiveError,sizeof(status.archiveError),"%s",failure);
+  Serial.printf("[IoT] %s; stored records wait %lu s\n",failure,(unsigned long)((positionRetry.at-uptimeMs())/1000));
+  report(failure,3,status.httpStatus);
 }
 // The receipt of a stored record. False: the position is not saved, send again.
 __attribute__((noinline)) bool storedAccepted(const Event &event){
@@ -632,10 +662,8 @@ __attribute__((noinline)) Sent storedRefused(const Event &event,const char *reas
   }
   if(step!=RefusedStep::Listed)list.add(event.day,event.index,uint16_t(code),now+REFUSED_OFFER_MS);
   const char *failure=!saveRefused()?"refused_list_storage_failed":!saveCursor(event.day,event.index)?"ack_storage_failed":nullptr;
-  if(failure){
-    snprintf(status.archiveError,sizeof(status.archiveError),"%s",failure);
-    backoff(failure);return Sent::Failed;
-  }
+  if(failure){positionNotSaved(failure);return Sent::Failed;}
+  positionRetry.saved();
   durableRefusal.accepted();status.readingsBlocked=false;
   Serial.printf("[IoT] stored record refused http=%d reason=%s id=%s; set aside %u/%u, the next record follows\n",code,reason,event.id,
                 unsigned(list.count),unsigned(REFUSED_LIMIT));
@@ -650,7 +678,7 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
   }
   report("uploading",2);
   lastSend=millis();
-  const PostResult result=post(event,response);
+  const PostResult result=post(event,response,checkpointEvent?"record":"live");
   if(result.deferred){deferLocally();return Sent::Deferred;}
   const int code=result.http;
   status.httpStatus=code;
@@ -673,13 +701,14 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
       // A server receipt is not durable until its local ACK cursor is saved.
       // Retry the SAME immutable event ID (server deduplicates it), rather
       // than losing all future live telemetry after one transient FS failure.
-      snprintf(status.archiveError,sizeof(status.archiveError),"%s","ack_storage_failed");
-      backoff("ack_storage_failed");return Sent::Failed;
+      readingRetry.accepted();
+      positionNotSaved("ack_storage_failed");return Sent::Failed;
     }
-    if(checkpointEvent)status.archiveError[0]=0;
+    if(checkpointEvent){status.archiveError[0]=0;positionRetry.saved();}
     if(code==200&&!watchedGas)++status.duplicates;else ++status.accepted;
     status.lastAcceptedUTC=uint32_t(time(nullptr));
-    readingRetry.accepted();
+    (checkpointEvent?readingRetry:liveRetry).accepted();
+    if(watchedGas)gasLiveAcceptedAt=status.lastSuccessMs;
     report("accepted",1,code);return Sent::Accepted;
   }
   readAnswerError(response);
@@ -710,7 +739,8 @@ Sent transmit(const Event &event,bool checkpointEvent,bool watchedGas=false){
     heartbeatRetry.at=backoffUntil(1);
   }
   if(gas&&answer==AnswerClass::RateLimited)gasLiveUntil=0;
-  backoff(reason,answer==AnswerClass::RateLimited?response.retrySeconds:0);
+  backoff(checkpointEvent?readingRetry:liveRetry,reason,answer==AnswerClass::RateLimited?response.retrySeconds:0,
+          watchedGas&&answer!=AnswerClass::RateLimited?WATCHED_RETRY_MAX_MS:300000);
   return Sent::Failed;
 }
 // One trend POST. The body is rebuilt from the stored binary point, so a
@@ -723,7 +753,7 @@ TrendReply transmitTrend(const TrendPoint &point,uint32_t &retrySeconds){
   if(!gasTrend(point.slot,point.captured,point.sample,binding,outstandingLive))return TrendReply::Rejected;
   Response response{};
   lastSend=millis();
-  lastTrendPost=post(outstandingLive,response);
+  lastTrendPost=post(outstandingLive,response,"trend");
   if(lastTrendPost.deferred){deferLocally();return TrendReply::Retry;}
   if(lastTrendPost.memory)waitForMemory();
   const int completedHttp=lastTrendPost.http;
@@ -1009,7 +1039,8 @@ void worker(void *){
       lastPulse=pulse;
       status.workerPulseMs=pulse;
       status.heartbeatRetryAtMs=std::max(heartbeatRetry.at,heartbeatRefusal.at);
-      status.readingRetryAtMs=std::max(readingRetry.at,durableRefusal.at);
+      status.readingRetryAtMs=std::max({readingRetry.at,durableRefusal.at,positionRetry.at});
+      status.liveRetryAtMs=liveRetry.at;
       status.trendRetryAtMs=trendRetry.at;
       status.localRetryAtMs=std::max(localRetryAt,serverRateLimitUntil);
       if(statusQ)xQueueOverwrite(statusQ,&status);
@@ -1022,7 +1053,7 @@ void worker(void *){
        !suspendedForLoRa.load(std::memory_order_relaxed)){
       probeRequested.store(false,std::memory_order_relaxed);
       Response probeResponse{};
-      const PostResult probe=request(nullptr,probeResponse);
+      const PostResult probe=request(nullptr,probeResponse,"probe");
       if(probe.deferred)Serial.println("[IoT] probe not started: memory is in use, retry shortly");
       Serial.printf("[IoT] probe endpoint=%s trust=%s http=%d transport=0x%lx errno=%ld tls=-0x%lx flags=0x%lx free_before=%lu\n",
                     siteEndpoint[0]?"usb":"compiled",siteCa[0]?"private_ca":"public_bundle",probe.http,
@@ -1034,7 +1065,7 @@ void worker(void *){
       status.contactFailed=true;
       if(hadStation){
         lastHeartbeatAttempt=0;
-        heartbeatRetry.at=readingRetry.at=0;
+        heartbeatRetry.at=readingRetry.at=liveRetry.at=0;
       }
       if(statusQ)xQueueOverwrite(statusQ,&status);
     }
@@ -1238,7 +1269,8 @@ void worker(void *){
     const uint32_t now=uint32_t(monotonic);
     if(retryDelayPending(monotonic,serverRateLimitUntil)||retryDelayPending(monotonic,localRetryAt)||
        uint32_t(now-lastSend)<(gas?1000UL:MIN_SEND_PERIOD_MS))continue;
-    const bool readingPaused=retryDelayPending(monotonic,readingRetry.at);
+    const bool storedPaused=retryDelayPending(monotonic,readingRetry.at)||retryDelayPending(monotonic,positionRetry.at);
+    const bool livePaused=retryDelayPending(monotonic,liveRetry.at);
     const bool rescueMode=heap::rescueMode(siteCa[0]!=0);
     // Keep HTTPS handshakes off the five-second Modbus checkpoint window.
     if(!gas&&checkpointWindowProtected(input.utc)){
@@ -1265,9 +1297,10 @@ void worker(void *){
       const bool hourOpen=flow_meter::hourWindowProtected(utc);
       const bool backlogDue=trendArchiveReady&&status.trendQueued&&!hourOpen&&
         !retryDelayPending(monotonic,trendRetry.at)&&!retryDelayPending(monotonic,backlogCheckAt);
-      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!readingPaused&&!hourOpen;
+      const bool archiveDue=durableEvent.size&&input.flow.archiveReady&&!storedPaused&&!hourOpen;
       const Durable turn=readingsAllowed?nextDurable(backlogDue,archiveDue,lastDurable):Durable::None;
-      const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*gasHeartbeatSeconds)&&
+      const uint32_t heartbeatSeconds=gasHeartbeatInterval(gasHeartbeatSeconds,gasLiveUntil&&!liveRetry.failures,monotonic,gasLiveAcceptedAt);
+      const bool heartbeatReady=(!lastHeartbeatAttempt||uint32_t(now-lastHeartbeatAttempt)>=1000*heartbeatSeconds)&&
         !retryDelayPending(monotonic,heartbeatRetry.at);
       if(heartbeatTurn(rescueMode,heartbeatReady,trendDueNow||turn!=Durable::None,lastWasHeartbeat)){
         transmitHeartbeat(utc);
@@ -1286,7 +1319,7 @@ void worker(void *){
       const bool leaseActive=serverUTC<gasLiveUntil;
       const bool sameSample=gasLiveSampleAttempted&&lastGasLiveSampleMs==input.flow.receivedAtMs;
       const bool intervalDue=!lastGasLiveAttempt||uint32_t(now-lastGasLiveAttempt)>=1000*gasLiveSeconds;
-      const bool gasLiveDue=!readingPaused&&leaseActive&&input.flow.capturedUTC&&
+      const bool gasLiveDue=!livePaused&&leaseActive&&input.flow.capturedUTC&&
         !rescueMode&& // the rare sessions belong to stored records
         sampleAge<flow_meter::FRESH_MS&&!sameSample&&intervalDue;
       if(readingsAllowed&&gasLiveDue&&liveMayGo(liveInARow,turn!=Durable::None)){
@@ -1350,13 +1383,13 @@ void worker(void *){
       }
       LiveDecision reason=LiveDecision::Interval;
       if(!readingsAllowed)reason=(heartbeatRefusal.held||readingAuthPaused)?LiveDecision::Blocked:LiveDecision::Clock;
-      else if(readingPaused||rescueMode)reason=LiveDecision::Backoff;
+      else if(livePaused||rescueMode)reason=LiveDecision::Backoff;
       else if(!leaseActive)reason=LiveDecision::NoLease;
       else if(input.flow.samplePresent&&sampleAge>=flow_meter::FRESH_MS)reason=LiveDecision::Stale;
       else if(!input.flow.capturedUTC)reason=LiveDecision::NoSample;
       else if(intervalDue&&sameSample)reason=LiveDecision::SameSample;
       observeLive(reason,input.flow.samplePresent?input.flow.receivedAtMs:0,monotonic);
-      if(!readingPaused)liveInARow=0; // a failed live value keeps the turn of the stored records
+      if(!livePaused)liveInARow=0; // a failed live value keeps the turn of the stored records
       // Trend backlog, oldest first, one record streamed from flash per POST.
       if(turn==Durable::Trend){
         TrendPoint point;
@@ -1386,12 +1419,12 @@ void worker(void *){
                                          input.liveCapturedUTC,input.utc,
                                          status.clockSkewKnown?status.clockSkewSeconds:0);
     const bool periodic=!lastLive||uint32_t(now-lastLive)>=TELEMETRY_PERIOD_MS;
-    const bool liveDue=!readingPaused&&!rescueMode&&mounted&&input.live&&profiles::valid(input.profile)&&
+    const bool liveDue=!livePaused&&!rescueMode&&mounted&&input.live&&profiles::valid(input.profile)&&
       !strcmp(profiles::get(input.profile).key,binding.profile)&&
       powerLiveDue(periodic,requested,pendingManualUTC,refusedManualUTC);
     const bool heartbeatReady=heartbeatDue(now,lastHeartbeatAttempt)&&
       !retryDelayPending(monotonic,heartbeatRetry.at);
-    const bool archiveDue=durableEvent.size&&input.durable&&!readingPaused;
+    const bool archiveDue=durableEvent.size&&input.durable&&!storedPaused;
     if(readingsAllowed&&archiveDue&&
        !yieldBackfill(backfillBurst,(hasOutstandingLive&&!rescueMode)||liveDue,heartbeatReady)){
       finishStored(transmit(durableEvent,true),durableEvent);
@@ -1411,7 +1444,7 @@ void worker(void *){
     }
     // A queued reading always has priority; heartbeat cannot starve backlog.
     // Both use the same request spacing, verified TLS and quiet-window guard.
-    if(readingsAllowed&&hasOutstandingLive&&!readingPaused&&!rescueMode){
+    if(readingsAllowed&&hasOutstandingLive&&!livePaused&&!rescueMode){
       backfillBurst=0;
       const Sent sent=transmit(outstandingLive,false);
       if(sent==Sent::Accepted||sent==Sent::Refused){
@@ -1433,7 +1466,7 @@ void worker(void *){
       continue;
     }
     if(heartbeatAcceptedThisBoot&&!clockSafe&&
-       ((archiveDue&&input.active.number&&input.durable)||liveDue||(hasOutstandingLive&&!readingPaused)))
+       ((archiveDue&&input.active.number&&input.durable)||liveDue||(hasOutstandingLive&&!livePaused)))
       reportClockHold();
     if(status.phase==1){
       // Keep a failed heartbeat visible until the next genuine signed ACK.
@@ -1446,6 +1479,29 @@ void worker(void *){
   }
 }
 } // namespace
+// The TLS library reads and writes its socket through these two functions. The
+// linker puts them in front of the originals (tools/pio_tls_wrap.py).
+extern "C" int __real_mbedtls_net_recv(void *socket,unsigned char *bytes,size_t size);
+extern "C" int __real_mbedtls_net_send(void *socket,const unsigned char *bytes,size_t size);
+extern "C" int __wrap_mbedtls_net_recv(void *socket,unsigned char *bytes,size_t size){
+  if(xTaskGetCurrentTaskHandle()==requestTask){
+    const uint64_t now=uptimeMs();
+    if(!requestClock.mayGoOn(now))return MBEDTLS_ERR_NET_RECV_FAILED;
+    requestClock.reading(now);
+  }
+  return __real_mbedtls_net_recv(socket,bytes,size);
+}
+extern "C" int __wrap_mbedtls_net_send(void *socket,const unsigned char *bytes,size_t size){
+  const bool ours=xTaskGetCurrentTaskHandle()==requestTask;
+  if(ours){
+    const uint64_t now=uptimeMs();
+    if(!requestClock.mayGoOn(now))return MBEDTLS_ERR_NET_SEND_FAILED;
+    requestClock.writing(now);
+  }
+  const int sent=__real_mbedtls_net_send(socket,bytes,size);
+  if(ours&&sent>0)requestClock.wrote(uptimeMs());
+  return sent;
+}
 
 constexpr char SITE_NAMESPACE[]="iotsite",SITE_KEY[]="rec";
 constexpr size_t SITE_HEADER=9,SITE_RECORD_MAX=SITE_HEADER+255+SITE_CA_MAX+2;
@@ -1462,7 +1518,7 @@ bool validSiteCa(const char *pem,size_t length){
   return ok&&count>0&&count<=3;
 }
 void loadSiteOverride(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(SITE_NAMESPACE,true))return;
   const size_t size=store.getBytesLength(SITE_KEY);
   if(!size){store.end();return;}
@@ -1565,7 +1621,7 @@ const char *storeSiteOverride(const char *url,const char *caPem){
   bytes[5]=uint8_t(urlLength);bytes[6]=uint8_t(urlLength>>8);bytes[7]=uint8_t(caLength);bytes[8]=uint8_t(caLength>>8);
   memcpy(bytes+SITE_HEADER,url,urlLength);memcpy(bytes+SITE_HEADER+urlLength,caPem,caLength);
   const uint16_t crc=crc16(bytes,size-2);bytes[size-2]=uint8_t(crc);bytes[size-1]=uint8_t(crc>>8);
-  Preferences store;bool ok=store.begin(SITE_NAMESPACE,false);
+  StationNvs store;bool ok=store.begin(SITE_NAMESPACE,false);
   if(ok)ok=store.putBytes(SITE_KEY,bytes,size)==size;
   if(ok){
     uint8_t *verify=static_cast<uint8_t*>(malloc(size));
@@ -1577,7 +1633,7 @@ const char *storeSiteOverride(const char *url,const char *caPem){
 }
 void requestProbe(){probeRequested.store(true,std::memory_order_relaxed);}
 bool clearSiteOverride(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(SITE_NAMESPACE,false))return false;
   const bool ok=!store.isKey(SITE_KEY)||store.remove(SITE_KEY);
   store.end();return ok;

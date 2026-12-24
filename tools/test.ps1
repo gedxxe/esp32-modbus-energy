@@ -30,6 +30,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_diagnostics.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/test/arduino_stub') -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/lib/FortMeter/src') (Join-Path $taskRoot 'firmware/test/test_random_input.cpp') -o (Join-Path $testOut 'test_random_input.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_random_input.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_power_lora.cpp') -o (Join-Path $testOut 'test_power_lora.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_power_lora.exe')
@@ -42,9 +46,17 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_ntp_carry.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_request_clock.cpp') -o (Join-Path $testOut 'test_request_clock.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_request_clock.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_clock_step.cpp') -o (Join-Path $testOut 'test_clock_step.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_clock_step.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -O2 -std=c++17 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') -I (Join-Path $taskRoot 'firmware/lib/FortMeter/src') (Join-Path $taskRoot 'firmware/test/test_clock_trust.cpp') -o (Join-Path $testOut 'test_clock_trust.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_clock_trust.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_ntp_server.cpp') -o (Join-Path $testOut 'test_ntp_server.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -69,6 +81,14 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_hourly_files.cpp') -o (Join-Path $testOut 'test_hourly_files.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & (Join-Path $testOut 'test_hourly_files.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_storage_faults.cpp') -o (Join-Path $testOut 'test_storage_faults.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_storage_faults.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_nvs_guard.cpp') -o (Join-Path $testOut 'test_nvs_guard.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& (Join-Path $testOut 'test_nvs_guard.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & g++ -std=c++11 -Wall -Wextra -Werror -I (Join-Path $taskRoot 'firmware/include') (Join-Path $taskRoot 'firmware/test/test_uart_history.cpp') -o (Join-Path $testOut 'test_uart_history.exe')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

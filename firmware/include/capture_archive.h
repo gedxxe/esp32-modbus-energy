@@ -14,12 +14,29 @@ inline bool captureExtends(const CaptureDay &next,const CaptureDay &previous){
   if(next.number!=previous.number)return false;
   for(unsigned i=0;i<CAPTURE_COUNT;++i){
     const auto &old=previous.points[i];const auto &point=next.points[i];
-    if(old.status==CAPTURE_MISSED&&point.status!=CAPTURE_MISSED)return false;
+    if(old.status==CAPTURE_MISSED&&point.status==CAPTURE_WAITING)return false; // a real reading may replace it
     if(old.status!=CAPTURE_RECORDED)continue;
     if(point.status!=CAPTURE_RECORDED||point.raw!=old.raw||point.energy!=old.energy||
        point.startedUTC!=old.startedUTC||point.capturedUTC!=old.capturedUTC||
        point.generation!=old.generation||!sameCaptureSource(point.source,old.source))return false;
   }
+  return true;
+}
+// Two valid copies of one day can disagree: a start that could not read the file
+// went on from an older copy. Then neither replaces the other, and the staging
+// file would block every later write. Take over what the archive holds, but a
+// reading in `day` stays where the archive only says that it was missed. True:
+// `day` was changed, extends `archived` and is newer.
+inline bool joinCaptureDay(CaptureDay &day,const CaptureDay &archived){
+  if(day.number!=archived.number)return false;
+  // Nothing to do when `day` can replace the archive or both hold the same.
+  if(captureExtends(day,archived)&&(newerCaptureDay(day,archived)||captureExtends(archived,day)))return false;
+  for(unsigned i=0;i<CAPTURE_COUNT;++i)
+    if(archived.points[i].status==CAPTURE_RECORDED||(archived.points[i].status==CAPTURE_MISSED&&day.points[i].status!=CAPTURE_RECORDED))
+      day.points[i]=archived.points[i];
+  if(int32_t(archived.revision-day.revision)>0)day.revision=archived.revision;
+  if(int32_t(archived.generation-day.generation)>0)day.generation=archived.generation;
+  ++day.revision;if(++day.generation==0)day.generation=1;
   return true;
 }
 // Caller owns the filesystem lock. Existing newer or conflicting immutable
@@ -80,6 +97,46 @@ FileRead readCaptureCopies(FS &fs,uint32_t day,uint8_t (&bytes)[CAPTURE_RECORD_S
   if(pending!=FileRead::Valid||staged.number!=day||(archived==FileRead::Valid&&!newerCaptureDay(staged,out)))return archived;
   out=staged;return FileRead::Valid;
 }
+// Joins `day` with its valid archive file. Its own frame: the copy must not lie
+// below the promotion. False: the file cannot be read now.
+template<class FS>
+__attribute__((noinline)) bool joinArchivedCapture(FS &fs,CaptureDay &day,uint8_t (&bytes)[CAPTURE_RECORD_SIZE],bool &changed){
+  CaptureDay archived;
+  const FileRead result=readCaptureArchive(fs,day.number,bytes,archived);
+  changed=result==FileRead::Valid&&joinCaptureDay(day,archived);
+  return result!=FileRead::Unreadable;
+}
+// Store one day over the staging file. `day` also gets the points that only the
+// flash holds. The caller owns the lock and the buffers. False: try again.
+template<class FS>
+bool storeCapture(FS &fs,CaptureDay &day,CaptureDay &staged,uint8_t (&bytes)[CAPTURE_RECORD_SIZE],uint8_t (&verify)[CAPTURE_RECORD_SIZE]){
+  const FilePath temp("/capture.pending");
+  const auto read=[&](const FilePath &path,CaptureDay &out){
+    return readArchiveFile(fs,path,verify,[](size_t size){return captureRecordSize(size);},
+      [&](const uint8_t *data,size_t size){return decodeCaptureDay(data,size,out);});};
+  const auto promote=[&](const CaptureDay &value){
+    char path[40]={};
+    if(!iot::archivePath(value.number,false,path,sizeof(path)))return false;
+    return promoteCapture(fs,temp,FilePath(path),FilePath(path)+".bak",value,read);};
+  const auto write=[&](const CaptureDay &value){
+    encodeCaptureDay(value,bytes);return writeChecked(fs,temp,bytes,verify,sizeof(bytes));};
+  bool changed=false;
+  // Rescue a fully flushed staging record before opening that name with truncation.
+  const FileRead stagedRead=read(temp,staged);
+  if(stagedRead==FileRead::Unreadable)return false; // it may be good, try again
+  // Corrupt staging may contain partial measurements from a brownout.
+  // Preserve it before opening the same name with truncation.
+  if(stagedRead==FileRead::Invalid&&!preserveCorruptCaptureStaging(fs,temp))return false;
+  if(stagedRead==FileRead::Valid){
+    if(staged.number>day.number)return false;
+    joinCaptureDay(day,staged);
+    if(!joinArchivedCapture(fs,staged,verify,changed))return false;
+    // Staging and archive disagree. Keep the staged bytes and store what both hold.
+    if(changed&&(!setAside(fs,temp)||!write(staged)))return false;
+    if(!promote(staged))return false;
+  }
+  return joinArchivedCapture(fs,day,verify,changed)&&write(day)&&promote(day);
+}
 // Newest archived day at boot, `days` sorted newest first. An unreadable day
 // ends the search, so that an older one cannot take its place.
 template<class Read>
@@ -98,7 +155,10 @@ inline bool openCaptureDay(CaptureTracker &log,uint32_t number,FileRead read,con
   if(read==FileRead::Unreadable)return false;
   if(log.day.number!=number){
     if(read==FileRead::Valid)log.restore(saved);else log.newDay(number);
-  }else if(read==FileRead::Valid&&newerCaptureDay(saved,log.day)&&captureExtends(saved,log.day))log.restore(saved);
+  }else if(read==FileRead::Valid){
+    if(newerCaptureDay(saved,log.day)&&captureExtends(saved,log.day))log.restore(saved);
+    else if(joinCaptureDay(log.day,saved))log.continuous=false;
+  }
   return true;
 }
 // The newest archived day was found only after the start, and the station may

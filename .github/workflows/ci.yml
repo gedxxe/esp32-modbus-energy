@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Install PDF text extractor
@@ -58,12 +58,18 @@ jobs:
           ./tmp/fort-debug-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/test/arduino_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src firmware/test/test_diagnostics.cpp firmware/lib/FortMeter/src/ModbusMaster.cpp -o tmp/fort-main-debug-test
           ./tmp/fort-main-debug-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/test/arduino_stub -Ifirmware/include -Ifirmware/lib/FortMeter/src firmware/test/test_random_input.cpp -o tmp/random-input-test
+          ./tmp/random-input-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_power_lora.cpp -o tmp/power-lora-test
           ./tmp/power-lora-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_meter_mode.cpp -o tmp/meter-mode-test
           ./tmp/meter-mode-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_ntp_carry.cpp -o tmp/ntp-carry-test
           ./tmp/ntp-carry-test
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror -Ifirmware/include -Ifirmware/lib/FortMeter/src firmware/test/test_clock_trust.cpp -o tmp/clock-trust-test
+          ./tmp/clock-trust-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_request_clock.cpp -o tmp/request-clock-test
+          ./tmp/request-clock-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_clock_step.cpp -o tmp/clock-step-test
           ./tmp/clock-step-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_ntp_server.cpp -o tmp/ntp-server-test
@@ -76,6 +82,10 @@ jobs:
           ./tmp/pending-hours-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_hourly_files.cpp -o tmp/hourly-files-test
           ./tmp/hourly-files-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_storage_faults.cpp -o tmp/storage-faults-test
+          ./tmp/storage-faults-test
+          g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_nvs_guard.cpp -o tmp/nvs-guard-test
+          ./tmp/nvs-guard-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uart_history.cpp -o tmp/uart-history-test
           ./tmp/uart-history-test
           g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/include firmware/test/test_uplink_cursor.cpp -o tmp/uplink-cursor-test
@@ -103,8 +113,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
           cache: pip
@@ -162,7 +172,7 @@ jobs:
           python tools/check_stack.py heltec_v3
       - name: Compile standalone Arduino diagnostic
         run: pio run -d examples/FortSerialDebug
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: heltec-v3-build
           include-hidden-files: true
@@ -206,7 +216,7 @@ jobs:
       - name: Keep the memory map of the HTTPS build
         # Also after a failed comparison, because the new sizes are read from it.
         if: ${{ !cancelled() && steps.https-build.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: https-memory-map
           include-hidden-files: true
@@ -219,8 +229,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40 # the browser download alone took 13 minutes once
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.node-version'
           cache: npm
@@ -239,7 +249,7 @@ jobs:
       - run: npm run test:habuer
       - run: npm run test:acrel
       - run: npm run test:adl400
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ui-and-svg-previews

@@ -33,7 +33,7 @@
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
-#include <Preferences.h>
+#include "station_nvs.h"
 #include <sdkconfig.h>
 #include <algorithm>
 #include <cmath>
@@ -1518,7 +1518,7 @@ bool validSiteCa(const char *pem,size_t length){
   return ok&&count>0&&count<=3;
 }
 void loadSiteOverride(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(SITE_NAMESPACE,true))return;
   const size_t size=store.getBytesLength(SITE_KEY);
   if(!size){store.end();return;}
@@ -1621,7 +1621,7 @@ const char *storeSiteOverride(const char *url,const char *caPem){
   bytes[5]=uint8_t(urlLength);bytes[6]=uint8_t(urlLength>>8);bytes[7]=uint8_t(caLength);bytes[8]=uint8_t(caLength>>8);
   memcpy(bytes+SITE_HEADER,url,urlLength);memcpy(bytes+SITE_HEADER+urlLength,caPem,caLength);
   const uint16_t crc=crc16(bytes,size-2);bytes[size-2]=uint8_t(crc);bytes[size-1]=uint8_t(crc>>8);
-  Preferences store;bool ok=store.begin(SITE_NAMESPACE,false);
+  StationNvs store;bool ok=store.begin(SITE_NAMESPACE,false);
   if(ok)ok=store.putBytes(SITE_KEY,bytes,size)==size;
   if(ok){
     uint8_t *verify=static_cast<uint8_t*>(malloc(size));
@@ -1633,7 +1633,7 @@ const char *storeSiteOverride(const char *url,const char *caPem){
 }
 void requestProbe(){probeRequested.store(true,std::memory_order_relaxed);}
 bool clearSiteOverride(){
-  Preferences store;
+  StationNvs store;
   if(!store.begin(SITE_NAMESPACE,false))return false;
   const bool ok=!store.isKey(SITE_KEY)||store.remove(SITE_KEY);
   store.end();return ok;

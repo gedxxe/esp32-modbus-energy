@@ -818,6 +818,8 @@ The station deletes old days by itself. A damaged file gets a name from `.bad` t
 | `[Gas history] newest stored hour … is ahead of the clock …` | The clock is or was wrong. No hour is stored until the clock reaches that time |
 | `[Gas history] UTC hour … cannot be stored (…)` | This hour is lost for the reason in brackets |
 | `[Capture] file of day … cannot be read now, trying again` | File busy. No empty day is started |
+| `[NVS] stored settings cannot be read …`, page error `settings_unreadable` | The settings memory gave no answer. Nothing is measured or written over it. The station restarts by itself, first after 10 seconds, later after up to 11 minutes. If it stays, report it and do not erase the flash |
+| `[NVS] WARNING: settings memory nearly full …` | New settings, saved meters or a root CA can be refused. The stored ones stay. Report it |
 
 `rtc_recovery_ack_cursor_unverified` while you set the clock back: the upload position is not read yet. Try again later.
 
@@ -1024,7 +1026,7 @@ A POST, `/api/storage/inspect` and `/api/crash/download` need the `token` of the
 | `/api/diagnostic` | Diagnostic console, GET and POST |
 | `/api/uart` | Last 32 events of the bus |
 | `/api/trace`, `/api/trace/start`, `/api/trace/stop` | Raw capture |
-| `/api/system` | Tasks, stacks and memory |
+| `/api/system` | Tasks, stacks, memory and entries of the settings memory |
 | `/api/network` | Save the Wi-Fi settings |
 | `/api/network/scan` | List of networks (GET), start a scan (POST) |
 | `/api/network/approve-peer` | Ask at the station for the approval of a RADIUS certificate, only over the access point |

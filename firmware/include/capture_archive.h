@@ -14,7 +14,7 @@ inline bool captureExtends(const CaptureDay &next,const CaptureDay &previous){
   if(next.number!=previous.number)return false;
   for(unsigned i=0;i<CAPTURE_COUNT;++i){
     const auto &old=previous.points[i];const auto &point=next.points[i];
-    if(old.status==CAPTURE_MISSED&&point.status!=CAPTURE_MISSED)return false;
+    if(old.status==CAPTURE_MISSED&&point.status==CAPTURE_WAITING)return false; // a real reading may replace it
     if(old.status!=CAPTURE_RECORDED)continue;
     if(point.status!=CAPTURE_RECORDED||point.raw!=old.raw||point.energy!=old.energy||
        point.startedUTC!=old.startedUTC||point.capturedUTC!=old.capturedUTC||
@@ -24,12 +24,16 @@ inline bool captureExtends(const CaptureDay &next,const CaptureDay &previous){
 }
 // Two valid copies of one day can disagree: a start that could not read the file
 // went on from an older copy. Then neither replaces the other, and the staging
-// file would block every later write. Take over what the archive holds. True:
-// `day` was changed and now extends `archived`.
+// file would block every later write. Take over what the archive holds, but a
+// reading in `day` stays where the archive only says that it was missed. True:
+// `day` was changed, extends `archived` and is newer.
 inline bool joinCaptureDay(CaptureDay &day,const CaptureDay &archived){
-  if(day.number!=archived.number||captureExtends(day,archived))return false;
+  if(day.number!=archived.number)return false;
+  // Nothing to do when `day` can replace the archive or both hold the same.
+  if(captureExtends(day,archived)&&(newerCaptureDay(day,archived)||captureExtends(archived,day)))return false;
   for(unsigned i=0;i<CAPTURE_COUNT;++i)
-    if(archived.points[i].status!=CAPTURE_WAITING)day.points[i]=archived.points[i];
+    if(archived.points[i].status==CAPTURE_RECORDED||(archived.points[i].status==CAPTURE_MISSED&&day.points[i].status!=CAPTURE_RECORDED))
+      day.points[i]=archived.points[i];
   if(int32_t(archived.revision-day.revision)>0)day.revision=archived.revision;
   if(int32_t(archived.generation-day.generation)>0)day.generation=archived.generation;
   ++day.revision;if(++day.generation==0)day.generation=1;

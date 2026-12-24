@@ -579,7 +579,7 @@ Every read has one of four results. [archive_file.h](../firmware/include/archive
 
 A flash fault is `EIO`, `EBADMSG` or a short read in 5 attempts over at least 60 s without a good read. It does not count while the largest free block is below 4,096 bytes, because LittleFS reports missing memory as `EIO` too. Only Invalid may skip a day, refuse an hour, start an empty day or rename a file.
 
-A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. When a staging file and the day file of one power day disagree, the points of the day file win, the other points are added, and the old staging file becomes a `.bad` file. NVS writes are read back and compared.
+A write goes to a staging file, is read back and then replaces the old file. The old file waits as `.bak` and is removed when the new one reads back correctly. A `.bak` that stays shows an interrupted change. A valid staging copy is kept after a power cut. It never replaces a later archive or a different recorded point. When a staging file and the day file of one power day disagree, the readings of the day file win, the other points are added, a reading wins over a missed point, and the old staging file becomes a `.bad` file. NVS writes are read back and compared.
 
 ### Settings in NVS
 
@@ -616,6 +616,12 @@ Most banks use the envelope of [settings_bank.h](../firmware/include/settings_ba
 | Boot history | u8 schema 1 (0), u32 boots (1), u8 count (5), 8 pairs of reset reason and dump flag (6), CRC (22) |
 | Display | `OS`, u8 version 2 (2), u8 flags (3), u16 idle time 0 or 10 to 3600 s (4), CRC (6) |
 | Website, `SITE` | u8 version 1 (4), u16 URL length (5), u16 CA length (7), URL (9), CA in PEM, CRC. The CA has one to three certificates, each of them a CA |
+
+**Reading.** A read of NVS has three results ([nvs_guard.h](../firmware/include/nvs_guard.h)): value, absent, unreadable. After one failed flash read the library drops the whole page until the next start, and every key of it looks absent. So "absent" counts only while the statistics of NVS answer. The start reads every record once. When something stays unreadable, nothing is written to NVS, the error is `settings_unreadable`, and the station starts again after 10 s. The pause doubles up to 640 s.
+
+**Room.** NVS has 504 usable entries of 32 bytes. A record takes 2 entries and one for each 32 bytes: 16 for a power day, 27 for a network bank, 91 for a bank of saved meters, 75 for a root CA of 2,048 bytes, 11 for each pinned login server. The SDK can destroy the old value when a write does not fit. So a write that does not fit is refused first, and a record over 500 bytes must leave 40 entries free for the checkpoints. Below 40 free entries the serial log warns at the start and each minute. `/api/system` shows `nvsReadable`, `nvsUsed` and `nvsFree`.
+
+**Old keys.** `config`, `wifi`, `source_a` and `source_b` of older versions are removed one by one when their new bank was read back, and leftovers of the Wi-Fi library (`nvs.net80211`, up to 143 entries) with them. The first start only sets the mark `old_keys`, a later start removes. Versions before the two banks then find no settings.
 
 NVS is not encrypted. Whoever holds the board can read the passwords and keys. Network records of 104 and 108 bytes from older firmware remain readable.
 

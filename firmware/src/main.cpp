@@ -1096,33 +1096,13 @@ void noteUnreadCapture(uint32_t day){
   if(captureUnreadDay!=day)Serial.printf("[Capture] file of day %lu cannot be read now, trying again\n",(unsigned long)day);
   captureUnreadDay=day;
 }
-bool writeCaptureFile(const CaptureDay &day){
+// `day` gets the points that only the flash holds.
+bool writeCaptureFile(CaptureDay &day){
   // An incomplete directory recovery is not permission to create or retire
   // files: the NVS owner can retain verified captures for supervised recovery.
   if(!captureScan.complete()||!fsOK||!day.number||
      xSemaphoreTake(fsMutex,pdMS_TO_TICKS(200))!=pdTRUE)return false;
-  // Rescue a fully flushed staging record before opening that name with truncation.
-  auto &staged=captureArchiveStaged;
-  auto &verify=captureArchiveReadBytes;
-  const FileRead stagedRead=readCapturePathLocked("/capture.pending",staged);
-  const bool stagedOK=stagedRead==FileRead::Valid;
-  if(stagedRead==FileRead::Unreadable){xSemaphoreGive(fsMutex);return false;} // it may be good, try again
-  if(stagedRead==FileRead::Invalid){
-    // Corrupt staging may contain partial measurements from a brownout.
-    // Preserve it before opening the same name with truncation.
-    if(!preserveCorruptCaptureStaging(stationFiles,String("/capture.pending"))){
-      xSemaphoreGive(fsMutex);return false;
-    }
-  }
-  if(stagedOK){
-    if(newerCaptureDay(staged,day)){xSemaphoreGive(fsMutex);return false;}
-    String target=capturePath(staged.number),backup=target+".bak";
-    if(!promoteCapture(stationFiles,String("/capture.pending"),target,backup,staged,readCapturePathLocked)){xSemaphoreGive(fsMutex);return false;}
-  }
-  auto &bytes=captureArchiveWriteBytes;
-  encodeCaptureDay(day,bytes);
-  String path=capturePath(day.number),temp="/capture.pending",backup=path+".bak";
-  const bool ok=writeChecked(stationFiles,temp,bytes,verify,sizeof(bytes))&&promoteCapture(stationFiles,temp,path,backup,day,readCapturePathLocked);
+  const bool ok=storeCapture(stationFiles,day,captureArchiveStaged,captureArchiveWriteBytes,captureArchiveReadBytes);
   if(ok){
     const uint32_t expired=expiredProductionDay(day.number);
     if(expired)retireProductionCopies(LittleFS,capturePath(expired));
@@ -1176,6 +1156,19 @@ __attribute__((noinline)) FileRead findLatestCapture(uint32_t waitMs,CaptureDay 
   if(!captureScan.complete())captureScanError();
   if(result==CaptureScan::Failed){archivedDay=0;return FileRead::Absent;}
   return latestCaptureDay(index.days,index.count,readCaptureDay,archived,archivedDay);
+}
+// Once for each recorded day and after a start. Also when writing fails, because
+// a full flash needs it. Its own frame, as above.
+__attribute__((noinline)) void cleanLeftoverDays(){
+  static uint32_t cleanedDay=0,lastTry=0;
+  const uint32_t today=captureLog.day.number;
+  if(!fsOK||!today||today==cleanedDay||!captureScan.complete()||storageMaintenanceWindow(state)||
+     (lastTry&&uint32_t(millis()-lastTry)<5000))return;
+  lastTry=millis();if(!lastTry)lastTry=1;
+  if(xSemaphoreTake(fsMutex,pdMS_TO_TICKS(100))!=pdTRUE)return;
+  esp_task_wdt_reset();
+  if(retireLeftoverDays(stationFiles,today,capturePath,dayPath))cleanedDay=today;
+  xSemaphoreGive(fsMutex);
 }
 // Save the current day before another one takes its place.
 bool keepCaptureDay(){
@@ -2873,6 +2866,7 @@ void acquisition(void *) {
       }
       // No point is declared missed while a fuller copy of the day may exist.
       if(captureUnreadDay!=captureLog.day.number&&captureLog.tick(utc))saveCaptures();
+      cleanLeftoverDays();
     }
     if(captureLog.day.number&&uint32_t(millis()-lastCaptureSave)>=5000&&(!captureNVSOK||!captureFSOK||capturePending.number)){retryCaptureBacklog();saveCaptures();}
     if(flow_meter::retryPendingHourOutsideFlow(gasHours.hour(),flowReader(state),iot::checkpointWindowProtected(state.utc)))

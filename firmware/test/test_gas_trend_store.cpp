@@ -394,8 +394,8 @@ void testStorageBudget() {
     // 10 + 21 + 3 x 20 + 3 + 16 + 2 characters.
     const size_t csv = 72 + SLOT_COUNT * (10 + 21 + 3 * 20 + 3 + 16 + 2);
     const Row rows[] = {
-        {"power CSV /d<day>.csv (31 days)", ARCHIVE_HISTORY_DAYS, csv},
-        {"power captures /c<day>.bin (31 days)", ARCHIVE_HISTORY_DAYS, CAPTURE_RECORD_SIZE},
+        {"power CSV /d<day>.csv (62 days with leftovers)", LEFTOVER_KEEP_DAYS, csv},
+        {"power captures /c<day>.bin (62 days with leftovers)", LEFTOVER_KEEP_DAYS, CAPTURE_RECORD_SIZE},
         {"gas hourly /gh<n>.bin (62 days)", flow_meter::RETENTION_DAYS, flow_meter::HOURLY_DAY_BYTES},
         {"gas trend /gt<n>.bin (14 days, new)", TREND_RING_DAYS, TREND_FILE_BYTES_MAX},
         {"ACK cursors (HTTPS power/gas, Adaptive-LoRa)", 8, 20},
